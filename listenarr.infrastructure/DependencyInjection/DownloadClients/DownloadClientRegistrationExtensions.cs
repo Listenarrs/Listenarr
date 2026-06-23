@@ -40,6 +40,7 @@ internal static class DownloadClientRegistrationExtensions
 
         AddAdapterClient(services, DownloadClientTypes.Qbittorrent, useCookies: true, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Transmission, useCookies: false, retryPolicy);
+        AddAdapterClient(services, DownloadClientTypes.Deluge, useCookies: true, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Sabnzbd, useCookies: false, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Nzbget, useCookies: false, retryPolicy);
         return services;
@@ -56,9 +57,9 @@ internal static class DownloadClientRegistrationExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<INzbUrlResolver, NzbUrlResolver>();
         services.AddScoped<ITorrentFileDownloader, TorrentFileDownloader>();
-
         services.AddQbittorrentWorkflows();
         services.AddTransmissionWorkflows();
+        services.AddDelugeWorkflows();
         services.AddSabnzbdWorkflows();
         services.AddNzbgetWorkflows();
 
@@ -77,6 +78,15 @@ internal static class DownloadClientRegistrationExtensions
             sp.GetRequiredService<TransmissionQueueFetchWorkflow>(),
             sp.GetRequiredService<TransmissionItemFetchWorkflow>(),
             sp.GetRequiredService<TransmissionImportItemResolver>()));
+        services.AddScoped<IDownloadClientAdapter>(sp => new DelugeAdapter(
+            sp.GetRequiredService<DelugeRpcClient>(),
+            sp.GetRequiredService<DelugeConnectionTester>(),
+            sp.GetRequiredService<DelugeAddWorkflow>(),
+            sp.GetRequiredService<DelugeRemovalWorkflow>(),
+            sp.GetRequiredService<DelugeQueueFetchWorkflow>(),
+            sp.GetRequiredService<DelugeItemFetchWorkflow>(),
+            sp.GetRequiredService<DelugeImportItemResolver>(),
+            sp.GetRequiredService<ILogger<DelugeAdapter>>()));
         services.AddScoped<IDownloadClientAdapter>(sp => new SabnzbdAdapter(
             sp.GetRequiredService<SabnzbdConnectionTester>(),
             sp.GetRequiredService<SabnzbdAddWorkflow>(),
@@ -277,6 +287,40 @@ internal static class DownloadClientRegistrationExtensions
     internal static IAsyncPolicy<HttpResponseMessage> CreateCircuitBreakerPolicy() =>
         HttpPolicyExtensions.HandleTransientHttpError()
             .CircuitBreakerAsync(3, TimeSpan.FromSeconds(30));
+
+    private static IServiceCollection AddDelugeWorkflows(this IServiceCollection services)
+    {
+        services.AddScoped<DelugeRpcClient>(sp =>
+            new DelugeRpcClient(
+                sp.GetRequiredService<IHttpClientFactory>(),
+                DownloadClientTypes.Deluge,
+                sp.GetRequiredService<ILogger<DelugeAdapter>>()));
+        services.AddScoped<DelugeConnectionTester>(sp =>
+            new DelugeConnectionTester(
+                sp.GetRequiredService<DelugeRpcClient>(),
+                sp.GetRequiredService<ILogger<DelugeAdapter>>()));
+        services.AddScoped<DelugeAddWorkflow>(sp =>
+            new DelugeAddWorkflow(
+                sp.GetRequiredService<DelugeRpcClient>(),
+                sp.GetRequiredService<ILogger<DelugeAdapter>>()));
+        services.AddScoped<DelugeRemovalWorkflow>(sp =>
+            new DelugeRemovalWorkflow(
+                sp.GetRequiredService<DelugeRpcClient>(),
+                sp.GetRequiredService<ILogger<DelugeAdapter>>()));
+        services.AddScoped<DelugeQueueFetchWorkflow>(sp =>
+            new DelugeQueueFetchWorkflow(
+                sp.GetRequiredService<DelugeRpcClient>(),
+                sp.GetRequiredService<ILogger<DelugeAdapter>>()));
+        services.AddScoped<DelugeItemFetchWorkflow>(sp =>
+            new DelugeItemFetchWorkflow(
+                sp.GetRequiredService<DelugeRpcClient>(),
+                sp.GetRequiredService<ILogger<DelugeAdapter>>()));
+        services.AddScoped<DelugeImportItemResolver>(sp =>
+            new DelugeImportItemResolver(
+                sp.GetRequiredService<DelugeRpcClient>(),
+                sp.GetRequiredService<ILogger<DelugeAdapter>>()));
+        return services;
+    }
 
     private static void AddAdapterClient(
         IServiceCollection services,

@@ -65,6 +65,7 @@
               <select id="type" v-model="formData.type" required @change="onTypeChange">
                 <option value="qbittorrent">qBittorrent</option>
                 <option value="transmission">Transmission</option>
+                <option value="deluge">Deluge</option>
                 <option value="sabnzbd">SABnzbd</option>
                 <option value="nzbget">NZBGet</option>
               </select>
@@ -395,7 +396,7 @@ const testing = ref(false)
 
 const defaultFormData = {
   name: '',
-  type: 'qbittorrent' as 'qbittorrent' | 'transmission' | 'sabnzbd' | 'nzbget',
+  type: 'qbittorrent' as 'qbittorrent' | 'transmission' | 'deluge' | 'sabnzbd' | 'nzbget',
   host: '',
   port: 8080,
   username: '',
@@ -471,6 +472,7 @@ const getHostPlaceholder = () => {
   const placeholders: Record<string, string> = {
     qbittorrent: 'qbittorrent.tld.com',
     transmission: 'transmission.tld.com',
+    deluge: 'deluge.tld.com',
     sabnzbd: 'sabnzbd.tld.com',
     nzbget: 'nzbget.tld.com',
   }
@@ -481,6 +483,7 @@ const getPortPlaceholder = () => {
   const ports: Record<string, number> = {
     qbittorrent: 8080,
     transmission: 9091,
+    deluge: 8112,
     sabnzbd: 8080,
     nzbget: 6789,
   }
@@ -491,6 +494,7 @@ const getPortHelpText = () => {
   const hints: Record<string, string> = {
     transmission:
       'RPC port (default: 9091). This is not the web UI port if you changed it separately.',
+    deluge: 'Deluge Web UI port (default: 8112). The adapter uses Deluge Web JSON-RPC at /json.',
     qbittorrent: 'Web UI port (default: 8080). Found in qBittorrent → Options → Web UI.',
     sabnzbd: 'Web interface port (default: 8080). Found in SABnzbd → Config → General.',
     nzbget: 'Web interface port (default: 6789). Found in NZBGet → Settings → Connection.',
@@ -510,6 +514,9 @@ const getCategoryHelp = () => {
   if (isUsenet.value) {
     return 'Adding a category specific to Listenarr avoids conflicts with unrelated non-Listenarr downloads. Using a category is optional, but strongly recommended.'
   }
+  if (formData.value.type === 'deluge') {
+    return 'Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Deluge category support requires the Label plugin to be enabled.'
+  }
   return 'Adding a category specific to Listenarr avoids conflicts with unrelated downloads.'
 }
 
@@ -518,6 +525,7 @@ const onTypeChange = () => {
   const defaultPorts: Record<string, number> = {
     qbittorrent: 8080,
     transmission: 9091,
+    deluge: 8112,
     sabnzbd: 8080,
     nzbget: 6789,
   }
@@ -528,6 +536,8 @@ const onTypeChange = () => {
     formData.value.password = ''
   } else {
     formData.value.apiKey = ''
+    if (formData.value.type === 'deluge' && !formData.value.category)
+      formData.value.category = 'listenarr'
   }
 }
 
