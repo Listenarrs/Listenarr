@@ -97,12 +97,29 @@ namespace Listenarr.Api.Features.Indexers
             }
         }
 
+        private static void NormalizeAudioBookBaySettings(Indexer indexer)
+        {
+            if (!string.Equals(indexer.Implementation?.Trim(), "AudioBookBay", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            indexer.Implementation = "AudioBookBay";
+            indexer.Type = "Torrent";
+            indexer.ApiKey = string.Empty;
+            indexer.AdditionalSettings = "{}";
+            indexer.Categories = string.Empty;
+            indexer.EnableRss = false;
+        }
+
         private async Task<IActionResult> ExecuteIndexerTestAsync(Indexer indexer, bool persist)
         {
-            // Normalize URL first
-            indexer.Url = IndexerUrlNormalizer.NormalizeIndexerUrl(indexer.Url);
-
             var impl = (indexer.Implementation ?? string.Empty).Trim().ToLowerInvariant();
+            // AudioBookBay resolves its own mirror for both tests and normal searches.
+            if (impl != "audiobookbay")
+            {
+                indexer.Url = IndexerUrlNormalizer.NormalizeIndexerUrl(indexer.Url);
+            }
 
             try
             {
@@ -110,9 +127,12 @@ namespace Listenarr.Api.Features.Indexers
                 return impl switch
                 {
                     var s when s == "internetarchive" || s == "internet archive" => await TestInternetArchive(indexer, persist),
+                    "audiobookbay" => BuildIndexerTestResponse(indexer,
+                        await _indexerTestWorkflow.TestAudioBookBayAsync(indexer, persist)),
                     var s when s == "myanonamouse" => await TestMyAnonamouse(indexer, persist),
                     // For Newznab/Torznab/Custom fall back to a generic connectivity check
-                    _ => await TestGenericIndexer(indexer, persist)
+                    _ => BuildIndexerTestResponse(indexer,
+                        await _indexerTestWorkflow.TestGenericIndexerAsync(indexer, persist))
                 };
             }
             catch (HttpRequestException ex)
@@ -161,9 +181,8 @@ namespace Listenarr.Api.Features.Indexers
             });
         }
 
-        private async Task<IActionResult> TestGenericIndexer(Indexer indexer, bool persist)
+        private IActionResult BuildIndexerTestResponse(Indexer indexer, IndexerTestWorkflowResult result)
         {
-            var result = await _indexerTestWorkflow.TestGenericIndexerAsync(indexer, persist);
             if (result.Succeeded)
             {
                 return Ok(new { success = true, message = result.Message, indexer = RedactIndexerForCaller(indexer) });
@@ -219,6 +238,7 @@ namespace Listenarr.Api.Features.Indexers
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] Indexer indexer)
         {
+            NormalizeAudioBookBaySettings(indexer);
             indexer.CreatedAt = DateTime.UtcNow;
             indexer.UpdatedAt = DateTime.UtcNow;
 
@@ -277,6 +297,8 @@ namespace Listenarr.Api.Features.Indexers
             {
                 return NotFound(new { message = "Indexer not found" });
             }
+
+            NormalizeAudioBookBaySettings(indexer);
 
             // Update properties
             existing.Name = indexer.Name;
@@ -354,6 +376,7 @@ namespace Listenarr.Api.Features.Indexers
                 return BadRequest(new { message = "Index data is required" });
             }
 
+            NormalizeAudioBookBaySettings(indexer);
             return await ExecuteIndexerTestAsync(indexer, persist: false);
         }
 

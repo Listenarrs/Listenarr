@@ -51,11 +51,12 @@
             </FormRow>
 
             <FormRow label="Implementation *" labelFor="implementation">
-              <select id="implementation" v-model="formData.implementation" required>
+              <select id="implementation" v-model="selectedImplementation" required>
                 <option value="Newznab">Newznab</option>
                 <option value="Torznab">Torznab</option>
                 <option value="MyAnonamouse">MyAnonamouse</option>
                 <option value="InternetArchive">Internet Archive</option>
+                <option value="AudioBookBay">AudioBookBay</option>
                 <option value="Custom">Custom</option>
               </select>
             </FormRow>
@@ -174,7 +175,8 @@
             <FormRow
               v-if="
                 formData.implementation !== 'MyAnonamouse' &&
-                formData.implementation !== 'InternetArchive'
+                formData.implementation !== 'InternetArchive' &&
+                formData.implementation !== 'AudioBookBay'
               "
               label="API Key"
               labelFor="apiKey"
@@ -189,7 +191,10 @@
             </FormRow>
 
             <FormRow
-              v-if="formData.implementation !== 'InternetArchive'"
+              v-if="
+                formData.implementation !== 'InternetArchive' &&
+                formData.implementation !== 'AudioBookBay'
+              "
               label="Categories"
               labelFor="categories"
               help="Leave empty to search all categories"
@@ -206,7 +211,10 @@
           <!-- Features -->
           <FormSection title="Features" :icon="PhGear">
             <CheckboxCard
-              v-if="formData.implementation !== 'InternetArchive'"
+              v-if="
+                formData.implementation !== 'InternetArchive' &&
+                formData.implementation !== 'AudioBookBay'
+              "
               v-model="formData.enableRss"
               title="Enable RSS"
               description="Use RSS feeds to monitor for new releases"
@@ -290,7 +298,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Modal, ModalHeader, ModalFooter, ModalBody, ModalForm } from '@/components/feedback'
 import PasswordInput from '@/components/form/PasswordInput.vue'
 import Checkbox from '@/components/form/Checkbox.vue'
@@ -359,6 +367,20 @@ const defaultFormData = {
 
 const formData = ref({ ...defaultFormData })
 
+// Only a user selection should reset the URL. Loading saved form data preserves the mirror.
+const selectedImplementation = computed({
+  get: () => formData.value.implementation,
+  set: (value: string) => {
+    if (value === formData.value.implementation) return
+    if (value === 'AudioBookBay') {
+      formData.value.url = 'https://audiobookbay.lu'
+    } else if (formData.value.implementation === 'AudioBookBay') {
+      formData.value.url = ''
+    }
+    formData.value.implementation = value
+  },
+})
+
 type IndexerPayload = Omit<Indexer, 'id' | 'createdAt' | 'updatedAt'>
 
 const buildIndexerPayload = (): IndexerPayload => {
@@ -387,6 +409,13 @@ const buildIndexerPayload = (): IndexerPayload => {
     payload.categories = ''
     payload.enableRss = false
     payload.minimumAge = 0
+  } else if (payload.implementation === 'AudioBookBay') {
+    // Never carry hidden credentials from the previous indexer into a test or save.
+    payload.apiKey = ''
+    payload.additionalSettings = '{}'
+    payload.categories = ''
+    payload.type = 'Torrent'
+    payload.enableRss = false
   }
 
   return payload
@@ -484,9 +513,7 @@ watch(
       formData.value.type = 'Torrent'
       // Set default URL for MyAnonamouse
       formData.value.url = 'https://www.myanonamouse.net'
-    }
-    // Torznab defaults to Torrent
-    else if (newImplementation === 'Torznab') {
+    } else if (newImplementation === 'AudioBookBay' || newImplementation === 'Torznab') {
       formData.value.type = 'Torrent'
     }
     // Newznab defaults to Usenet

@@ -20,17 +20,20 @@ namespace Listenarr.Api.Features.Indexers
         private readonly HttpClient _httpClientNoRedirect;
         private readonly ILogger<IndexerTestWorkflow> _logger;
         private readonly IMyAnonamouseConnectionTester? _myAnonamouseConnectionTester;
+        private readonly IEnumerable<IIndexerSearchProvider> _searchProviders;
 
         public IndexerTestWorkflow(
             IIndexerRepository indexerRepository,
             HttpClient httpClient,
             ILogger<IndexerTestWorkflow> logger,
-            IMyAnonamouseConnectionTester? myAnonamouseConnectionTester = null)
+            IMyAnonamouseConnectionTester? myAnonamouseConnectionTester = null,
+            IEnumerable<IIndexerSearchProvider>? searchProviders = null)
         {
             _indexerRepository = indexerRepository;
             _httpClientNoRedirect = httpClient;
             _logger = logger;
             _myAnonamouseConnectionTester = myAnonamouseConnectionTester;
+            _searchProviders = searchProviders ?? [];
         }
 
         public async Task<IndexerTestWorkflowResult> TestGenericIndexerAsync(Indexer indexer, bool persist)
@@ -144,6 +147,50 @@ namespace Listenarr.Api.Features.Indexers
             {
                 return await BuildGenericFailureAsync(indexer, persist, ex);
             }
+        }
+
+        /// <summary>Run the same bounded search as the indexer and require a usable result.</summary>
+        public async Task<IndexerTestWorkflowResult> TestAudioBookBayAsync(Indexer indexer, bool persist)
+        {
+            var provider = _searchProviders.FirstOrDefault(p =>
+                string.Equals(p.IndexerType, "AudioBookBay", StringComparison.OrdinalIgnoreCase));
+            string? error = null;
+            if (provider == null)
+            {
+                error = "AudioBookBay search provider is unavailable.";
+            }
+            else
+            {
+                try
+                {
+                    var results = await provider.SearchAsync(indexer, "harry potter", request: new SearchRequest { Cap = 1 });
+                    if (!results.Any(result =>
+                        !string.IsNullOrWhiteSpace(result.Title) &&
+                        result.MagnetLink?.StartsWith("magnet:?xt=urn:btih:", StringComparison.OrdinalIgnoreCase) == true &&
+                        ReleaseIdentity.TorrentHashFrom(result.MagnetLink) is { } hash &&
+                        TorrentInfoHash.ToHex(hash) != null))
+                    {
+                        error = "AudioBookBay returned no usable results for the test search.";
+                    }
+                }
+                catch (TimeoutException)
+                {
+                    error = "AudioBookBay test timed out.";
+                }
+                catch (HttpRequestException ex)
+                {
+                    _logger.LogWarning("AudioBookBay indexer {IndexerId} test failed: Status={StatusCode}",
+                        indexer.Id, ex.StatusCode);
+                    error = ex.StatusCode is { } status
+                        ? $"AudioBookBay test request failed (HTTP {(int)status})."
+                        : "AudioBookBay test request failed.";
+                }
+            }
+
+            await SaveTestResultAsync(indexer, persist, error == null, error);
+            return error == null
+                ? IndexerTestWorkflowResult.Success("AudioBookBay connection successful")
+                : IndexerTestWorkflowResult.Failure(error, error: error);
         }
 
         public async Task<IndexerTestWorkflowResult> TestInternetArchiveAsync(Indexer indexer, bool persist)

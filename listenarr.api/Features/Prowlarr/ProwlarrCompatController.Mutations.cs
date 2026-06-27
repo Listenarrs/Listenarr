@@ -10,6 +10,12 @@ namespace Listenarr.Api.Features.Prowlarr
 {
     public partial class ProwlarrCompatController : ControllerBase
     {
+        private static bool IsAudioBookBay(ParsedProwlarrIndexerPayload payload) =>
+            string.Equals(payload.Implementation.Trim(), "AudioBookBay", StringComparison.OrdinalIgnoreCase);
+
+        private BadRequestObjectResult UnsupportedAudioBookBay() =>
+            BadRequest(new { message = "Configure AudioBookBay mirrors in Listenarr's indexer settings." });
+
         /// <summary>
         /// Update an existing indexer by id.
         /// </summary>
@@ -29,9 +35,10 @@ namespace Listenarr.Api.Features.Prowlarr
                     return BadRequest(new { message = "Expected JSON object for indexer update" });
                 }
 
-                var upsertResult = await _indexerUpsertWorkflow.UpsertFromPutAsync(
-                    id,
-                    ProwlarrIndexerPayloadReader.ParseForPut(payload));
+                var parsed = ProwlarrIndexerPayloadReader.ParseForPut(payload);
+                if (IsAudioBookBay(parsed)) return UnsupportedAudioBookBay();
+
+                var upsertResult = await _indexerUpsertWorkflow.UpsertFromPutAsync(id, parsed);
                 var indexer = upsertResult.Indexer;
                 var created = upsertResult.Created;
 
@@ -82,10 +89,14 @@ namespace Listenarr.Api.Features.Prowlarr
                 return BadRequest(new { message = "Expected JSON array of indexers" });
             }
 
-            var importResult = await _indexerUpsertWorkflow.ImportManyAsync(
-                payload.EnumerateArray()
-                    .Where(item => item.ValueKind == System.Text.Json.JsonValueKind.Object)
-                    .Select(ProwlarrIndexerPayloadReader.ParseForBulkPost));
+            // Validate the entire batch before the upsert workflow saves its first item.
+            var parsed = payload.EnumerateArray()
+                .Where(item => item.ValueKind == System.Text.Json.JsonValueKind.Object)
+                .Select(ProwlarrIndexerPayloadReader.ParseForBulkPost)
+                .ToArray();
+            if (parsed.Any(IsAudioBookBay)) return UnsupportedAudioBookBay();
+
+            var importResult = await _indexerUpsertWorkflow.ImportManyAsync(parsed);
             var created = importResult.Created;
             var skipped = importResult.Skipped;
             var createdIndexers = importResult.CreatedIndexers;

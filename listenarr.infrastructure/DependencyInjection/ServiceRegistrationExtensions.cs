@@ -11,6 +11,7 @@ using Listenarr.Infrastructure.DependencyInjection.DownloadClients;
 using Listenarr.Infrastructure.DependencyInjection.Downloads;
 using Listenarr.Infrastructure.DependencyInjection.Metadata;
 using Listenarr.Infrastructure.DependencyInjection.Platform;
+using Listenarr.Infrastructure.DependencyInjection.Search;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -30,6 +31,7 @@ public static class ServiceRegistrationExtensions
         services.AddDownloadClientHttpClients();
         services.AddDownloadHttpClients();
         services.AddMetadataHttpClients(configuration);
+        services.AddSearchHttpClients();
         return services;
     }
 
