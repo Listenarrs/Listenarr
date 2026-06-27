@@ -1228,6 +1228,11 @@ async function loadTabContents(tab: string) {
 
             // Assign normalized camelCase properties for the UI binding
             normalized.enableOpenLibrarySearch = openlib
+            normalized.enableIndexerDomainRotation = pickBool(
+              'enableIndexerDomainRotation',
+              'EnableIndexerDomainRotation',
+              true,
+            )
             normalized.defaultSearchRegion = defaultSearchRegion
             normalized.defaultSearchLanguage = defaultSearchLanguage
 
@@ -1282,6 +1287,11 @@ async function loadTabContents(tab: string) {
             normalizedReq.enableOpenLibrarySearch = pickBoolReq(
               'enableOpenLibrarySearch',
               'EnableOpenLibrarySearch',
+              true,
+            )
+            normalizedReq.enableIndexerDomainRotation = pickBoolReq(
+              'enableIndexerDomainRotation',
+              'EnableIndexerDomainRotation',
               true,
             )
             normalizedReq.defaultSearchRegion = pickStringReq(

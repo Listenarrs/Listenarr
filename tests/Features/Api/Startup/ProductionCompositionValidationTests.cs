@@ -62,7 +62,10 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 typeof(MetadataRescanService),
                 typeof(DownloadProcessingJobProcessor),
                 typeof(IDownloadImportProcessor),
-                typeof(UnmatchedScanBackgroundService)
+                typeof(UnmatchedScanBackgroundService),
+                typeof(IndexerDomainRotationProcessor),
+                typeof(IIndexerDomainRotationProcessor),
+                typeof(IndexerDomainRotationBackgroundService)
             ];
             foreach (var serviceType in affectedSingletonServiceTypes)
             {
@@ -101,7 +104,10 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 typeof(IAudiobookFileIdentityReconciler),
                 typeof(IAudiobookFilesystemDeleteService),
                 typeof(IRenameService),
-                typeof(IRootFolderStorageConfirmationService)
+                typeof(IRootFolderStorageConfirmationService),
+                typeof(IIndexerRotationWriter),
+                typeof(IIndexerDomainRotationService),
+                typeof(IDomainReachabilityChecker)
             ];
             foreach (var serviceType in affectedScopedServiceTypes)
             {
@@ -121,6 +127,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 typeof(SeriesMonitoringBackgroundService),
                 typeof(DownloadProcessingJobProcessor),
                 typeof(UnmatchedScanBackgroundService),
+                typeof(IndexerDomainRotationBackgroundService),
                 typeof(StartupDbNormalizer)
             ];
             Assert.All(
@@ -155,6 +162,9 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                     service.GetType() == implementationType);
             }
 
+            Assert.Same(
+                provider.GetRequiredService<IndexerDomainRotationProcessor>(),
+                provider.GetRequiredService<IIndexerDomainRotationProcessor>());
             Assert.Same(
                 provider.GetRequiredService<ScanJobProcessor>(),
                 provider.GetRequiredService<IScanJobProcessor>());

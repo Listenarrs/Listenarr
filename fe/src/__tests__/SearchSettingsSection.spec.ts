@@ -38,4 +38,26 @@ describe('SearchSettingsSection', () => {
       wrapper.emitted()['update:settings']![wrapper.emitted()['update:settings']!.length - 1][0]
     expect(last.enableOpenLibrarySearch).toBe(true)
   })
+
+  it('shows the default and preserves other settings when opting out of mirror rotation', async () => {
+    const { default: SearchSettingsSection } =
+      await import('@/components/settings/SearchSettingsSection.vue')
+    const settings = {
+      version: 12,
+      defaultSearchLanguage: 'english',
+      indexerMirrorOverridesJson: '{}',
+    }
+    const wrapper = mount(SearchSettingsSection, { props: { settings } })
+    const card = wrapper.findAll('input[type="checkbox"]')[1]
+    expect((card.element as HTMLInputElement).checked).toBe(true)
+    await card.setValue(false)
+    const updated = { ...settings, enableIndexerDomainRotation: false }
+    expect(wrapper.emitted('update:settings')).toEqual([[updated]])
+    await wrapper.setProps({ settings: updated })
+    expect((card.element as HTMLInputElement).checked).toBe(false)
+    await card.setValue(true)
+    expect(wrapper.emitted('update:settings')?.[1]).toEqual([
+      { ...settings, enableIndexerDomainRotation: true },
+    ])
+  })
 })

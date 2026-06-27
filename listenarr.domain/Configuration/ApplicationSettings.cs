@@ -239,6 +239,20 @@ namespace Listenarr.Domain.Configuration
         public string DefaultSearchLanguage { get; set; } = "english";
 
         /// <summary>
+        /// When enabled, a background service periodically checks domain-rotating indexers
+        /// (e.g. Anna's Archive, AudioBookBay) and switches to a working mirror if the
+        /// current domain is unreachable.
+        /// </summary>
+        public bool EnableIndexerDomainRotation { get; set; } = true;
+
+        /// <summary>
+        /// Optional JSON blob supplying extra candidate mirror domains per indexer Implementation.
+        /// Format: {"AnnasArchive": ["annas-archive.xyz"], "AudioBookBay": ["audiobookbay.example"]}
+        /// Merged with the built-in seed list; duplicates are ignored.
+        /// </summary>
+        public string? IndexerMirrorOverridesJson { get; set; }
+
+        /// <summary>
         /// How often the automatic-search worker sweeps for eligible books, in hours.
         /// This is only the cadence of the check; which books it picks up is decided by
         /// <see cref="AutomaticSearchCooldownHours"/>. Read each cycle, clamped to [1, 168].

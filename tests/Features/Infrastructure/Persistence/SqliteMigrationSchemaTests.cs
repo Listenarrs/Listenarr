@@ -58,6 +58,8 @@ public class SqliteMigrationSchemaTests : BaseTests
         "20261121052354_AddMonitoringQualityProfile";
     private const string MovePlacementCoordinatesMigrationId =
         "20261210142131_AddMovePlacementCoordinates";
+    private const string IndexerDomainRotationSettingsMigrationId =
+        "20261229203600_AddIndexerDomainRotationSettings";
 
     private static (SqliteConnection Connection, ListenArrDbContext Context)
         CreateMigratedSqliteContext()
@@ -312,7 +314,8 @@ public class SqliteMigrationSchemaTests : BaseTests
                 ReleaseBlocklistMigrationId,
                 AudiobookAddedDateMigrationId,
                 MonitoringQualityProfileMigrationId,
-                MovePlacementCoordinatesMigrationId
+                MovePlacementCoordinatesMigrationId,
+                IndexerDomainRotationSettingsMigrationId
             ],
             postCanary);
         Assert.Contains("20251124102000_AddMoveJobSourcePath", applied);

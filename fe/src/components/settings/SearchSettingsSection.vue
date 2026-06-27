@@ -66,6 +66,13 @@
         title="Enable OpenLibrary Searching"
         description="Include OpenLibrary title augmentation and lookups when performing intelligent searches."
       />
+
+      <CheckboxCard
+        :modelValue="settings.enableIndexerDomainRotation ?? true"
+        @update:modelValue="updateEnableIndexerDomainRotation"
+        title="Enable Indexer Domain Rotation"
+        description="Check supported public mirrors every six hours. Only anonymous HTTPS sites in the mirror list can switch automatically. Custom paths and authenticated sites stay unchanged."
+      />
     </div>
   </div>
 </template>
@@ -95,6 +102,10 @@ function updateField(field: keyof ApplicationSettings, value: unknown) {
 
 function updateEnableOpenLibrarySearch(value: boolean) {
   updateField('enableOpenLibrarySearch', value)
+}
+
+function updateEnableIndexerDomainRotation(value: boolean) {
+  updateField('enableIndexerDomainRotation', value)
 }
 
 const defaultSearchRegion = computed(() =>
