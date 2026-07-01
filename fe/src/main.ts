@@ -30,6 +30,7 @@ import '@/styles/views/addnew-consolidated.css'
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
+import { registerAppUpdates } from './services/appUpdates'
 
 import App from './App.vue'
 import { createAppRouter, preloadRoute } from './router'
@@ -147,10 +148,12 @@ getStartupConfigCached(2000)
 
 app.mount('#app')
 
-// Web Vitals - Performance monitoring (production only)
-// NOTE: Analytics integration point - when adding analytics service (Google Analytics, Plausible, etc.),
-// send these metrics to your analytics platform for performance tracking.
 if (import.meta.env.PROD) {
+  registerAppUpdates()
+
+  // Web Vitals - Performance monitoring (production only)
+  // NOTE: Analytics integration point - when adding analytics service (Google Analytics, Plausible, etc.),
+  // send these metrics to your analytics platform for performance tracking.
   import('web-vitals')
     .then(({ onCLS, onINP, onFCP, onLCP, onTTFB }) => {
       // Core Web Vitals - Good thresholds: CLS < 0.1, INP < 200ms, LCP < 2.5s
