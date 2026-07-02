@@ -92,6 +92,15 @@
             <PhSliders />
             General Settings
           </button>
+          <button
+            v-if="auth.canManagePlugins"
+            @click="router.push({ hash: '#plugins' })"
+            :class="{ active: activeTab === 'plugins' }"
+            class="tab-button"
+          >
+            <PhPuzzlePiece />
+            Plugins
+          </button>
         </div>
 
         <button
@@ -269,6 +278,9 @@
           }
         "
       />
+
+      <!-- Plugins Tab -->
+      <PluginsTab v-if="auth.canManagePlugins && activeTab === 'plugins'" />
     </div>
 
     <!-- Metadata Source Configuration Modal -->
@@ -419,6 +431,7 @@ import IndexersTab from '@/views/settings/IndexersTab.vue'
 import { Modal, ModalHeader, ModalFooter } from '@/components/feedback'
 import DeleteConfirmationModal from '@/components/feedback/DeleteConfirmationModal.vue'
 import GeneralSettingsTab from '@/views/settings/GeneralSettingsTab.vue'
+import PluginsTab from '@/views/settings/PluginsTab.vue'
 import CustomSelect from '@/components/form/CustomSelect.vue'
 import PasswordInput from '@/components/form/PasswordInput.vue'
 import {
@@ -435,6 +448,7 @@ import {
   PhX,
   PhCheck,
   PhDownloadSimple,
+  PhPuzzlePiece,
 } from '@phosphor-icons/vue'
 import { useToast } from '@/services/toastService'
 
@@ -456,7 +470,14 @@ const filesystemReadinessStore = useFilesystemReadinessStore()
 const auth = useAuthStore()
 const toast = useToast()
 const activeTab = ref<
-  'rootfolders' | 'indexers' | 'clients' | 'quality-profiles' | 'notifications' | 'bot' | 'general'
+  | 'rootfolders'
+  | 'indexers'
+  | 'clients'
+  | 'quality-profiles'
+  | 'notifications'
+  | 'bot'
+  | 'general'
+  | 'plugins'
 >('rootfolders')
 
 const mobileTabOptions = computed(() => [
@@ -467,7 +488,7 @@ const mobileTabOptions = computed(() => [
   { value: 'notifications', label: 'Notifications', icon: PhBell },
   { value: 'bot', label: 'Discord Bot', icon: PhGlobe },
   { value: 'general', label: 'General Settings', icon: PhSliders },
-  // Integrations removed
+  ...(auth.canManagePlugins ? [{ value: 'plugins', label: 'Plugins', icon: PhPuzzlePiece }] : []),
 ])
 // Desktop tabs carousel refs/state
 const desktopTabsRef = ref<HTMLElement | null>(null)
@@ -1074,26 +1095,8 @@ onUnmounted(() => {
 
 // Sync activeTab with URL hash
 const syncTabFromHash = () => {
-  const hash = route.hash.replace('#', '') as
-    | 'rootfolders'
-    | 'indexers'
-    | 'clients'
-    | 'quality-profiles'
-    | 'notifications'
-    | 'bot'
-    | 'general'
-  if (
-    hash &&
-    [
-      'rootfolders',
-      'indexers',
-      'clients',
-      'quality-profiles',
-      'notifications',
-      'bot',
-      'general',
-    ].includes(hash)
-  ) {
+  const hash = route.hash.replace('#', '')
+  if (mobileTabOptions.value.some((option) => option.value === hash)) {
     activeTab.value = hash as typeof activeTab.value
   } else {
     // Default to rootfolders and update URL
@@ -1110,13 +1113,10 @@ const syncTabFromHash = () => {
 //   router.push({ hash: `#${newTab}` })
 // }
 
-// Watch for hash changes
-watch(
-  () => route.hash,
-  () => {
-    syncTabFromHash()
-  },
-)
+// A session change also invalidates links to administrator-only settings.
+watch([() => route.hash, () => auth.canManagePlugins], () => {
+  syncTabFromHash()
+})
 
 // Track which tab data has been loaded to avoid duplicate requests
 const loaded = reactive({

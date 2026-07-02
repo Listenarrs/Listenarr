@@ -11,6 +11,7 @@ using Listenarr.Infrastructure.DependencyInjection.Downloads;
 using Listenarr.Infrastructure.DependencyInjection.Library;
 using Listenarr.Infrastructure.DependencyInjection.Metadata;
 using Listenarr.Infrastructure.DependencyInjection.Persistence;
+using Listenarr.Infrastructure.DependencyInjection.Plugins;
 using Listenarr.Infrastructure.DependencyInjection.Search;
 using Listenarr.Infrastructure.DependencyInjection.Security;
 using Listenarr.Infrastructure.DependencyInjection.SystemDiagnostics;
@@ -36,6 +37,7 @@ public static class InfrastructureServiceRegistrationExtensions
         services.AddMetadataInfrastructure();
         services.AddSecurityInfrastructure();
         services.AddSystemDiagnosticInfrastructure(contentRootPath);
+        services.AddPluginInfrastructure();
         return services;
     }
 }

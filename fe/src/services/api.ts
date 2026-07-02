@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import type {
+  CurrentUser,
   SearchResult,
   Download,
   ApiConfiguration,
@@ -159,6 +160,22 @@ class ApiService {
 
   private buildAuthHeaders(): Record<string, string> {
     return {}
+  }
+
+  /** Apply the same cookie, antiforgery, retry and diagnostic handling as the host API. */
+  public pluginRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    // SDK callers supply only API-relative paths. Never forward auth headers to a URL
+    // supplied by a bundle or through an HTTP redirect.
+    if (
+      !endpoint.startsWith('/') ||
+      endpoint.startsWith('//') ||
+      endpoint.includes('\\') ||
+      [...endpoint].some((c) => c.charCodeAt(0) < 32) ||
+      /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(endpoint.split(/[?#]/)[0] ?? '')
+    ) {
+      return Promise.reject(new Error('Expected an API-relative plugin endpoint.'))
+    }
+    return this.request<T>(endpoint, { ...options, redirect: 'error' })
   }
 
   private async fetchWithDiagnostics(
@@ -2285,8 +2302,8 @@ class ApiService {
   }
 
   // Current authenticated user (me)
-  async getCurrentUser(): Promise<{ authenticated: boolean; name?: string }> {
-    return this.request<{ authenticated: boolean; name?: string }>('/account/me')
+  async getCurrentUser(): Promise<CurrentUser> {
+    return this.request<CurrentUser>('/account/me')
   }
 
   async logout(): Promise<void> {

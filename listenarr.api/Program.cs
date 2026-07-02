@@ -19,6 +19,7 @@
 using Listenarr.Api.Startup;
 using Listenarr.Infrastructure.DependencyInjection;
 using Listenarr.Infrastructure.FileSystem;
+using Listenarr.Infrastructure.Plugins;
 using Listenarr.Infrastructure.Realtime.DependencyInjection;
 
 var realtimeLogSink = RealtimeLoggingExtensions.CreateListenarrRealtimeLogSink();
@@ -28,6 +29,9 @@ var builder = ListenarrBuilderFactory.Create(args, realtimeLogSink, bootstrapFil
 builder.AddListenarrApiServices(bootstrapFileSystem);
 builder.Services.AddListenarrInfrastructureComposition(builder.Configuration, builder.Environment);
 
+var plugins = await PluginDiscovery.LoadAsync(builder.Environment.ContentRootPath);
+builder.AddListenarrPlugins(plugins.Assemblies);
+
 var app = builder.Build();
 
 app.Services.ApplyListenarrDatabaseMigrations();
@@ -36,5 +40,7 @@ await app.RunListenarrStartupTasksAsync();
 realtimeLogSink.InitializeListenarrRealtimeLogging(app.Services);
 
 app.UseListenarrRequestPipeline(endpoints => endpoints.MapListenarrRealtimeHubs(app.Environment));
+
+app.MapListenarrPluginAssets(plugins.Frontends);
 
 app.Run();

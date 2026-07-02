@@ -64,6 +64,13 @@ public static class HttpSecurityRequestUtils
                && string.Equals(authMethod, "ApiKey", StringComparison.Ordinal);
     }
 
+    // Installing server code requires a real administrator session even on local networks.
+    // The ordinary settings filters deliberately allow anonymous access when auth is off.
+    public static bool CanManagePlugins(HttpContext? context, IStartupConfigService config)
+        => config.IsAuthenticationRequired()
+            && context?.User.Identity is { IsAuthenticated: true, AuthenticationType: "Session" }
+            && context.User.IsInRole("Administrator") && !IsApiKeyAuthenticated(context);
+
     public static bool ShouldRedactSecretsForCaller(HttpContext? context)
         => !IsLocalOrPrivateRequest(context) && !IsAuthenticatedAdminOrApiKey(context);
 }

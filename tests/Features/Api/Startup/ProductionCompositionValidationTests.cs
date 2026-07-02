@@ -1,12 +1,20 @@
+using Listenarr.Api.Plugins;
 using Listenarr.Api.Startup;
+using Listenarr.Application.Plugins;
+using Listenarr.Application.Plugins.Contracts;
 using Listenarr.Infrastructure.DependencyInjection;
+using Listenarr.Infrastructure.Plugins;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
 using Listenarr.Tests.Common;
 using Listenarr.Tests.Features.Application.Security.Redaction;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 
 namespace Listenarr.Tests.Features.Api.Startup;
 
@@ -26,6 +34,9 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             Type[] affectedSingletonServiceTypes =
             [
                 typeof(TimeProvider),
+                typeof(PluginManager),
+                typeof(IPluginStore),
+                typeof(IPluginRepositoryClient),
                 typeof(IFilesystemMutationCoordinator),
                 typeof(IDirectoryObjectIdentityResolver),
                 typeof(IRootFolderStorageHealthResolver),
@@ -139,6 +150,19 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             {
                 Assert.NotNull(provider.GetRequiredService(serviceType));
             }
+            var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>()
+                .CreateHandler(nameof(PluginRepositoryClient));
+            while (handler is DelegatingHandler delegating)
+            {
+                handler = delegating.InnerHandler!;
+            }
+
+            var transport = Assert.IsType<SocketsHttpHandler>(handler);
+            Assert.False(transport.AllowAutoRedirect);
+            Assert.False(transport.UseCookies);
+            Assert.False(transport.UseProxy);
+            Assert.Equal(ImageDownloadValidator.ConnectToValidatedAddressAsync, transport.ConnectCallback);
+
             using (var scope = provider.CreateScope())
             {
                 foreach (var serviceType in affectedScopedServiceTypes)
@@ -185,6 +209,44 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             Directory.Delete(contentRoot, recursive: true);
         }
     }
+
+    [Fact]
+    [Trait("Category", "Plugins")]
+    public void DevelopmentComposition_RegistersFixtureServicesAndControllersOnce()
+    {
+        // Given an already loaded test assembly and a fake that cannot expose its types.
+        var builder = CreateDevelopmentBuilder(FileService.GetTempPath());
+        var incompatible = new Mock<Assembly>();
+        incompatible.Setup(a => a.GetExportedTypes()).Throws<TypeLoadException>();
+        var fixture = typeof(CompositionPlugin).Assembly;
+
+        // When
+        builder.AddListenarrPlugins([incompatible.Object, fixture, fixture]);
+        using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true
+        });
+
+        // Then
+        incompatible.Verify(a => a.GetExportedTypes(), Times.Once);
+        var service = Assert.Single(provider.GetServices<CompositionPluginService>());
+        Assert.Same(provider.GetRequiredService<PluginManager>(), service.Manager);
+        var parts = provider.GetRequiredService<ApplicationPartManager>();
+        var controllers = new ControllerFeature();
+        parts.PopulateFeature(controllers);
+        Assert.Contains(typeof(PluginCompositionProbeController).GetTypeInfo(), controllers.Controllers);
+    }
+
+    public sealed class CompositionPlugin : CompositionPluginBase<CompositionPluginService>;
+
+    public abstract class CompositionPluginBase<T> : IListenarrPlugin where T : class
+    {
+        public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+            => services.AddSingleton<T>();
+    }
+
+    public sealed record CompositionPluginService(PluginManager Manager);
 
     [Fact]
     public async Task DevelopmentComposition_FfmpegServiceResolvesAndChecksThePackagedBinary()
@@ -416,4 +478,9 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             builder.Environment);
         return builder;
     }
+}
+
+// An empty MVC discovery fixture with no actions or endpoints.
+public sealed class PluginCompositionProbeController
+{
 }
