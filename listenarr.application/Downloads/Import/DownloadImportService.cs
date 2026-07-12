@@ -273,15 +273,18 @@ namespace Listenarr.Application.Downloads.Import
                             diskNumbersForNaming.TryGetValue(file, out var namingDiskNumber);
                             chapterNumbersForNaming.TryGetValue(file, out var namingChapterNumber);
                             AudioMetadata? candidateMetadata = settings.EnableMetadataProcessing ? await metadataService.ExtractFileMetadataAsync(file) : null;
-                            var candidateQuality = ImportQualityEvaluator.Determine(candidateMetadata, file);
+                            var candidateInput = ImportQualityEvaluator.FromMetadata(candidateMetadata, file);
                             try
                             {
-                                if (audiobook.Files != null && audiobook.Files.Count != 0 && !ImportQualityEvaluator.IsAcceptable(candidateQuality, bestExisting, abProfile))
+                                if (bestExisting is not null
+                                    && !ImportQualityEvaluator.IsAcceptable(candidateInput, bestExisting.Value, abProfile))
                                 {
+                                    var candidateQuality = ImportQualityEvaluator.Describe(candidateInput, abProfile);
+                                    var existingQuality = ImportQualityEvaluator.Describe(bestExisting.Value, abProfile);
                                     results.Add(ImportResult.Skipped(
-                                        $"candidate quality '{candidateQuality}' is not better than existing '{bestExisting}'",
+                                        $"candidate quality '{candidateQuality}' is not better than existing '{existingQuality}'",
                                         file));
-                                    logger.LogInformation($"Skipping import of file {file} for audiobook {audiobook.Id} because candidate quality '{candidateQuality}' is not better than existing '{bestExisting}'");
+                                    logger.LogInformation($"Skipping import of file {file} for audiobook {audiobook.Id} because candidate quality '{candidateQuality}' is not better than existing '{existingQuality}'");
                                     continue;
                                 }
                             }
