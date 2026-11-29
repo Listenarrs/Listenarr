@@ -36,6 +36,12 @@ test.describe('Library Import matching', () => {
   }) => {
     await openLibraryImport(page)
     await scan(page)
+    const looseSearch = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/v1/search') &&
+        response.request().method() === 'POST' &&
+        response.request().postDataJSON()?.title === 'Pellucidar',
+    )
     await startMatchingButton(page).click()
     await expect(startMatchingButton(page)).toHaveCount(0, { timeout: 60_000 })
     await expect(page.locator('.processing-label')).toHaveCount(0, { timeout: 60_000 })
@@ -55,7 +61,12 @@ test.describe('Library Import matching', () => {
       /author-mismatch/,
     )
     await expect(matchTitle(page, folder.Allan)).toHaveText('Allan Quatermain')
-    // No tags, and a folder name Audible doesn't know.
+    // The real API returns a related book from the provider fixture. It is still the wrong title:
+    // Start Matching must reject it rather than select the first search result (#1237).
+    const looseBody = await (await looseSearch).json()
+    expect(Array.isArray(looseBody) ? looseBody : looseBody.results).toEqual(
+      expect.arrayContaining([expect.objectContaining({ title: 'Tanar of Pellucidar' })]),
+    )
     await expect(importRow(page, folder.Pellucidar).locator('.match-status.no-match')).toHaveText(
       /No match found/,
     )

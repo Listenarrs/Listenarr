@@ -168,4 +168,92 @@ describe('library import automatic matching (issue #1237)', () => {
 
     expect(row.selectedMatch?.asin).toBe('B00TEST008')
   })
+
+  it.each([
+    ['The Hunger Games', 'the hunger games', true],
+    ['The Hunger Games', 'Hunger Games', true],
+    ['Hitchhiker’s Guide', "Hitchhiker's Guide", true],
+    ['Les Misérables', 'Les Miserables', true],
+    ['三体', '三体', true],
+    ['三体', '三体 II', false],
+    ['Slow Horses', 'Slow Horses (Slough House, Book 1)', true],
+    ['Slow Horses: Slough House, Book 1', 'Slow Horses', true],
+    ['Slow Horses: Slough House, Book 1', 'Slow Horses: Slough House, Book 2', false],
+    ['The Primal Hunter 4', 'The Primal Hunter 5', false],
+    ['The Primal Hunter 4', 'The Primal Hunter 4: Primal Hunter, Book 4', true],
+    ['The Primal Hunter 4', 'The Primal Hunter', false],
+    ['Dune: Messiah', 'Dune: Children', false],
+    ['Dune', 'Dune: Messiah', false],
+    ['The Hunger Games', 'The Hunger Games Companion', false],
+    ['The Hunger Games', 'Games Hunger The', false],
+    ['It', 'Title I overlook', false],
+    ['!!!', '???', false],
+    ['', 'Some Book', false],
+  ])('matches %j against %j only with title evidence (%s)', async (title, candidate, accepted) => {
+    const row = await matchOne(scannedBook('unrelated folder', title, 'An Author'), [
+      result('B00TEST009', candidate, 'An Author'),
+    ])
+    expect(row.selectedMatch?.asin ?? null).toBe(accepted ? 'B00TEST009' : null)
+    expect(row.selected).toBe(accepted)
+  })
+
+  it.each([
+    ['George R.R. Martin', 'George R. R. Martin', true],
+    ['J. R. R. Tolkien', 'John Ronald Reuel Tolkien', true],
+    ['Stephen King', 'Steven King', false],
+    ['Stephen King', 'King', false],
+    ['J', 'John', false],
+    ['An Author', 'Another Author', false],
+    ['An Author', undefined, true],
+    ['', 'An Author', true],
+  ])('compares named authors %j and %j (%s)', async (author, candidateAuthor, accepted) => {
+    const row = await matchOne(scannedBook('Book', 'Book', author), [
+      result('B00TEST009', 'Book', candidateAuthor),
+    ])
+    expect(row.selected).toBe(accepted)
+  })
+
+  it('considers all named coauthors and prefers author evidence over a nameless tie', async () => {
+    const row = await matchOne(scannedBook('Book', 'Book', 'An Author'), [
+      result('B00TEST001', 'Book'),
+      {
+        ...result('B00TEST002', 'Book', 'Co Author'),
+        authors: [{ name: 'Co Author' }, { name: 'An Author' }],
+      },
+    ])
+    expect(row.selectedMatch?.asin).toBe('B00TEST002')
+  })
+
+  it('prefers the exact title to a series-suffixed title in either candidate order', async () => {
+    const candidates = [
+      result('B00TEST001', 'Slow Horses: Slough House, Book 1', 'Mick Herron'),
+      result('B00TEST002', 'Slow Horses', 'Mick Herron'),
+    ]
+    for (const ordered of [candidates, [...candidates].reverse()]) {
+      const row = await matchOne(scannedBook('Slow Horses', 'Slow Horses', 'Mick Herron'), ordered)
+      expect(row.selectedMatch?.asin).toBe('B00TEST002')
+    }
+  })
+
+  it('compares a tagless row with the same fallback title that was searched', async () => {
+    const book = { ...scannedBook('Slow Horses', '', ''), fullPath: '/incoming/Slow Horses.m4b' }
+    const row = await matchOne(book, [
+      result('B00TEST001', 'Slough House'),
+      result('B00TEST002', 'Slow Horses'),
+    ])
+    expect(advancedSearch).toHaveBeenCalledWith(expect.objectContaining({ title: 'Slow Horses' }))
+    expect(row.selectedMatch?.asin).toBe('B00TEST002')
+  })
+
+  it('keeps manual matching available for a rejected automatic candidate', async () => {
+    const book = scannedBook('Slow Horses', 'Slow Horses', 'Mick Herron')
+    const candidate = result('B00TEST001', 'Slough House', 'Mick Herron')
+    const row = await matchOne(book, [candidate])
+    expect(row.selected).toBe(false)
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const store = useLibraryImportStore()
+    store.selectMatch(book.id, candidate)
+    expect(store.items[book.id]?.selected).toBe(true)
+    expect(store.items[book.id]?.selectedMatch?.asin).toBe('B00TEST001')
+  })
 })
