@@ -71,9 +71,9 @@
       },
       "Openur.FFprobeStatic": {
         "type": "Direct",
-        "requested": "[9.0.2.508, )",
-        "resolved": "9.0.2.508",
-        "contentHash": "6v9fwkAspw3SJBG4osqOQV+K+sm+odDc9b+RHjIZTAFUzmpMgNDwviKLzI+UeitLKi8atLfuof4dcKF5dZMRHw=="
+        "requested": "[9.1.0.534, )",
+        "resolved": "9.1.0.534",
+        "contentHash": "DnqhEMvYRr2DCUz1rHdrj0WWglDaYoyE5lHW0BI3QwJZdW1Jx7916uyqCdablGv+UHMzjaeJ8ytiR997mRB6FQ=="
       },
       "Polly": {
         "type": "Direct",
