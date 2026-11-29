@@ -76,9 +76,22 @@ namespace Listenarr.Application.Downloads.Processing
                 return await AddJobAsync(download);
             }
 
-            await jobRepository.UpdateAsync(failedJob.Requeue("Requeued for another import attempt"));
-            logger.LogInformation("Requeued failed job {JobId} for download {DownloadId}", failedJob.Id, download.Id);
-            return failedJob.Id;
+            if (await jobRepository.TryRequeueFailedAsync(failedJob.Requeue("Requeued for another import attempt")))
+            {
+                logger.LogInformation("Requeued failed job {JobId} for download {DownloadId}", failedJob.Id, download.Id);
+                return failedJob.Id;
+            }
+
+            // A concurrent request or the worker already moved the job on: keep what they saved.
+            var current = await jobRepository.GetActiveByDownloadIdAsync(download.Id)
+                ?? await jobRepository.GetByIdAsync(failedJob.Id);
+            if (current == null)
+            {
+                return await AddJobAsync(download);
+            }
+
+            logger.LogInformation("Failed job {JobId} for download {DownloadId} was already requeued, keeping job {CurrentJobId}", failedJob.Id, download.Id, current.Id);
+            return current.Id;
         }
 
         private async Task<string> AddJobAsync(Download download)
