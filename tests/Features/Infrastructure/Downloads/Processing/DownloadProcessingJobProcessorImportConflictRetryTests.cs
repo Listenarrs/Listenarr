@@ -22,8 +22,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
 
         public override async Task InitializeAsync()
         {
-            _services.AddSingleton<IDownloadClientGateway>(downloadClientGatewayMock);
-            Init(builder => builder.WithSingleton<IDownloadImportService>(importServiceMock.Object));
+            // Retry Import requeues through a set-based update the in-memory provider cannot run.
+            await InitWithSqliteDatabaseAsync(builder => builder
+                .WithSingleton<IDownloadClientGateway>(downloadClientGatewayMock)
+                .WithSingleton<IDownloadImportService>(importServiceMock.Object));
             await AddAuthorizedRootAsync(FileService.GetTempPath());
         }
 

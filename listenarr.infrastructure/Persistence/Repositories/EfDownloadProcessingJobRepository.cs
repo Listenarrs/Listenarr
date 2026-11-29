@@ -116,6 +116,30 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             await ctx.SaveChangesAsync();
         }
 
+        public async Task<bool> TryRequeueFailedAsync(DownloadProcessingJob requeued)
+        {
+            var deduplicationKey = BuildActiveDeduplicationKey(requeued.DownloadId);
+            await using var ctx = await _dbFactory.CreateDbContextAsync();
+            try
+            {
+                var affected = await ctx.DownloadProcessingJobs
+                    .Where(j => j.Id == requeued.Id && j.Status == ProcessingJobStatus.Failed)
+                    .ExecuteUpdateAsync(updates => updates
+                        .SetProperty(j => j.Status, requeued.Status)
+                        .SetProperty(j => j.RetryCount, requeued.RetryCount)
+                        .SetProperty(j => j.NextRetryAt, requeued.NextRetryAt)
+                        .SetProperty(j => j.ErrorMessage, requeued.ErrorMessage)
+                        .SetProperty(j => j.CompletedAt, requeued.CompletedAt)
+                        .SetProperty(j => j.ProcessingLog, requeued.ProcessingLog)
+                        .SetProperty(j => j.ActiveDeduplicationKey, deduplicationKey));
+                return affected == 1;
+            }
+            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                return false;
+            }
+        }
+
         public async Task<DownloadProcessingJob?> GetByIdAsync(string jobId)
         {
             await using var ctx = await _dbFactory.CreateDbContextAsync();

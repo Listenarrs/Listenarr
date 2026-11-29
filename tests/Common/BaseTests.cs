@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Listenarr.Tests.Builders;
+using Microsoft.EntityFrameworkCore;
 
 namespace Listenarr.Tests.Common
 {
@@ -79,6 +80,25 @@ namespace Listenarr.Tests.Common
         public virtual async Task InitializeAsync()
         {
             await FileService.InitializeAsync();
+        }
+
+        /// <summary>
+        /// Rebuilds the services on a SQLite file database, for code under test that relies on set-based
+        /// updates (ExecuteUpdate), which the in-memory provider cannot run.
+        /// </summary>
+        protected async Task InitWithSqliteDatabaseAsync(Action<ServiceCollectionBuilder>? configureBuilder = null)
+        {
+            var databasePath = Path.Join(FileService.GetTempDirectory("sqlite-database"), "listenarr.db");
+            _services = null!;
+            Init(builder =>
+            {
+                builder.WithSqliteDatabase(databasePath);
+                configureBuilder?.Invoke(builder);
+            });
+
+            var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
+            await using var db = await factory.CreateDbContextAsync();
+            await db.Database.EnsureCreatedAsync();
         }
 
         public virtual async Task DisposeAsync()
