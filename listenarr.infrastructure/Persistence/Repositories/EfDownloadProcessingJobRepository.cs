@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace Listenarr.Infrastructure.Persistence.Repositories
@@ -134,8 +135,10 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                         .SetProperty(j => j.ActiveDeduplicationKey, deduplicationKey));
                 return affected == 1;
             }
-            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase) == true)
+            catch (DbException ex) when (ex.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase))
             {
+                // Another active job already holds the download; set-based updates bypass the
+                // SaveChanges translation, so the provider exception is matched the same way.
                 return false;
             }
         }
