@@ -18,7 +18,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence
         {
             var job = await AddJobAsync(ProcessingJobStatus.Failed);
 
-            var requeued = await _downloadProcessingJobRepository.TryRequeueFailedAsync(job.Requeue("Requeued"));
+            var failedCompletedAt = job.CompletedAt;
+            var requeued = await _downloadProcessingJobRepository.TryRequeueFailedAsync(job.Requeue("Requeued"), failedCompletedAt);
 
             Assert.True(requeued);
             var saved = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
@@ -45,7 +46,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence
             var stale = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
             stale.Status = ProcessingJobStatus.Failed;
 
-            var requeued = await _downloadProcessingJobRepository.TryRequeueFailedAsync(stale.Requeue("Requeued"));
+            var staleCompletedAt = stale.CompletedAt;
+
+            var requeued = await _downloadProcessingJobRepository.TryRequeueFailedAsync(stale.Requeue("Requeued"), staleCompletedAt);
 
             Assert.False(requeued);
             var saved = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
@@ -64,11 +67,31 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence
                 JobType = ProcessingJobType.MoveOrCopyFile
             });
 
-            var requeued = await _downloadProcessingJobRepository.TryRequeueFailedAsync(failed.Requeue("Requeued"));
+            var failedCompletedAt = failed.CompletedAt;
+
+            var requeued = await _downloadProcessingJobRepository.TryRequeueFailedAsync(failed.Requeue("Requeued"), failedCompletedAt);
 
             Assert.False(requeued);
             Assert.Equal(ProcessingJobStatus.Failed, (await _downloadProcessingJobRepository.GetByIdAsync(failed.Id))!.Status);
             Assert.Equal(active.Id, (await _downloadProcessingJobRepository.GetActiveByDownloadIdAsync(failed.DownloadId))?.Id);
+        }
+
+        [Fact]
+        public async Task TryRequeueFailed_WhenTheJobFailedAgainAfterTheSnapshot_ChangesNothing()
+        {
+            var job = await AddJobAsync(ProcessingJobStatus.Failed);
+            var staleCompletedAt = job.CompletedAt;
+            var stale = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
+            job.Requeue("Requeued");
+            job.MarkAsFailed("scan queue unavailable");
+            await _downloadProcessingJobRepository.UpdateAsync(job);
+
+            var requeued = await _downloadProcessingJobRepository.TryRequeueFailedAsync(stale.Requeue("Requeued"), staleCompletedAt);
+
+            Assert.False(requeued);
+            var saved = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
+            Assert.Equal(ProcessingJobStatus.Failed, saved.Status);
+            Assert.Equal("scan queue unavailable", saved.ErrorMessage);
         }
 
         private async Task<DownloadProcessingJob> AddJobAsync(ProcessingJobStatus status)
@@ -80,6 +103,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence
             job.RetryCount = job.MaxRetries;
             job.ErrorMessage = "Max retries (3) exceeded";
             job.SetCheckpoint("FilesImported", 1);
+            if (status == ProcessingJobStatus.Failed) job.CompletedAt = DateTime.UtcNow;
             return await _downloadProcessingJobRepository.AddAsync(job);
         }
     }

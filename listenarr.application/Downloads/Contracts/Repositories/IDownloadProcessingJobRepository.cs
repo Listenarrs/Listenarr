@@ -36,11 +36,12 @@ namespace Listenarr.Application.Downloads.Contracts.Repositories
 
         /// <summary>
         /// Persists the requeued state of <paramref name="requeued" /> only if the stored job is still
-        /// Failed, returning false when it has already moved on (or another active job holds the
-        /// download). Only the fields a requeue resets are written, so checkpoints saved by a worker
+        /// Failed with the same CompletedAt as <paramref name="failedCompletedAt" /> (the value read
+        /// before the requeue cleared it, so a job that was requeued and failed again does not match),
+        /// returning false when it has already moved on (or another active job holds the download). Only the fields a requeue resets are written, so checkpoints saved by a worker
         /// that already picked the job up are never overwritten by a stale snapshot.
         /// </summary>
-        Task<bool> TryRequeueFailedAsync(DownloadProcessingJob requeued);
+        Task<bool> TryRequeueFailedAsync(DownloadProcessingJob requeued, DateTime? failedCompletedAt);
         Task<DownloadProcessingJob?> GetByIdAsync(string jobId);
         Task<List<DownloadProcessingJob>> GetByDownloadIdAsync(string downloadId);
         Task<QueueStats> GetStatsAsync();

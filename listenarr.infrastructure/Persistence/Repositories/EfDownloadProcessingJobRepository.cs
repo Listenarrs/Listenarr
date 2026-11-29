@@ -117,14 +117,14 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             await ctx.SaveChangesAsync();
         }
 
-        public async Task<bool> TryRequeueFailedAsync(DownloadProcessingJob requeued)
+        public async Task<bool> TryRequeueFailedAsync(DownloadProcessingJob requeued, DateTime? failedCompletedAt)
         {
             var deduplicationKey = BuildActiveDeduplicationKey(requeued.DownloadId);
             await using var ctx = await _dbFactory.CreateDbContextAsync();
             try
             {
                 var affected = await ctx.DownloadProcessingJobs
-                    .Where(j => j.Id == requeued.Id && j.Status == ProcessingJobStatus.Failed)
+                    .Where(j => j.Id == requeued.Id && j.Status == ProcessingJobStatus.Failed && j.CompletedAt == failedCompletedAt)
                     .ExecuteUpdateAsync(updates => updates
                         .SetProperty(j => j.Status, requeued.Status)
                         .SetProperty(j => j.RetryCount, requeued.RetryCount)
