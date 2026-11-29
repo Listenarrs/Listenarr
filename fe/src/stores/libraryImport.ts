@@ -64,18 +64,77 @@ function extractFolderName(relativePath: string): string {
   return parts[parts.length - 1] ?? relativePath
 }
 
-// From a list of search results, prefer the one whose author best matches detectedAuthor.
-// Falls back to results[0] when no author info is available on either side.
-function pickBestMatch(results: SearchResult[], detectedAuthor?: string): SearchResult | null {
-  if (!results.length) return null
-  if (!detectedAuthor) return results[0] ?? null
-  const needle = detectedAuthor.toLowerCase()
-  const scored = results.map((r) => {
-    const resultAuthor = (r.authors?.[0]?.name ?? '').toLowerCase()
-    const match = resultAuthor && (resultAuthor.includes(needle) || needle.includes(resultAuthor))
-    return { r, match }
-  })
-  return scored.find((s) => s.match)?.r ?? results[0] ?? null
+function normalizeMatchText(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+function matchTitle(value: string): string {
+  return normalizeMatchText(value).replace(/^(?:a|an|the) /, '')
+}
+
+// Only discard an explicit catalogue series suffix, not arbitrary subtitles (which can name a
+// different book). Keep numbers in the comparison so Book 1 cannot become Book 2.
+function titleWithoutSeries(value: string): string {
+  return value.replace(/\s*[:(]\s*[^:()]+,\s*(?:book|volume|vol\.?)\s+\d+(?:\.\d+)?\s*\)?\s*$/i, '')
+}
+
+function authorsMatch(expected: string, actual: string): boolean {
+  const left = normalizeMatchText(expected).split(' ')
+  const right = normalizeMatchText(actual).split(' ')
+  if (left.join(' ') === right.join(' ')) return true
+  return (
+    left.length > 1 &&
+    left.length === right.length &&
+    left[left.length - 1] === right[right.length - 1] &&
+    left.every((word, index) => {
+      const other = right[index]!
+      return word === other || ((word.length === 1 || other.length === 1) && word[0] === other[0])
+    })
+  )
+}
+
+// Search returns a loose candidate pool. Automatic selection needs positive title evidence;
+// named authors must agree too. Uncertain rows remain available for manual matching.
+function pickBestMatch(
+  results: SearchResult[],
+  title: string,
+  detectedAuthor?: string,
+): SearchResult | null {
+  const needle = matchTitle(title)
+  if (!needle) return null
+  const bareTitle = matchTitle(titleWithoutSeries(title))
+  if (!bareTitle) return null
+  const seriesNumber = (text: string) =>
+    /,\s*(?:book|volume|vol\.?)\s+(\d+(?:\.\d+)?)\s*\)?\s*$/i.exec(text)?.[1]
+  let best: SearchResult | null = null
+  let bestScore = 0
+  for (const result of results) {
+    const candidate = result.title ?? ''
+    const candidateTitle = matchTitle(candidate)
+    const exact = candidateTitle === needle
+    if (!exact && matchTitle(titleWithoutSeries(candidate)) !== bareTitle) continue
+    if (
+      seriesNumber(title) &&
+      seriesNumber(candidate) &&
+      seriesNumber(title) !== seriesNumber(candidate)
+    )
+      continue
+    const authors = result.authors?.map((author) => author.name?.trim()).filter(Boolean) ?? []
+    const hasAuthor = !!detectedAuthor?.trim() && authors.length > 0
+    if (hasAuthor && !authors.some((author) => authorsMatch(detectedAuthor!, author!))) continue
+    const score = (exact ? 4 : 2) + (hasAuthor ? 1 : 0)
+    if (score > bestScore) {
+      best = result
+      bestScore = score
+    }
+  }
+  return best
 }
 
 // The Audible catalogue has no usable record for the match's ASIN in its region: the book must not
@@ -467,7 +526,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         const results = await searchInRegion(searchParams)
         metadataFetchCount.value++
         // ASIN results are authoritative — take the first result directly without author comparison
-        const first = byAsin ? (results[0] ?? null) : pickBestMatch(results, item.detectedAuthor)
+        const first = byAsin
+          ? (results[0] ?? null)
+          : pickBestMatch(results, searchParams.title ?? '', item.detectedAuthor)
         // The row may have left the page meanwhile (another folder loaded or scanned)
         const current = items.value[id]
         if (!current) continue

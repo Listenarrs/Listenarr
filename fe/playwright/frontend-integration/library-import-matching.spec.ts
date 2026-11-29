@@ -23,7 +23,8 @@ async function openLibraryImport(
   await api.wait('savedLibraryImportResults')
 }
 
-const startMatching = (page: Page) => page.locator('.footer-center button', { hasText: 'Start Matching' })
+const startMatching = (page: Page) =>
+  page.locator('.footer-center button', { hasText: 'Start Matching' })
 
 test.describe('Library Import browser behavior (API-stubbed)', () => {
   test.beforeEach(async ({ api }) => {
@@ -38,6 +39,41 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     ])
     await api.stubLibrary([])
   })
+
+  for (const [title, author, wrongTitle, wrongAuthor] of [
+    ['A Storm of Swords', 'George R.R. Martin', 'American Film', 'American Film Institute'],
+    ['The Hunger Games', 'Suzanne Collins', 'Fiction 100', ''],
+    ['Looking Good Dead', 'Peter James', 'Adventures of Huckleberry Finn', 'Mark Twain'],
+    ['The Overlook', 'Michael Connelly', 'Title I overlook', 'Some Educator'],
+    ['Slow Horses', 'Mick Herron', 'Slough House', 'Mick Herron'],
+  ] as const) {
+    test(`leaves ${title} unselected when the search returns ${wrongTitle}`, async ({
+      page,
+      api,
+    }) => {
+      await api.stubSearch(
+        () => ({
+          statusCode: 200,
+          body: [
+            libraryImportSearchResultFixture({
+              title: wrongTitle,
+              authors: wrongAuthor ? [{ name: wrongAuthor }] : [],
+            }),
+          ],
+        }),
+        'unrelatedSearch',
+      )
+      await openLibraryImport(page, api, [libraryImportUnmatchedFixture({ title, author })])
+      await startMatching(page).click()
+      await api.wait('unrelatedSearch')
+      await expect(page.locator('.import-row .match-status.no-match')).toHaveText(/No match found/)
+      await expect(page.locator('.import-row input[type="checkbox"]')).toBeDisabled()
+      await expect(page.locator('.import-row input[type="checkbox"]')).not.toBeChecked()
+      await expect(page.locator('.footer-right button')).toBeDisabled()
+      await page.locator('button[title="Search for a match"]').click()
+      await expect(page.getByTestId('find-match-card')).toBeVisible()
+    })
+  }
 
   test('scans unmatched rows, searches each in turn, and continues after a failed search', async ({
     page,
@@ -70,7 +106,7 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     const selectedMatch = libraryImportSearchResultFixture({
       asin: 'B000000002',
       id: 'B000000002',
-      title: 'Second Book Audible Edition',
+      title: 'Second Book',
       authors: [{ name: 'Author Two' }],
     })
     const otherAuthorResult = libraryImportSearchResultFixture({
@@ -106,10 +142,12 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
 
     await expect(page.locator('.import-row').nth(0)).toContainText('No match found')
     await expect(page.locator('.import-row', { hasText: 'Second Book' })).toContainText(
-      'Second Book Audible Edition',
+      'Second Book',
     )
     await expect(page.locator('.import-row').nth(1).locator('input[type="checkbox"]')).toBeChecked()
-    await expect(page.locator('.import-row').nth(0).locator('input[type="checkbox"]')).toBeDisabled()
+    await expect(
+      page.locator('.import-row').nth(0).locator('input[type="checkbox"]'),
+    ).toBeDisabled()
   })
 
   test('restores selected matches after reloading the page', async ({ page, api }) => {
@@ -123,7 +161,7 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     const match = libraryImportSearchResultFixture({
       asin: 'B000000010',
       id: 'B000000010',
-      title: 'Reload Book Match',
+      title: 'Reload Book',
       authors: [{ name: 'Author' }],
     })
     await api.stubSearch(() => ({ statusCode: 200, body: [match] }), 'libraryImportSearch')
@@ -131,19 +169,22 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
 
     await startMatching(page).click()
     await api.wait('libraryImportSearch')
-    await expect(page.locator('.import-row', { hasText: 'Reload Book Match' })).toBeVisible()
+    await expect(page.locator('.import-row .match-title')).toHaveText('Reload Book')
     await expect(page.locator('.import-row input[type="checkbox"]')).toBeChecked()
 
     await page.reload()
     await api.wait('getRootFolders')
     await api.wait('getSettings')
     await api.wait('savedLibraryImportResults')
-    await expect(page.locator('.import-row', { hasText: 'Reload Book Match' })).toBeVisible()
+    await expect(page.locator('.import-row .match-title')).toHaveText('Reload Book')
     await expect(page.locator('.import-row input[type="checkbox"]')).toBeChecked()
     await expect(startMatching(page)).toHaveCount(0)
   })
 
-  test('stops queued searches until Start Matching is explicitly restarted', async ({ page, api }) => {
+  test('stops queued searches until Start Matching is explicitly restarted', async ({
+    page,
+    api,
+  }) => {
     const items = ['First', 'Second', 'Third'].map((title, index) =>
       libraryImportUnmatchedFixture({
         fullPath: `/incoming/Author ${index + 1}/${title} Book/${title} Book.m4b`,
@@ -153,17 +194,18 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
         author: `Author ${index + 1}`,
       }),
     )
-    const match = libraryImportSearchResultFixture({
-      asin: 'B000000020',
-      id: 'B000000020',
-      title: 'Matched Book',
-    })
     let searchCount = 0
     await api.stubSearch(() => {
       searchCount += 1
+      const item = items[searchCount - 1]!
       return {
         statusCode: 200,
-        body: [match],
+        body: [
+          libraryImportSearchResultFixture({
+            title: item.title!,
+            authors: [{ name: item.author! }],
+          }),
+        ],
         ...(searchCount === 1 ? { delay: 800 } : {}),
       }
     }, 'libraryImportSearch')
@@ -180,7 +222,7 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     await api.wait('libraryImportSearch')
     await expect.poll(() => searchCount).toBe(3)
     await expect(page.locator('.import-row .match-title')).toHaveCount(3)
-    await expect(page.locator('.import-row .match-title', { hasText: 'Matched Book' })).not.toHaveCount(0)
+    await expect(page.locator('.import-row .match-title', { hasText: 'Third Book' })).toBeVisible()
   })
 
   test('uses scanned tags and the configured region for Find Match, then applies the picked result', async ({
@@ -221,8 +263,12 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     await expect(page.locator('[data-testid="match-author"]')).toHaveValue('Scanned Author')
     await expect(page.locator('[data-testid="match-asin"]')).toHaveValue('B000000101')
     await expect(page.locator('[data-testid="match-region"]')).toHaveValue('us')
-    expect((await api.wait('findMatchAsinMetadata')).request.url).toContain('/metadata/B000000101?region=us')
-    await page.locator('[data-testid="find-match-result"]', { hasText: 'Selected Audible Title' }).click()
+    expect((await api.wait('findMatchAsinMetadata')).request.url).toContain(
+      '/metadata/B000000101?region=us',
+    )
+    await page
+      .locator('[data-testid="find-match-result"]', { hasText: 'Selected Audible Title' })
+      .click()
     const confirm = page.locator('[data-testid="find-match-confirm"]')
     await expect(confirm).toBeEnabled()
     await confirm.click()
@@ -244,7 +290,10 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
       asin: 'B000000101',
     })
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'fr' }))
-    await api.stubMetadata({ statusCode: 404, body: { message: 'No record for ASIN' } }, 'missingFrenchAsin')
+    await api.stubMetadata(
+      { statusCode: 404, body: { message: 'No record for ASIN' } },
+      'missingFrenchAsin',
+    )
     await openLibraryImport(page, api, [item])
 
     await page.locator('.import-row').locator('button[title="Search for a match"]').click()
