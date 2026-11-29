@@ -145,6 +145,8 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
                 });
             gated.Setup(r => r.GetByIdAsync(It.IsAny<string>()))
                 .Returns((string id) => real.GetByIdAsync(id));
+            gated.Setup(r => r.UpdateAsync(It.IsAny<DownloadProcessingJob>()))
+                .Returns((DownloadProcessingJob job) => real.UpdateAsync(job));
             gated.Setup(r => r.TryRequeueFailedAsync(It.IsAny<DownloadProcessingJob>()))
                 .Returns((DownloadProcessingJob job) => real.TryRequeueFailedAsync(job));
             return new DownloadProcessingJobService(
