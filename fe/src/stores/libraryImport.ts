@@ -116,7 +116,7 @@ function detectedAuthorsMatch(expected: string, actual: string[]): boolean {
 }
 
 // Search returns a loose candidate pool. Automatic selection needs positive title evidence;
-// named authors must agree too. Uncertain rows remain available for manual matching.
+// a detected author needs verified names too. Uncertain rows remain available for manual matching.
 function pickBestMatch(
   results: SearchResult[],
   title: string,
@@ -146,7 +146,7 @@ function pickBestMatch(
         ?.map((author) => author.name?.trim())
         .filter((name): name is string => !!name) ?? []
     const hasAuthor = !!detectedAuthor?.trim() && authors.length > 0
-    if (hasAuthor && !detectedAuthorsMatch(detectedAuthor!, authors)) continue
+    if (detectedAuthor?.trim() && !detectedAuthorsMatch(detectedAuthor, authors)) continue
     const score = (exact ? 4 : 2) + (hasAuthor ? 1 : 0)
     if (score > bestScore) {
       best = result
@@ -547,7 +547,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         // ASIN results are authoritative — take the first result directly without author comparison
         const first = byAsin
           ? (results[0] ?? null)
-          : pickBestMatch(results, searchParams.title ?? '', item.detectedAuthor)
+          : await verifiedAutomaticMatch(
+              results,
+              searchParams.title ?? '',
+              item.detectedAuthor,
+              () => run === currentMatchingRun && isProcessing.value,
+            )
         // The row may have left the page meanwhile (another folder loaded or scanned)
         const current = items.value[id]
         if (!current) continue
@@ -572,6 +577,39 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       }
     }
     if (run === currentMatchingRun) isProcessing.value = false
+  }
+
+  async function verifiedAutomaticMatch(
+    results: SearchResult[],
+    title: string,
+    detectedAuthor: string | undefined,
+    isCurrentRun: () => boolean,
+  ): Promise<SearchResult | null> {
+    if (!detectedAuthor?.trim()) return pickBestMatch(results, title)
+    const verified: SearchResult[] = []
+    for (const candidate of results) {
+      // Only hydrate plausible title matches. Named candidates already carry author evidence.
+      if (!pickBestMatch([candidate], title)) continue
+      if (candidate.authors?.some((author) => author.name?.trim())) {
+        verified.push(candidate)
+        continue
+      }
+      if (!candidate.asin) continue
+      if (!isCurrentRun()) break
+      try {
+        const response = await apiService.getAudibleMetadata<
+          { metadata?: SearchResult } & Partial<SearchResult>
+        >(candidate.asin, candidate.region || (await _configuredRegion()))
+        const metadata = recordOfResponse<Partial<SearchResult>>(response)
+        // A different or incomplete product cannot establish this candidate's identity.
+        if (metadata.asin?.toUpperCase() !== candidate.asin.toUpperCase() || !metadata.title)
+          continue
+        verified.push({ ...candidate, title: metadata.title, authors: metadata.authors })
+      } catch {
+        // Provider failures leave the candidate unverified; try the rest of the pool.
+      }
+    }
+    return pickBestMatch(verified, title, detectedAuthor)
   }
 
   // ─── Match management ─────────────────────────────────────────────────────

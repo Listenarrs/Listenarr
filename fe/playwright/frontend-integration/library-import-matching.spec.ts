@@ -40,6 +40,51 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     await api.stubLibrary([])
   })
 
+  for (const author of ['Peter James', 'Stephen Puleston', '']) {
+    test(`verifies an authorless same-title candidate against full metadata author ${author || '(missing)'}`, async ({
+      page,
+      api,
+    }) => {
+      const candidate = libraryImportSearchResultFixture({
+        asin: 'B0FMGSFNZG',
+        title: 'Looking Good Dead',
+        authors: [],
+      })
+      await api.stubSearch({ statusCode: 200, body: [candidate] }, 'authorlessSearch')
+      await api.stubMetadata(
+        {
+          statusCode: 200,
+          body: {
+            metadata: {
+              asin: candidate.asin,
+              title: candidate.title,
+              authors: author ? [{ name: author }] : [],
+            },
+          },
+        },
+        'verifyAuthor',
+      )
+      await openLibraryImport(page, api, [
+        libraryImportUnmatchedFixture({ title: candidate.title, author: 'Peter James' }),
+      ])
+      await startMatching(page).click()
+      expect((await api.wait('verifyAuthor')).request.url).toContain(
+        '/metadata/B0FMGSFNZG?region=us',
+      )
+      const checkbox = page.locator('.import-row input[type="checkbox"]')
+      if (author === 'Peter James') {
+        await expect(checkbox).toBeChecked()
+        await expect(page.locator('.import-row .match-title')).toHaveAttribute(
+          'title',
+          'ASIN: B0FMGSFNZG',
+        )
+      } else {
+        await expect(page.locator('.import-row .match-status.no-match')).toBeVisible()
+        await expect(checkbox).not.toBeChecked()
+      }
+    })
+  }
+
   for (const [title, author, wrongTitle, wrongAuthor] of [
     ['A Storm of Swords', 'George R.R. Martin', 'American Film', 'American Film Institute'],
     ['The Hunger Games', 'Suzanne Collins', 'Fiction 100', ''],

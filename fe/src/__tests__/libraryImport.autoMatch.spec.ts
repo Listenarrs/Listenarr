@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 // Start Matching's automatic pick (issue #1237): a search result is only taken as the match when its
-// title (and author, when both sides have one) resembles what the scan detected. The search answers a
+// title and detected author agree with verified metadata. The search answers a
 // pool of loose candidates; when none of them is the book, the row must stay unmatched for the user
 // to pick, instead of taking the first candidate.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,11 +24,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { SearchResult } from '@/types'
 
 const advancedSearch = vi.fn()
+const getAudibleMetadata = vi.fn()
 const getApplicationSettings = vi.fn()
 
 vi.mock('@/services/api', () => ({
   apiService: {
     advancedSearch,
+    getAudibleMetadata,
     getApplicationSettings,
     getSavedUnmatchedFiles: vi.fn(),
   },
@@ -87,6 +89,7 @@ async function matchOne(book: ReturnType<typeof scannedBook>, candidates: Search
 describe('library import automatic matching (issue #1237)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    getAudibleMetadata.mockReset().mockResolvedValue({})
     localStorage.clear()
     setActivePinia(createPinia())
     getApplicationSettings.mockResolvedValue({ defaultSearchRegion: 'us' })
@@ -204,7 +207,7 @@ describe('library import automatic matching (issue #1237)', () => {
     ['Stephen King', 'King', false],
     ['J', 'John', false],
     ['An Author', 'Another Author', false],
-    ['An Author', undefined, true],
+    ['An Author', undefined, false],
     ['', 'An Author', true],
   ])('compares named authors %j and %j (%s)', async (author, candidateAuthor, accepted) => {
     const row = await matchOne(scannedBook('Book', 'Book', author), [
@@ -222,6 +225,109 @@ describe('library import automatic matching (issue #1237)', () => {
       },
     ])
     expect(row.selectedMatch?.asin).toBe('B00TEST002')
+  })
+
+  it.each([false, true])(
+    'verifies missing author names using full metadata (wrapped=%s)',
+    async (wrapped) => {
+      const metadata = result('B00TEST001', 'Book', 'An Author')
+      getAudibleMetadata.mockResolvedValue(wrapped ? { metadata } : metadata)
+      const row = await matchOne(scannedBook('Book', 'Book', 'An Author'), [
+        { ...result('B00TEST001', 'Book'), region: 'uk' },
+      ])
+      expect(row.selectedMatch?.authors).toEqual([{ name: 'An Author' }])
+      expect(row.selectedMatch?.region).toBe('uk')
+      expect(getAudibleMetadata).toHaveBeenCalledExactlyOnceWith('B00TEST001', 'uk')
+    },
+  )
+
+  it.each([
+    result('B00TEST001', 'Book', 'Another Author'),
+    result('B00TEST002', 'Book', 'An Author'),
+    result('B00TEST001', 'Another Book', 'An Author'),
+    result('B00TEST001', 'Book'),
+    { title: 'Book', authors: [{ name: 'An Author' }] },
+    {},
+  ])('leaves an unverified authorless candidate unmatched: %j', async (metadata) => {
+    getAudibleMetadata.mockResolvedValue({ metadata })
+    const row = await matchOne(scannedBook('Book', 'Book', 'An Author'), [
+      result('B00TEST001', 'Book'),
+    ])
+    expect(getAudibleMetadata).toHaveBeenCalledTimes(1)
+    expect(row.selectedMatch).toBeNull()
+    expect(row.selected).toBe(false)
+  })
+
+  it('continues to a verified candidate after a metadata failure', async () => {
+    getAudibleMetadata
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(result('B00TEST002', 'Book', 'An Author'))
+    const row = await matchOne(scannedBook('Book', 'Book', 'An Author'), [
+      result('B00TEST001', 'Book'),
+      result('B00TEST002', 'Book'),
+    ])
+    expect(row.selectedMatch?.asin).toBe('B00TEST002')
+    expect(getAudibleMetadata).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not fetch full metadata for unrelated titles or candidates with named authors', async () => {
+    const row = await matchOne(scannedBook('Book', 'Book', 'An Author'), [
+      result('B00TEST001', 'Other Book'),
+      result('B00TEST002', 'Book', 'Another Author'),
+      result('B00TEST003', 'Book', 'An Author'),
+    ])
+    expect(row.selectedMatch?.asin).toBe('B00TEST003')
+    expect(getAudibleMetadata).not.toHaveBeenCalled()
+  })
+
+  it('requires all detected coauthors after hydrating an authorless result', async () => {
+    getAudibleMetadata.mockResolvedValue(result('B00TEST001', 'Good Omens', 'Terry Pratchett'))
+    const row = await matchOne(
+      scannedBook('Good Omens', 'Good Omens', 'Terry Pratchett, Neil Gaiman'),
+      [result('B00TEST001', 'Good Omens')],
+    )
+    expect(row.selected).toBe(false)
+  })
+
+  it('does not fetch more metadata after Stop Matching', async () => {
+    let finish!: (value: SearchResult) => void
+    getAudibleMetadata.mockReturnValueOnce(
+      new Promise<SearchResult>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const store = useLibraryImportStore()
+    const book = scannedBook('Book', 'Book', 'An Author')
+    advancedSearch.mockResolvedValue([result('B00TEST001', 'Book'), result('B00TEST002', 'Book')])
+    store.items = { [book.id]: book }
+    store.startProcessing()
+    await vi.waitFor(() => expect(getAudibleMetadata).toHaveBeenCalledTimes(1))
+    store.stopProcessing()
+    finish(result('B00TEST001', 'Book', 'Another Author'))
+    await vi.waitFor(() => expect(store.items[book.id]?.hasSearched).toBe(true))
+    expect(getAudibleMetadata).toHaveBeenCalledTimes(1)
+    expect(store.items[book.id]?.selected).toBe(false)
+  })
+
+  it('drops metadata arriving after its row was removed', async () => {
+    let finish!: (value: SearchResult) => void
+    getAudibleMetadata.mockReturnValueOnce(
+      new Promise<SearchResult>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const store = useLibraryImportStore()
+    const book = scannedBook('Book', 'Book', 'An Author')
+    advancedSearch.mockResolvedValue([result('B00TEST001', 'Book')])
+    store.items = { [book.id]: book }
+    store.startProcessing()
+    await vi.waitFor(() => expect(getAudibleMetadata).toHaveBeenCalledTimes(1))
+    store.items = {}
+    finish(result('B00TEST001', 'Book', 'An Author'))
+    await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+    expect(store.items).toEqual({})
   })
 
   it.each([
