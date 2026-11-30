@@ -237,6 +237,60 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
             Assert.Equal(2, (await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id)).Count());
         }
 
+        [Fact]
+        [Trait("Scenario", "LateRequeueAfterASuccessfulImportDoesNotAddAJobWithoutCheckpoints")]
+        public async Task Requeue_WhenTheImportCompletedBeforeALateRequest_ReturnsTheCompletedJobAndAddsNoSecondJob()
+        {
+            var (download, failed) = await AddFailedJobAsync();
+
+            // A requeues, the worker imports and completes the job; the late request B then runs.
+            await CreateService().RequeueAsync(download);
+            var finished = (await _downloadProcessingJobRepository.GetByIdAsync(failed.Id))!;
+            finished.SetCheckpoint("SourceMoved", 2);
+            finished.MarkAsCompleted();
+            await _downloadProcessingJobRepository.UpdateAsync(finished);
+
+            var lateRequestJobId = await CreateService().RequeueAsync(download);
+
+            Assert.Equal(failed.Id, lateRequestJobId);
+            var jobs = (await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id)).ToList();
+            var only = Assert.Single(jobs);
+            Assert.Equal(ProcessingJobStatus.Completed, only.Status);
+            Assert.True(only.HasCheckpoint("FilesImported"));
+            Assert.True(only.HasCheckpoint("SourceMoved"));
+        }
+
+        [Fact]
+        [Trait("Scenario", "RequeueSuccessIsLogged")]
+        public async Task Requeue_WhenTheRetryAfterALostFirstAttemptSucceeds_LogsTheRequeue()
+        {
+            var (download, failed) = await AddFailedJobAsync();
+            DownloadProcessingJob? blocker = null;
+            var logger = new Mock<ILogger<DownloadProcessingJobService>>();
+            var service = CreateService(
+                beforeRequeueAttempt: async attempt =>
+                {
+                    if (attempt != 1) return;
+                    blocker = await _downloadProcessingJobRepository.AddAsync(
+                        new DownloadProcessingJobBuilder().WithDownload(download).Build());
+                },
+                afterRequeueAttempt: async attempt =>
+                {
+                    if (attempt != 1) return;
+                    var finished = (await _downloadProcessingJobRepository.GetByIdAsync(blocker!.Id))!;
+                    finished.MarkAsCompleted();
+                    await _downloadProcessingJobRepository.UpdateAsync(finished);
+                },
+                logger: logger.Object);
+
+            Assert.Equal(failed.Id, await service.RequeueAsync(download));
+
+            Assert.Contains(logger.Invocations, i =>
+                i.Method.Name == "Log"
+                && i.Arguments[0] is LogLevel.Information
+                && i.Arguments[2]!.ToString()!.StartsWith("Requeued failed job " + failed.Id, StringComparison.Ordinal));
+        }
+
         private async Task<(Download Download, DownloadProcessingJob Job)> AddFailedJobAsync()
         {
             var download = await AddDownloadAsync();
@@ -252,7 +306,8 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
         private DownloadProcessingJobService CreateService(
             Func<Task>? afterLookup = null,
             Func<int, Task>? beforeRequeueAttempt = null,
-            Func<int, Task>? afterRequeueAttempt = null)
+            Func<int, Task>? afterRequeueAttempt = null,
+            ILogger<DownloadProcessingJobService>? logger = null)
         {
             var real = _downloadProcessingJobRepository;
             var gated = new Mock<IDownloadProcessingJobRepository>();
@@ -267,6 +322,10 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
                 });
             gated.Setup(r => r.GetByIdAsync(It.IsAny<string>()))
                 .Returns((string id) => real.GetByIdAsync(id));
+            gated.Setup(r => r.GetRecentCompletedByDownloadIdAsync(It.IsAny<string>(), It.IsAny<DateTime>()))
+                .Returns((string id, DateTime cutoff) => real.GetRecentCompletedByDownloadIdAsync(id, cutoff));
+            gated.Setup(r => r.AddAsync(It.IsAny<DownloadProcessingJob>()))
+                .Returns((DownloadProcessingJob job) => real.AddAsync(job));
             gated.Setup(r => r.UpdateAsync(It.IsAny<DownloadProcessingJob>()))
                 .Returns((DownloadProcessingJob job) => real.UpdateAsync(job));
             var attempt = 0;
@@ -281,7 +340,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
                 });
             return new DownloadProcessingJobService(
                 gated.Object,
-                NullLogger<DownloadProcessingJobService>.Instance,
+                logger ?? NullLogger<DownloadProcessingJobService>.Instance,
                 TimeProvider.System);
         }
 
