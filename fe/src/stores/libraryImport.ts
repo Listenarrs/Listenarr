@@ -99,6 +99,22 @@ function authorsMatch(expected: string, actual: string): boolean {
   )
 }
 
+function detectedAuthorsMatch(expected: string, actual: string[]): boolean {
+  // Keep full-name comparisons first: a comma can belong to one name (e.g. a suffix).
+  if (actual.some((author) => authorsMatch(expected, author))) return true
+  const names = expected.split(/\s*[,;&]\s*|\s+and\s+/i).map((name) => name.trim())
+  // Only infer a list of full names. Surname-first names and suffixes remain ambiguous;
+  // every detected coauthor must agree, not just one name shared with a different work.
+  return (
+    names.length > 1 &&
+    names.every(
+      (name) =>
+        normalizeMatchText(name).split(' ').length > 1 &&
+        actual.some((author) => authorsMatch(name, author)),
+    )
+  )
+}
+
 // Search returns a loose candidate pool. Automatic selection needs positive title evidence;
 // named authors must agree too. Uncertain rows remain available for manual matching.
 function pickBestMatch(
@@ -125,9 +141,12 @@ function pickBestMatch(
       seriesNumber(title) !== seriesNumber(candidate)
     )
       continue
-    const authors = result.authors?.map((author) => author.name?.trim()).filter(Boolean) ?? []
+    const authors =
+      result.authors
+        ?.map((author) => author.name?.trim())
+        .filter((name): name is string => !!name) ?? []
     const hasAuthor = !!detectedAuthor?.trim() && authors.length > 0
-    if (hasAuthor && !authors.some((author) => authorsMatch(detectedAuthor!, author!))) continue
+    if (hasAuthor && !detectedAuthorsMatch(detectedAuthor!, authors)) continue
     const score = (exact ? 4 : 2) + (hasAuthor ? 1 : 0)
     if (score > bestScore) {
       best = result

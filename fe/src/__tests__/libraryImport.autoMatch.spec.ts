@@ -224,6 +224,47 @@ describe('library import automatic matching (issue #1237)', () => {
     expect(row.selectedMatch?.asin).toBe('B00TEST002')
   })
 
+  it.each([
+    'Terry Pratchett, Neil Gaiman',
+    'Terry Pratchett; Neil Gaiman',
+    'Terry Pratchett & Neil Gaiman',
+    'Terry Pratchett and Neil Gaiman',
+    ' Neil Gaiman , Terry Pratchett ',
+  ])('matches an exact-title collaboration with combined detected authors %j', async (author) => {
+    const row = await matchOne(scannedBook('Good Omens', 'Good Omens', author), [
+      {
+        ...result('B00TEST009', 'Good Omens'),
+        authors: [{ name: 'Terry Pratchett' }, { name: 'Neil Gaiman' }],
+      },
+    ])
+    expect(row.selectedMatch?.asin).toBe('B00TEST009')
+    expect(row.selected).toBe(true)
+  })
+
+  it.each([
+    ['Terry Pratchett, Neil Gaiman', ['Terry Pratchett', 'Jane Writer']],
+    ['Terry Pratchett, Neil Gaiman', ['Jane Writer', 'Other Author']],
+    ['Terry Pratchett, Neil Gaiman', ['Terry Pratchett']],
+    ['Pratchett, Terry', ['Pratchett', 'Terry']],
+    ['Terry Pratchett, Jr.', ['Terry Pratchett']],
+  ])(
+    'does not treat partial or ambiguous detected authors %j as full agreement',
+    async (author, names) => {
+      const row = await matchOne(scannedBook('Good Omens', 'Good Omens', author), [
+        { ...result('B00TEST009', 'Good Omens'), authors: names.map((name) => ({ name })) },
+      ])
+      expect(row.selectedMatch).toBeNull()
+      expect(row.selected).toBe(false)
+    },
+  )
+
+  it('keeps an exact full author name containing a comma intact', async () => {
+    const row = await matchOne(scannedBook('Book', 'Book', 'Martin Luther King, Jr.'), [
+      result('B00TEST009', 'Book', 'Martin Luther King, Jr.'),
+    ])
+    expect(row.selectedMatch?.asin).toBe('B00TEST009')
+  })
+
   it('prefers the exact title to a series-suffixed title in either candidate order', async () => {
     const candidates = [
       result('B00TEST001', 'Slow Horses: Slough House, Book 1', 'Mick Herron'),
