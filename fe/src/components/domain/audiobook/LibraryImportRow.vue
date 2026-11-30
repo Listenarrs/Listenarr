@@ -91,6 +91,14 @@
             >
               {{ item.selectedMatch.authors[0]?.name }}
             </span>
+            <span
+              v-if="isManualMatch(item.selectedMatch)"
+              class="match-manual"
+              data-testid="match-manual-badge"
+              title="Entered by hand, not from a metadata catalogue"
+            >
+              Manual
+            </span>
           </div>
           <button class="btn-clear-match" title="Clear match" @click="store.clearMatch(item.id)">
             x
@@ -123,6 +131,15 @@
     :item="item"
     @close="showSearchModal = false"
     @select="applyMatch"
+    @manual="showManualModal = true"
+  />
+
+  <ManualBookModal
+    v-if="showManualModal"
+    title="Enter details manually"
+    :initial="manualInitial"
+    @close="showManualModal = false"
+    @submit="applyManualBook"
   />
 </template>
 
@@ -132,12 +149,31 @@ import { PhSpinner, PhCheckCircle, PhWarningCircle, PhMagnifyingGlass } from '@p
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import type { LibraryImportItem } from '@/stores/libraryImport'
 import type { SearchResult } from '@/types'
+import ManualBookModal from '@/components/domain/bookMatch/ManualBookModal.vue'
+import {
+  isManualMatch,
+  manualBookToSearchResult,
+  manualBookValueFromMatch,
+  type ManualBook,
+} from '@/utils/manualBook'
 import LibraryImportSearchModal from './LibraryImportSearchModal.vue'
 
 const props = defineProps<{ item: LibraryImportItem }>()
 
 const store = useLibraryImportStore()
 const showSearchModal = ref(false)
+const showManualModal = ref(false)
+
+// A manual match is edited from what was typed; else the entry starts from what the scan found
+const manualInitial = computed(() =>
+  isManualMatch(props.item.selectedMatch)
+    ? manualBookValueFromMatch(props.item.selectedMatch)
+    : {
+        title: props.item.detectedTitle?.trim() || props.item.folderName,
+        authors: props.item.detectedAuthor ?? '',
+        series: props.item.detectedSeries ?? '',
+      },
+)
 
 const bookDisplayTitle = computed(() => props.item.detectedTitle?.trim() || props.item.folderName)
 const bookMetaLine = computed(() =>
@@ -153,6 +189,11 @@ function isAuthorMismatch(item: LibraryImportItem): boolean {
 
 function applyMatch(result: SearchResult) {
   store.selectMatch(props.item.id, result)
+}
+
+function applyManualBook(book: ManualBook) {
+  store.selectMatch(props.item.id, manualBookToSearchResult(book))
+  showManualModal.value = false
 }
 
 function formatGroupedFileLabel(sourceFile: string): string {
@@ -391,6 +432,15 @@ function formatGroupedFileLabel(sourceFile: string): string {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 200px;
+}
+
+.match-manual {
+  flex-shrink: 0;
+  padding: 0 0.35rem;
+  border: 1px solid #555;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  color: #bbb;
 }
 
 .match-author {

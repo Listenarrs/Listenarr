@@ -1183,4 +1183,65 @@ describe('library import store', () => {
     ])
     expect(metadata.series).toBe('Ayesha')
   })
+
+  it('imports a book entered by hand in place, without asking Audible', async () => {
+    const { manualBookToSearchResult } = await import('@/utils/manualBook')
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const store = useLibraryImportStore()
+    const folder = '/audiobooks/Matt Dinniman/DCC S2'
+    store.items = {
+      [`${folder}/S2.m4b`]: {
+        id: `${folder}/S2.m4b`,
+        fullPath: `${folder}/S2.m4b`,
+        sourceFiles: [`${folder}/S2.m4b`],
+        folderPath: folder,
+        relativePath: 'Matt Dinniman/DCC S2',
+        folderName: 'DCC S2',
+        format: 'M4B',
+        fileCount: 1,
+        selectedMatch: manualBookToSearchResult(
+          {
+            title: 'DCC Audio Immersion Tunnel Season 2',
+            authors: ['Matt Dinniman'],
+            narrators: ['Travis Baldree'],
+            series: 'Dungeon Crawler Carl Audio Immersion Tunnel',
+            seriesNumber: '2',
+            publishYear: '2025',
+          },
+          'manual-1',
+        ),
+        hasSearched: true,
+        isSearching: false,
+        selected: true,
+      },
+    }
+    store.action = 'none'
+    startManualImport.mockResolvedValueOnce({
+      importedCount: 1,
+      totalCount: 1,
+      results: [
+        { success: true, sourcePath: `${folder}/S2.m4b`, destinationPath: `${folder}/S2.m4b` },
+      ],
+    })
+
+    const result = await store.importSelected('')
+
+    expect(getAudibleMetadata).not.toHaveBeenCalled()
+    expect(addToLibrary).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'DCC Audio Immersion Tunnel Season 2',
+        asin: '',
+        authors: ['Matt Dinniman'],
+        narrators: ['Travis Baldree'],
+        series: 'Dungeon Crawler Carl Audio Immersion Tunnel',
+        seriesNumber: '2',
+        publishYear: '2025',
+      }),
+      expect.objectContaining({ destinationPath: folder }),
+    )
+    expect(startManualImport).toHaveBeenCalledWith(
+      expect.objectContaining({ path: folder, action: 'none' }),
+    )
+    expect(result.imported).toBe(1)
+  })
 })
