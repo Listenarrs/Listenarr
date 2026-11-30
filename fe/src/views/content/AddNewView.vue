@@ -947,6 +947,20 @@
         </button>
       </div>
     </div>
+
+    <!-- A book no catalogue has -->
+    <div v-if="!isSearching && !hasError" class="manual-entry-hint">
+      <span>Can't find it?</span>
+      <button
+        type="button"
+        class="btn btn-secondary"
+        data-testid="add-new-manual-open"
+        @click="openManualBookModal"
+      >
+        <PhPencilSimple />
+        Create it manually
+      </button>
+    </div>
   </div>
 
   <!-- Add to Library Modal -->
@@ -956,6 +970,16 @@
     :resolved-image-url="getSelectedBookImageSrc()"
     @close="closeAddLibraryModal"
     @added="handleLibraryAdded"
+  />
+
+  <ManualBookModal
+    v-if="showManualBookModal"
+    title="Create a book manually"
+    submit-label="Continue"
+    note="Books without an ASIN are only matched by their folder, so the same book can be added twice under different folders. Rescan metadata can't refresh them."
+    :initial="manualBookInitial"
+    @close="showManualBookModal = false"
+    @submit="addManualBook"
   />
 
   <!-- Confirm dialog removed: using centralized showConfirm service mounted in App.vue -->
@@ -985,6 +1009,7 @@ import {
   PhScissors,
   PhCaretLeft,
   PhCaretRight,
+  PhPencilSimple,
 } from '@phosphor-icons/vue'
 import { useRoute, useRouter } from 'vue-router'
 import type {
@@ -998,7 +1023,9 @@ import type {
 } from '@/types'
 import { apiService } from '@/services/api'
 import {
+  detectSearchType,
   isSeriesOnlySearch,
+  parseSearchTokens,
   recordOfResponse,
   searchAdvancedFields,
   searchTitle,
@@ -1038,6 +1065,8 @@ import { useSearch } from '@/composables/useSearch'
 import { useLibraryCheck } from '@/composables/useLibraryCheck'
 import { useAdvancedSearch } from '@/composables/useAdvancedSearch'
 import { EmptyState } from '@/components/base'
+import ManualBookModal from '@/components/domain/bookMatch/ManualBookModal.vue'
+import { manualBookToMetadata, type ManualBook } from '@/utils/manualBook'
 import { formatDate, formatRuntime, capitalizeLanguage } from '@/utils/searchResultFormatting'
 import {
   extractAuthors,
@@ -1363,6 +1392,38 @@ const errorMessage = ref('')
 
 // Modal state
 const showAddLibraryModal = ref(false)
+const showManualBookModal = ref(false)
+
+// Start from what was searched: the advanced fields while that panel is open, else the simple
+// query (which may carry TITLE:/AUTHOR: tokens)
+const manualBookInitial = computed(() => {
+  if (showAdvancedSearch.value) {
+    return {
+      title: advancedSearchParams.value.title?.trim() ?? '',
+      authors: advancedSearchParams.value.author?.trim() ?? '',
+    }
+  }
+  // An ASIN or ISBN search has no title or author to offer
+  const query = searchQuery.value.trim()
+  if (!query || detectSearchType(query) !== 'title') return { title: '', authors: '' }
+  const fields = parseSearchTokens(query)
+  const series = fields.series?.trim()
+  return {
+    title: fields.title?.trim() ?? '',
+    authors: fields.author?.trim() ?? '',
+    ...(series ? { series } : {}),
+  }
+})
+
+const openManualBookModal = () => {
+  if (ensureRootFolderConfigured()) showManualBookModal.value = true
+}
+
+// The add dialog takes it from here (root folder, quality profile, its own metadata editor)
+const addManualBook = async (book: ManualBook) => {
+  showManualBookModal.value = false
+  await addToLibrary(manualBookToMetadata(book))
+}
 const selectedBookForLibrary = ref<AudibleBookMetadata>({} as AudibleBookMetadata)
 
 // The books added from this page, kept for the tab session (the search itself is kept by its store)
@@ -2851,16 +2912,20 @@ const selectTitleResult = async (book: TitleSearchResult) => {
 }
 
 // Common methods for both search types
-const addToLibrary = async (book: AudibleBookMetadata) => {
-  // Check if root folder is configured
-  if (rootFoldersStore.folders.length === 0 && !configStore.applicationSettings?.outputPath) {
-    toast.warning(
-      'Root folder not configured',
-      'Please configure the root folder in Settings before adding audiobooks.',
-    )
-    router.push('/settings')
-    return
+function ensureRootFolderConfigured(): boolean {
+  if (rootFoldersStore.folders.length > 0 || configStore.applicationSettings?.outputPath) {
+    return true
   }
+  toast.warning(
+    'Root folder not configured',
+    'Please configure the root folder in Settings before adding audiobooks.',
+  )
+  router.push('/settings')
+  return false
+}
+
+const addToLibrary = async (book: AudibleBookMetadata) => {
+  if (!ensureRootFolderConfigured()) return
 
   // Show the add to library modal instead of directly adding
   const categoryGenres = (book.searchResult?.category || '')
@@ -3343,6 +3408,16 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.manual-entry-hint {
+  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+  color: #999;
+}
+
 .add-new-view {
   padding: 2em;
 }

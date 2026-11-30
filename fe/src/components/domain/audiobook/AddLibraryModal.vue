@@ -578,6 +578,7 @@ import {
 } from '@/utils/path'
 import { formatDate } from '@/utils/searchResultFormatting'
 import { stripHtmlAndNormalize } from '@/utils/textUtils'
+import { MANUAL_METADATA_SOURCE } from '@/utils/manualBook'
 import { usePathLengthCheck } from '@/composables/usePathLengthCheck'
 import {
   normalizeSearchRegion,
@@ -851,6 +852,7 @@ const publishYear = computed(() => {
 const normalizedSourceName = computed(() => {
   const source = (metadataSource.value || currentMetadata.value?.source || '').trim()
   if (!source) return ''
+  if (source === MANUAL_METADATA_SOURCE) return 'Entered manually'
   if (source.toLowerCase().includes('audible')) return 'Audible'
   return source
 })
@@ -1656,6 +1658,10 @@ const addToLibrary = async () => {
       qualityProfileId: options.value.qualityProfileId ?? undefined,
       autoSearch: options.value.autoSearch,
       destinationPath: destination,
+      // A cover without ASIN is keyed on the search result's id, which a manual book brings
+      ...(props.book.metadataSource === MANUAL_METADATA_SOURCE && props.book.searchResult
+        ? { searchResult: props.book.searchResult }
+        : {}),
     })
     if (requestGeneration !== addGeneration || !isCurrentSeed(ownerGeneration)) return
 
