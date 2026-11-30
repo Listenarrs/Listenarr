@@ -50,6 +50,15 @@
             <PhX :size="16" />
             Cancel
           </button>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-testid="find-match-manual"
+            @click="enterManually"
+          >
+            <PhPencilSimple :size="16" />
+            Enter details manually
+          </button>
           <MatchLegend />
         </template>
         <template #default>
@@ -71,7 +80,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
-import { PhCheckCircle, PhInfo, PhX } from '@phosphor-icons/vue'
+import { PhCheckCircle, PhInfo, PhPencilSimple, PhX } from '@phosphor-icons/vue'
 import { Modal, ModalBody, ModalFooter, ModalHeader } from '@/components/feedback'
 import { useResultsRoomFit } from '@/composables/useResultsRoomFit'
 import NoticeBox from '@/components/base/NoticeBox.vue'
@@ -105,6 +114,7 @@ const props = defineProps<{ item: LibraryImportItem }>()
 const emit = defineEmits<{
   close: []
   select: [result: SearchResult]
+  manual: []
 }>()
 
 const store = useLibraryImportStore()
@@ -219,6 +229,12 @@ function onSearching(isSearchRunning: boolean) {
 function confirm() {
   if (!bookMatch.value?.pickedSearchResult || !canConfirm.value) return
   emit('select', bookMatch.value.pickedSearchResult)
+  emit('close')
+}
+
+// For a book no catalogue has: the row opens the manual entry dialog
+function enterManually() {
+  emit('manual')
   emit('close')
 }
 

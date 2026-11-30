@@ -457,7 +457,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       lookupQueue.value = lookupQueue.value.slice(1)
 
       const item = items.value[id]
-      if (!item) continue
+      // Gone, or matched by the user (Find Match, manual entry) while it waited in the queue
+      if (!item || item.hasSearched) continue
 
       items.value = { ...items.value, [id]: { ...item, isSearching: true } }
 
@@ -471,6 +472,11 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         // The row may have left the page meanwhile (another folder loaded or scanned)
         const current = items.value[id]
         if (!current) continue
+        // The user matched the row while it searched: their match stands
+        if (current.hasSearched) {
+          items.value = { ...items.value, [id]: { ...current, isSearching: false } }
+          continue
+        }
         items.value = {
           ...items.value,
           [id]: {

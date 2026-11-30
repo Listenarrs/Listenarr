@@ -102,6 +102,63 @@ describe('AddLibraryModal editable metadata', () => {
     expect(apiMocks.getAudibleMetadata).toHaveBeenCalledWith('B001234567', 'fr')
   })
 
+  it('names a book entered by hand as such, without a link', async () => {
+    const wrapper = mount(AddLibraryModal, {
+      props: {
+        visible: true,
+        book: { ...fakeBook, asin: '', source: 'manual', metadataSource: 'manual' },
+      },
+      attachTo: document.body,
+      global: { plugins: [createPinia()] },
+    })
+    await flushPromises()
+
+    const items = wrapper.findAll('.detail-item')
+    const source = items.find((item) => item.text().includes('Metadata Source:'))
+    expect(source?.text()).toContain('Entered manually')
+    expect(source?.find('a').exists()).toBe(false)
+  })
+
+  it('sends a manual book with its search result, so its cover has its own key', async () => {
+    const wrapper = mount(AddLibraryModal, {
+      props: {
+        visible: true,
+        book: {
+          ...fakeBook,
+          asin: '',
+          source: 'manual',
+          metadataSource: 'manual',
+          searchResult: { id: 'manual-abc', title: 'Original Title' },
+        },
+      },
+      attachTo: document.body,
+      global: { plugins: [createPinia()] },
+    })
+    await flushPromises()
+    await wrapper.get('button.btn-primary').trigger('click')
+    await flushPromises()
+
+    const options = apiMocks.addToLibrary.mock.calls[0]?.[1]
+    expect(options.searchResult.id).toMatch(/^manual-/)
+  })
+
+  it('sends a catalogue book without a search result', async () => {
+    const wrapper = mount(AddLibraryModal, {
+      props: {
+        visible: true,
+        book: { ...fakeBook, searchResult: { id: 'catalogue-1', title: 'Original Title' } },
+      },
+      attachTo: document.body,
+      global: { plugins: [createPinia()] },
+    })
+    await flushPromises()
+    await wrapper.get('button.btn-primary').trigger('click')
+    await flushPromises()
+
+    const options = apiMocks.addToLibrary.mock.calls[0]?.[1]
+    expect(options).not.toHaveProperty('searchResult')
+  })
+
   async function openAsinField() {
     const wrapper = mount(AddLibraryModal, {
       props: { visible: true, book: fakeBook },

@@ -525,4 +525,13 @@ describe('LibraryImportSearchModal', () => {
     await flushPromises()
     expect(store.findMatchSearching).toBe(false)
   })
+
+  it('hands over to manual entry', async () => {
+    const wrapper = mountModal()
+    await flushPromises()
+    await wrapper.get('[data-testid="find-match-manual"]').trigger('click')
+    expect(wrapper.emitted('manual')).toHaveLength(1)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(wrapper.emitted('select')).toBeUndefined()
+  })
 })
