@@ -150,6 +150,43 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     ).toBeDisabled()
   })
 
+  test('matches a combined scanned author tag against separate catalogue coauthors', async ({
+    page,
+    api,
+  }) => {
+    const author = 'Terry Pratchett, Neil Gaiman'
+    await api.stubSearch(
+      () => ({
+        statusCode: 200,
+        body: [
+          libraryImportSearchResultFixture({
+            asin: 'B000000011',
+            title: 'Good Omens',
+            authors: [{ name: 'Terry Pratchett' }, { name: 'Jane Writer' }],
+          }),
+          libraryImportSearchResultFixture({
+            asin: 'B000000012',
+            title: 'Good Omens',
+            authors: [{ name: 'Terry Pratchett' }, { name: 'Neil Gaiman' }],
+          }),
+        ],
+      }),
+      'coauthorSearch',
+    )
+    await openLibraryImport(page, api, [
+      libraryImportUnmatchedFixture({ title: 'Good Omens', author }),
+    ])
+    await startMatching(page).click()
+    expect((await api.wait('coauthorSearch')).request.body).toEqual(
+      expect.objectContaining({ title: 'Good Omens', author }),
+    )
+    await expect(page.locator('.import-row .match-title')).toHaveAttribute(
+      'title',
+      'ASIN: B000000012',
+    )
+    await expect(page.locator('.import-row input[type="checkbox"]')).toBeChecked()
+  })
+
   test('restores selected matches after reloading the page', async ({ page, api }) => {
     const item = libraryImportUnmatchedFixture({
       fullPath: '/incoming/Author/Reload Book/Reload Book.m4b',
