@@ -73,6 +73,16 @@ namespace Listenarr.Application.Downloads.Processing
                 .FirstOrDefault();
             if (failedJob == null)
             {
+                // A late request can arrive after the import already finished (for example a stale retry that
+                // overwrote the download status). The completed job holds the checkpoints, so adding a fresh
+                // job without them would re-run the import against a source that has already been moved.
+                var recentCompleted = await jobRepository.GetRecentCompletedByDownloadIdAsync(download.Id, DateTime.UtcNow.AddSeconds(-300));
+                if (recentCompleted != null)
+                {
+                    logger.LogInformation("Download {DownloadId} has a recent completed job {JobId}, not requeuing", download.Id, recentCompleted.Id);
+                    return recentCompleted.Id;
+                }
+
                 return await AddJobAsync(download);
             }
 
@@ -93,6 +103,7 @@ namespace Listenarr.Application.Downloads.Processing
                 // this request loaded it has advanced and is left alone.
                 if (await jobRepository.TryRequeueFailedAsync(current.Requeue("Requeued for another import attempt"), failedCompletedAt))
                 {
+                    logger.LogInformation("Requeued failed job {JobId} for download {DownloadId}", current.Id, download.Id);
                     return current.Id;
                 }
 
