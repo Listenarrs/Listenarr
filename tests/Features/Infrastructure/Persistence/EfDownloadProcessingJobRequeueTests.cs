@@ -1,5 +1,6 @@
 using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
+using Microsoft.EntityFrameworkCore;
 
 namespace Listenarr.Tests.Features.Infrastructure.Persistence
 {
@@ -22,7 +23,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence
             var requeued = await _downloadProcessingJobRepository.TryRequeueFailedAsync(job.Requeue("Requeued"), failedCompletedAt);
 
             Assert.True(requeued);
-            var saved = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
+            // Read through a fresh context so the assertions see what the UPDATE stored, not a tracked entity.
+            var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
+            await using var freshContext = await factory.CreateDbContextAsync();
+            var saved = await freshContext.DownloadProcessingJobs.AsNoTracking().SingleAsync(j => j.Id == job.Id);
             Assert.Equal(ProcessingJobStatus.Pending, saved.Status);
             Assert.Equal(0, saved.RetryCount);
             Assert.Null(saved.NextRetryAt);

@@ -86,16 +86,18 @@ namespace Listenarr.Application.Downloads.Processing
             // A concurrent request or the worker already moved the job on: keep what they saved.
             var current = await jobRepository.GetActiveByDownloadIdAsync(download.Id)
                 ?? await jobRepository.GetByIdAsync(failedJob.Id);
-            if (current?.Status == ProcessingJobStatus.Failed)
+            if (current?.Status == ProcessingJobStatus.Failed && current.CompletedAt == failedCompletedAt)
             {
-                // The job that blocked the requeue finished in the meantime: try once more from its current state.
-                var currentCompletedAt = current.CompletedAt;
-                if (await jobRepository.TryRequeueFailedAsync(current.Requeue("Requeued for another import attempt"), currentCompletedAt))
+                // Still the failure this request saw, so something else blocked the first attempt (for example
+                // another active job that has since finished): try once more. A job that failed again after
+                // this request loaded it has advanced and is left alone.
+                if (await jobRepository.TryRequeueFailedAsync(current.Requeue("Requeued for another import attempt"), failedCompletedAt))
                 {
                     return current.Id;
                 }
 
-                current = await jobRepository.GetActiveByDownloadIdAsync(download.Id);
+                current = await jobRepository.GetActiveByDownloadIdAsync(download.Id)
+                    ?? await jobRepository.GetByIdAsync(current.Id);
             }
 
             if (current == null)

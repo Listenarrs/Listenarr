@@ -121,7 +121,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
 
         [Fact]
         [Trait("Scenario", "StaleRequeueDoesNotOverwriteAJobThatFailedAgainAfterTheRequeue")]
-        public async Task Requeue_WhenTheJobWasRequeuedAndFailedAgainAfterTheLookup_KeepsTheLogTheWorkerWroteAndRequeuesFromTheCurrentState()
+        public async Task Requeue_WhenTheJobWasRequeuedAndFailedAgainAfterTheLookup_LeavesTheJobFailedWithTheWorkersStateUntouched()
         {
             var (download, failed) = await AddFailedJobAsync();
             var lateRequestLoadedSnapshot = new TaskCompletionSource();
@@ -138,19 +138,103 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
             var reFailed = (await _downloadProcessingJobRepository.GetByIdAsync(failed.Id))!;
             reFailed.SetCheckpoint("SourceMoved", 2);
             reFailed.MarkAsFailed("scan queue unavailable");
+            // Make the second failure's timestamp differ from the snapshot's without relying on the clock.
+            reFailed.CompletedAt = failed.CompletedAt!.Value.AddSeconds(5);
             await _downloadProcessingJobRepository.UpdateAsync(reFailed);
-            await Task.Delay(20);
 
             releaseLateRequest.SetResult();
-            await lateRequest;
+            Assert.Equal(failed.Id, await lateRequest);
 
+            // The job advanced after this request loaded it, so the request keeps what the worker saved.
             var saved = (await _downloadProcessingJobRepository.GetByIdAsync(failed.Id))!;
-            // The late request is a fresh retry of a job that is Failed again, so it requeues the
-            // current state; what it must not do is write its stale snapshot over the worker's log.
-            Assert.Equal(ProcessingJobStatus.Pending, saved.Status);
+            Assert.Equal(ProcessingJobStatus.Failed, saved.Status);
+            Assert.Equal("scan queue unavailable", saved.ErrorMessage);
             Assert.Contains(saved.ProcessingLog, entry => entry.EndsWith("Job failed: scan queue unavailable", StringComparison.Ordinal));
+            Assert.EndsWith("Job failed: scan queue unavailable", saved.ProcessingLog[^1], StringComparison.Ordinal);
             Assert.True(saved.HasCheckpoint("SourceMoved"));
             Assert.Single(await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id));
+        }
+
+        [Fact]
+        [Trait("Scenario", "RequeueRetriesOnceWhenAnotherActiveJobBlockedTheFirstAttempt")]
+        public async Task Requeue_WhenAnotherActiveJobBlockedTheFirstAttemptAndFinished_RequeuesTheFailedJobOnTheRetry()
+        {
+            var (download, failed) = await AddFailedJobAsync();
+            DownloadProcessingJob? blocker = null;
+            var service = CreateService(
+                beforeRequeueAttempt: async attempt =>
+                {
+                    if (attempt != 1) return;
+                    blocker = await _downloadProcessingJobRepository.AddAsync(
+                        new DownloadProcessingJobBuilder().WithDownload(download).Build());
+                },
+                afterRequeueAttempt: async attempt =>
+                {
+                    if (attempt != 1) return;
+                    var finished = (await _downloadProcessingJobRepository.GetByIdAsync(blocker!.Id))!;
+                    finished.MarkAsCompleted();
+                    await _downloadProcessingJobRepository.UpdateAsync(finished);
+                });
+
+            var id = await service.RequeueAsync(download);
+
+            Assert.Equal(failed.Id, id);
+            var saved = (await _downloadProcessingJobRepository.GetByIdAsync(failed.Id))!;
+            Assert.Equal(ProcessingJobStatus.Pending, saved.Status);
+            Assert.True(saved.HasCheckpoint("FilesImported"));
+            // The failed job and the finished blocker, and no third job.
+            Assert.Equal(2, (await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id)).Count());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        [Trait("Scenario", "LostRetryFallsBackToTheCurrentJobInsteadOfCreatingAnother")]
+        public async Task Requeue_WhenTheRetryIsLostBecauseTheJobMovedOn_ReturnsThatJobWithoutCreatingAnother(bool completes)
+        {
+            var (download, failed) = await AddFailedJobAsync();
+            DownloadProcessingJob? blocker = null;
+            var service = CreateService(
+                beforeRequeueAttempt: async attempt =>
+                {
+                    if (attempt == 1)
+                    {
+                        blocker = await _downloadProcessingJobRepository.AddAsync(
+                            new DownloadProcessingJobBuilder().WithDownload(download).Build());
+                        return;
+                    }
+
+                    // Between the retry's read and its write the worker finishes the job again.
+                    var moved = (await _downloadProcessingJobRepository.GetByIdAsync(failed.Id))!;
+                    moved.Requeue();
+                    if (completes)
+                    {
+                        moved.MarkAsCompleted();
+                    }
+                    else
+                    {
+                        moved.SetCheckpoint("SourceMoved", 2);
+                        moved.MarkAsFailed("scan queue unavailable");
+                        moved.CompletedAt = failed.CompletedAt!.Value.AddSeconds(5);
+                    }
+
+                    await _downloadProcessingJobRepository.UpdateAsync(moved);
+                },
+                afterRequeueAttempt: async attempt =>
+                {
+                    if (attempt != 1) return;
+                    var finished = (await _downloadProcessingJobRepository.GetByIdAsync(blocker!.Id))!;
+                    finished.MarkAsCompleted();
+                    await _downloadProcessingJobRepository.UpdateAsync(finished);
+                });
+
+            var id = await service.RequeueAsync(download);
+
+            Assert.Equal(failed.Id, id);
+            var saved = (await _downloadProcessingJobRepository.GetByIdAsync(failed.Id))!;
+            Assert.Equal(completes ? ProcessingJobStatus.Completed : ProcessingJobStatus.Failed, saved.Status);
+            // The failed job and the finished blocker, and no third job created without the checkpoints.
+            Assert.Equal(2, (await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id)).Count());
         }
 
         private async Task<(Download Download, DownloadProcessingJob Job)> AddFailedJobAsync()
@@ -163,8 +247,12 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
             return (download, await _downloadProcessingJobRepository.AddAsync(job));
         }
 
-        // afterLookup runs once the service has loaded its Failed snapshot and before it writes.
-        private DownloadProcessingJobService CreateService(Func<Task>? afterLookup = null)
+        // afterLookup runs once the service has loaded its Failed snapshot and before it writes. The attempt hooks
+        // run before and after each conditional requeue, numbered from 1.
+        private DownloadProcessingJobService CreateService(
+            Func<Task>? afterLookup = null,
+            Func<int, Task>? beforeRequeueAttempt = null,
+            Func<int, Task>? afterRequeueAttempt = null)
         {
             var real = _downloadProcessingJobRepository;
             var gated = new Mock<IDownloadProcessingJobRepository>();
@@ -181,8 +269,16 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
                 .Returns((string id) => real.GetByIdAsync(id));
             gated.Setup(r => r.UpdateAsync(It.IsAny<DownloadProcessingJob>()))
                 .Returns((DownloadProcessingJob job) => real.UpdateAsync(job));
+            var attempt = 0;
             gated.Setup(r => r.TryRequeueFailedAsync(It.IsAny<DownloadProcessingJob>(), It.IsAny<DateTime?>()))
-                .Returns((DownloadProcessingJob job, DateTime? completedAt) => real.TryRequeueFailedAsync(job, completedAt));
+                .Returns(async (DownloadProcessingJob job, DateTime? completedAt) =>
+                {
+                    var number = ++attempt;
+                    if (beforeRequeueAttempt != null) await beforeRequeueAttempt(number);
+                    var requeued = await real.TryRequeueFailedAsync(job, completedAt);
+                    if (afterRequeueAttempt != null) await afterRequeueAttempt(number);
+                    return requeued;
+                });
             return new DownloadProcessingJobService(
                 gated.Object,
                 NullLogger<DownloadProcessingJobService>.Instance,
