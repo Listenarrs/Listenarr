@@ -574,6 +574,56 @@ describe('library import store', () => {
       ).toEqual(['/srv/4/A.mp3'])
     })
 
+    it('keeps a match chosen while Start Matching searched the row', async () => {
+      const { useLibraryImportStore } = await import('@/stores/libraryImport')
+      const { manualBookToSearchResult } = await import('@/utils/manualBook')
+      const store = useLibraryImportStore()
+      localStorage.clear()
+      getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/6/B1.mp3')] })
+      await store.initFromRootFolder(6)
+      const search = deferred<SearchResult[]>()
+      advancedSearch.mockReturnValueOnce(search.promise)
+
+      store.startProcessing()
+      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
+      const manual = manualBookToSearchResult({ title: 'By hand', authors: ['Me'] }, 'manual-1')
+      store.selectMatch('/srv/6/B1.mp3', manual)
+      search.resolve([{ title: 'Book B1' } as SearchResult])
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(store.items['/srv/6/B1.mp3']).toMatchObject({
+        selectedMatch: manual,
+        selected: true,
+        isSearching: false,
+      })
+    })
+
+    it('skips a row matched while it waited in the queue', async () => {
+      const { useLibraryImportStore } = await import('@/stores/libraryImport')
+      const { manualBookToSearchResult } = await import('@/utils/manualBook')
+      const store = useLibraryImportStore()
+      localStorage.clear()
+      getSavedUnmatchedFiles.mockResolvedValue({
+        items: [unmatchedFile('/srv/7/B1.mp3'), unmatchedFile('/srv/7/B2.mp3')],
+      })
+      await store.initFromRootFolder(7)
+      const search = deferred<SearchResult[]>()
+      advancedSearch.mockReturnValueOnce(search.promise)
+
+      store.startProcessing()
+      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
+      const manual = manualBookToSearchResult({ title: 'X', authors: ['Y'] }, 'manual-1')
+      store.selectMatch('/srv/7/B2.mp3', manual)
+      search.resolve([{ title: 'Book B1' } as SearchResult])
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+
+      expect(advancedSearch).toHaveBeenCalledTimes(1)
+      expect(store.items['/srv/7/B2.mp3']).toMatchObject({
+        selectedMatch: manual,
+        isSearching: false,
+      })
+    })
+
     it('keeps Start Matching going when the folder it matches is scanned again', async () => {
       const { useLibraryImportStore } = await import('@/stores/libraryImport')
       const store = useLibraryImportStore()
