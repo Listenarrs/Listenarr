@@ -51,6 +51,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Monitoring
                     500,
                     null,
                     true,
+                    null,
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new SeriesCatalogFetchResultBuilder()
                     .WithSeries("Mistborn", "SERIES123")
@@ -154,6 +155,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Monitoring
                     500,
                     null,
                     true,
+                    null,
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new SeriesCatalogFetchResultBuilder()
                     .WithSeries("Dungeon Crawler Carl", "SERIES123")
@@ -259,6 +261,169 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Monitoring
             Assert.Equal("2", metadata.SeriesNumber);
         }
 
+        [Fact]
+        public async Task SyncSeriesAsync_CatalogIsTheStoredSeries_AddsItsMissingBooks()
+        {
+            // Given
+            var monitoredSeries = await AddMonitoredAlchemySeriesAsync();
+            SetupAlchemyCatalog("b0cb7xhpth");
+            SetupLibraryAddSucceeds();
+
+            var service = _provider.GetRequiredService<ISeriesMonitoringService>();
+
+            // When
+            var result = await service.SyncSeriesAsync(monitoredSeries.Id);
+
+            // Then
+            Assert.True(result.Succeeded, result.ErrorMessage);
+            Assert.Equal(1, result.AddedCount);
+            _seriesCatalogService.Verify(
+                catalog => catalog.GetCatalogAsync("Alchemy", "us", 500, null, true, "B0CB7XHPTH", It.IsAny<CancellationToken>()),
+                Times.Once);
+            var stored = Assert.Single(await _provider.GetRequiredService<IMonitoredSeriesRepository>().GetAllAsync());
+            Assert.Null(stored.LastError);
+            Assert.NotNull(stored.LastSuccessfulSyncAt);
+        }
+
+        [Fact]
+        public async Task SyncSeriesAsync_CatalogIsAnotherSeries_AddsNothingAndKeepsTheStoredAsin()
+        {
+            // Given: the catalog answers for another series than the stored ASIN names.
+            var monitoredSeries = await AddMonitoredAlchemySeriesAsync();
+            SetupAlchemyCatalog("B0DBKW5CDM");
+            SetupLibraryAddSucceeds();
+
+            var service = _provider.GetRequiredService<ISeriesMonitoringService>();
+
+            // When
+            var result = await service.SyncSeriesAsync(monitoredSeries.Id);
+
+            // Then
+            Assert.False(result.Succeeded);
+            Assert.Equal(0, result.AddedCount);
+            Assert.Contains("B0DBKW5CDM", result.ErrorMessage);
+            _libraryAddService.Verify(
+                add => add.AddToLibraryAsync(It.IsAny<LibraryAddOperationRequest>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+            var stored = Assert.Single(await _provider.GetRequiredService<IMonitoredSeriesRepository>().GetAllAsync());
+            Assert.Equal("B0CB7XHPTH", stored.SeriesAsin);
+            Assert.Equal(result.ErrorMessage, stored.LastError);
+            Assert.NotNull(stored.LastCheckedAt);
+            Assert.Null(stored.LastSuccessfulSyncAt);
+        }
+
+        [Theory]
+        [InlineData("not-an-asin")]
+        [InlineData("B0CB7XHPT")]
+        [InlineData("B0CB7XHPTH1")]
+        public async Task MonitorSeriesAsync_MalformedAsin_IsIgnored(string asin)
+        {
+            // Given
+            Init(services => services
+                .WithSingleton(_seriesCatalogService.Object)
+                .WithSingleton(_libraryAddService.Object));
+            await AddDefaultQualityProfileAsync();
+
+            _seriesCatalogService
+                .Setup(catalog => catalog.GetCatalogAsync("Alchemy", "us", 500, null, true, null, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SeriesCatalogFetchResultBuilder()
+                    .WithSeries("Alchemy")
+                    .Build());
+
+            var service = _provider.GetRequiredService<ISeriesMonitoringService>();
+
+            // When
+            var result = await service.MonitorSeriesAsync(new MonitorSeriesRequest
+            {
+                Name = "Alchemy",
+                Asin = asin,
+                Region = "us",
+                Language = "english"
+            });
+
+            // Then
+            Assert.True(result.SyncResult.Succeeded, result.SyncResult.ErrorMessage);
+            Assert.Null(result.MonitoredSeries!.SeriesAsin);
+            var stored = Assert.Single(await _provider.GetRequiredService<IMonitoredSeriesRepository>().GetAllAsync());
+            Assert.Null(stored.SeriesAsin);
+        }
+
+        private async Task<MonitoredSeries> AddMonitoredAlchemySeriesAsync()
+        {
+            Init(services => services
+                .WithSingleton(_seriesCatalogService.Object)
+                .WithSingleton(_libraryAddService.Object));
+            var profile = await _qualityProfileRepository.AddAsync(
+                new QualityProfileBuilder().WithName("Standard").Build());
+            return await _provider.GetRequiredService<IMonitoredSeriesRepository>().UpsertAsync(new MonitoredSeries
+            {
+                SeriesName = "Alchemy",
+                SeriesNameNormalized = "alchemy",
+                SeriesAsin = "B0CB7XHPTH",
+                Region = "us",
+                Language = "english",
+                QualityProfileId = profile.Id
+            });
+        }
+
+        private void SetupAlchemyCatalog(string catalogSeriesAsin)
+        {
+            _seriesCatalogService
+                .Setup(catalog => catalog.GetCatalogAsync("Alchemy", "us", 500, null, true, "B0CB7XHPTH", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SeriesCatalogFetchResultBuilder()
+                    .WithSeries("Alchemy", catalogSeriesAsin)
+                    .WithBook(new AudibleSearchResultBuilder()
+                        .WithAsin("ALCHEMY01")
+                        .WithTitle("Alchemy, Book 1")
+                        .WithAuthor("Author A")
+                        .WithLanguage("english")
+                        .WithSeries("Alchemy", "1", catalogSeriesAsin)
+                        .Build())
+                    .Build());
+        }
+
+        private void SetupLibraryAddSucceeds()
+        {
+            _libraryAddService
+                .Setup(add => add.AddToLibraryAsync(It.IsAny<LibraryAddOperationRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LibraryAddOperationResult
+                {
+                    Added = true,
+                    Audiobook = new AudiobookBuilder().WithTitle("Alchemy, Book 1").Build()
+                });
+        }
+
+        [Fact]
+        public async Task MonitorSeriesAsync_PassesRequestedSeriesAsinToCatalog()
+        {
+            // Given
+            Init(services => services
+                .WithSingleton(_seriesCatalogService.Object)
+                .WithSingleton(_libraryAddService.Object));
+            await AddDefaultQualityProfileAsync();
+
+            _seriesCatalogService
+                .Setup(catalog => catalog.GetCatalogAsync("Alchemy", "us", 500, null, true, "B0CB7XHPTH", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SeriesCatalogFetchResultBuilder()
+                    .WithSeries("Alchemy", "B0CB7XHPTH")
+                    .Build());
+
+            var service = _provider.GetRequiredService<ISeriesMonitoringService>();
+
+            // When
+            var result = await service.MonitorSeriesAsync(new MonitorSeriesRequest
+            {
+                Name = "Alchemy",
+                Asin = "B0CB7XHPTH",
+                Region = "us",
+                Language = "english"
+            });
+
+            // Then
+            Assert.True(result.SyncResult.Succeeded, result.SyncResult.ErrorMessage);
+            Assert.Equal("B0CB7XHPTH", result.MonitoredSeries!.SeriesAsin);
+        }
+
         private async Task<AudibleBookMetadata> CaptureAddedBookMetadataAsync(
             string seriesName,
             string seriesAsin,
@@ -276,6 +441,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Monitoring
                     500,
                     null,
                     true,
+                    null,
                     It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new SeriesCatalogFetchResultBuilder()
                     .WithSeries(seriesName, seriesAsin)
@@ -350,7 +516,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Monitoring
                 new QualityProfileBuilder().WithName("Lossless").Build());
 
             _seriesCatalogService
-                .Setup(catalog => catalog.GetCatalogAsync("Mistborn", "us", 500, null, true, It.IsAny<CancellationToken>()))
+                .Setup(catalog => catalog.GetCatalogAsync("Mistborn", "us", 500, null, true, It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new SeriesCatalogFetchResultBuilder()
                     .WithSeries("Mistborn", "SERIES123")
                     .WithBook(new AudibleSearchResultBuilder()
@@ -418,7 +584,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Monitoring
             });
 
             _seriesCatalogService
-                .Setup(catalog => catalog.GetCatalogAsync("Mistborn", "us", 500, null, true, It.IsAny<CancellationToken>()))
+                .Setup(catalog => catalog.GetCatalogAsync("Mistborn", "us", 500, null, true, null, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new SeriesCatalogFetchResultBuilder()
                     .WithSeries("Mistborn", "SERIES123")
                     .WithBook(new AudibleSearchResultBuilder()

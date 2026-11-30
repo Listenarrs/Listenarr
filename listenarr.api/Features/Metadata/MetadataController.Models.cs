@@ -62,6 +62,14 @@ namespace Listenarr.Api.Features.Metadata
             public int Limit { get; set; } = 250;
         }
 
+        public sealed class SeriesCatalogRefreshRequest
+        {
+            public string Name { get; set; } = string.Empty;
+            public string Region { get; set; } = "us";
+            public int Limit { get; set; } = 250;
+            public string? Asin { get; set; }
+        }
+
         public sealed class AuthorCatalogAuthorInfo
         {
             public string? Asin { get; set; }

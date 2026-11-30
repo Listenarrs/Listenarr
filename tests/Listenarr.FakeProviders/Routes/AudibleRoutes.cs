@@ -40,6 +40,10 @@ internal sealed class AudibleRoutes : ProviderRoutes
         (["author=Stephen"], "stephen-king-products.json"),
         (["author=SenLinYu", "products_sort_by=Relevance"], "senlinyu-products.json"),
         (["author=SenLinYu", "products_sort_by=BestSellers"], "empty-products.json"),
+        (["keywords=Dungeon Crawler"], "dungeon-crawler-carl-products.json"),
+        (["keywords=Dungeon-Crawler"], "dungeon-crawler-carl-products.json"),
+        (["title=Dungeon Crawler"], "empty-products.json"),
+        (["title=Dungeon-Crawler"], "empty-products.json"),
     ];
 
     public override string Name => "Audible";
