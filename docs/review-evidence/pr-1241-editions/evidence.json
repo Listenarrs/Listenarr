@@ -1,0 +1,478 @@
+{
+  "image": "listenarr-1241-editions",
+  "scope": "Production UI, real Docker API/database/scanner, generated tagged audio; independent ffprobe duration totals. Controlled catalogue replies. No import performed.",
+  "cases": [
+    {
+      "id": "01",
+      "title": "Duration Winner",
+      "seconds": [
+        10,
+        20
+      ],
+      "selected": true,
+      "expected": "B00RIGHT01",
+      "folder": "01 - Duration Winner",
+      "files": [
+        {
+          "file": "/e2e/empty/01 - Duration Winner/01.mp3",
+          "duration": 10,
+          "systemProbeDuration": 10.03102
+        },
+        {
+          "file": "/e2e/empty/01 - Duration Winner/02.mp3",
+          "duration": 20,
+          "systemProbeDuration": 20.035918
+        }
+      ],
+      "duration": 30,
+      "products": [
+        {
+          "asin": "B00WRONG01",
+          "id": "B00WRONG01",
+          "title": "Duration Winner",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 10,
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        },
+        {
+          "asin": "B00RIGHT01",
+          "id": "B00RIGHT01",
+          "title": "Duration Winner",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 0.5,
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        }
+      ],
+      "display": "\t\nDuration Winner\nAn Author\nFolder: 01 - Duration Winner\n\t\n/e2e/empty/01 - Duration Winner/01.mp3\nView grouped files (2)\n\tMP3\n2 files\n\t\nDuration Winner\nAn Author\nX\nMatch confidence: 100%"
+    },
+    {
+      "id": "02",
+      "title": "Similar Editions",
+      "seconds": [
+        10,
+        20
+      ],
+      "selected": false,
+      "decision": "Similar editions",
+      "folder": "02 - Similar Editions",
+      "files": [
+        {
+          "file": "/e2e/empty/02 - Similar Editions/01.mp3",
+          "duration": 10,
+          "systemProbeDuration": 10.03102
+        },
+        {
+          "file": "/e2e/empty/02 - Similar Editions/02.mp3",
+          "duration": 20,
+          "systemProbeDuration": 20.035918
+        }
+      ],
+      "duration": 30,
+      "products": [
+        {
+          "asin": "B00TIE0001",
+          "id": "B00TIE0001",
+          "title": "Similar Editions",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 0.5,
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        },
+        {
+          "asin": "B00TIE0002",
+          "id": "B00TIE0002",
+          "title": "Similar Editions",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 0.5,
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        }
+      ],
+      "display": "\t\nSimilar Editions\nAn Author\nFolder: 02 - Similar Editions\n\t\n/e2e/empty/02 - Similar Editions/01.mp3\nView grouped files (2)\n\tMP3\n2 files\n\t\nNo match found\nSimilar editions: 100%"
+    },
+    {
+      "id": "03",
+      "title": "Incomplete Evidence",
+      "seconds": [
+        10,
+        20
+      ],
+      "corrupt": true,
+      "selected": false,
+      "decision": "Low confidence",
+      "folder": "03 - Incomplete Evidence",
+      "files": [
+        {
+          "file": "/e2e/empty/03 - Incomplete Evidence/01.mp3",
+          "duration": 10,
+          "systemProbeDuration": 10.03102
+        },
+        {
+          "file": "/e2e/empty/03 - Incomplete Evidence/02.mp3",
+          "duration": 20,
+          "systemProbeDuration": 20.035918
+        }
+      ],
+      "duration": 30,
+      "products": [
+        {
+          "asin": "B00CASE003",
+          "id": "B00CASE003",
+          "title": "Incomplete Evidence",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 0.5,
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        }
+      ],
+      "display": "\t\nIncomplete Evidence\nAn Author\nFolder: 03 - Incomplete Evidence\n\t\n/e2e/empty/03 - Incomplete Evidence/01.mp3\nView grouped files (3)\n\tMP3\n3 files\n\t\nNo match found\nLow confidence: 37%"
+    },
+    {
+      "id": "04",
+      "title": "Wrong Work",
+      "seconds": [
+        10,
+        20
+      ],
+      "selected": false,
+      "decision": "Match confidence",
+      "folder": "04 - Wrong Work",
+      "files": [
+        {
+          "file": "/e2e/empty/04 - Wrong Work/01.mp3",
+          "duration": 10,
+          "systemProbeDuration": 10.03102
+        },
+        {
+          "file": "/e2e/empty/04 - Wrong Work/02.mp3",
+          "duration": 20,
+          "systemProbeDuration": 20.035918
+        }
+      ],
+      "duration": 30,
+      "products": [
+        {
+          "asin": "B00WRONG04",
+          "id": "B00WRONG04",
+          "title": "Entirely Different Work",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 0.5,
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        },
+        {
+          "asin": "B00WRONG44",
+          "id": "B00WRONG44",
+          "title": "Wrong Work",
+          "authors": [
+            {
+              "name": "Another Author"
+            }
+          ],
+          "runtime": 0.5,
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        }
+      ],
+      "display": "\t\nWrong Work\nAn Author\nFolder: 04 - Wrong Work\n\t\n/e2e/empty/04 - Wrong Work/01.mp3\nView grouped files (2)\n\tMP3\n2 files\n\t\nNo match found\nMatch confidence: 0%"
+    },
+    {
+      "id": "05",
+      "title": "Partial Recording",
+      "seconds": [
+        1
+      ],
+      "selected": false,
+      "decision": "Low confidence",
+      "folder": "05 - Partial Recording",
+      "files": [
+        {
+          "file": "/e2e/empty/05 - Partial Recording/01.mp3",
+          "duration": 1,
+          "systemProbeDuration": 1.044898
+        }
+      ],
+      "duration": 1,
+      "products": [
+        {
+          "asin": "B00CASE005",
+          "id": "B00CASE005",
+          "title": "Partial Recording",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 10,
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        }
+      ],
+      "display": "\t\nPartial Recording\nAn Author\nFolder: 05 - Partial Recording\n\t\n/e2e/empty/05 - Partial Recording/01.mp3\n\tMP3\t\nNo match found\nLow confidence: 30%"
+    },
+    {
+      "id": "06",
+      "title": "Full Cast",
+      "seconds": [
+        10,
+        20
+      ],
+      "cast": [
+        "Stephen Fry",
+        "Jim Dale"
+      ],
+      "selected": true,
+      "expected": "B00RIGHT06",
+      "folder": "06 - Full Cast",
+      "files": [
+        {
+          "file": "/e2e/empty/06 - Full Cast/01.mp3",
+          "duration": 10,
+          "systemProbeDuration": 10.03102
+        },
+        {
+          "file": "/e2e/empty/06 - Full Cast/02.mp3",
+          "duration": 20,
+          "systemProbeDuration": 20.035918
+        }
+      ],
+      "duration": 30,
+      "products": [
+        {
+          "asin": "B00WRONG06",
+          "id": "B00WRONG06",
+          "title": "Full Cast",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 0.5,
+          "narrators": [
+            {
+              "name": "Stephen Fry"
+            }
+          ],
+          "language": "english",
+          "source": "Audible"
+        },
+        {
+          "asin": "B00RIGHT06",
+          "id": "B00RIGHT06",
+          "title": "Full Cast",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "runtime": 0.5,
+          "narrators": [
+            {
+              "name": "Stephen Fry"
+            },
+            {
+              "name": "Jim Dale"
+            }
+          ],
+          "language": "english",
+          "source": "Audible"
+        }
+      ],
+      "display": "\t\nFull Cast\nAn Author\nFolder: 06 - Full Cast\n\t\n/e2e/empty/06 - Full Cast/01.mp3\nView grouped files (2)\n\tMP3\n2 files\n\t\nFull Cast\nAn Author\nX\nMatch confidence: 100%"
+    },
+    {
+      "id": "07",
+      "title": "Missing Catalogue Duration",
+      "seconds": [
+        10,
+        20
+      ],
+      "selected": false,
+      "decision": "Low confidence",
+      "folder": "07 - Missing Catalogue Duration",
+      "files": [
+        {
+          "file": "/e2e/empty/07 - Missing Catalogue Duration/01.mp3",
+          "duration": 10,
+          "systemProbeDuration": 10.03102
+        },
+        {
+          "file": "/e2e/empty/07 - Missing Catalogue Duration/02.mp3",
+          "duration": 20,
+          "systemProbeDuration": 20.035918
+        }
+      ],
+      "duration": 30,
+      "products": [
+        {
+          "asin": "B00CASE007",
+          "id": "B00CASE007",
+          "title": "Missing Catalogue Duration",
+          "authors": [
+            {
+              "name": "An Author"
+            }
+          ],
+          "narrators": [],
+          "language": "english",
+          "source": "Audible"
+        }
+      ],
+      "display": "\t\nMissing Catalogue Duration\nAn Author\nFolder: 07 - Missing Catalogue Duration\n\t\n/e2e/empty/07 - Missing Catalogue Duration/01.mp3\nView grouped files (2)\n\tMP3\n2 files\n\t\nNo match found\nLow confidence: 37%"
+    }
+  ],
+  "scanResults": [
+    {
+      "fullPath": "/e2e/empty/01 - Duration Winner/01.mp3",
+      "sourceFiles": [
+        "/e2e/empty/01 - Duration Winner/01.mp3",
+        "/e2e/empty/01 - Duration Winner/02.mp3"
+      ],
+      "relativePath": "01 - Duration Winner",
+      "bookFolder": "/e2e/empty/01 - Duration Winner",
+      "size": 120818,
+      "fileCount": 2,
+      "durationSeconds": 30,
+      "title": "Duration Winner",
+      "author": "An Author",
+      "narrators": [],
+      "format": "MP3"
+    },
+    {
+      "fullPath": "/e2e/empty/06 - Full Cast/01.mp3",
+      "sourceFiles": [
+        "/e2e/empty/06 - Full Cast/01.mp3",
+        "/e2e/empty/06 - Full Cast/02.mp3"
+      ],
+      "relativePath": "06 - Full Cast",
+      "bookFolder": "/e2e/empty/06 - Full Cast",
+      "size": 120849,
+      "fileCount": 2,
+      "durationSeconds": 30,
+      "title": "Full Cast",
+      "author": "An Author",
+      "narrator": "Stephen Fry",
+      "narrators": [
+        "Stephen Fry",
+        "Jim Dale"
+      ],
+      "format": "MP3"
+    },
+    {
+      "fullPath": "/e2e/empty/03 - Incomplete Evidence/01.mp3",
+      "sourceFiles": [
+        "/e2e/empty/03 - Incomplete Evidence/01.mp3",
+        "/e2e/empty/03 - Incomplete Evidence/02.mp3",
+        "/e2e/empty/03 - Incomplete Evidence/03.mp3"
+      ],
+      "relativePath": "03 - Incomplete Evidence",
+      "bookFolder": "/e2e/empty/03 - Incomplete Evidence",
+      "size": 120833,
+      "fileCount": 3,
+      "title": "Incomplete Evidence",
+      "author": "An Author",
+      "narrators": [],
+      "format": "MP3"
+    },
+    {
+      "fullPath": "/e2e/empty/07 - Missing Catalogue Duration/01.mp3",
+      "sourceFiles": [
+        "/e2e/empty/07 - Missing Catalogue Duration/01.mp3",
+        "/e2e/empty/07 - Missing Catalogue Duration/02.mp3"
+      ],
+      "relativePath": "07 - Missing Catalogue Duration",
+      "bookFolder": "/e2e/empty/07 - Missing Catalogue Duration",
+      "size": 120840,
+      "fileCount": 2,
+      "durationSeconds": 30,
+      "title": "Missing Catalogue Duration",
+      "author": "An Author",
+      "narrators": [],
+      "format": "MP3"
+    },
+    {
+      "fullPath": "/e2e/empty/05 - Partial Recording/01.mp3",
+      "sourceFiles": [
+        "/e2e/empty/05 - Partial Recording/01.mp3"
+      ],
+      "relativePath": "05 - Partial Recording",
+      "bookFolder": "/e2e/empty/05 - Partial Recording",
+      "size": 4457,
+      "fileCount": 1,
+      "durationSeconds": 1,
+      "title": "Partial Recording",
+      "author": "An Author",
+      "narrators": [],
+      "format": "MP3"
+    },
+    {
+      "fullPath": "/e2e/empty/02 - Similar Editions/01.mp3",
+      "sourceFiles": [
+        "/e2e/empty/02 - Similar Editions/01.mp3",
+        "/e2e/empty/02 - Similar Editions/02.mp3"
+      ],
+      "relativePath": "02 - Similar Editions",
+      "bookFolder": "/e2e/empty/02 - Similar Editions",
+      "size": 120820,
+      "fileCount": 2,
+      "durationSeconds": 30,
+      "title": "Similar Editions",
+      "author": "An Author",
+      "narrators": [],
+      "format": "MP3"
+    },
+    {
+      "fullPath": "/e2e/empty/04 - Wrong Work/01.mp3",
+      "sourceFiles": [
+        "/e2e/empty/04 - Wrong Work/01.mp3",
+        "/e2e/empty/04 - Wrong Work/02.mp3"
+      ],
+      "relativePath": "04 - Wrong Work",
+      "bookFolder": "/e2e/empty/04 - Wrong Work",
+      "size": 120808,
+      "fileCount": 2,
+      "durationSeconds": 30,
+      "title": "Wrong Work",
+      "author": "An Author",
+      "narrators": [],
+      "format": "MP3"
+    }
+  ],
+  "manualOverride": true,
+  "tieResolvedManually": true,
+  "reloadPreserved": true
+}
