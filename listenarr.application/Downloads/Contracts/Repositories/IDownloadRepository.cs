@@ -39,6 +39,15 @@ namespace Listenarr.Application.Downloads.Contracts.Repositories
             string clientItemId,
             bool isTorrentClient,
             CancellationToken ct = default);
+
+        /// <summary>
+        /// Conditionally moves an ImportBlocked download back to ImportPending: clears the block reason and
+        /// messages, resets the import attempts and restores the active audiobook key. Only those columns
+        /// change, so an import timestamp, metadata or paths the worker saved are never overwritten. Returns
+        /// false, changing nothing, when the download is no longer ImportBlocked or another active download
+        /// already holds the audiobook.
+        /// </summary>
+        Task<bool> TryUnblockImportAsync(string id, CancellationToken ct = default);
         Task RemoveAsync(string id);
         /// <summary>Deletes an orphan only if its persisted status and client identity still match the snapshot.</summary>
         Task<bool> TryRemoveUnchangedOrphanAsync(Download expected, CancellationToken ct = default);
