@@ -40,6 +40,143 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     await api.stubLibrary([])
   })
 
+  test('ranks editions by duration and allows an explicit lower-confidence manual choice', async ({
+    page,
+    api,
+  }) => {
+    await api.stubSearch(
+      {
+        statusCode: 200,
+        body: [
+          libraryImportSearchResultFixture({
+            asin: 'B000000101',
+            title: 'Test Book',
+            runtime: 540,
+          }),
+          libraryImportSearchResultFixture({
+            asin: 'B000000102',
+            title: 'Test Book',
+            runtime: 600,
+          }),
+        ],
+      },
+      'editionPool',
+    )
+    await openLibraryImport(page, api, [libraryImportUnmatchedFixture()])
+    await startMatching(page).click()
+    await expect(page.locator('.import-row .match-title')).toHaveAttribute(
+      'title',
+      'ASIN: B000000102',
+    )
+    await expect(page.getByTestId('import-match-confidence')).toHaveText('Match confidence: 100%')
+    await page.getByTestId('import-match-confidence').click()
+    const suggestions = page.getByTestId('import-ranked-candidate')
+    await expect(suggestions).toHaveCount(2)
+    await expect(suggestions.nth(0)).toContainText('B000000102')
+    await expect(suggestions.nth(1)).toContainText('30%')
+    await suggestions.nth(1).click()
+    await page.getByTestId('find-match-confirm').click()
+    await expect(page.locator('.import-row .match-title')).toHaveAttribute(
+      'title',
+      'ASIN: B000000101',
+    )
+    await expect(page.getByTestId('import-match-confidence')).toHaveText('Manual match: 30%')
+    await expect(page.locator('.import-row input[type="checkbox"]')).toBeChecked()
+  })
+
+  test('leaves equally plausible editions unselected and offers ranked manual suggestions', async ({
+    page,
+    api,
+  }) => {
+    await api.stubSearch(
+      {
+        statusCode: 200,
+        body: [
+          libraryImportSearchResultFixture({ asin: 'B000000101' }),
+          libraryImportSearchResultFixture({ asin: 'B000000102' }),
+        ],
+      },
+      'ambiguousEditions',
+    )
+    await openLibraryImport(page, api, [libraryImportUnmatchedFixture()])
+    await startMatching(page).click()
+    await expect(page.getByTestId('import-match-confidence')).toHaveText('Similar editions: 100%')
+    await expect(page.locator('.import-row input[type="checkbox"]')).not.toBeChecked()
+    await page.getByTestId('import-match-confidence').click()
+    await expect(page.getByTestId('import-ranked-candidate')).toHaveCount(2)
+    await page.getByTestId('import-ranked-candidate').nth(1).click()
+    await page.getByTestId('find-match-confirm').click()
+    await expect(page.locator('.import-row .match-title')).toHaveAttribute(
+      'title',
+      'ASIN: B000000102',
+    )
+  })
+
+  test('keeps a missing complete duration low-confidence rather than renormalizing the score', async ({
+    page,
+    api,
+  }) => {
+    await api.stubSearch(
+      { statusCode: 200, body: [libraryImportSearchResultFixture()] },
+      'missingDuration',
+    )
+    await openLibraryImport(page, api, [
+      libraryImportUnmatchedFixture({ durationSeconds: undefined }),
+    ])
+    await startMatching(page).click()
+    await expect(page.getByTestId('import-match-confidence')).toHaveText('Low confidence: 37%')
+    await expect(page.locator('.import-row input[type="checkbox"]')).not.toBeChecked()
+    await expect(page.getByTestId('import-match-confidence')).toHaveAttribute(
+      'title',
+      /duration is unavailable/,
+    )
+  })
+
+  test('uses every scanned narrator to distinguish equally timed editions', async ({
+    page,
+    api,
+  }) => {
+    await api.stubSearch(
+      {
+        statusCode: 200,
+        body: [
+          libraryImportSearchResultFixture({
+            asin: 'B000000101',
+            narrators: [{ name: 'Stephen Fry' }],
+          }),
+          libraryImportSearchResultFixture({
+            asin: 'B000000102',
+            narrators: [{ name: 'Stephen Fry' }, { name: 'Jim Dale' }],
+          }),
+        ],
+      },
+      'narratedEditions',
+    )
+    await openLibraryImport(page, api, [
+      libraryImportUnmatchedFixture({
+        narrator: 'Stephen Fry',
+        narrators: ['Stephen Fry', 'Jim Dale'],
+      }),
+    ])
+    await startMatching(page).click()
+    await expect(page.locator('.import-row .match-title')).toHaveAttribute(
+      'title',
+      'ASIN: B000000102',
+    )
+    await expect(page.getByTestId('import-match-confidence')).toHaveText('Match confidence: 100%')
+  })
+
+  test('does not select a matching work with an incompatible runtime', async ({ page, api }) => {
+    await api.stubSearch(
+      { statusCode: 200, body: [libraryImportSearchResultFixture({ runtime: 300 })] },
+      'wrongDuration',
+    )
+    await openLibraryImport(page, api, [libraryImportUnmatchedFixture()])
+    await startMatching(page).click()
+    await expect(page.getByTestId('import-match-confidence')).toHaveText('Low confidence: 30%')
+    await expect(page.locator('.import-row input[type="checkbox"]')).not.toBeChecked()
+  })
+
   for (const [title, author, candidateTitle, candidateAuthors, selected] of [
     ['Jack & Jill', 'James Patterson', 'Jack and Jill', ['James Patterson'], true],
     ['Mistborn', 'Sanderson, Brandon', 'Mistborn', ['Brandon Sanderson'], true],

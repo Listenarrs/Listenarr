@@ -29,13 +29,56 @@
         </p>
       </NoticeBox>
 
+      <section
+        v-if="item.matchSuggestions?.length"
+        class="automatic-suggestions"
+        data-testid="import-ranked-candidates"
+      >
+        <h3>Ranked edition suggestions</h3>
+        <p>
+          Scanned audio: {{ formatAudioDuration(item.detectedDurationSeconds) }}. Confidence is a
+          ranking score, not proof of an edition match. Review close or incomplete results before
+          choosing.
+        </p>
+        <button
+          v-for="(suggestion, index) in item.matchSuggestions"
+          :key="`${suggestion.result.region}:${suggestion.result.asin}:${index}`"
+          type="button"
+          class="ranked-suggestion"
+          :disabled="!bookMatch || isSearching"
+          @click="pickSuggestion(suggestion.result)"
+          data-testid="import-ranked-candidate"
+        >
+          <strong>{{ index + 1 }}. {{ suggestion.result.title }}</strong>
+          <span v-if="suggestion.result.subtitle">{{ suggestion.result.subtitle }}</span>
+          <span
+            >{{ formatMatchConfidence(suggestion.confidence) }} ·
+            {{ formatAudioDuration(suggestion.catalogueDurationSeconds) }} · Difference:
+            {{ formatDurationDifference(suggestion.durationDifferenceSeconds) }} ·
+            {{ suggestion.result.asin }}</span
+          >
+          <span v-if="suggestion.reasons.length">{{ suggestion.reasons.join('; ') }}</span>
+          <span
+            >{{
+              suggestion.result.narrators
+                ?.map((narrator) => narrator.name)
+                .filter(Boolean)
+                .join(', ') ||
+              suggestion.result.narrator ||
+              'Narrator unavailable'
+            }}
+            · {{ suggestion.result.language || 'Language unavailable' }}</span
+          >
+        </button>
+      </section>
+
       <BookMatchCard
         v-if="bookMatch"
         v-model:book-match="bookMatch"
         :other-book-title="otherBookTitle"
         :configured-region="configuredRegion"
         :book="book"
-        should-search-on-mount
+        :should-search-on-mount="!item.matchSuggestions?.length"
         should-keep-results-room
         data-testid="find-match-card"
         @searching="onSearching"
@@ -100,6 +143,11 @@ import {
 import { apiService } from '@/services/api'
 import { logger } from '@/utils/logger'
 import type { SearchResult } from '@/types'
+import {
+  formatAudioDuration,
+  formatDurationDifference,
+  formatMatchConfidence,
+} from '@/utils/libraryImportConfidence'
 
 const props = defineProps<{ item: LibraryImportItem }>()
 const emit = defineEmits<{
@@ -222,10 +270,42 @@ function confirm() {
   emit('close')
 }
 
+function pickSuggestion(result: SearchResult) {
+  if (!bookMatch.value || isSearching.value) return
+  bookMatch.value.pickedSearchResult = result
+  bookMatch.value.asinError = null
+}
+
 onBeforeUnmount(() => onSearching(false))
 </script>
 
 <style scoped>
+.automatic-suggestions {
+  margin-bottom: 1rem;
+  color: #eee;
+}
+.automatic-suggestions p {
+  font-size: 0.8rem;
+  color: #aaa;
+}
+.ranked-suggestion {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 0.3rem;
+  text-align: left;
+  margin-top: 0.4rem;
+  padding: 0.65rem;
+  border: 1px solid #444;
+  background: #252525;
+  color: #eee;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.ranked-suggestion span {
+  font-size: 0.8rem;
+  color: #bbb;
+}
 .find-match-info {
   margin-bottom: 0.75rem;
 }

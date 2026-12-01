@@ -1206,12 +1206,14 @@ export interface UnmatchedFileItem {
   bookFolder: string
   size: number
   fileCount: number
+  durationSeconds?: number | null
   title?: string
   author?: string
   series?: string
   seriesNumber?: string
   year?: string
   narrator?: string
+  narrators?: string[]
   description?: string
   coverPath?: string
   asin?: string

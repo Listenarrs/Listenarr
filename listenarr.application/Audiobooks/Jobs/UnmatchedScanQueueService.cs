@@ -30,12 +30,15 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public string BookFolder { get; set; } = string.Empty;
         public long Size { get; set; }
         public int FileCount { get; set; }
+        // Sum of every scanned audio file, or null when any duration is unavailable.
+        public double? DurationSeconds { get; set; }
         public string? Title { get; set; }
         public string? Author { get; set; }
         public string? Series { get; set; }
         public string? SeriesNumber { get; set; }
         public string? Year { get; set; }
         public string? Narrator { get; set; }
+        public List<string> Narrators { get; set; } = new();
         public string? Description { get; set; }
         public string? CoverPath { get; set; }
         public string? Asin { get; set; }

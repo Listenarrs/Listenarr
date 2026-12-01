@@ -108,6 +108,17 @@
         </div>
 
         <button
+          v-if="item.matchAssessment"
+          class="match-confidence"
+          :class="{ 'confidence-high': item.matchAssessment.decision === 'automatic' }"
+          :title="confidenceDetails"
+          @click="showSearchModal = true"
+          data-testid="import-match-confidence"
+        >
+          {{ confidenceLabel }}
+        </button>
+
+        <button
           class="btn-search-toggle"
           title="Search for a match"
           @click="showSearchModal = true"
@@ -132,12 +143,41 @@ import { PhSpinner, PhCheckCircle, PhWarningCircle, PhMagnifyingGlass } from '@p
 import { detectedAuthorsMatch, useLibraryImportStore } from '@/stores/libraryImport'
 import type { LibraryImportItem } from '@/stores/libraryImport'
 import type { SearchResult } from '@/types'
+import {
+  formatAudioDuration,
+  formatDurationDifference,
+  formatMatchConfidence,
+} from '@/utils/libraryImportConfidence'
 import LibraryImportSearchModal from './LibraryImportSearchModal.vue'
 
 const props = defineProps<{ item: LibraryImportItem }>()
 
 const store = useLibraryImportStore()
 const showSearchModal = ref(false)
+const confidenceLabel = computed(() => {
+  const assessment = props.item.matchAssessment
+  if (!assessment) return ''
+  const label =
+    assessment.decision === 'ambiguous'
+      ? 'Similar editions'
+      : assessment.decision === 'low-confidence'
+        ? 'Low confidence'
+        : assessment.decision === 'manual'
+          ? 'Manual match'
+          : 'Match confidence'
+  return `${label}: ${formatMatchConfidence(assessment.confidence)}`
+})
+const confidenceDetails = computed(() => {
+  const assessment = props.item.matchAssessment
+  if (!assessment) return ''
+  return [
+    'Ranking score, not a probability or proof of edition identity.',
+    `Scanned audio: ${formatAudioDuration(assessment.localDurationSeconds)}`,
+    `Catalogue: ${formatAudioDuration(assessment.catalogueDurationSeconds)}`,
+    `Difference: ${formatDurationDifference(assessment.durationDifferenceSeconds)}`,
+    ...assessment.reasons,
+  ].join('\n')
+})
 
 const bookDisplayTitle = computed(() => props.item.detectedTitle?.trim() || props.item.folderName)
 const bookMetaLine = computed(() =>
@@ -170,6 +210,19 @@ function formatGroupedFileLabel(sourceFile: string): string {
 </script>
 
 <style scoped>
+.match-confidence {
+  border: 1px solid #8b6f20;
+  border-radius: 4px;
+  background: transparent;
+  color: #e6bd55;
+  cursor: pointer;
+  font-size: 0.72rem;
+  padding: 0.2rem 0.35rem;
+}
+.match-confidence.confidence-high {
+  border-color: #237e45;
+  color: #65cf8c;
+}
 .import-row td {
   padding: 0.55rem 0.75rem;
   vertical-align: top;
