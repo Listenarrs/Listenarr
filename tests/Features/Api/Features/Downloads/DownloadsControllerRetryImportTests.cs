@@ -173,6 +173,9 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
 
                     return found;
                 });
+            // A whole-row save must reach the database too, or the stale-snapshot test could not catch its return.
+            repository.Setup(r => r.UpdateAsync(It.IsAny<Download>()))
+                .Returns((Download d) => real.UpdateAsync(d));
             repository.Setup(r => r.TryUnblockImportAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Returns(async (string id, CancellationToken ct) =>
                 {
