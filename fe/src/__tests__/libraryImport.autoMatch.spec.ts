@@ -22,6 +22,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { SearchResult } from '@/types'
+import type { LibraryImportItem } from '@/stores/libraryImport'
 
 const advancedSearch = vi.fn()
 const getAudibleMetadata = vi.fn()
@@ -43,7 +44,7 @@ vi.mock('@/services/signalr', () => ({
 vi.mock('@/utils/logger', () => ({ logger: { debug: vi.fn() } }))
 
 // A scanned row as an `Author/Series/NN - Title` folder with correct embedded tags gives it
-function scannedBook(folder: string, title: string, author: string) {
+function scannedBook(folder: string, title: string, author: string): LibraryImportItem {
   const fullPath = `/audiobooks/${author}/${folder}/01.mp3`
   return {
     id: fullPath,
@@ -54,6 +55,7 @@ function scannedBook(folder: string, title: string, author: string) {
     folderName: folder,
     detectedTitle: title,
     detectedAuthor: author,
+    detectedDurationSeconds: 36000,
     format: 'MP3',
     fileCount: 1,
     selectedMatch: null,
@@ -67,6 +69,7 @@ function result(asin: string, title: string, author?: string): SearchResult {
   return {
     asin,
     title,
+    runtime: 600,
     // Title search results often carry authors without names (only the full record has them)
     authors: author ? [{ name: author }] : [{ asin: 'B000AUTHOR' }],
   } as SearchResult
@@ -410,14 +413,16 @@ describe('library import automatic matching (issue #1237)', () => {
     expect(row.selectedMatch?.asin).toBe('B00TEST009')
   })
 
-  it('prefers the exact title to a series-suffixed title in either candidate order', async () => {
+  it('ranks the exact title first but defers equally timed distinct editions', async () => {
     const candidates = [
       result('B00TEST001', 'Slow Horses: Slough House, Book 1', 'Mick Herron'),
       result('B00TEST002', 'Slow Horses', 'Mick Herron'),
     ]
     for (const ordered of [candidates, [...candidates].reverse()]) {
       const row = await matchOne(scannedBook('Slow Horses', 'Slow Horses', 'Mick Herron'), ordered)
-      expect(row.selectedMatch?.asin).toBe('B00TEST002')
+      expect(row.selectedMatch).toBeNull()
+      expect(row.matchSuggestions?.[0]?.result.asin).toBe('B00TEST002')
+      expect(row.matchAssessment?.decision).toBe('ambiguous')
     }
   })
 
@@ -441,5 +446,296 @@ describe('library import automatic matching (issue #1237)', () => {
     store.selectMatch(book.id, candidate)
     expect(store.items[book.id]?.selected).toBe(true)
     expect(store.items[book.id]?.selectedMatch?.asin).toBe('B00TEST001')
+  })
+
+  it('chooses the duration-matching edition instead of the first work match', async () => {
+    const row = await matchOne(scannedBook('Book', 'Book', 'An Author'), [
+      { ...result('B00TEST001', 'Book', 'An Author'), runtime: 500 },
+      result('B00TEST002', 'Book', 'An Author'),
+    ])
+    expect(row.selectedMatch?.asin).toBe('B00TEST002')
+    expect(row.matchAssessment?.confidence).toBeCloseTo(1)
+    expect(row.matchSuggestions?.map((suggestion) => suggestion.result.asin)).toEqual([
+      'B00TEST002',
+      'B00TEST001',
+    ])
+  })
+
+  it('does not auto-select when the complete local duration is missing', async () => {
+    const row = await matchOne(
+      { ...scannedBook('Book', 'Book', 'An Author'), detectedDurationSeconds: undefined },
+      [result('B00TEST001', 'Book', 'An Author')],
+    )
+    expect(row.selectedMatch).toBeNull()
+    expect(row.matchAssessment?.decision).toBe('low-confidence')
+    expect(row.matchAssessment?.confidence).toBeCloseTo(0.37)
+  })
+
+  it('hydrates a missing catalogue duration before ranking editions', async () => {
+    getAudibleMetadata.mockResolvedValue({
+      metadata: {
+        asin: 'B00TEST001',
+        title: 'Book',
+        runtimeMinutes: 600,
+        authors: [{ name: 'An Author' }],
+      },
+    })
+    const row = await matchOne(scannedBook('Book', 'Book', 'An Author'), [
+      { ...result('B00TEST001', 'Book', 'An Author'), runtime: undefined },
+    ])
+    expect(row.selected).toBe(true)
+    expect(row.matchAssessment?.catalogueDurationSeconds).toBe(36000)
+    expect(getAudibleMetadata).toHaveBeenCalledExactlyOnceWith('B00TEST001', 'us')
+  })
+
+  it('rejects a conflicting narrator even when its runtime is perfect', async () => {
+    getAudibleMetadata.mockResolvedValue({
+      ...result('B00TEST001', 'Book', 'An Author'),
+      narrators: [{ name: 'Simon Vance' }],
+    })
+    const row = await matchOne(
+      { ...scannedBook('Book', 'Book', 'An Author'), detectedNarrator: 'Stephen Fry' },
+      [
+        { ...result('B00TEST001', 'Book', 'An Author'), narrators: [{ name: 'Simon Vance' }] },
+        { ...result('B00TEST002', 'Book', 'An Author'), narrators: [{ name: 'Stephen Fry' }] },
+      ],
+    )
+    expect(row.selectedMatch?.asin).toBe('B00TEST002')
+    expect(
+      row.matchSuggestions?.find((suggestion) => suggestion.result.asin === 'B00TEST001')
+        ?.confidence,
+    ).toBe(0)
+  })
+
+  it('lets the verified full runtime replace a stale search lengthMinutes value', async () => {
+    getAudibleMetadata.mockResolvedValue({
+      metadata: {
+        asin: 'B00TEST001',
+        title: 'Book',
+        runtimeMinutes: 500,
+        authors: [{ name: 'An Author' }],
+      },
+    })
+    const row = await matchOne(scannedBook('Book', 'Book', 'An Author'), [
+      { ...result('B00TEST001', 'Book'), lengthMinutes: 600 },
+    ])
+    expect(row.selectedMatch).toBeNull()
+    expect(row.matchAssessment?.catalogueDurationSeconds).toBe(30000)
+    expect(row.matchAssessment?.confidence).toBeCloseTo(0.3)
+  })
+
+  it('uses narrators from every source track rather than only the representative file', async () => {
+    const row = await matchOne(
+      {
+        ...scannedBook('Book', 'Book', 'An Author'),
+        detectedNarrator: 'Stephen Fry',
+        detectedNarrators: ['Stephen Fry', 'Jim Dale'],
+      },
+      [
+        { ...result('B00TEST001', 'Book', 'An Author'), narrators: [{ name: 'Stephen Fry' }] },
+        {
+          ...result('B00TEST002', 'Book', 'An Author'),
+          narrators: [{ name: 'Stephen Fry' }, { name: 'Jim Dale' }],
+        },
+      ],
+    )
+    expect(row.selectedMatch?.asin).toBe('B00TEST002')
+  })
+
+  it('hydrates joined narrator search text before checking all source credits', async () => {
+    getAudibleMetadata.mockResolvedValue({
+      ...result('B00TEST001', 'Book', 'An Author'),
+      narrators: [{ name: 'Stephen Fry' }, { name: 'Jim Dale' }],
+    })
+    const row = await matchOne(
+      {
+        ...scannedBook('Book', 'Book', 'An Author'),
+        detectedNarrators: ['Stephen Fry', 'Jim Dale'],
+      },
+      [{ ...result('B00TEST001', 'Book', 'An Author'), narrator: 'Stephen Fry, Jim Dale' }],
+    )
+    expect(row.selectedMatch?.asin).toBe('B00TEST001')
+    expect(getAudibleMetadata).toHaveBeenCalledExactlyOnceWith('B00TEST001', 'us')
+  })
+
+  it('does not replace an explicit manual choice with a late automatic answer', async () => {
+    let finish!: (value: SearchResult) => void
+    getAudibleMetadata.mockReturnValueOnce(
+      new Promise<SearchResult>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const store = useLibraryImportStore()
+    const book = scannedBook('Book', 'Book', 'An Author')
+    advancedSearch.mockResolvedValue([result('B00TEST001', 'Book')])
+    store.items = { [book.id]: book }
+    store.startProcessing()
+    await vi.waitFor(() => expect(getAudibleMetadata).toHaveBeenCalledTimes(1))
+    const manual = result('B00TEST002', 'Manual choice', 'An Author')
+    store.selectMatch(book.id, manual)
+    finish(result('B00TEST001', 'Book', 'An Author'))
+    await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+    expect(store.items[book.id]?.selectedMatch?.asin).toBe(manual.asin)
+  })
+
+  it('preserves a manual choice for a row still waiting in the automatic queue', async () => {
+    let finish!: (value: SearchResult[]) => void
+    advancedSearch.mockReturnValueOnce(
+      new Promise<SearchResult[]>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const store = useLibraryImportStore()
+    const first = scannedBook('First', 'First', 'An Author')
+    const second = scannedBook('Second', 'Second', 'An Author')
+    store.items = { [first.id]: first, [second.id]: second }
+    store.startProcessing()
+    await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
+    store.selectMatch(second.id, result('B00MANUAL1', 'Manual', 'An Author'))
+    finish([result('B00TEST001', 'First', 'An Author')])
+    await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+    expect(advancedSearch).toHaveBeenCalledTimes(1)
+    expect(store.items[second.id]?.selectedMatch?.asin).toBe('B00MANUAL1')
+  })
+
+  it('ignores an answer after a rescan changes the tagged identifier', async () => {
+    let finish!: (value: SearchResult[]) => void
+    advancedSearch.mockReturnValueOnce(
+      new Promise<SearchResult[]>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const store = useLibraryImportStore()
+    const book = scannedBook('Book', 'Book', 'An Author')
+    store.items = { [book.id]: book }
+    store.startProcessing()
+    await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
+    store.items[book.id] = { ...store.items[book.id]!, detectedAsin: 'B00NEWASIN' }
+    finish([result('B00TEST001', 'Book', 'An Author')])
+    await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+    expect(store.items[book.id]?.selectedMatch).toBeNull()
+    expect(store.items[book.id]?.hasSearched).toBe(false)
+  })
+
+  it('does not select from a partially verified pool after Stop', async () => {
+    let finish!: (value: SearchResult) => void
+    getAudibleMetadata.mockReturnValueOnce(
+      new Promise<SearchResult>((resolve) => {
+        finish = resolve
+      }),
+    )
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const store = useLibraryImportStore()
+    const book = scannedBook('Book', 'Book', 'An Author')
+    advancedSearch.mockResolvedValue([result('B00TEST001', 'Book'), result('B00TEST002', 'Book')])
+    store.items = { [book.id]: book }
+    store.startProcessing()
+    await vi.waitFor(() => expect(getAudibleMetadata).toHaveBeenCalledTimes(1))
+    store.stopProcessing()
+    finish(result('B00TEST001', 'Book', 'An Author'))
+    await vi.waitFor(() => expect(store.items[book.id]?.hasSearched).toBe(true))
+    expect(store.items[book.id]?.selectedMatch).toBeNull()
+    expect(getAudibleMetadata).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores confidence without storing full candidate pools, and invalidates it after changed audio', async () => {
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const { apiService } = await import('@/services/api')
+    const store = useLibraryImportStore()
+    const book = scannedBook('Book', 'Book', 'An Author')
+    store.rootFolderId = 1
+    await matchOne(book, [result('B00TEST001', 'Book', 'An Author')])
+    const saved = JSON.parse(localStorage.getItem('listenarr-import-matches-1')!)[book.id]
+    expect(saved.matchAssessment.confidence).toBeCloseTo(1)
+    expect(saved.matchSuggestions).toBeUndefined()
+    const scan = {
+      fullPath: book.id,
+      relativePath: 'Book',
+      bookFolder: book.folderPath,
+      fileCount: 1,
+      size: 1,
+      title: 'Book',
+      author: 'An Author',
+      format: 'MP3',
+      durationSeconds: 36000,
+    }
+    vi.mocked(apiService.getSavedUnmatchedFiles).mockResolvedValue({ items: [scan] })
+    setActivePinia(createPinia())
+    const restored = useLibraryImportStore()
+    await restored.initFromRootFolder(1)
+    expect(restored.items[book.id]?.selected).toBe(true)
+    expect(restored.items[book.id]?.matchAssessment?.confidence).toBeCloseTo(1)
+    vi.mocked(apiService.getSavedUnmatchedFiles).mockResolvedValue({
+      items: [{ ...scan, durationSeconds: 18000 }],
+    })
+    await restored.initFromRootFolder(1)
+    expect(restored.items[book.id]?.selectedMatch).toBeNull()
+    expect(restored.items[book.id]?.hasSearched).toBe(false)
+  })
+
+  it('ranks again after a rescan supplies previously missing duration evidence', async () => {
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const { apiService } = await import('@/services/api')
+    const store = useLibraryImportStore()
+    const book = { ...scannedBook('Book', 'Book', 'An Author'), detectedDurationSeconds: undefined }
+    store.rootFolderId = 1
+    const row = await matchOne(book, [result('B00TEST001', 'Book', 'An Author')])
+    expect(row.matchAssessment?.decision).toBe('low-confidence')
+    vi.mocked(apiService.getSavedUnmatchedFiles).mockResolvedValue({
+      items: [
+        {
+          fullPath: book.id,
+          relativePath: 'Book',
+          bookFolder: book.folderPath!,
+          fileCount: 1,
+          size: 1,
+          title: 'Book',
+          author: 'An Author',
+          format: 'MP3',
+          durationSeconds: 36000,
+        },
+      ],
+    })
+    await store.initFromRootFolder(1)
+    expect(store.items[book.id]?.hasSearched).toBe(false)
+    expect(store.items[book.id]?.matchAssessment).toBeUndefined()
+    store.startProcessing()
+    await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+    expect(store.items[book.id]?.selectedMatch?.asin).toBe('B00TEST001')
+  })
+
+  it('invalidates a saved automatic choice when a one-second rescan change crosses the threshold', async () => {
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const { apiService } = await import('@/services/api')
+    const store = useLibraryImportStore()
+    const book = scannedBook('Book', 'Book', 'An Author')
+    store.rootFolderId = 1
+    const candidate = { ...result('B00TEST001', 'Book', 'An Author'), runtime: 36145 / 60 }
+    const row = await matchOne(book, [candidate])
+    expect(row.selected).toBe(true)
+    vi.mocked(apiService.getSavedUnmatchedFiles).mockResolvedValue({
+      items: [
+        {
+          fullPath: book.id,
+          relativePath: 'Book',
+          bookFolder: book.folderPath!,
+          fileCount: 1,
+          size: 1,
+          title: 'Book',
+          author: 'An Author',
+          format: 'MP3',
+          durationSeconds: 35999,
+        },
+      ],
+    })
+    await store.initFromRootFolder(1)
+    expect(store.items[book.id]?.hasSearched).toBe(false)
+    store.startProcessing()
+    await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+    expect(store.items[book.id]?.selectedMatch).toBeNull()
+    expect(store.items[book.id]?.matchAssessment?.confidence).toBeLessThan(0.9)
   })
 })

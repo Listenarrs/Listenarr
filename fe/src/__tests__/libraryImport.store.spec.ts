@@ -218,6 +218,7 @@ describe('library import store', () => {
         selectedMatch: {
           title: 'Book',
           authors: [{ name: 'Author' }],
+          lengthMinutes: 600,
         } as unknown as SearchResult,
         hasSearched: true,
         isSearching: false,
@@ -240,7 +241,7 @@ describe('library import store', () => {
     const result = await store.importSelected('')
 
     expect(addToLibrary).toHaveBeenCalledWith(
-      expect.any(Object),
+      expect.objectContaining({ runtime: 600 }),
       expect.objectContaining({
         destinationPath: '/audiobooks/Author/Book',
       }),
@@ -578,26 +579,28 @@ describe('library import store', () => {
       const { useLibraryImportStore } = await import('@/stores/libraryImport')
       const store = useLibraryImportStore()
       localStorage.clear()
-      getSavedUnmatchedFiles.mockResolvedValue({
-        items: [unmatchedFile('/srv/5/B1.mp3'), unmatchedFile('/srv/5/B2.mp3')],
-      })
+      const scanItems = [
+        { ...unmatchedFile('/srv/5/B1.mp3'), title: 'Book B1', durationSeconds: 36000 },
+        { ...unmatchedFile('/srv/5/B2.mp3'), title: 'Book B2', durationSeconds: 36000 },
+      ]
+      getSavedUnmatchedFiles.mockResolvedValue({ items: scanItems })
       await store.initFromRootFolder(5)
       const firstSearch = deferred<SearchResult[]>()
       advancedSearch.mockReturnValueOnce(firstSearch.promise)
       scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-5' })
       getUnmatchedResults.mockResolvedValue({
         ...completed('job-5', '/srv/5/B1.mp3'),
-        items: [unmatchedFile('/srv/5/B1.mp3'), unmatchedFile('/srv/5/B2.mp3')],
+        items: scanItems,
       })
 
       store.startProcessing()
       await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
       await store.triggerScan(5)
-      firstSearch.resolve([{ title: '/srv/5/B1.mp3' } as SearchResult])
+      firstSearch.resolve([{ asin: 'B00TEST001', title: 'Book B1', runtime: 600 } as SearchResult])
 
       await vi.waitFor(() => expect(store.isProcessing).toBe(false))
       expect(advancedSearch).toHaveBeenCalledTimes(2)
-      expect(store.items['/srv/5/B1.mp3']?.selectedMatch?.title).toBe('/srv/5/B1.mp3')
+      expect(store.items['/srv/5/B1.mp3']?.selectedMatch?.title).toBe('Book B1')
     })
 
     it('does not let a stopped Start Matching run end the run started after it', async () => {
@@ -687,6 +690,8 @@ describe('library import store', () => {
     advancedSearch.mockResolvedValue([
       {
         title: 'Jack of Shadows',
+        asin: 'B00TEST010',
+        runtime: 600,
         authors: [{ name: 'Roger Zelazny' }],
       },
     ])
@@ -701,6 +706,7 @@ describe('library import store', () => {
         folderName: 'test-import',
         detectedTitle: 'Jack of Shadows',
         detectedAuthor: 'Roger Zelazny',
+        detectedDurationSeconds: 36000,
         format: 'MP3',
         fileCount: 1,
         selectedMatch: null,
