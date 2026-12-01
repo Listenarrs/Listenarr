@@ -163,7 +163,6 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
                     : realService.RequeueAsync(d));
             var controller = new DownloadsController(
                 _provider.GetRequiredService<IDownloadRepository>(),
-                _provider.GetRequiredService<IDownloadService>(),
                 flakyService.Object,
                 _provider.GetRequiredService<ILogger<DownloadsController>>(),
                 _provider.GetRequiredService<IConfigurationService>());
