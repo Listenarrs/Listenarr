@@ -40,6 +40,47 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     await api.stubLibrary([])
   })
 
+  for (const [title, author, candidateTitle, candidateAuthors, selected] of [
+    ['Jack & Jill', 'James Patterson', 'Jack and Jill', ['James Patterson'], true],
+    ['Mistborn', 'Sanderson, Brandon', 'Mistborn', ['Brandon Sanderson'], true],
+    ['Mistborn', 'Sanderson, Brandon', 'Mistborn', ['Brian Sanderson'], false],
+    [
+      'Good Omens',
+      'Pratchett, Terry; Gaiman, Neil',
+      'Good Omens',
+      ['Terry Pratchett', 'Neil Gaiman'],
+      true,
+    ],
+  ] as const) {
+    test(`normalizes ${title} by ${author} against ${candidateAuthors.join(', ')} (${selected})`, async ({
+      page,
+      api,
+    }) => {
+      await api.stubSearch(
+        {
+          statusCode: 200,
+          body: [
+            libraryImportSearchResultFixture({
+              title: candidateTitle,
+              authors: candidateAuthors.map((name) => ({ name })),
+            }),
+          ],
+        },
+        'normalizedMatch',
+      )
+      await openLibraryImport(page, api, [libraryImportUnmatchedFixture({ title, author })])
+      await startMatching(page).click()
+      await api.wait('normalizedMatch')
+      if (selected) {
+        await expect(page.locator('.import-row input[type="checkbox"]')).toBeChecked()
+        await expect(page.locator('.import-row .match-author')).not.toHaveClass(/author-mismatch/)
+      } else {
+        await expect(page.locator('.import-row .match-status.no-match')).toBeVisible()
+        await expect(page.locator('.import-row input[type="checkbox"]')).not.toBeChecked()
+      }
+    })
+  }
+
   for (const author of ['Peter James', 'Stephen Puleston', '']) {
     test(`verifies an authorless same-title candidate against full metadata author ${author || '(missing)'}`, async ({
       page,
