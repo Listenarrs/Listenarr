@@ -129,7 +129,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { PhSpinner, PhCheckCircle, PhWarningCircle, PhMagnifyingGlass } from '@phosphor-icons/vue'
-import { useLibraryImportStore } from '@/stores/libraryImport'
+import { detectedAuthorsMatch, useLibraryImportStore } from '@/stores/libraryImport'
 import type { LibraryImportItem } from '@/stores/libraryImport'
 import type { SearchResult } from '@/types'
 import LibraryImportSearchModal from './LibraryImportSearchModal.vue'
@@ -145,10 +145,12 @@ const bookMetaLine = computed(() =>
 )
 
 function isAuthorMismatch(item: LibraryImportItem): boolean {
-  if (!item.detectedAuthor || !item.selectedMatch?.authors?.length) return false
-  const detected = item.detectedAuthor.toLowerCase()
-  const matched = (item.selectedMatch.authors[0]?.name ?? '').toLowerCase()
-  return !!matched && !matched.includes(detected) && !detected.includes(matched)
+  if (!item.detectedAuthor?.trim()) return false
+  const authors =
+    item.selectedMatch?.authors
+      ?.map((author) => author.name?.trim())
+      .filter((name): name is string => !!name) ?? []
+  return authors.length > 0 && !detectedAuthorsMatch(item.detectedAuthor, authors)
 }
 
 function applyMatch(result: SearchResult) {

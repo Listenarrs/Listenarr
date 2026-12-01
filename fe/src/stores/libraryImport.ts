@@ -75,7 +75,8 @@ function normalizeMatchText(value: string): string {
 }
 
 function matchTitle(value: string): string {
-  return normalizeMatchText(value).replace(/^(?:a|an|the) /, '')
+  if (!normalizeMatchText(value)) return ''
+  return normalizeMatchText(value.replace(/&/g, ' and ')).replace(/^(?:a|an|the) /, '')
 }
 
 // Only discard an explicit catalogue series suffix, not arbitrary subtitles (which can name a
@@ -84,9 +85,26 @@ function titleWithoutSeries(value: string): string {
   return value.replace(/\s*[:(]\s*[^:()]+,\s*(?:book|volume|vol\.?)\s+\d+(?:\.\d+)?\s*\)?\s*$/i, '')
 }
 
+function authorNameWords(value: string): string[] {
+  const parts = value.split(',').map((part) => part.trim())
+  if (parts.some((part) => !normalizeMatchText(part))) return []
+  // A single comma can mark a surname-first name. Require a one-word side to avoid
+  // interpreting two full coauthor names as one inverted name; leave suffixes in place.
+  if (
+    parts.length === 2 &&
+    !/[;&]|\band\b/i.test(value) &&
+    !/^(?:jr\.?|sr\.?|ii|iii|iv|v|ph\.?d\.?|m\.?d\.?)$/i.test(parts[1]!) &&
+    parts.some((part) => normalizeMatchText(part).split(' ').length === 1)
+  ) {
+    return normalizeMatchText(`${parts[1]} ${parts[0]}`).split(' ')
+  }
+  return normalizeMatchText(value).split(' ')
+}
+
 function authorsMatch(expected: string, actual: string): boolean {
-  const left = normalizeMatchText(expected).split(' ')
-  const right = normalizeMatchText(actual).split(' ')
+  const left = authorNameWords(expected)
+  const right = authorNameWords(actual)
+  if (!left.length || !right.length) return false
   if (left.join(' ') === right.join(' ')) return true
   return (
     left.length > 1 &&
@@ -99,18 +117,21 @@ function authorsMatch(expected: string, actual: string): boolean {
   )
 }
 
-function detectedAuthorsMatch(expected: string, actual: string[]): boolean {
+// Shared with the row's warning so a verified name variant is not shown as a conflict.
+export function detectedAuthorsMatch(expected: string, actual: string[]): boolean {
   // Keep full-name comparisons first: a comma can belong to one name (e.g. a suffix).
   if (actual.some((author) => authorsMatch(expected, author))) return true
-  const names = expected.split(/\s*[,;&]\s*|\s+and\s+/i).map((name) => name.trim())
-  // Only infer a list of full names. Surname-first names and suffixes remain ambiguous;
+  const explicitNames = expected.split(/\s*[;&]\s*|\s+and\s+/i)
+  const names = (explicitNames.length > 1 ? explicitNames : expected.split(',')).map((name) =>
+    name.trim(),
+  )
+  // Strong separators preserve commas inside surname-first names. Only infer full names;
   // every detected coauthor must agree, not just one name shared with a different work.
   return (
     names.length > 1 &&
     names.every(
       (name) =>
-        normalizeMatchText(name).split(' ').length > 1 &&
-        actual.some((author) => authorsMatch(name, author)),
+        authorNameWords(name).length > 1 && actual.some((author) => authorsMatch(name, author)),
     )
   )
 }

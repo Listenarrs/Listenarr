@@ -177,6 +177,14 @@ describe('library import automatic matching (issue #1237)', () => {
     ['The Hunger Games', 'Hunger Games', true],
     ['Hitchhiker’s Guide', "Hitchhiker's Guide", true],
     ['Les Misérables', 'Les Miserables', true],
+    ['Jack & Jill', 'Jack and Jill', true],
+    ['Jack and Jill', 'Jack & Jill', true],
+    ['Jack&Jill', 'Jack and Jill', true],
+    ['Jack & Jill', 'Jack Jill', false],
+    ['&', 'And', false],
+    ['&&', 'and and', false],
+    ['Rock & Roll 1', 'Rock and Roll 2', false],
+    ['Dune & Messiah', 'Dune and Children', false],
     ['三体', '三体', true],
     ['三体', '三体 II', false],
     ['Slow Horses', 'Slow Horses (Slough House, Book 1)', true],
@@ -202,6 +210,21 @@ describe('library import automatic matching (issue #1237)', () => {
 
   it.each([
     ['George R.R. Martin', 'George R. R. Martin', true],
+    ['Sanderson, Brandon', 'Brandon Sanderson', true],
+    ['Brandon Sanderson', 'Sanderson, Brandon', true],
+    ['Martin, George R. R.', 'George R. R. Martin', true],
+    ['Tolkien, J. R. R.', 'John Ronald Reuel Tolkien', true],
+    ['Ward, J.R.', 'J. R. Ward', true],
+    ['Author, S. R.', 'Stephen Ronald Author', true],
+    ['García Márquez, Gabriel', 'Gabriel Garcia Marquez', true],
+    ['Conan Doyle, Arthur', 'Arthur Conan Doyle', true],
+    [' Sanderson , Brandon ', 'Brandon Sanderson', true],
+    ['Sanderson, Brandon', 'Brian Sanderson', false],
+    ['King, Stephen', 'Stephen Hawking', false],
+    ['King, Stephen', 'King', false],
+    ['King, Jr.', 'Jr King', false],
+    ['Sanderson,', 'Sanderson', false],
+    [', Brandon', 'Brandon', false],
     ['J. R. R. Tolkien', 'John Ronald Reuel Tolkien', true],
     ['Stephen King', 'Steven King', false],
     ['Stephen King', 'King', false],
@@ -289,6 +312,15 @@ describe('library import automatic matching (issue #1237)', () => {
     expect(row.selected).toBe(false)
   })
 
+  it('verifies surname-first authors and ampersand titles through full metadata', async () => {
+    getAudibleMetadata.mockResolvedValue(result('B00TEST001', 'Jack and Jill', 'Patterson, James'))
+    const row = await matchOne(scannedBook('Jack & Jill', 'Jack & Jill', 'James Patterson'), [
+      result('B00TEST001', 'Jack and Jill'),
+    ])
+    expect(row.selectedMatch?.asin).toBe('B00TEST001')
+    expect(getAudibleMetadata).toHaveBeenCalledTimes(1)
+  })
+
   it('does not fetch more metadata after Stop Matching', async () => {
     let finish!: (value: SearchResult) => void
     getAudibleMetadata.mockReturnValueOnce(
@@ -336,6 +368,9 @@ describe('library import automatic matching (issue #1237)', () => {
     'Terry Pratchett & Neil Gaiman',
     'Terry Pratchett and Neil Gaiman',
     ' Neil Gaiman , Terry Pratchett ',
+    'Pratchett, Terry; Gaiman, Neil',
+    'Pratchett, Terry & Neil Gaiman',
+    'Terry Pratchett and Gaiman, Neil',
   ])('matches an exact-title collaboration with combined detected authors %j', async (author) => {
     const row = await matchOne(scannedBook('Good Omens', 'Good Omens', author), [
       {
@@ -352,6 +387,10 @@ describe('library import automatic matching (issue #1237)', () => {
     ['Terry Pratchett, Neil Gaiman', ['Jane Writer', 'Other Author']],
     ['Terry Pratchett, Neil Gaiman', ['Terry Pratchett']],
     ['Pratchett, Terry', ['Pratchett', 'Terry']],
+    ['Pratchett, Terry; Gaiman, Neil', ['Terry Pratchett']],
+    ['Pratchett, Terry; Gaiman, Neil', ['Terry Pratchett', 'Neil Armstrong']],
+    ['Pratchett, Terry, Gaiman, Neil', ['Terry Pratchett', 'Neil Gaiman']],
+    ['Terry Pratchett, Neil Gaiman', ['Neil Gaiman Terry Pratchett']],
     ['Terry Pratchett, Jr.', ['Terry Pratchett']],
   ])(
     'does not treat partial or ambiguous detected authors %j as full agreement',
