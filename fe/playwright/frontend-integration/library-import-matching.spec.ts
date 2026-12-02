@@ -27,6 +27,47 @@ const startMatching = (page: Page) =>
   page.locator('.footer-center button', { hasText: 'Start Matching' })
 
 test.describe('Library Import browser behavior (API-stubbed)', () => {
+  test('shows manual-search confidence and keeps the chosen score after reload', async ({
+    page,
+    api,
+  }) => {
+    await api.stubSearch(
+      {
+        statusCode: 200,
+        body: [
+          libraryImportSearchResultFixture({ asin: 'B000000101', runtime: 600 }),
+          libraryImportSearchResultFixture({ asin: 'B000000102', runtime: 500 }),
+        ],
+      },
+      'manualConfidence',
+    )
+    await openLibraryImport(page, api, [libraryImportUnmatchedFixture()])
+    await page.getByTitle('Search for a match', { exact: true }).click()
+    const results = page.getByTestId('find-match-result')
+    await expect(results).toHaveCount(2)
+    await expect(results.nth(0).getByTestId('find-match-confidence')).toContainText('100%')
+    await expect(results.nth(1).getByTestId('find-match-confidence')).toContainText('30%')
+    await results.nth(1).click()
+    await page.getByTestId('find-match-confirm').click()
+    await expect(page.getByTestId('import-match-confidence')).toHaveText('Manual match: 30%')
+    await page.reload()
+    await expect(page.getByTestId('import-match-confidence')).toHaveText('Manual match: 30%')
+  })
+
+  test('shows missing-duration confidence in manual searches', async ({ page, api }) => {
+    await api.stubSearch(
+      { statusCode: 200, body: [libraryImportSearchResultFixture()] },
+      'manualMissingDuration',
+    )
+    await openLibraryImport(page, api, [
+      libraryImportUnmatchedFixture({ durationSeconds: undefined }),
+    ])
+    await page.getByTitle('Search for a match', { exact: true }).click()
+    const badge = page.getByTestId('find-match-result').getByTestId('find-match-confidence')
+    await expect(badge).toContainText('37%')
+    await expect(badge).toHaveAttribute('title', /Complete scanned audio duration is unavailable/)
+  })
+
   test.beforeEach(async ({ api }) => {
     await api.stubRootFolders([
       rootFolderFixture({

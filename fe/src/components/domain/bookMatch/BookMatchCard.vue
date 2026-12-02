@@ -89,7 +89,11 @@
         :is-provider-record-required="isProviderRecordRequired"
         :other-book-title="otherBookTitle"
         @select="pick"
-      />
+      >
+        <template #result-details="slotProps"
+          ><slot name="result-details" v-bind="slotProps"
+        /></template>
+      </BookMatchResults>
     </fieldset>
 
     <StatusBar
@@ -170,6 +174,7 @@ const props = withDefaults(
     // card alone in its dialog (Find Match, Repair of one book), so nothing moves when a search
     // answers; with several books, the results open under each one when found
     shouldKeepResultsRoom?: boolean
+    prepareSearchResults?: (results: SearchResult[], signal: AbortSignal) => Promise<SearchResult[]>
   }>(),
   {
     isSearchLocked: false,
@@ -362,9 +367,10 @@ async function search(kind: SearchKind = 'title', fresh = false) {
   searchState.value = { ...searchState.value, status: 'searching', kind, error: null }
   runningSearch.value = searchParameters
   const startedAt = performance.now()
-  const searchOutcome = await searchRequest.run((signal) =>
-    searchLikeAddNew(title, author, region, signal),
-  )
+  const searchOutcome = await searchRequest.run(async (signal) => {
+    const results = await searchLikeAddNew(title, author, region, signal)
+    return props.prepareSearchResults ? props.prepareSearchResults(results, signal) : results
+  })
   // A canceled search answers to nobody: the card already went back to its fields
   if (searchOutcome.status === 'stale') return
   runningSearch.value = null

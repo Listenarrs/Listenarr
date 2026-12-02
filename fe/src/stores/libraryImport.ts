@@ -279,6 +279,69 @@ type ImportSelectionState = Pick<
   | 'matchSuggestions'
 >
 
+export function rankLibraryImportCandidates(
+  results: SearchResult[],
+  item: LibraryImportItem,
+  title = buildLibraryImportSearchParams({ ...item, detectedAsin: undefined }, 5).title ?? '',
+): RankedImportCandidate[] {
+  const expectedNarrators = [...(item.detectedNarrators ?? []), item.detectedNarrator].filter(
+    (name): name is string => !!name?.trim(),
+  )
+  return rankImportCandidates(
+    results.map((result) => {
+      const narrators =
+        result.narrators?.map((n) => n.name?.trim()).filter((name): name is string => !!name) ?? []
+      if (!narrators.length && result.narrator?.trim()) narrators.push(result.narrator.trim())
+      return {
+        result,
+        identityMatches: !!pickBestMatch([result], title, item.detectedAuthor),
+        titleScore: matchTitle(result.title ?? '') === matchTitle(title) ? 1 : 0.95,
+        authorScore: item.detectedAuthor?.trim() ? 1 : 0.5,
+        narratorRequired: expectedNarrators.length > 0,
+        narratorMatches:
+          expectedNarrators.length && narrators.length
+            ? expectedNarrators.every((expected) => detectedAuthorsMatch(expected, narrators))
+            : undefined,
+      }
+    }),
+    item.detectedDurationSeconds,
+  )
+}
+
+export function assessLibraryImportResult(
+  item: LibraryImportItem,
+  result: SearchResult,
+): RankedImportCandidate {
+  const assessment = rankLibraryImportCandidates([result], item)[0]!
+  if (
+    item.detectedAsin?.trim() &&
+    item.detectedAsin.trim().toUpperCase() === result.asin?.trim().toUpperCase()
+  ) {
+    return {
+      ...assessment,
+      confidence: 1,
+      identityMatches: true,
+      reasons: ['Matches the scanned ASIN'],
+    }
+  }
+  return assessment
+}
+
+function manualMatchAssessment(
+  item: LibraryImportItem,
+  result: SearchResult,
+): ImportMatchAssessment {
+  const assessment = assessLibraryImportResult(item, result)
+  return {
+    decision: 'manual',
+    confidence: assessment.confidence,
+    localDurationSeconds: item.detectedDurationSeconds,
+    catalogueDurationSeconds: assessment.catalogueDurationSeconds,
+    durationDifferenceSeconds: assessment.durationDifferenceSeconds,
+    reasons: assessment.reasons,
+  }
+}
+
 function sameNarratorSnapshot(left: string[] = [], right: string[] = []): boolean {
   return left.length === right.length && left.every((name, index) => name === right[index])
 }
@@ -309,7 +372,10 @@ function restoreImportItem(
     hasSearched: existing.hasSearched,
     selected: existing.selected,
     matchError: existing.matchError,
-    matchAssessment: assessment,
+    matchAssessment:
+      assessment?.decision === 'manual' && existing.selectedMatch
+        ? manualMatchAssessment(fresh, existing.selectedMatch)
+        : assessment,
     matchSuggestions: existing.matchSuggestions,
   }
 }
@@ -680,6 +746,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     title: string,
     item: LibraryImportItem,
     isCurrentRun: () => boolean,
+    keepUnverified = false,
   ) {
     const verified: SearchResult[] = []
     const expectedNarrators = [...(item.detectedNarrators ?? []), item.detectedNarrator].filter(
@@ -722,8 +789,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         )
         const metadata = recordOfResponse<Partial<SearchResult>>(response)
         // A different or incomplete product cannot establish this candidate's identity.
-        if (metadata.asin?.toUpperCase() !== candidate.asin.toUpperCase() || !metadata.title)
+        if (metadata.asin?.toUpperCase() !== candidate.asin.toUpperCase() || !metadata.title) {
+          if (keepUnverified) verified.push(candidate)
           continue
+        }
         const full = metadataToSearchResult(response, candidate.asin)
         const fullDuration = catalogueDurationSeconds(full)
         verified.push({
@@ -744,27 +813,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         verified.push(candidate)
       }
     }
-    const suggestions = rankImportCandidates(
-      verified.map((result) => {
-        const narrators =
-          result.narrators
-            ?.map((narrator) => narrator.name?.trim())
-            .filter((name): name is string => !!name) ?? []
-        if (!narrators.length && result.narrator?.trim()) narrators.push(result.narrator.trim())
-        return {
-          result,
-          identityMatches: !!pickBestMatch([result], title, item.detectedAuthor),
-          titleScore: matchTitle(result.title ?? '') === matchTitle(title) ? 1 : 0.95,
-          authorScore: item.detectedAuthor?.trim() ? 1 : 0.5,
-          narratorRequired: expectedNarrators.length > 0,
-          narratorMatches:
-            expectedNarrators.length && narrators.length
-              ? expectedNarrators.every((expected) => detectedAuthorsMatch(expected, narrators))
-              : undefined,
-        }
-      }),
-      item.detectedDurationSeconds,
-    )
+    const suggestions = rankLibraryImportCandidates(verified, item, title)
     const outcome = chooseImportCandidate(suggestions, item.detectedDurationSeconds)
     if (incomplete) {
       outcome.match = null
@@ -774,16 +823,23 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     return { ...outcome, suggestions }
   }
 
+  async function prepareManualSearchResults(
+    results: SearchResult[],
+    item: LibraryImportItem,
+    signal: AbortSignal,
+  ) {
+    const title =
+      buildLibraryImportSearchParams({ ...item, detectedAsin: undefined }, 5).title ?? ''
+    const outcome = await verifiedAutomaticMatch(results, title, item, () => !signal.aborted, true)
+    return outcome.suggestions.map((suggestion) => suggestion.result)
+  }
+
   // ─── Match management ─────────────────────────────────────────────────────
 
   function selectMatch(id: string, match: SearchResult) {
     const item = items.value[id]
     if (!item) return
     matchingRows.delete(id)
-    const suggestion = item.matchSuggestions?.find(
-      (suggestion) =>
-        suggestion.result.asin === match.asin && suggestion.result.region === match.region,
-    )
     items.value[id] = {
       ...item,
       selectedMatch: match,
@@ -791,16 +847,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       selected: true,
       matchError: undefined,
       isSearching: false,
-      matchAssessment: suggestion
-        ? {
-            decision: 'manual',
-            confidence: suggestion.confidence,
-            localDurationSeconds: item.detectedDurationSeconds,
-            catalogueDurationSeconds: suggestion.catalogueDurationSeconds,
-            durationDifferenceSeconds: suggestion.durationDifferenceSeconds,
-            reasons: suggestion.reasons,
-          }
-        : undefined,
+      matchAssessment: manualMatchAssessment(item, match),
     }
     _persistMatches()
   }
@@ -1022,6 +1069,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     stopProcessing,
     processNext,
     searchInRegion,
+    prepareManualSearchResults,
     configuredRegion: _configuredRegion,
     selectMatch,
     clearMatch,

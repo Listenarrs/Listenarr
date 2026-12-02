@@ -55,6 +55,7 @@
         <span v-if="narratorNames(searchResult)" class="result-narrator">
           Narrated by {{ narratorNames(searchResult) }}
         </span>
+        <slot name="result-details" :result="searchResult" />
       </div>
       <span
         v-if="isProviderRecordMissing(searchResult)"

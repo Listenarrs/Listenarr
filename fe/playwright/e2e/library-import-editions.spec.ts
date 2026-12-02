@@ -23,6 +23,39 @@ const product = (
   region: 'us',
 })
 
+test('manual search shows confidence against real scanned audio and retains an override', async ({
+  page,
+  listenarr,
+}) => {
+  await openLibraryImport(page)
+  await scan(page)
+  const root = await listenarr.rootFolder('E2E Import')
+  const { items } = await listenarr.get<{ items: UnmatchedFileItem[] }>(
+    `/api/v1/rootfolders/${root.id}/unmatched`,
+  )
+  const seconds = items.find((item) => item.title === 'Allan Quatermain')!.durationSeconds!
+  await page.route('**/api/v1/search', async (route) =>
+    route.request().postDataJSON()?.title === 'Allan Quatermain'
+      ? route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([product('B00EDIT001', 600), product('B00EDIT002', seconds)]),
+        })
+      : route.continue(),
+  )
+  const row = importRow(page, folder.Allan)
+  await row.getByTitle('Search for a match', { exact: true }).click()
+  const results = page.getByTestId('find-match-result')
+  await expect(results).toHaveCount(2)
+  await expect(results.nth(0).getByTestId('find-match-confidence')).toContainText('100%')
+  await expect(results.nth(1).getByTestId('find-match-confidence')).toContainText('30%')
+  await results.nth(1).click()
+  await page.getByTestId('find-match-confirm').click()
+  await expect(row.getByTestId('import-match-confidence')).toHaveText('Manual match: 30%')
+  await page.reload()
+  await expect(row.getByTestId('import-match-confidence')).toHaveText('Manual match: 30%')
+})
+
 test('the real scanner totals every track rather than only the representative file', async ({
   page,
   listenarr,
