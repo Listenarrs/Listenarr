@@ -1,5 +1,0 @@
-cached: passed (0 pulls; backoff []; pinned digest preserved)
-429-then-success: passed (3 pulls; backoff [1000,2000]; pinned digest preserved)
-429-exhausted: passed (3 pulls; backoff [1000,2000]; pinned digest preserved)
-auth-denied: passed (1 pulls; backoff []; pinned digest preserved)
-connection-failed: passed (1 pulls; backoff []; pinned digest preserved)

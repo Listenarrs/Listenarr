@@ -1,7 +1,0 @@
-  Passed Listenarr.Tests.Features.Architecture.BackendArchitectureTests.Api_DoesNotReferenceInfrastructureImplementationPackages [9 ms]
-  Passed Listenarr.Tests.Features.Architecture.BackendArchitectureTests.NewControllerBroadCatches_AreForbiddenOutsideDocumentedLegacyControllers [19 ms]
-
-Test Run Successful.
-Total tests: 73
-     Passed: 73
- Total time: 14.2320 Seconds
