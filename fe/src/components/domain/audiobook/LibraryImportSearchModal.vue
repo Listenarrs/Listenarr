@@ -78,12 +78,26 @@
         :other-book-title="otherBookTitle"
         :configured-region="configuredRegion"
         :book="book"
+        :prepare-search-results="prepareManualResults"
         :should-search-on-mount="!item.matchSuggestions?.length"
         should-keep-results-room
         data-testid="find-match-card"
         @searching="onSearching"
       >
         <template #heading>{{ bookTitle }}</template>
+        <template #result-details="{ result }">
+          <span
+            class="manual-confidence"
+            data-testid="find-match-confidence"
+            :title="manualConfidenceDetails(result)"
+          >
+            Confidence:
+            {{ formatMatchConfidence(assessLibraryImportResult(item, result).confidence) }} ·
+            {{
+              formatAudioDuration(assessLibraryImportResult(item, result).catalogueDurationSeconds)
+            }}
+          </span>
+        </template>
       </BookMatchCard>
     </ModalBody>
     <template #footer>
@@ -120,7 +134,11 @@ import { useResultsRoomFit } from '@/composables/useResultsRoomFit'
 import NoticeBox from '@/components/base/NoticeBox.vue'
 import BookMatchCard from '@/components/domain/bookMatch/BookMatchCard.vue'
 import MatchLegend from '@/components/domain/bookMatch/MatchLegend.vue'
-import { useLibraryImportStore, type LibraryImportItem } from '@/stores/libraryImport'
+import {
+  assessLibraryImportResult,
+  useLibraryImportStore,
+  type LibraryImportItem,
+} from '@/stores/libraryImport'
 import {
   buildLibraryImportInitialAuthor,
   buildLibraryImportInitialQuery,
@@ -156,6 +174,19 @@ const emit = defineEmits<{
 }>()
 
 const store = useLibraryImportStore()
+function prepareManualResults(results: SearchResult[], signal: AbortSignal) {
+  return store.prepareManualSearchResults(results, props.item, signal)
+}
+function manualConfidenceDetails(result: SearchResult): string {
+  const assessment = assessLibraryImportResult(props.item, result)
+  return [
+    'Ranking score against the original scan, not a probability or proof of edition identity.',
+    `Scanned audio: ${formatAudioDuration(props.item.detectedDurationSeconds)}`,
+    `Catalogue: ${formatAudioDuration(assessment.catalogueDurationSeconds)}`,
+    `Difference: ${formatDurationDifference(assessment.durationDifferenceSeconds)}`,
+    ...assessment.reasons,
+  ].join('\n')
+}
 // The searches answered while this dialog is open (it is created each time it opens)
 provide<SearchCache>(SEARCH_CACHE, new Map())
 const configuredRegion = ref('')
@@ -280,6 +311,12 @@ onBeforeUnmount(() => onSearching(false))
 </script>
 
 <style scoped>
+.manual-confidence {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  color: #e6bd55;
+}
 .automatic-suggestions {
   margin-bottom: 1rem;
   color: #eee;
