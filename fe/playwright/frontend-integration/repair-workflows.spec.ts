@@ -113,6 +113,102 @@ async function askToRepair(page: Page) {
 }
 
 test.describe('Repair Books workflows (API-stubbed)', () => {
+  test('scores recorded files without trusting the current ASIN and requires a manual choice', async ({
+    page,
+    api,
+  }) => {
+    await prepareRepair(page, api)
+    await api.stubRepairPage(
+      audiobookId,
+      audiobookFixture({
+        ...audiobook,
+        runtime: 30,
+        fileCount: 2,
+        files: [
+          { id: 1, durationSeconds: 18000 },
+          { id: 2, durationSeconds: 18000 },
+        ],
+      }),
+      oldIdentifiers,
+    )
+    await api.stubMetadata({
+      statusCode: 200,
+      body: {
+        metadata: {
+          asin: oldAsin,
+          title: audiobook.title,
+          authors: audiobook.authors?.map((name) => ({ name })),
+          runtime: 30,
+        },
+      },
+    })
+    await api.stubSearch(
+      { statusCode: 200, body: { results: [{ ...selectedMatch, runtime: 600 }] } },
+      'repairSearch',
+    )
+    await page.reload()
+    await page.locator('button[aria-label="Repair Book"]').click()
+    await repairRow(page).locator('[data-testid="match-search"]').click()
+    const confidence = repairRow(page).locator('[data-testid="find-match-confidence"]')
+    await expect(confidence).toContainText('30%')
+    await expect(confidence).toHaveAttribute('title', /Recorded file duration: 10h/)
+    await expect(page.locator('[data-testid="repair-confirm"]')).toBeDisabled()
+    await repairRow(page).locator('[data-testid="match-asin"]').clear()
+    await repairRow(page).locator('[data-testid="match-title"]').fill(selectedMatch.title)
+    await repairRow(page)
+      .locator('[data-testid="match-author"]')
+      .fill(selectedMatch.authors[0]!.name)
+    await repairRow(page).locator('[data-testid="match-search"]').click()
+    await expect(confidence).toContainText('70%')
+    await expect(confidence).toHaveAttribute('title', /Existing metadata is advisory/)
+    await expect(page.locator('[data-testid="repair-confirm"]')).toBeDisabled()
+    await repairRow(page).locator('[data-testid="find-match-result"]').click()
+    await expect(page.locator('[data-testid="repair-confirm"]')).toBeEnabled()
+    expect(api.calls('saveAudiobookIdentifiers')).toHaveLength(0)
+    expect(api.calls('rescanAudiobookMetadata')).toHaveLength(0)
+  })
+
+  test('does not replace incomplete recorded-file evidence with catalogue runtime', async ({
+    page,
+    api,
+  }) => {
+    await prepareRepair(page, api)
+    await api.stubRepairPage(
+      audiobookId,
+      audiobookFixture({
+        ...audiobook,
+        runtime: 600,
+        fileCount: 2,
+        files: [{ id: 1, durationSeconds: 18000 }],
+      }),
+      oldIdentifiers,
+    )
+    await api.stubSearch(
+      {
+        statusCode: 200,
+        body: {
+          results: [
+            {
+              ...selectedMatch,
+              title: audiobook.title,
+              authors: [{ name: 'Old Author' }],
+              runtime: 600,
+            },
+          ],
+        },
+      },
+      'repairSearch',
+    )
+    await page.reload()
+    await page.locator('button[aria-label="Repair Book"]').click()
+    await repairRow(page).locator('[data-testid="match-asin"]').clear()
+    await repairRow(page).locator('[data-testid="match-search"]').click()
+    const confidence = repairRow(page).locator('[data-testid="find-match-confidence"]')
+    await expect(confidence).toContainText('37%')
+    await expect(confidence).toHaveAttribute('title', /Recorded file duration: Unknown/)
+    await expect(page.locator('[data-testid="repair-confirm"]')).toBeDisabled()
+  })
+
   test('confirms a different match and repairs the audiobook', async ({ page, api }) => {
     await prepareRepair(page, api)
     await chooseDifferentMatch(page, api)
@@ -159,7 +255,10 @@ test.describe('Repair Books workflows (API-stubbed)', () => {
     await expect(page.locator('[data-testid="repair-organize"]')).toContainText('Organize 1')
   })
 
-  test('cancels the repair confirmation without sending mutation requests', async ({ page, api }) => {
+  test('cancels the repair confirmation without sending mutation requests', async ({
+    page,
+    api,
+  }) => {
     await prepareRepair(page, api)
     await chooseDifferentMatch(page, api)
     await askToRepair(page)
@@ -174,7 +273,10 @@ test.describe('Repair Books workflows (API-stubbed)', () => {
     expect(api.calls('rescanAudiobookMetadata')).toHaveLength(0)
   })
 
-  test('offers Retry after a failed rescan and enables Organize when retry succeeds', async ({ page, api }) => {
+  test('offers Retry after a failed rescan and enables Organize when retry succeeds', async ({
+    page,
+    api,
+  }) => {
     await prepareRepair(page, api, [
       { statusCode: 500, body: { message: 'Metadata service unavailable' } },
       successfulRescanReply(),
@@ -190,7 +292,9 @@ test.describe('Repair Books workflows (API-stubbed)', () => {
     await api.wait('clearAudiobookMetadata')
     await api.wait('rescanAudiobookMetadata')
     await expect(result).toHaveAttribute('data-result-state', 'warning')
-    await expect(result.locator('[data-testid="repair-result-message"]')).toContainText('metadata rescan failed')
+    await expect(result.locator('[data-testid="repair-result-message"]')).toContainText(
+      'metadata rescan failed',
+    )
     await expect(result.locator('[data-testid="repair-result-retry"]')).toBeVisible()
     await expect(result.locator('[data-testid="repair-result-retry"]')).toBeEnabled()
     await expect(result.locator('[data-testid="repair-result-include"]')).toBeDisabled()
@@ -212,12 +316,17 @@ test.describe('Repair Books workflows (API-stubbed)', () => {
     await expect.poll(() => api.calls('rescanAudiobookMetadata').length).toBe(2)
   })
 
-  test('blocks leaving during an active repair and allows navigation after Stay', async ({ page, api }) => {
+  test('blocks leaving during an active repair and allows navigation after Stay', async ({
+    page,
+    api,
+  }) => {
     await prepareRepair(page, api, [{ ...successfulRescanReply(), delay: 1000 }])
     await chooseDifferentMatch(page, api)
     await askToRepair(page)
     await page.locator('.confirm-dialog').locator('button', { hasText: 'Repair 1' }).click()
-    await expect(repairResult(page).locator('[data-testid="repair-result-message"]')).toContainText('Repairing')
+    await expect(repairResult(page).locator('[data-testid="repair-result-message"]')).toContainText(
+      'Repairing',
+    )
 
     await settingsLink(page).dispatchEvent('click')
     await expect(page.locator('.confirm-dialog')).toContainText('Leave while books are repaired?')

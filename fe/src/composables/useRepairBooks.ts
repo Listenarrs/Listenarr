@@ -19,7 +19,8 @@ import { computed, onScopeDispose, ref } from 'vue'
 import { apiService } from '@/services/api'
 import type { Audiobook, SearchResult } from '@/types'
 import { logger } from '@/utils/logger'
-import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useConfigurationStore } from '@/stores/configuration'
+import { normalizeSearchRegion } from '@/utils/languageMapping'
 import {
   FALLBACK_REGION,
   hasAsinChanged,
@@ -62,8 +63,11 @@ function waitText(seconds: number): string {
 // Repair Books' books and their repairs: loaded on step 1, each one's new record picked, then
 // repaired one after the other on step 2, with Cancel and Retry
 export function useRepairBooks(audiobookIds: () => number[]) {
-  // The search Find Match uses and the configured region live in the Library Import store
-  const libraryImportStore = useLibraryImportStore()
+  const configuration = useConfigurationStore()
+  async function configuredSearchRegion() {
+    if (!configuration.applicationSettings) await configuration.loadApplicationSettings()
+    return normalizeSearchRegion(configuration.applicationSettings?.defaultSearchRegion)
+  }
   // The searches answered while the dialog is open, shared by its books; emptied each time it
   // loads
   const searchCache: SearchCache = new Map()
@@ -135,7 +139,7 @@ export function useRepairBooks(audiobookIds: () => number[]) {
     reloadingAudiobookIds.value = []
     try {
       const [region, libraryBooks] = await Promise.all([
-        libraryImportStore.configuredRegion(),
+        configuredSearchRegion(),
         apiService.getLibrary(),
       ])
       if (!isLatestLoad()) return

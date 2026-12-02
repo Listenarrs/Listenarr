@@ -24,24 +24,32 @@ import { logger } from '@/utils/logger'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
 import {
   isEmptyRecord,
-  metadataToSearchResult,
   recordOfResponse,
   searchCandidates,
   type SearchFields,
-  type AudibleMetadataResponse,
 } from '@/services/audiobookSearch'
 import {
   catalogueDurationSeconds,
-  chooseImportCandidate,
-  rankImportCandidates,
-  type ImportMatchAssessment,
-  type RankedImportCandidate,
-} from '@/utils/libraryImportConfidence'
+  chooseCandidate,
+  type MatchAssessment,
+  type RankedCandidate,
+} from '@/utils/matching/confidence'
+import { libraryImportReference } from '@/utils/matching/references'
+import { assessBookCandidate, rankBookCandidates } from '@/utils/matching/bookMatching'
+import { prepareCandidates } from '@/services/matchingCandidates'
 import { normalizeSearchRegion, regionLabel } from '@/utils/languageMapping'
 import { useConfigurationStore } from '@/stores/configuration'
 import { buildSeriesFields } from '@/utils/seriesUtils'
 import type { SeriesEntry } from '@/utils/seriesUtils'
 import type { SearchResult, AudibleBookMetadata, UnmatchedFileItem } from '@/types'
+
+export interface ImportMatchAssessment extends MatchAssessment {
+  scanTitle?: string
+  scanAuthor?: string
+  scanNarrator?: string
+  scanNarrators?: string[]
+  scanAsin?: string
+}
 
 export interface LibraryImportItem {
   id: string // = fullPath (unique key)
@@ -59,7 +67,7 @@ export interface LibraryImportItem {
   detectedNarrators?: string[]
   detectedDurationSeconds?: number
   matchAssessment?: ImportMatchAssessment
-  matchSuggestions?: RankedImportCandidate[]
+  matchSuggestions?: RankedCandidate[]
   format: string
   fileCount: number
   // Match state
@@ -76,119 +84,6 @@ function extractFolderName(relativePath: string): string {
   const parts = relativePath.replace(/\\/g, '/').split('/').filter(Boolean)
   // Prefer the last meaningful segment (author/title structure)
   return parts[parts.length - 1] ?? relativePath
-}
-
-function normalizeMatchText(value: string): string {
-  return value
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/['’]/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-}
-
-function matchTitle(value: string): string {
-  if (!normalizeMatchText(value)) return ''
-  return normalizeMatchText(value.replace(/&/g, ' and ')).replace(/^(?:a|an|the) /, '')
-}
-
-// Only discard an explicit catalogue series suffix, not arbitrary subtitles (which can name a
-// different book). Keep numbers in the comparison so Book 1 cannot become Book 2.
-function titleWithoutSeries(value: string): string {
-  return value.replace(/\s*[:(]\s*[^:()]+,\s*(?:book|volume|vol\.?)\s+\d+(?:\.\d+)?\s*\)?\s*$/i, '')
-}
-
-function authorNameWords(value: string): string[] {
-  const parts = value.split(',').map((part) => part.trim())
-  if (parts.some((part) => !normalizeMatchText(part))) return []
-  // A single comma can mark a surname-first name. Require a one-word side to avoid
-  // interpreting two full coauthor names as one inverted name; leave suffixes in place.
-  if (
-    parts.length === 2 &&
-    !/[;&]|\band\b/i.test(value) &&
-    !/^(?:jr\.?|sr\.?|ii|iii|iv|v|ph\.?d\.?|m\.?d\.?)$/i.test(parts[1]!) &&
-    parts.some((part) => normalizeMatchText(part).split(' ').length === 1)
-  ) {
-    return normalizeMatchText(`${parts[1]} ${parts[0]}`).split(' ')
-  }
-  return normalizeMatchText(value).split(' ')
-}
-
-function authorsMatch(expected: string, actual: string): boolean {
-  const left = authorNameWords(expected)
-  const right = authorNameWords(actual)
-  if (!left.length || !right.length) return false
-  if (left.join(' ') === right.join(' ')) return true
-  return (
-    left.length > 1 &&
-    left.length === right.length &&
-    left[left.length - 1] === right[right.length - 1] &&
-    left.every((word, index) => {
-      const other = right[index]!
-      return word === other || ((word.length === 1 || other.length === 1) && word[0] === other[0])
-    })
-  )
-}
-
-// Shared with the row's warning so a verified name variant is not shown as a conflict.
-export function detectedAuthorsMatch(expected: string, actual: string[]): boolean {
-  // Keep full-name comparisons first: a comma can belong to one name (e.g. a suffix).
-  if (actual.some((author) => authorsMatch(expected, author))) return true
-  const explicitNames = expected.split(/\s*[;&]\s*|\s+and\s+/i)
-  const names = (explicitNames.length > 1 ? explicitNames : expected.split(',')).map((name) =>
-    name.trim(),
-  )
-  // Strong separators preserve commas inside surname-first names. Only infer full names;
-  // every detected coauthor must agree, not just one name shared with a different work.
-  return (
-    names.length > 1 &&
-    names.every(
-      (name) =>
-        authorNameWords(name).length > 1 && actual.some((author) => authorsMatch(name, author)),
-    )
-  )
-}
-
-// Search returns a loose candidate pool. Automatic selection needs positive title evidence;
-// a detected author needs verified names too. Uncertain rows remain available for manual matching.
-function pickBestMatch(
-  results: SearchResult[],
-  title: string,
-  detectedAuthor?: string,
-): SearchResult | null {
-  const needle = matchTitle(title)
-  if (!needle) return null
-  const bareTitle = matchTitle(titleWithoutSeries(title))
-  if (!bareTitle) return null
-  const seriesNumber = (text: string) =>
-    /,\s*(?:book|volume|vol\.?)\s+(\d+(?:\.\d+)?)\s*\)?\s*$/i.exec(text)?.[1]
-  let best: SearchResult | null = null
-  let bestScore = 0
-  for (const result of results) {
-    const candidate = result.title ?? ''
-    const candidateTitle = matchTitle(candidate)
-    const exact = candidateTitle === needle
-    if (!exact && matchTitle(titleWithoutSeries(candidate)) !== bareTitle) continue
-    if (
-      seriesNumber(title) &&
-      seriesNumber(candidate) &&
-      seriesNumber(title) !== seriesNumber(candidate)
-    )
-      continue
-    const authors =
-      result.authors
-        ?.map((author) => author.name?.trim())
-        .filter((name): name is string => !!name) ?? []
-    const hasAuthor = !!detectedAuthor?.trim() && authors.length > 0
-    if (detectedAuthor?.trim() && !detectedAuthorsMatch(detectedAuthor, authors)) continue
-    const score = (exact ? 4 : 2) + (hasAuthor ? 1 : 0)
-    if (score > bestScore) {
-      best = result
-      bestScore = score
-    }
-  }
-  return best
 }
 
 // The Audible catalogue has no usable record for the match's ASIN in its region: the book must not
@@ -279,59 +174,11 @@ type ImportSelectionState = Pick<
   | 'matchSuggestions'
 >
 
-export function rankLibraryImportCandidates(
-  results: SearchResult[],
-  item: LibraryImportItem,
-  title = buildLibraryImportSearchParams({ ...item, detectedAsin: undefined }, 5).title ?? '',
-): RankedImportCandidate[] {
-  const expectedNarrators = [...(item.detectedNarrators ?? []), item.detectedNarrator].filter(
-    (name): name is string => !!name?.trim(),
-  )
-  return rankImportCandidates(
-    results.map((result) => {
-      const narrators =
-        result.narrators?.map((n) => n.name?.trim()).filter((name): name is string => !!name) ?? []
-      if (!narrators.length && result.narrator?.trim()) narrators.push(result.narrator.trim())
-      return {
-        result,
-        identityMatches: !!pickBestMatch([result], title, item.detectedAuthor),
-        titleScore: matchTitle(result.title ?? '') === matchTitle(title) ? 1 : 0.95,
-        authorScore: item.detectedAuthor?.trim() ? 1 : 0.5,
-        narratorRequired: expectedNarrators.length > 0,
-        narratorMatches:
-          expectedNarrators.length && narrators.length
-            ? expectedNarrators.every((expected) => detectedAuthorsMatch(expected, narrators))
-            : undefined,
-      }
-    }),
-    item.detectedDurationSeconds,
-  )
-}
-
-export function assessLibraryImportResult(
-  item: LibraryImportItem,
-  result: SearchResult,
-): RankedImportCandidate {
-  const assessment = rankLibraryImportCandidates([result], item)[0]!
-  if (
-    item.detectedAsin?.trim() &&
-    item.detectedAsin.trim().toUpperCase() === result.asin?.trim().toUpperCase()
-  ) {
-    return {
-      ...assessment,
-      confidence: 1,
-      identityMatches: true,
-      reasons: ['Matches the scanned ASIN'],
-    }
-  }
-  return assessment
-}
-
 function manualMatchAssessment(
   item: LibraryImportItem,
   result: SearchResult,
 ): ImportMatchAssessment {
-  const assessment = assessLibraryImportResult(item, result)
+  const assessment = assessBookCandidate(libraryImportReference(item), result)
   return {
     decision: 'manual',
     confidence: assessment.confidence,
@@ -683,7 +530,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
                   : undefined,
                 reasons: ['Direct ASIN lookup'],
               } as ImportMatchAssessment,
-              suggestions: [] as RankedImportCandidate[],
+              suggestions: [] as RankedCandidate[],
             }
           : await verifiedAutomaticMatch(
               results,
@@ -691,11 +538,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
               item,
               () => run === currentMatchingRun && isProcessing.value,
             )
-        outcome.assessment.scanTitle = item.detectedTitle
-        outcome.assessment.scanAuthor = item.detectedAuthor
-        outcome.assessment.scanNarrator = item.detectedNarrator
-        outcome.assessment.scanNarrators = item.detectedNarrators
-        outcome.assessment.scanAsin = item.detectedAsin
+        const assessment: ImportMatchAssessment = outcome.assessment
+        assessment.scanTitle = item.detectedTitle
+        assessment.scanAuthor = item.detectedAuthor
+        assessment.scanNarrator = item.detectedNarrator
+        assessment.scanNarrators = item.detectedNarrators
+        assessment.scanAsin = item.detectedAsin
         // The row may have left the page meanwhile (another folder loaded or scanned)
         const current = items.value[id]
         if (!current || matchingRows.get(id) !== run || rootFolderId.value !== folderId) continue
@@ -722,7 +570,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
             hasSearched: true,
             selectedMatch: outcome.match,
             selected: outcome.match !== null,
-            matchAssessment: outcome.assessment,
+            matchAssessment: assessment,
             matchSuggestions: outcome.suggestions,
           },
         }
@@ -746,92 +594,20 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     title: string,
     item: LibraryImportItem,
     isCurrentRun: () => boolean,
-    keepUnverified = false,
   ) {
-    const verified: SearchResult[] = []
-    const expectedNarrators = [...(item.detectedNarrators ?? []), item.detectedNarrator].filter(
-      (name): name is string => !!name?.trim(),
-    )
-    let incomplete = false
-    for (const candidate of results) {
-      if (
-        !pickBestMatch([candidate], title) ||
-        (item.detectedAuthor?.trim() &&
-          candidate.authors?.some((author) => author.name?.trim()) &&
-          !pickBestMatch([candidate], title, item.detectedAuthor))
-      ) {
-        verified.push(candidate)
-        continue
-      }
-      const needsAuthors =
-        !!item.detectedAuthor?.trim() && !candidate.authors?.some((author) => author.name?.trim())
-      const needsNarrators =
-        expectedNarrators.length > 0 &&
-        !expectedNarrators.every((expected) =>
-          detectedAuthorsMatch(
-            expected,
-            candidate.narrators?.map((narrator) => narrator.name ?? '') ?? [],
-          ),
-        )
-      if (!needsAuthors && !needsNarrators && catalogueDurationSeconds(candidate) !== undefined) {
-        verified.push(candidate)
-        continue
-      }
-      if (!candidate.asin || !isCurrentRun()) {
-        verified.push(candidate)
-        if (!isCurrentRun()) incomplete = true
-        continue
-      }
-      try {
-        const response = await apiService.getAudibleMetadata<AudibleMetadataResponse>(
-          candidate.asin,
-          candidate.region || (await _configuredRegion()),
-        )
-        const metadata = recordOfResponse<Partial<SearchResult>>(response)
-        // A different or incomplete product cannot establish this candidate's identity.
-        if (metadata.asin?.toUpperCase() !== candidate.asin.toUpperCase() || !metadata.title) {
-          if (keepUnverified) verified.push(candidate)
-          continue
-        }
-        const full = metadataToSearchResult(response, candidate.asin)
-        const fullDuration = catalogueDurationSeconds(full)
-        verified.push({
-          ...candidate,
-          title: full.title,
-          authors: full.authors?.some((author) => author.name?.trim())
-            ? full.authors
-            : candidate.authors,
-          narrators: full.narrators ?? candidate.narrators,
-          narrator: full.narrator ?? candidate.narrator,
-          runtime: fullDuration === undefined ? candidate.runtime : fullDuration / 60,
-          lengthMinutes: fullDuration === undefined ? candidate.lengthMinutes : undefined,
-          language: full.language ?? candidate.language,
-          subtitle: full.subtitle ?? candidate.subtitle,
-        })
-      } catch {
-        // Keep missing evidence visible as low confidence, without stopping the queue.
-        verified.push(candidate)
-      }
-    }
-    const suggestions = rankLibraryImportCandidates(verified, item, title)
-    const outcome = chooseImportCandidate(suggestions, item.detectedDurationSeconds)
-    if (incomplete) {
+    const reference = libraryImportReference(item, title)
+    const prepared = await prepareCandidates(results, reference, {
+      region: await _configuredRegion(),
+      isActive: isCurrentRun,
+    })
+    const suggestions = rankBookCandidates(prepared.results, reference)
+    const outcome = chooseCandidate(suggestions, reference.durationSeconds)
+    if (prepared.incomplete) {
       outcome.match = null
       outcome.assessment.decision = 'low-confidence'
       outcome.assessment.reasons.push('Matching stopped before all editions could be verified')
     }
     return { ...outcome, suggestions }
-  }
-
-  async function prepareManualSearchResults(
-    results: SearchResult[],
-    item: LibraryImportItem,
-    signal: AbortSignal,
-  ) {
-    const title =
-      buildLibraryImportSearchParams({ ...item, detectedAsin: undefined }, 5).title ?? ''
-    const outcome = await verifiedAutomaticMatch(results, title, item, () => !signal.aborted, true)
-    return outcome.suggestions.map((suggestion) => suggestion.result)
   }
 
   // ─── Match management ─────────────────────────────────────────────────────
@@ -1069,7 +845,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     stopProcessing,
     processNext,
     searchInRegion,
-    prepareManualSearchResults,
     configuredRegion: _configuredRegion,
     selectMatch,
     clearMatch,

@@ -86,17 +86,11 @@
       >
         <template #heading>{{ bookTitle }}</template>
         <template #result-details="{ result }">
-          <span
-            class="manual-confidence"
-            data-testid="find-match-confidence"
-            :title="manualConfidenceDetails(result)"
-          >
-            Confidence:
-            {{ formatMatchConfidence(assessLibraryImportResult(item, result).confidence) }} ·
-            {{
-              formatAudioDuration(assessLibraryImportResult(item, result).catalogueDurationSeconds)
-            }}
-          </span>
+          <MatchConfidence
+            :assessment="assessBookCandidate(libraryImportReference(item), result)"
+            :reference-duration-seconds="item.detectedDurationSeconds"
+            reference-label="Scanned audio"
+          />
         </template>
       </BookMatchCard>
     </ModalBody>
@@ -134,11 +128,11 @@ import { useResultsRoomFit } from '@/composables/useResultsRoomFit'
 import NoticeBox from '@/components/base/NoticeBox.vue'
 import BookMatchCard from '@/components/domain/bookMatch/BookMatchCard.vue'
 import MatchLegend from '@/components/domain/bookMatch/MatchLegend.vue'
-import {
-  assessLibraryImportResult,
-  useLibraryImportStore,
-  type LibraryImportItem,
-} from '@/stores/libraryImport'
+import MatchConfidence from '@/components/domain/bookMatch/MatchConfidence.vue'
+import { assessBookCandidate } from '@/utils/matching/bookMatching'
+import { libraryImportReference } from '@/utils/matching/references'
+import { prepareSearchMatches } from '@/services/matchingCandidates'
+import { useLibraryImportStore, type LibraryImportItem } from '@/stores/libraryImport'
 import {
   buildLibraryImportInitialAuthor,
   buildLibraryImportInitialQuery,
@@ -165,7 +159,7 @@ import {
   formatAudioDuration,
   formatDurationDifference,
   formatMatchConfidence,
-} from '@/utils/libraryImportConfidence'
+} from '@/utils/matching/confidence'
 
 const props = defineProps<{ item: LibraryImportItem }>()
 const emit = defineEmits<{
@@ -175,17 +169,10 @@ const emit = defineEmits<{
 
 const store = useLibraryImportStore()
 function prepareManualResults(results: SearchResult[], signal: AbortSignal) {
-  return store.prepareManualSearchResults(results, props.item, signal)
-}
-function manualConfidenceDetails(result: SearchResult): string {
-  const assessment = assessLibraryImportResult(props.item, result)
-  return [
-    'Ranking score against the original scan, not a probability or proof of edition identity.',
-    `Scanned audio: ${formatAudioDuration(props.item.detectedDurationSeconds)}`,
-    `Catalogue: ${formatAudioDuration(assessment.catalogueDurationSeconds)}`,
-    `Difference: ${formatDurationDifference(assessment.durationDifferenceSeconds)}`,
-    ...assessment.reasons,
-  ].join('\n')
+  return prepareSearchMatches(results, libraryImportReference(props.item), {
+    region: bookMatch.value?.region || configuredRegion.value,
+    signal,
+  })
 }
 // The searches answered while this dialog is open (it is created each time it opens)
 provide<SearchCache>(SEARCH_CACHE, new Map())
@@ -311,12 +298,6 @@ onBeforeUnmount(() => onSearching(false))
 </script>
 
 <style scoped>
-.manual-confidence {
-  display: block;
-  margin-top: 0.3rem;
-  font-size: 0.75rem;
-  color: #e6bd55;
-}
 .automatic-suggestions {
   margin-bottom: 1rem;
   color: #eee;

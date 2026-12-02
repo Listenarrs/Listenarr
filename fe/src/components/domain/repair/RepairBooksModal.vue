@@ -94,6 +94,9 @@
                   v-else
                   v-model:book-match="repairRow.bookMatch"
                   :configured-region="configuredRegion"
+                  :prepare-search-results="
+                    (results, signal) => prepareRepairResults(repairRow, results, signal)
+                  "
                   :is-search-locked="
                     searchingAudiobookId !== null && searchingAudiobookId !== repairRow.audiobookId
                   "
@@ -128,6 +131,15 @@
                         repairRow.title || `Audiobook #${repairRow.audiobookId}`
                       }}</span>
                     </label>
+                  </template>
+                  <template #result-details="{ result }">
+                    <MatchConfidence
+                      :assessment="
+                        assessBookCandidate(repairRow.matchReference, result, REPAIR_MATCH_POLICY)
+                      "
+                      :reference-duration-seconds="repairRow.matchReference.durationSeconds"
+                      reference-label="Recorded file duration"
+                    />
                   </template>
                 </BookMatchCard>
               </template>
@@ -183,6 +195,12 @@ import {
 } from '@/composables/confirmService'
 import { SEARCH_CACHE } from '@/utils/bookMatch'
 import { pixels } from '@/utils/measure'
+import MatchConfidence from '@/components/domain/bookMatch/MatchConfidence.vue'
+import { assessBookCandidate } from '@/utils/matching/bookMatching'
+import { REPAIR_MATCH_POLICY } from '@/utils/matching/confidence'
+import { prepareSearchMatches } from '@/services/matchingCandidates'
+import type { SearchResult } from '@/types'
+import type { RepairRow } from '@/utils/repair'
 import {
   isIncluded,
   isMatched,
@@ -210,6 +228,14 @@ const emit = defineEmits<{
   done: []
   organize: [audiobookIds: number[]]
 }>()
+
+function prepareRepairResults(row: RepairRow, results: SearchResult[], signal: AbortSignal) {
+  return prepareSearchMatches(results, row.matchReference, {
+    region: row.bookMatch.region,
+    policy: REPAIR_MATCH_POLICY,
+    signal,
+  })
+}
 
 const {
   searchCache,
