@@ -2,7 +2,10 @@
 
 The browser E2E suite imports these files as fake audiobooks: one second of silence in a real M4B
 or MP3 container, with the tags the library scan reads through `ffprobe` (title, author, album,
-series, ASIN). The E2E run needs no `ffmpeg`; the test host still uses `ffprobe` to read the tags.
+series, ASIN). The E2E run needs no `ffmpeg` on the host runner. The Docker test host uses `ffprobe`
+to read tags and its existing `ffmpeg` installation to generate two additional silent tracks for
+the complete Repair regression. Catalogue replies come from synthetic fixtures; these tests require
+no private provider credentials or Prowlarr server configuration.
 
 `import-folders.json` is the one place they are defined: `fixtures` lists each file and its tags
 (`title`, `author`, `album`, optionally `seriesPart`, with the album as the series, and `asin`; `{}`
