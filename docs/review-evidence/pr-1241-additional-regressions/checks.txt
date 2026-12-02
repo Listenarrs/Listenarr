@@ -1,0 +1,6 @@
+Repository paths are cross-platform safe.
+Checking staged C# formatting...
+Checking staged frontend lint rules...
+[version-sync] root package versions already 1.10.13
+[version-sync] FE package versions already 1.10.13
+[version-sync] No package metadata changes needed

@@ -1,0 +1,3 @@
+  ok 1 playwright\frontend-integration\repair-workflows.spec.ts:116:3 › Repair Books workflows (API-stubbed) › a hydration timeout rejects late results and permits a fresh search without writes (5.6s)
+
+  1 passed (9.5s)
