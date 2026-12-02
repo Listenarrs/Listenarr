@@ -1,0 +1,3 @@
+  ok 16 playwright\frontend-integration\coverage-scenarios.spec.ts:673:3 › ported coverage scenarios (API-stubbed) › C19: does not mark a Find Match record as owned by a book without files (2.6s)
+
+  16 passed (1.4m)

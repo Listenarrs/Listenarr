@@ -1,0 +1,26 @@
+
+(node:16336) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 playwright\e2e\download-recovery.spec.ts:162:1 › deleting the sole torrent allows the same audiobook to be grabbed again (9.6s)
+  ok  2 playwright\e2e\download-recovery.spec.ts:184:1 › Activity hides a download during a client outage and restores it on recovery (51.4s)
+  ok  3 playwright\e2e\library-import-apply.spec.ts:51:3 › Library Import apply › imports the matched books in place, unmonitored; a book the library holds elsewhere stays on the page (9.3s)
+  ok  4 playwright\e2e\library-import-apply.spec.ts:91:3 › Library Import apply › moves the selected books into the chosen root folder (10.8s)
+  ok  5 playwright\e2e\library-import-apply.spec.ts:126:3 › Library Import apply › hardlinks or copies a book into the chosen root folder and keeps its source (8.5s)
+  ok  6 playwright\e2e\library-import-apply.spec.ts:147:3 › Library Import apply › moves a book the library already holds into the chosen root folder (7.2s)
+  ok  7 playwright\e2e\library-import-apply.spec.ts:168:3 › Library Import apply › a match whose Audible record is gone is not imported: the row says why and asks for a new match (7.2s)
+  ok  8 playwright\e2e\library-import-apply.spec.ts:207:3 › Library Import apply › a match saved before matches had a region is imported from the configured region (7.1s)
+  ok  9 playwright\e2e\library-import-apply.spec.ts:232:3 › Library Import apply › a book whose files vanished before the import fails and stays on the page (7.2s)
+  ok 10 playwright\e2e\library-import-editions.spec.ts:28:1 › Repair ranks against real registered files without trusting the existing catalogue match (5.8s)
+  ok 11 playwright\e2e\library-import-editions.spec.ts:102:1 › manual search shows confidence against real scanned audio and retains an override (3.3s)
+  ok 12 playwright\e2e\library-import-editions.spec.ts:135:1 › the real scanner totals every track rather than only the representative file (2.5s)
+  ok 13 playwright\e2e\library-import-editions.spec.ts:176:3 › real scanned audio ranks catalogue editions: closest (3.2s)
+  ok 14 playwright\e2e\library-import-editions.spec.ts:176:3 › real scanned audio ranks catalogue editions: tie (4.2s)
+  ok 15 playwright\e2e\library-import-editions.spec.ts:176:3 › real scanned audio ranks catalogue editions: wrong-work (3.4s)
+  ok 16 playwright\e2e\library-import-editions.spec.ts:176:3 › real scanned audio ranks catalogue editions: short-clip (3.4s)
+  ok 17 playwright\e2e\library-import-table.spec.ts:11:3 › Library Import table › sorts the books by each column, both ways (5.1s)
+  ok 18 playwright\e2e\library-import-table.spec.ts:59:3 › Library Import table › on a narrow screen, the sort is chosen from lists (1.8s)
+  ok 19 playwright\e2e\library-import-table.spec.ts:82:3 › Library Import table › columns resize by dragging their edge, within limits, and keep their width (3.5s)
+  ok 20 playwright\e2e\library-import-table.spec.ts:132:3 › Library Import table › Choose another folder adds a root folder and shows it (3.1s)
+
+  20 passed (4.5m)
+listenarr-1237-live-18552-mx5ldwqf
