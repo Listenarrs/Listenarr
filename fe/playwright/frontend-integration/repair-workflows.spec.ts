@@ -113,6 +113,61 @@ async function askToRepair(page: Page) {
 }
 
 test.describe('Repair Books workflows (API-stubbed)', () => {
+  test('a hydration timeout rejects late results and permits a fresh search without writes', async ({
+    page,
+    api,
+  }) => {
+    await prepareRepair(page, api)
+    let release!: () => void
+    let requested!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const metadataRequested = new Promise<void>((resolve) => {
+      requested = resolve
+    })
+    let holdFirst = true
+    await page.route('**/api/v1/metadata/**', async (route) => {
+      if (!route.request().url().includes(selectedMatch.asin)) return route.fallback()
+      if (holdFirst) {
+        holdFirst = false
+        requested()
+        await pending
+      }
+      await route.fulfill({
+        status: 200,
+        json: { metadata: { ...selectedMatch, runtimeMinutes: 600 } },
+      })
+    })
+    await page.clock.install()
+    try {
+      const row = repairRow(page)
+      await row.getByTestId('match-asin').clear()
+      await row.getByTestId('match-search').click()
+      await metadataRequested
+      await expect(row.getByTestId('match-search-pending')).toBeVisible()
+      await page.clock.fastForward(30_001)
+      release()
+      await expect(
+        row.getByText('The search took longer than 30 seconds and was stopped.', { exact: true }),
+      ).toBeVisible()
+      await expect(row.getByTestId('find-match-result')).toHaveCount(0)
+      await expect(row.getByTestId('match-search-pending')).toHaveCount(0)
+      await expect(page.getByTestId('repair-confirm')).toBeDisabled()
+      await row.getByRole('button', { name: 'Retry', exact: true }).click()
+      await expect(row.getByTestId('find-match-result')).toHaveCount(1)
+      await expect(row.getByTestId('find-match-confidence')).toContainText('Confidence:')
+      await expect(row.getByTestId('find-match-confidence')).toContainText('10h 0m 0s')
+      expect(api.calls('repairSearch')).toHaveLength(2)
+      await expect(page.getByTestId('repair-confirm')).toBeDisabled()
+      expect(api.calls('saveAudiobookIdentifiers')).toHaveLength(0)
+      expect(api.calls('clearAudiobookMetadata')).toHaveLength(0)
+      expect(api.calls('rescanAudiobookMetadata')).toHaveLength(0)
+    } finally {
+      release()
+    }
+  })
+
   test('scores recorded files without trusting the current ASIN and requires a manual choice', async ({
     page,
     api,

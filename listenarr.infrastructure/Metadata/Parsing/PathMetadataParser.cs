@@ -181,6 +181,7 @@ namespace Listenarr.Infrastructure.Metadata.Parsing
                 psi.ArgumentList.Add("-v"); psi.ArgumentList.Add("quiet");
                 psi.ArgumentList.Add("-print_format"); psi.ArgumentList.Add("json");
                 psi.ArgumentList.Add("-show_format");
+                psi.ArgumentList.Add("-show_streams");
                 psi.ArgumentList.Add(filePath);
 
                 using var proc = new System.Diagnostics.Process { StartInfo = psi };
@@ -220,7 +221,16 @@ namespace Listenarr.Infrastructure.Metadata.Parsing
             var result = new PathParsedMetadata();
 
             if (!doc.TryGetProperty("format", out var fmt)) return result;
-            if (fmt.TryGetProperty("duration", out var duration)
+            // Pinned descriptor paths have no extension. A low-confidence probe can mistake
+            // corrupt bytes for a short video/data format; only audio streams establish audio duration.
+            var hasAudioStream = doc.TryGetProperty("streams", out var streams)
+                && streams.ValueKind == JsonValueKind.Array
+                && streams.EnumerateArray().Any(stream =>
+                    stream.ValueKind == JsonValueKind.Object
+                    && stream.TryGetProperty("codec_type", out var codecType)
+                    && codecType.ValueKind == JsonValueKind.String
+                    && string.Equals(codecType.GetString(), "audio", StringComparison.OrdinalIgnoreCase));
+            if (hasAudioStream && fmt.TryGetProperty("duration", out var duration)
                 && duration.ValueKind == JsonValueKind.String
                 && double.TryParse(duration.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
                 && double.IsFinite(seconds)
