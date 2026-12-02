@@ -78,6 +78,7 @@ type RepairSearchResult = {
   title: string
   authors: { name: string }[]
   region: string
+  runtime?: number
 }
 
 export type RootFolder = {
@@ -109,7 +110,7 @@ export const settingsFixture = (overrides: Partial<SettingsResponse> = {}) =>
   }) satisfies Partial<SettingsResponse>
 
 export const audiobookFixture = (
-  overrides: Partial<AudiobookResponse> = {},
+  overrides: Partial<AudiobookResponse> & { fileCount?: number } = {},
 ): AudiobookResponse => ({
   id: 1,
   title: 'Test Book',

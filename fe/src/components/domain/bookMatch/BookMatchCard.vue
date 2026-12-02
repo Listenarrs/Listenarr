@@ -359,24 +359,27 @@ async function search(kind: SearchKind = 'title', fresh = false) {
   resultsReveal.end()
   openResultsRoom()
   const cachedSearchResults = fresh ? undefined : searchCache?.get(cacheKey)
-  if (cachedSearchResults) {
-    showResults(kind, searchParameters, cachedSearchResults, null)
-    return
-  }
   // The previous results stay on screen until this search answers
   searchState.value = { ...searchState.value, status: 'searching', kind, error: null }
   runningSearch.value = searchParameters
   const startedAt = performance.now()
+  let rawResults: SearchResult[] = []
   const searchOutcome = await searchRequest.run(async (signal) => {
-    const results = await searchLikeAddNew(title, author, region, signal)
-    return props.prepareSearchResults ? props.prepareSearchResults(results, signal) : results
+    rawResults = cachedSearchResults ?? (await searchLikeAddNew(title, author, region, signal))
+    // Cache provider results, not evidence scoped to another book on a Repair card.
+    return props.prepareSearchResults ? props.prepareSearchResults(rawResults, signal) : rawResults
   })
   // A canceled search answers to nobody: the card already went back to its fields
   if (searchOutcome.status === 'stale') return
   runningSearch.value = null
   if (searchOutcome.status === 'done') {
-    searchCache?.set(cacheKey, searchOutcome.value)
-    showResults(kind, searchParameters, searchOutcome.value, performance.now() - startedAt)
+    searchCache?.set(cacheKey, rawResults)
+    showResults(
+      kind,
+      searchParameters,
+      searchOutcome.value,
+      cachedSearchResults ? null : performance.now() - startedAt,
+    )
     return
   }
   const errorText = searchErrorText(searchOutcome.error, searchOutcome.hasTimedOut)

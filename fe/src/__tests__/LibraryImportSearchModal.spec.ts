@@ -193,7 +193,7 @@ describe('LibraryImportSearchModal', () => {
       '[data-testid="find-match-result"] [data-testid="find-match-confidence"]',
     )
     expect(badge.text()).toContain('100%')
-    expect(badge.attributes('title')).toContain('Matches the scanned ASIN')
+    expect(badge.attributes('title')).toContain('Matches the trusted ASIN')
   })
 
   it('does not publish late metadata confidence after canceling a manual search', async () => {

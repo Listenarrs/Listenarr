@@ -65,7 +65,7 @@ test.describe('Library Import browser behavior (API-stubbed)', () => {
     await page.getByTitle('Search for a match', { exact: true }).click()
     const badge = page.getByTestId('find-match-result').getByTestId('find-match-confidence')
     await expect(badge).toContainText('37%')
-    await expect(badge).toHaveAttribute('title', /Complete scanned audio duration is unavailable/)
+    await expect(badge).toHaveAttribute('title', /Complete audio duration is unavailable/)
   })
 
   test.beforeEach(async ({ api }) => {

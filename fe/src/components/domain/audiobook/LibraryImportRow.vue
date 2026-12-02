@@ -140,14 +140,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { PhSpinner, PhCheckCircle, PhWarningCircle, PhMagnifyingGlass } from '@phosphor-icons/vue'
-import { detectedAuthorsMatch, useLibraryImportStore } from '@/stores/libraryImport'
+import { useLibraryImportStore } from '@/stores/libraryImport'
+import { detectedAuthorsMatch } from '@/utils/matching/identity'
 import type { LibraryImportItem } from '@/stores/libraryImport'
 import type { SearchResult } from '@/types'
 import {
   formatAudioDuration,
   formatDurationDifference,
   formatMatchConfidence,
-} from '@/utils/libraryImportConfidence'
+} from '@/utils/matching/confidence'
 import LibraryImportSearchModal from './LibraryImportSearchModal.vue'
 
 const props = defineProps<{ item: LibraryImportItem }>()

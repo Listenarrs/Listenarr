@@ -23,6 +23,79 @@ const product = (
   region: 'us',
 })
 
+test('Repair ranks against real registered files without trusting the existing catalogue match', async ({
+  page,
+  listenarr,
+}) => {
+  await openLibraryImport(page)
+  await scan(page)
+  const root = await listenarr.rootFolder('E2E Import')
+  const { items } = await listenarr.get<{ items: UnmatchedFileItem[] }>(
+    `/api/v1/rootfolders/${root.id}/unmatched`,
+  )
+  const scanned = items.find((item) => item.title === 'Allan Quatermain')!
+  const originalAsin = 'B00REPAIR1'
+  const directory = '/e2e/library/Repair Example'
+  const container = process.env.LISTENARR_E2E_CONTAINER!
+  execFileSync('docker', ['exec', container, 'mkdir', '-p', directory])
+  const files = scanned.sourceFiles!.map((source, index) => {
+    const destination = `${directory}/${index}.mp3`
+    execFileSync('docker', ['exec', container, 'cp', source, destination])
+    return destination
+  })
+  const response = await listenarr.send('POST', '/api/v1/library/add', {
+    metadata: {
+      asin: originalAsin,
+      title: 'Allan Quatermain',
+      authors: [],
+      runtime: 60,
+      region: 'us',
+    },
+    destinationPath: directory,
+    monitored: false,
+    autoSearch: false,
+  })
+  const { audiobook } = await response.json()
+  await listenarr.send('PUT', `/api/v1/library/${audiobook.id}`, { authors: ['H. Rider Haggard'] })
+  const imported = await listenarr.send('POST', '/api/v1/library/manual-import', {
+    path: directory,
+    mode: 'interactive',
+    action: 'none',
+    includeCompanionFiles: false,
+    cleanupEmptySourceFolders: false,
+    items: files.map((fullPath) => ({ fullPath, matchedAudiobookId: audiobook.id })),
+  })
+  expect((await imported.json()).importedCount).toBe(scanned.sourceFiles!.length)
+  const book = await listenarr.get<{ files: { durationSeconds: number }[] }>(
+    `/api/v1/library/${audiobook.id}`,
+  )
+  expect(book.files.every((file) => file.durationSeconds > 0)).toBe(true)
+  const seconds = book.files.reduce((sum, file) => sum + file.durationSeconds, 0)
+  await page.route('**/api/v1/search', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([product(originalAsin, 3600), product('B00REPAIR2', seconds)]),
+    }),
+  )
+  await page.goto(`/audiobooks/${audiobook.id}`)
+  await page.locator('button[aria-label="Repair Book"]').click()
+  await page.getByTestId('match-asin').clear()
+  await page.getByTestId('match-search').click()
+  const results = page.getByTestId('find-match-result')
+  await expect(results).toHaveCount(2)
+  await expect(results.nth(0).getByTestId('find-match-confidence')).toContainText('100%')
+  await expect(results.nth(1).getByTestId('find-match-confidence')).toContainText('30%')
+  await expect(results.nth(0).getByTestId('find-match-confidence')).toHaveAttribute(
+    'title',
+    /Recorded file duration:/,
+  )
+  await expect(page.getByTestId('repair-confirm')).toBeDisabled()
+  await results.nth(0).click()
+  await expect(page.getByTestId('repair-confirm')).toBeEnabled()
+  expect((await listenarr.book(audiobook.id)).asin).toBe(originalAsin)
+})
+
 test('manual search shows confidence against real scanned audio and retains an override', async ({
   page,
   listenarr,
