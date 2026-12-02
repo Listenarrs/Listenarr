@@ -1,15 +1,8 @@
 import { cp, mkdir } from 'node:fs/promises'
 import { hostPath } from '../support/docker-stack.js'
-import {
-  expect,
-  importRow,
-  openLibraryImport,
-  rowFolders,
-  scan,
-  startMatchingButton,
-  test,
-} from './support/test.js'
+import { expect, importRow, openLibraryImport, rowFolders, scan, test } from './support/test.js'
 import { folder, importBook } from './support/import-folders.js'
+import { matchImportFixtureBooks } from './support/import-matching.js'
 
 const header = (page: import('@playwright/test').Page, name: string) =>
   page.locator('.import-table thead th', { hasText: name })
@@ -18,8 +11,7 @@ test.describe('Library Import table', () => {
   test('sorts the books by each column, both ways', async ({ page }) => {
     await openLibraryImport(page)
     await scan(page)
-    await startMatchingButton(page).click()
-    await expect(page.locator('.import-row .match-title')).toHaveCount(4, { timeout: 60_000 })
+    await matchImportFixtureBooks(page)
     await expect(page.locator('.summary-text')).toHaveText('Sorted by Book (ascending)')
     await expect(header(page, 'Book')).toHaveAttribute('aria-sort', 'ascending')
 

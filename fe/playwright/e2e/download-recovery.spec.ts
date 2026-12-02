@@ -15,6 +15,25 @@ async function docker(...args: string[]) {
   return exec('docker', args, { timeout: 120_000 })
 }
 
+async function ensureQbitImage() {
+  try {
+    await docker('image', 'inspect', qbitImage)
+    return
+  } catch {
+    // Pull once before starting the sidecar; an uncached CI runner may hit a transient registry limit.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await docker('pull', qbitImage)
+        return
+      } catch (error) {
+        const detail = (error as { stderr?: string }).stderr ?? ''
+        if (attempt >= 2 || !/toomanyrequests|too many requests|\b429\b/i.test(detail)) throw error
+        await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)))
+      }
+    }
+  }
+}
+
 const downloadTest = test.extend<{
   qbittorrent: {
     name: string
@@ -27,6 +46,7 @@ const downloadTest = test.extend<{
       const app = process.env.LISTENARR_E2E_CONTAINER
       if (!app) throw new Error('The download scenarios need the Docker E2E stack.')
       const name = `${app}-qbittorrent`
+      await ensureQbitImage()
       await docker(
         'run',
         '--detach',
