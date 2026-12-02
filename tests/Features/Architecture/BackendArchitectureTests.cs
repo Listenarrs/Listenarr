@@ -147,7 +147,6 @@ public sealed class BackendArchitectureTests : BaseTests
             "Listenarr.Tests.Features.Infrastructure.Library.Moving.MoveBackgroundService_BroadcastTests",
             "Listenarr.Tests.Features.Infrastructure.Library.Moving.MoveBackgroundService_FailureTests",
             "Listenarr.Tests.Features.Infrastructure.Library.Moving.MoveBackgroundService_FilePathPreservationTests",
-            "Listenarr.Tests.Features.Infrastructure.Metadata.Parsing.PathMetadataParserTests",
             "Listenarr.Tests.Features.Infrastructure.Migrations.ReleasedSchemaUpgradeTests",
             "Listenarr.Tests.Features.Infrastructure.Notifications.Delivery.NotificationServiceTests",
             "Listenarr.Tests.Features.Infrastructure.Notifications.Discord.DiscordBotServiceTests",

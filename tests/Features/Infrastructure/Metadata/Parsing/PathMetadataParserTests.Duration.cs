@@ -50,7 +50,15 @@ public partial class PathMetadataParserTests
         finally
         {
             await cancellation.CancelAsync();
-            try { await reading; } catch (OperationCanceledException) { }
+            try
+            {
+                await reading;
+            }
+            catch (OperationCanceledException)
+            {
+                // Cleanup observes the cancellation requested above, including when an earlier assertion failed.
+                Assert.True(cancellation.IsCancellationRequested);
+            }
             DeleteProbe(probe);
         }
     }

@@ -8,12 +8,12 @@ import {
   openLibraryImport,
   rowFolders,
   scan,
-  startMatchingButton,
   test,
   type LibraryBook,
   type ListenarrApi,
 } from './support/test.js'
 import { folder, importBook } from './support/import-folders.js'
+import { matchImportFixtureBooks } from './support/import-matching.js'
 
 const libraryRoot = '/e2e/library'
 // The files of the books in E2E Import (tests/Fixtures/Audiobooks/import-folders.json).
@@ -31,9 +31,7 @@ const importActionSelect = (page: Page) => page.getByRole('combobox', { name: /^
 async function scanAndMatch(page: Page) {
   await openLibraryImport(page)
   await scan(page)
-  await startMatchingButton(page).click()
-  await expect(page.locator('.import-row .match-title')).toHaveCount(4, { timeout: 60_000 })
-  await expect(page.locator('.processing-label')).toHaveCount(0)
+  await matchImportFixtureBooks(page)
 }
 
 /** Every file path the library holds for a book, as the container sees it. */

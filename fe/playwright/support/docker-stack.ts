@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { access, cp, readdir, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import type { APIRequestContext } from '@playwright/test'
 
 // The Listenarr container the E2E suite talks to, started by
@@ -90,7 +90,7 @@ export function hostPath(containerPath: string) {
 
   const root = resolve(filesystemDirectory)
   const path = resolve(root, containerPath.slice(containerFilesystemRoot.length))
-  if (!path.startsWith(`${root}/`))
+  if (!path.startsWith(`${root}${sep}`))
     throw new Error(`'${containerPath}' escapes the E2E filesystem mount.`)
   return path
 }

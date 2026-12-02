@@ -109,7 +109,7 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       const selectedMatch = repairSearchResultFixture({ ...match, authors: [{ name: 'Matrix Author' }] })
       await api.stubRepairPage(id, audiobook, identifiers)
       await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-      await api.stubMetadata({ statusCode: 200, body: { metadata: { asin: oldAsin, title: audiobook.title } } })
+      await api.stubMetadata({ statusCode: 200, body: { metadata: { ...selectedMatch, runtimeMinutes: 600 } } })
       await api.stubSearch({ statusCode: 200, body: { results: [selectedMatch] } }, 'coverageSearch')
       await api.stubRepairWrites(id)
 

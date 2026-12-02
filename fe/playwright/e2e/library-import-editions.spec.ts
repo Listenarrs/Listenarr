@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import { cp, mkdir } from 'node:fs/promises'
+import { hostPath } from '../support/docker-stack.js'
 import {
   expect,
   importRow,
@@ -36,13 +38,14 @@ test('Repair ranks against real registered files without trusting the existing c
   const scanned = items.find((item) => item.title === 'Allan Quatermain')!
   const originalAsin = 'B00REPAIR1'
   const directory = '/e2e/library/Repair Example'
-  const container = process.env.LISTENARR_E2E_CONTAINER!
-  execFileSync('docker', ['exec', container, 'mkdir', '-p', directory])
-  const files = scanned.sourceFiles!.map((source, index) => {
-    const destination = `${directory}/${index}.mp3`
-    execFileSync('docker', ['exec', container, 'cp', source, destination])
-    return destination
-  })
+  await mkdir(hostPath(directory), { recursive: true })
+  const files = await Promise.all(
+    scanned.sourceFiles!.map(async (source, index) => {
+      const destination = `${directory}/${index}.mp3`
+      await cp(hostPath(source), hostPath(destination))
+      return destination
+    }),
+  )
   const response = await listenarr.send('POST', '/api/v1/library/add', {
     metadata: {
       asin: originalAsin,
