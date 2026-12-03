@@ -173,6 +173,8 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
 
                     return found;
                 });
+            repository.Setup(r => r.GetByAudiobookIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Returns((int audiobookId, CancellationToken ct) => real.GetByAudiobookIdAsync(audiobookId, ct));
             // A whole-row save must reach the database too, or the stale-snapshot test could not catch its return.
             repository.Setup(r => r.UpdateAsync(It.IsAny<Download>()))
                 .Returns((Download d) => real.UpdateAsync(d));

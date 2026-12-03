@@ -195,6 +195,30 @@ public class DownloadsController : ControllerBase
 
             if (download.IsBlocked())
             {
+                // At most one active download per audiobook: EfDownloadRepository sets
+                // ActiveAudiobookDeduplicationKey from the audiobook id whenever the status is active,
+                // and a filtered unique index enforces it. ImportPending counts as active and
+                // ImportBlocked does not, so unblocking this one collides with any other active
+                // download for the same book. The conditional unblock below refuses that case as well,
+                // but only with a generic conflict; this check names the download that holds the book.
+                if (download.AudiobookId.HasValue)
+                {
+                    var siblings = await _downloadRepository.GetByAudiobookIdAsync(download.AudiobookId.Value);
+                    var active = siblings.FirstOrDefault(other =>
+                        other.Id != download.Id
+                        && other.ActiveAudiobookDeduplicationKey.HasValue);
+                    if (active != null)
+                    {
+                        return Conflict(new
+                        {
+                            error = "Another download for this audiobook is already active",
+                            id,
+                            conflictingDownloadId = active.Id,
+                            conflictingStatus = active.Status.ToString()
+                        });
+                    }
+                }
+
                 // Conditional update: a snapshot loaded above may be stale by now, and a whole-row save would
                 // overwrite an import the worker finished in between.
                 await _downloadRepository.TryUnblockImportAsync(id);
@@ -227,14 +251,15 @@ public class DownloadsController : ControllerBase
             }
 
             // The download must be ImportPending before its job runs, or the processor rejects it as not ready.
-            await _downloadProcessingJobService.RequeueAsync(current);
+            var jobId = await _downloadProcessingJobService.RequeueAsync(current);
 
-            _logger.LogInformation("Reset blocked import {DownloadId} back to ImportPending", LogRedaction.SanitizeText(id));
+            _logger.LogInformation("Requeued blocked import {DownloadId} as job {JobId}", LogRedaction.SanitizeText(id), jobId);
             return Ok(new
             {
                 message = "Import retry queued",
                 id,
-                status = current.Status.ToString()
+                status = current.Status.ToString(),
+                jobId
             });
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
