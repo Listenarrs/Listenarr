@@ -34,6 +34,7 @@ namespace Listenarr.Application.Downloads.Contracts
         /// Make the import of a download runnable again after its blocker was repaired. Returns the id of the
         /// active job if one exists, revives the latest failed job otherwise, and creates a job when none is left.
         /// </summary>
+        /// <exception cref="InvalidOperationException">When the download is not awaiting importation</exception>
         Task<string> RequeueAsync(Download download);
 
         /// <summary>
