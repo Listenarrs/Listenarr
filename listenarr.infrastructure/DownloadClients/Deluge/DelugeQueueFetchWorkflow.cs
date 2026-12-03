@@ -9,6 +9,7 @@
  */
 
 using System.Text.Json;
+using Listenarr.Domain.Common;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Deluge
@@ -31,7 +32,6 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                 return items;
             }
 
-            var isMonitorPoll = ids.Count > 0;
             var configuredCategory = DownloadClientCategoryFilter.GetConfiguredCategory(client);
 
             try
@@ -39,7 +39,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                 var res = await rpcClient.InvokeAsync(client, "web.update_ui", [StatusKeys, new Dictionary<string, object>()], ct);
                 if (!res.TryGetProperty("torrents", out var torrents) || torrents.ValueKind != JsonValueKind.Object)
                 {
-                    return items;
+                    throw new DownloadClientAdapterPollingException("Deluge returned an incomplete torrent snapshot.");
                 }
 
                 foreach (var torrent in torrents.EnumerateObject())
@@ -60,7 +60,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                     {
                         Id = torrent.Name,
                         Title = GetString(t, "name"),
-                        Status = MapStatus(state, progress).ToString().ToLowerInvariant(),
+                        Status = MapStatus(state, total, done).ToString().ToLowerInvariant(),
                         Progress = progress,
                         Size = total,
                         Downloaded = done,
@@ -76,7 +76,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                         Ratio = GetDouble(t, "ratio"),
                         RemotePath = BuildOutputPath(t),
                         ContentPath = BuildOutputPath(t),
-                        CanRemove = true
+                        CanRemove = true,
+                        CanMoveFiles = false
                     };
 
                     items.Add(queueItem);
@@ -89,13 +90,40 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 logger.LogWarning(ex, "Failed to retrieve Deluge queue for client {ClientName}", LogRedaction.SanitizeText(client.Name ?? client.Id));
-                if (isMonitorPoll)
-                {
-                    throw new DownloadClientAdapterPollingException("Error polling Deluge queue.", ex);
-                }
+                throw new DownloadClientAdapterPollingException("Error polling Deluge queue.", ex);
             }
 
             return FilterByIds(items, ids);
+        }
+
+        public async Task<List<QueueItem>> GetTrackedQueueAsync(DownloadClientConfiguration client, List<string> ids, CancellationToken ct)
+        {
+            if (ids.Count == 0) return [];
+            try
+            {
+                // Membership must survive label changes and must not depend on paths or
+                // status telemetry. These identities never authorize import or removal.
+                var response = await rpcClient.InvokeAsync(client, "web.update_ui", [Array.Empty<string>(), new Dictionary<string, object>()], ct);
+                if (!response.TryGetProperty("torrents", out var torrents) || torrents.ValueKind != JsonValueKind.Object)
+                {
+                    throw new DownloadClientAdapterPollingException("Deluge returned an incomplete torrent membership snapshot.");
+                }
+
+                var items = new List<QueueItem>();
+                foreach (var torrent in torrents.EnumerateObject())
+                {
+                    if (string.IsNullOrWhiteSpace(torrent.Name))
+                    {
+                        throw new DownloadClientAdapterPollingException("Deluge returned an unidentified torrent.");
+                    }
+                    items.Add(new QueueItem { Id = torrent.Name, CanRemove = false, CanPause = false });
+                }
+                return FilterByIds(items, ids);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
+            {
+                throw new DownloadClientAdapterPollingException("Error checking Deluge torrent membership.", ex);
+            }
         }
 
         private static List<QueueItem> FilterByIds(List<QueueItem> items, List<string> ids)
@@ -109,10 +137,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             return [.. items.Where(item => !string.IsNullOrWhiteSpace(item.Id) && idSet.Contains(item.Id))];
         }
 
-        private static DownloadItemStatus MapStatus(string state, double progress)
+        internal static DownloadItemStatus MapStatus(string state, long total, long done)
         {
             var normalizedState = (state ?? string.Empty).Trim().ToLowerInvariant();
-            var payloadComplete = progress >= 100.0;
+            var payloadComplete = total > 0 && done >= total;
 
             return normalizedState switch
             {

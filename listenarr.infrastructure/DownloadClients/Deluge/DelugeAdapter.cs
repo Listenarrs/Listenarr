@@ -89,6 +89,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
         public Task<List<QueueItem>> GetQueueAsync(DownloadClientConfiguration client, CancellationToken ct = default)
             => GetQueueAsync(client, [], ct);
 
+        public Task<List<QueueItem>> GetTrackedQueueAsync(DownloadClientConfiguration client, List<string> ids, CancellationToken ct = default)
+            => _queueFetchWorkflow.GetTrackedQueueAsync(client, ids, ct);
+
         public Task<List<(string Id, string Name)>> GetRecentHistoryAsync(DownloadClientConfiguration client, int limit = 100, CancellationToken ct = default)
         {
             // Deluge does not expose a dedicated history endpoint via RPC.
@@ -124,7 +127,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
 
             var postImportCategory = client.Settings?.TryGetValue("postImportCategory", out var categoryObj) is true
-                ? categoryObj?.ToString()
+                ? categoryObj?.ToString()?.Trim()
                 : null;
             if (string.IsNullOrEmpty(postImportCategory))
             {
@@ -134,6 +137,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
 
             try
             {
+                await _rpcClient.EnsureLabelAsync(client, postImportCategory, ct);
                 await _rpcClient.InvokeAsync(client, "label.set_torrent", [downloadId, postImportCategory], ct);
                 _logger.LogInformation("Marked torrent {Hash} as imported (category: {Category}) in Deluge", downloadId, postImportCategory);
                 return true;

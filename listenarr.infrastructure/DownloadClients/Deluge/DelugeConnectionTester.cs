@@ -26,6 +26,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                 var connected = await rpcClient.InvokeAsync(client, "web.connected", [], ct);
                 if (connected.ValueKind == JsonValueKind.True)
                 {
+                    await rpcClient.EnsureLabelAsync(client, DownloadClientCategoryFilter.GetConfiguredCategory(client), ct, create: false);
+                    var postImportCategory = client.Settings.GetValueOrDefault("postImportCategory")?.ToString()?.Trim();
+                    await rpcClient.EnsureLabelAsync(client, postImportCategory, ct, create: false);
                     return (true, "Deluge: connected to Web UI and daemon");
                 }
                 return (false, "Deluge: unexpected JSON-RPC response");

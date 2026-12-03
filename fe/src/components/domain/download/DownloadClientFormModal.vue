@@ -132,6 +132,10 @@
                 built-in base path setting. Leave blank if qBittorrent is reachable directly at the
                 host/port above.</small
               >
+              <small v-else-if="formData.type === 'deluge'"
+                >Optional reverse proxy prefix for Deluge Web. The JSON-RPC endpoint will be
+                <code>/json</code> under this path.</small
+              >
               <small v-else
                 >RPC path for the Transmission endpoint. Default is <code>/transmission/rpc</code>.
                 Some seedbox providers use a custom path (e.g. <code>/rpc</code>).</small
@@ -503,10 +507,11 @@ const getPortHelpText = () => {
 }
 
 const showUrlBase = computed(() => {
-  return formData.value.type === 'transmission' || formData.value.type === 'qbittorrent'
+  return ['transmission', 'qbittorrent', 'deluge'].includes(formData.value.type)
 })
 
 const getUrlBasePlaceholder = () => {
+  if (formData.value.type === 'deluge') return '/deluge'
   return formData.value.type === 'qbittorrent' ? '/qbittorrent' : '/transmission/rpc'
 }
 

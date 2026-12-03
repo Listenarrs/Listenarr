@@ -10,10 +10,8 @@
 
 using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
-using Listenarr.Tests.Mocks.Api;
-using Listenarr.Infrastructure.Torrents;
+using Listenarr.Tests.Mocks.DownloadClients;
 using Listenarr.Domain.Downloads.Exceptions;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Deluge
 {
@@ -231,15 +229,221 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Deluge
         }
 
         [Fact]
-        public async Task GetQueueAsync_WithoutIds_ReturnsEmpty_OnQueueRequestFailure()
+        public async Task GetQueueAsync_WithoutIds_ThrowsPollingException_OnQueueRequestFailure()
         {
             var mock = _provider.GetRequiredService<DelugeApiMock>();
             mock.FailRequests = true;
 
             var adapter = MockUtils.CreateDelugeAdapter(_provider);
-            var items = await adapter.GetQueueAsync(_client);
+            await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(() => adapter.GetQueueAsync(_client));
+        }
 
-            Assert.Empty(items);
+        [Fact]
+        public async Task AddAsync_CreatesMissingCategoryBeforeAddingAndAssignsIt()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            _client.Settings = new() { ["category"] = "listenarr" };
+
+            var result = await MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, CreateSubmission());
+
+            Assert.Equal("ABCDEF1234567890", result.ExternalId);
+            Assert.Contains("listenarr", mock.Labels);
+            Assert.Equal("listenarr", mock.TorrentLabels[result.ExternalId]);
+            var calls = mock.RpcCalls.Select(c => c.Method).ToList();
+            Assert.True(calls.IndexOf("label.add") < calls.IndexOf("core.add_torrent_file"));
+        }
+
+        [Theory]
+        [InlineData(false, "listenarr")]
+        [InlineData(true, "Invalid Label")]
+        public async Task AddAsync_RejectsInvalidCategoryBeforeAddingTorrent(bool pluginEnabled, string category)
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.LabelPluginEnabled = pluginEnabled;
+            _client.Settings = new() { ["category"] = category };
+
+            await Assert.ThrowsAsync<DownloadClientSubmissionException>(() =>
+                MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, CreateSubmission()));
+
+            Assert.DoesNotContain(mock.RpcCalls, c => c.Method.StartsWith("core.add_torrent", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AddAsync_AcceptsLabelCreatedByConcurrentSubmission()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.CreateLabelThenFail = true;
+            _client.Settings = new() { ["category"] = "listenarr" };
+
+            var result = await MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, CreateSubmission());
+
+            Assert.Equal("listenarr", mock.TorrentLabels[result.ExternalId]);
+        }
+
+        [Fact]
+        public async Task AddAsync_DoesNotSubmitWhenLabelCreationFails()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.FailLabelCreation = true;
+            _client.Settings = new() { ["category"] = "listenarr" };
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, CreateSubmission()));
+
+            Assert.DoesNotContain(mock.RpcCalls, c => c.Method == "core.add_torrent_file");
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task AddAsync_RollsBackUnlabeledAdditionWithoutDeletingData(bool removalFails)
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.FailLabelAssignment = true;
+            mock.FailRemoval = removalFails;
+            _client.Settings = new() { ["category"] = "listenarr" };
+
+            var error = await Assert.ThrowsAsync<DownloadClientSubmissionException>(() =>
+                MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, CreateSubmission()));
+
+            var removal = Assert.Single(mock.RpcCalls, c => c.Method == "core.remove_torrent");
+            Assert.False(removal.Parameters[1].GetBoolean());
+            if (removalFails) Assert.Contains("ABCDEF1234567890", error.Message);
+        }
+
+        [Fact]
+        public async Task AddAsync_DoesNotInventIdentifierForRejectedMagnet()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.ReturnNullAddId = true;
+            var submission = CreateSubmission() with { TorrentBytes = null, MagnetUri = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789" };
+
+            await Assert.ThrowsAsync<DownloadClientSubmissionException>(() =>
+                MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, submission));
+        }
+
+        [Fact]
+        public async Task AddAsync_RejectsUnpreparedUrlWithoutSideEffects()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            var submission = CreateSubmission() with { TorrentBytes = null, OriginalLocator = "https://indexer.example/book.torrent" };
+
+            await Assert.ThrowsAsync<DownloadClientSubmissionException>(() =>
+                MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, submission));
+
+            Assert.Equal(0, mock.GetCallCount());
+        }
+
+        [Fact]
+        public async Task TestConnectionAsync_ReportsMissingLabelPluginWithoutCreatingCategory()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.LabelPluginEnabled = false;
+            _client.Settings = new() { ["category"] = "listenarr" };
+
+            var result = await MockUtils.CreateDelugeAdapter(_provider).TestConnectionAsync(_client);
+
+            Assert.False(result.Success);
+            Assert.Contains("Label plugin", result.Message);
+            Assert.DoesNotContain(mock.RpcCalls, c => c.Method == "label.add");
+        }
+
+        [Fact]
+        public async Task MarkItemAsImportedAsync_CreatesMissingPostImportCategory()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            _client.Settings = new() { ["postImportCategory"] = "imported" };
+
+            var marked = await MockUtils.CreateDelugeAdapter(_provider).MarkItemAsImportedAsync(_client, "ABCDEF1234567890");
+
+            Assert.True(marked);
+            Assert.Equal("imported", mock.TorrentLabels["ABCDEF1234567890"]);
+        }
+
+        [Fact]
+        public async Task TestConnectionAsync_ReconnectsDisconnectedDaemon()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.DaemonConnected = false;
+
+            var result = await MockUtils.CreateDelugeAdapter(_provider).TestConnectionAsync(_client);
+
+            Assert.True(result.Success);
+            Assert.Contains(mock.RpcCalls, c => c.Method == "web.connect");
+        }
+
+        [Fact]
+        public async Task GetTrackedQueueAsync_FindsRelabeledTorrentWithoutUsingItsTelemetry()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.UpdateUiResponseOverride = """{"result":{"torrents":{"ABCDEF1234567890":null}},"error":null}""";
+            _client.Settings = new() { ["category"] = "listenarr" };
+
+            var items = await MockUtils.CreateDelugeAdapter(_provider).GetTrackedQueueAsync(_client, ["ABCDEF1234567890"]);
+
+            var item = Assert.Single(items);
+            Assert.Equal("ABCDEF1234567890", item.Id);
+            Assert.Null(item.ContentPath);
+            Assert.Null(item.SourceFiles);
+        }
+
+        [Fact]
+        public async Task GetTrackedQueueAsync_ThrowsWhenMembershipIsIncomplete()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.UpdateUiResponseOverride = """{"result":{},"error":null}""";
+
+            await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(() =>
+                MockUtils.CreateDelugeAdapter(_provider).GetTrackedQueueAsync(_client, ["ABCDEF1234567890"]));
+        }
+
+        private static PreparedTorrentSubmission CreateSubmission() => new(
+            "Book", "Author", "Book", "test", null, "en", 3, "fixture", "ABCDEF1234567890",
+            [1, 2, 3], null, "Book.torrent", []);
+
+        [Fact]
+        public async Task TestConnectionAsync_ConcurrentCallsUsePrivateSessions()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            var adapter = MockUtils.CreateDelugeAdapter(_provider);
+
+            var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => adapter.TestConnectionAsync(_client)));
+
+            Assert.All(results, result => Assert.True(result.Success, result.Message));
+            Assert.Equal(4, mock.Sessions.Count);
+            var cookies = mock.RequestHistory.SelectMany(request => request.GetHeaderValues("Cookie")).ToList();
+            Assert.Equal(4, cookies.Distinct(StringComparer.Ordinal).Count());
+            Assert.All(cookies.GroupBy(value => value), group => Assert.Equal(2, group.Count()));
+        }
+
+        [Theory]
+        [InlineData("Paused", "paused", DownloadItemStatus.Paused)]
+        [InlineData("Queued", "queued", DownloadItemStatus.Queued)]
+        public async Task RoundedProgress_DoesNotCompletePartialPayload(string state, string expectedQueueState, DownloadItemStatus expectedItemState)
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.UpdateUiResponseOverride = BuildUpdateUiResponse(state, 100, "listenarr").Replace("\"total_done\": 100", "\"total_done\": 99");
+            var adapter = MockUtils.CreateDelugeAdapter(_provider);
+
+            var queue = Assert.Single(await adapter.GetQueueAsync(_client));
+            Assert.Equal(expectedQueueState, queue.Status);
+            Assert.False(queue.CanMoveFiles);
+            Assert.Equal(expectedItemState, Assert.Single(await adapter.GetItemsAsync(_client)).Status);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task GetImportItemAsync_DoesNotTrustCachedPathWhenTorrentCannotBeVerified(bool rpcFails)
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.FailRequests = rpcFails;
+            var download = new Download { Id = "tracked-download" };
+            download.SetExternalId("ABCDEF1234567890");
+            var cached = new QueueItem { Id = "ABCDEF1234567890", ContentPath = "/downloads/replaced-folder" };
+
+            await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(() =>
+                MockUtils.CreateDelugeAdapter(_provider).GetImportItemAsync(_client, download, cached));
         }
 
         private static string BuildUpdateUiResponse(string state, double progress, string label)

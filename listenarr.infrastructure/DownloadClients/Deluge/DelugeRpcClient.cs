@@ -12,6 +12,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Deluge
@@ -36,29 +37,75 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             CancellationToken ct)
         {
             using var http = _httpClientFactory.CreateClient(_clientType);
-            await AuthenticateAsync(http, client, ct);
-            await EnsureDaemonConnectedAsync(http, client, ct);
-            return await SendRequestAsync(http, client, method, parameters, ct);
+            // Handler pools outlive scopes, and cookies do not distinguish TCP ports.
+            // Keep authentication private to this operation, including concurrent clients.
+            var cookies = new CookieContainer();
+            await AuthenticateAsync(http, cookies, client, ct);
+            await EnsureDaemonConnectedAsync(http, cookies, client, ct);
+            return await SendRequestAsync(http, cookies, client, method, parameters, ct);
         }
 
-        private async Task AuthenticateAsync(HttpClient http, DownloadClientConfiguration client, CancellationToken ct)
+        public async Task EnsureLabelAsync(DownloadClientConfiguration client, string? label, CancellationToken ct, bool create = true)
         {
-            var res = await SendRequestAsync(http, client, "auth.login", [client.Password ?? string.Empty], ct);
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                return;
+            }
+
+            if (!Regex.IsMatch(label, @"\A[a-z0-9_.-]+\z", RegexOptions.CultureInvariant))
+            {
+                throw new DownloadClientSubmissionException("Deluge labels must contain only lowercase letters, numbers, '.', '_' or '-'.");
+            }
+
+            var plugins = await InvokeAsync(client, "core.get_enabled_plugins", [], ct);
+            if (plugins.ValueKind != JsonValueKind.Array || !plugins.EnumerateArray().Any(p => p.GetString() == "Label"))
+            {
+                throw new DownloadClientSubmissionException("Enable the Label plugin in Deluge before using a category, or clear the category in Listenarr.");
+            }
+
+            if (!create || await LabelExistsAsync(client, label, ct))
+            {
+                return;
+            }
+
+            try
+            {
+                await InvokeAsync(client, "label.add", [label], ct);
+            }
+            catch (InvalidOperationException)
+            {
+                // Another submission may have created the same label after our read.
+                if (!await LabelExistsAsync(client, label, ct))
+                {
+                    throw;
+                }
+            }
+        }
+
+        private async Task<bool> LabelExistsAsync(DownloadClientConfiguration client, string label, CancellationToken ct)
+        {
+            var labels = await InvokeAsync(client, "label.get_labels", [], ct);
+            return labels.ValueKind == JsonValueKind.Array && labels.EnumerateArray().Any(l => l.GetString() == label);
+        }
+
+        private async Task AuthenticateAsync(HttpClient http, CookieContainer cookies, DownloadClientConfiguration client, CancellationToken ct)
+        {
+            var res = await SendRequestAsync(http, cookies, client, "auth.login", [client.Password ?? string.Empty], ct);
             if (res.ValueKind != JsonValueKind.True)
             {
                 throw new UnauthorizedAccessException("Failed to authenticate with Deluge Web UI");
             }
         }
 
-        private async Task EnsureDaemonConnectedAsync(HttpClient http, DownloadClientConfiguration client, CancellationToken ct)
+        private async Task EnsureDaemonConnectedAsync(HttpClient http, CookieContainer cookies, DownloadClientConfiguration client, CancellationToken ct)
         {
-            var connected = await SendRequestAsync(http, client, "web.connected", [], ct);
+            var connected = await SendRequestAsync(http, cookies, client, "web.connected", [], ct);
             if (connected.ValueKind == JsonValueKind.True)
             {
                 return;
             }
 
-            var hosts = await SendRequestAsync(http, client, "web.get_hosts", [], ct);
+            var hosts = await SendRequestAsync(http, cookies, client, "web.get_hosts", [], ct);
             if (hosts.ValueKind != JsonValueKind.Array || hosts.GetArrayLength() == 0)
             {
                 throw new InvalidOperationException("Deluge Web is not connected to a daemon and no daemon hosts are configured");
@@ -82,11 +129,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                 throw new InvalidOperationException("Deluge Web returned no daemon host id");
             }
 
-            await SendRequestAsync(http, client, "web.connect", [hostId], ct);
+            await SendRequestAsync(http, cookies, client, "web.connect", [hostId], ct);
         }
 
         private async Task<JsonElement> SendRequestAsync(
             HttpClient http,
+            CookieContainer cookies,
             DownloadClientConfiguration client,
             string method,
             object[] parameters,
@@ -97,7 +145,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
             var url = BuildBaseUrl(client);
-            using var response = await http.PostAsync(url, content, ct);
+            using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+            var cookie = cookies.GetCookieHeader(new Uri(url));
+            if (cookie.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", cookie);
+            using var response = await http.SendAsync(request, ct);
+            if (response.Headers.TryGetValues("Set-Cookie", out var sessionCookies))
+            {
+                foreach (var sessionCookie in sessionCookies) cookies.SetCookies(new Uri(url), sessionCookie);
+            }
 
             if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
             {
@@ -124,15 +179,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
 
         private static string BuildBaseUrl(DownloadClientConfiguration client)
         {
-            var scheme = client.UseSSL ? "https" : "http";
-            var host = client.Host.Trim().TrimEnd('/');
-            if (host.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || host.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            {
-                host = new Uri(host).Authority;
-            }
             var urlBase = GetSetting(client, "urlBase") ?? GetSetting(client, "UrlBase") ?? string.Empty;
-            urlBase = urlBase.Trim('/');
-            return string.IsNullOrWhiteSpace(urlBase) ? $"{scheme}://{host}:{client.Port}/json" : $"{scheme}://{host}:{client.Port}/{urlBase}/json";
+            urlBase = urlBase.Trim().Trim('/');
+            return DownloadClientUriBuilder.BuildUri(client, $"/{(urlBase.Length == 0 ? string.Empty : urlBase + "/")}json").ToString();
         }
 
         private static string? GetSetting(DownloadClientConfiguration c, string key) =>

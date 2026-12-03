@@ -40,7 +40,7 @@ internal static class DownloadClientRegistrationExtensions
 
         AddAdapterClient(services, DownloadClientTypes.Qbittorrent, useCookies: true, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Transmission, useCookies: false, retryPolicy);
-        AddAdapterClient(services, DownloadClientTypes.Deluge, useCookies: true, retryPolicy);
+        AddAdapterClient(services, DownloadClientTypes.Deluge, useCookies: false, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Sabnzbd, useCookies: false, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Nzbget, useCookies: false, retryPolicy);
         return services;

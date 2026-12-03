@@ -387,6 +387,9 @@ Supported download clients:
 - **qBittorrent** - Popular torrent client with web UI
 - **Transmission** - Cross-platform torrent client
 - **Deluge** - Torrent client via Deluge Web JSON-RPC
+  - Connect to the Web UI port (default `8112`), not the daemon RPC port. Enable
+    Deluge's **Label** plugin when using a category; Listenarr creates missing
+    labels automatically. An optional URL Base supports reverse-proxy prefixes.
 - **SABnzbd** - Usenet downloader
 - **NZBGet** - Efficient usenet client
 

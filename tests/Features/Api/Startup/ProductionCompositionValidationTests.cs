@@ -75,6 +75,13 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 typeof(ILibraryAddService),
                 typeof(IQualityProfileService),
                 typeof(IQualityProfileRepository),
+                typeof(DelugeRpcClient),
+                typeof(DelugeConnectionTester),
+                typeof(DelugeAddWorkflow),
+                typeof(DelugeRemovalWorkflow),
+                typeof(DelugeQueueFetchWorkflow),
+                typeof(DelugeItemFetchWorkflow),
+                typeof(DelugeImportItemResolver),
                 typeof(IAudiobookDeletionCommitService),
                 typeof(IAudiobookDeletionIntentStore),
                 typeof(IAudiobookDeletionIntentReconciler),
@@ -132,6 +139,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 {
                     Assert.NotNull(scope.ServiceProvider.GetRequiredService(serviceType));
                 }
+                Assert.Single(scope.ServiceProvider.GetServices<IDownloadClientAdapter>().OfType<DelugeAdapter>());
             }
 
             var hostedServices = provider.GetServices<IHostedService>().ToList();
