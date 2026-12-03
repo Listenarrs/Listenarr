@@ -56,7 +56,7 @@ function audio() {
 }
 
 for (const mapped of [false, true]) {
-  test(`Deluge imports a real torrent and retains its source${mapped ? ' with remote path mapping' : ''}`, async ({
+  test(`Deluge imports a real torrent and retains its source${mapped ? ' after paused submission with remote path mapping and a post-import label' : ''}`, async ({
     listenarr,
     page,
   }) => {
@@ -160,7 +160,10 @@ for (const mapped of [false, true]) {
         isEnabled: true,
         downloadPath: remoteDownloads,
         removeCompletedDownloads: 'none',
-        settings: { category: 'listenarr' },
+        settings: {
+          category: 'listenarr',
+          ...(mapped ? { addPaused: true, postImportCategory: 'listenarr-imported' } : {}),
+        },
       }
       const connection = await listenarr.send('POST', '/api/v1/download-clients/test', client)
       expect(await connection.json()).toMatchObject({ success: true })
@@ -200,6 +203,38 @@ for (const mapped of [false, true]) {
         downloadReference,
       })
       const { downloadId } = (await sent.json()) as { downloadId: string }
+      if (mapped) {
+        const pausedSnapshot = () =>
+          rpc<{
+            torrents: Record<string, { state: string; label: string; total_done: number }>
+          }>('web.update_ui', [['state', 'label', 'total_done'], {}])
+        await expect
+          .poll(async () => {
+            const snapshot = await pausedSnapshot()
+            lastSnapshot = snapshot
+            return Object.values(snapshot.torrents)
+          })
+          .toEqual([{ state: 'Paused', label: 'listenarr', total_done: 0 }])
+
+        // Exercise the real monitor/import processors while paused: no imported file or
+        // post-import label may appear before the torrent has actually downloaded.
+        for (let cycle = 0; cycle < 2; cycle++) {
+          await listenarr.send('POST', '/api/v1/test/downloads/process')
+          const download = await listenarr.get<{ status: string }>(
+            `/api/v1/downloads/${downloadId}`,
+          )
+          expect(download.status).not.toBe('Moved')
+          const book = await listenarr.get<{ files: unknown[] }>(`/api/v1/library/${audiobook.id}`)
+          expect(book.files).toHaveLength(0)
+          expect(Object.values((await pausedSnapshot()).torrents)).toEqual([
+            { state: 'Paused', label: 'listenarr', total_done: 0 },
+          ])
+          expect(await rpc<string[]>('label.get_labels')).not.toContain('listenarr-imported')
+        }
+        const ids = Object.keys((await pausedSnapshot()).torrents)
+        expect(ids).toHaveLength(1)
+        await rpc('core.resume_torrent', [ids])
+      }
       await expect
         .poll(
           async () => {
@@ -234,13 +269,14 @@ for (const mapped of [false, true]) {
         hash(payload),
       )
       expect(await rpc<string[]>('label.get_labels')).toContain('listenarr')
+      if (mapped) expect(await rpc<string[]>('label.get_labels')).toContain('listenarr-imported')
       const snapshot = await rpc<{ torrents: Record<string, { label: string; state: string }> }>(
         'web.update_ui',
         [['label', 'state'], {}],
       )
       expect(Object.values(snapshot.torrents)).toHaveLength(1)
       expect(Object.values(snapshot.torrents)[0]).toMatchObject({
-        label: 'listenarr',
+        label: mapped ? 'listenarr-imported' : 'listenarr',
         state: 'Seeding',
       })
       await page.goto(`/audiobooks/${audiobook.id}`)
