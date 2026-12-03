@@ -1,8 +1,8 @@
 // Runs the browser E2E suite (fe/playwright/e2e): Chromium drives the frontend, served by the Vite dev
 // server, which forwards every API and SignalR request to Listenarr running in Docker. No Listenarr API
 // is stubbed: only the app's own outbound requests are, by tests/Listenarr.FakeProviders,
-// which answers metadata from fixtures and permits only the download scenarios' loopback qBittorrent
-// sidecar. The container cannot resolve external DNS names.
+// which answers metadata from fixtures and permits only the download scenarios' loopback client
+// sidecars. The container cannot resolve external DNS names.
 //
 // The runner builds the images once, writes the audiobook folders once (import-folders.mjs, from
 // tests/Fixtures/Audiobooks/import-folders.json),
