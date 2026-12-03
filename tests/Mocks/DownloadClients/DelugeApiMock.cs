@@ -17,6 +17,9 @@ public class DelugeApiMock : BaseApiMock
     public bool ReturnNullAddId { get; set; }
     public string? UpdateUiResponseOverride { get; set; }
     public bool FailRequests { get; set; }
+    public Action? OnLabelAssignment { get; set; }
+    public CancellationToken? RemovalToken { get; private set; }
+    public string CookiePath { get; set; } = "/";
     public HashSet<string> Labels { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> TorrentLabels { get; } = new(StringComparer.OrdinalIgnoreCase);
     public ConcurrentQueue<(string Method, JsonElement Parameters)> RpcCalls { get; } = new();
@@ -61,13 +64,15 @@ public class DelugeApiMock : BaseApiMock
                 if (FailLabelCreation || CreateLabelThenFail || !Labels.Add(label)) error = new { message = "Unable to add label", code = 4 };
                 break;
             case "label.set_torrent":
+                OnLabelAssignment?.Invoke();
+                ct.ThrowIfCancellationRequested();
                 var targetLabel = parameters[1].GetString()!;
                 if (!LabelPluginEnabled || FailLabelAssignment || !Labels.Contains(targetLabel)) error = new { message = "Unknown label", code = 4 };
                 else TorrentLabels[parameters[0].GetString()!] = targetLabel;
                 break;
             case "core.add_torrent_file":
             case "core.add_torrent_magnet": result = ReturnNullAddId ? null : "ABCDEF1234567890"; break;
-            case "core.remove_torrent": result = !FailRemoval; break;
+            case "core.remove_torrent": RemovalToken = ct; result = !FailRemoval; break;
             case "web.download_torrent_from_url": result = "/tmp/torrent.torrent"; break;
             case "web.add_torrents": result = new object[] { new object[] { true, "ABCDEF1234567890" } }; break;
             case "web.update_ui":
@@ -81,7 +86,7 @@ public class DelugeApiMock : BaseApiMock
         {
             var session = Guid.NewGuid().ToString("N");
             Sessions.TryAdd(session, true);
-            response.Headers.TryAddWithoutValidation("Set-Cookie", $"_session_id={session}; Path=/; HttpOnly");
+            response.Headers.TryAddWithoutValidation("Set-Cookie", $"_session_id={session}; Path={CookiePath}; HttpOnly");
         }
         return response;
     }

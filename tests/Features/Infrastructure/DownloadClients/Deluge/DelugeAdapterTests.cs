@@ -401,6 +401,46 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Deluge
             "Book", "Author", "Book", "test", null, "en", 3, "fixture", "ABCDEF1234567890",
             [1, 2, 3], null, "Book.torrent", []);
 
+        [Theory]
+        [InlineData("/deluge")]
+        [InlineData("/deluge/")]
+        [InlineData("deluge")]
+        public async Task UrlBase_AuthenticatesAndPollsThroughProxyPrefix(string urlBase)
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.CookiePath = "/deluge/";
+            mock.UpdateUiResponseOverride = BuildUpdateUiResponse("Seeding", 100, "listenarr");
+            _client.Settings = new() { ["urlBase"] = urlBase };
+            var adapter = MockUtils.CreateDelugeAdapter(_provider);
+
+            Assert.True((await adapter.TestConnectionAsync(_client)).Success);
+            Assert.Single(await adapter.GetQueueAsync(_client));
+
+            Assert.All(mock.RequestHistory, request => Assert.Equal("/deluge/json", request.RequestUri.AbsolutePath));
+            Assert.Contains(mock.RpcCalls, call => call.Method == "auth.login");
+            Assert.Contains(mock.RpcCalls, call => call.Method == "web.update_ui");
+        }
+
+        [Fact]
+        public async Task AddAsync_CancelledLabelAssignmentRollsBackWithIndependentToken()
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            using var cancellation = new CancellationTokenSource();
+            mock.OnLabelAssignment = cancellation.Cancel;
+            _client.Settings = new() { ["category"] = "listenarr" };
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, CreateSubmission(), cancellation.Token));
+
+            Assert.Single(mock.RpcCalls, call => call.Method == "core.add_torrent_file");
+            var removal = Assert.Single(mock.RpcCalls, call => call.Method == "core.remove_torrent");
+            Assert.Equal("ABCDEF1234567890", removal.Parameters[0].GetString());
+            Assert.False(removal.Parameters[1].GetBoolean());
+            Assert.NotNull(mock.RemovalToken);
+            Assert.True(mock.RemovalToken.Value.CanBeCanceled);
+            Assert.False(mock.RemovalToken.Value.IsCancellationRequested);
+        }
+
         [Fact]
         public async Task TestConnectionAsync_ConcurrentCallsUsePrivateSessions()
         {
