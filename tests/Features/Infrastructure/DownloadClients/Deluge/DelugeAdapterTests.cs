@@ -254,6 +254,28 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Deluge
         }
 
         [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task AddAsync_AppliesPausedSettingToTorrentFilesAndMagnets(bool magnet, bool paused)
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            _client.Settings = new() { ["addPaused"] = paused };
+            var submission = CreateSubmission();
+            if (magnet)
+            {
+                submission = submission with { TorrentBytes = null, MagnetUri = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789" };
+            }
+
+            await MockUtils.CreateDelugeAdapter(_provider).AddAsync(_client, submission);
+
+            var call = Assert.Single(mock.RpcCalls, c => c.Method == (magnet ? "core.add_torrent_magnet" : "core.add_torrent_file"));
+            var options = call.Parameters[magnet ? 1 : 2];
+            Assert.Equal(paused, options.GetProperty("add_paused").GetBoolean());
+        }
+
+        [Theory]
         [InlineData(false, "listenarr")]
         [InlineData(true, "Invalid Label")]
         public async Task AddAsync_RejectsInvalidCategoryBeforeAddingTorrent(bool pluginEnabled, string category)

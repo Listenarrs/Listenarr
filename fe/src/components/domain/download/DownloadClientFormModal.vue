@@ -244,6 +244,20 @@
 
           <!-- Client Specific Settings -->
           <FormSection title="Completed Download Handling" :icon="PhCheckSquare">
+            <div class="form-group" v-if="formData.type === 'deluge'">
+              <label for="postImportCategory">Post-import Category</label>
+              <input
+                id="postImportCategory"
+                v-model="formData.postImportCategory"
+                type="text"
+                placeholder="Leave blank to keep the current category"
+              />
+              <small
+                >Label to apply after a successful import. Requires Deluge's Label plugin; missing
+                labels are created automatically. Use lowercase letters, numbers, '.', '_' or
+                '-'.</small
+              >
+            </div>
             <div class="form-group">
               <label for="removeCompletedDownloads">Completed Download Action</label>
               <select id="removeCompletedDownloads" v-model="formData.removeCompletedDownloads">
@@ -257,6 +271,15 @@
                 >Action to take after a download is successfully imported. "Remove and Delete" will
                 delete the downloaded files from the download client after import.</small
               >
+            </div>
+          </FormSection>
+
+          <FormSection title="Advanced Settings" :icon="PhWrench" v-if="formData.type === 'deluge'">
+            <div class="checkbox-group">
+              <Checkbox v-model="formData.addPaused">
+                <strong>Add paused</strong>
+                <small>Add new torrents paused so you can start them manually in Deluge.</small>
+              </Checkbox>
             </div>
           </FormSection>
 
@@ -410,6 +433,8 @@ const defaultFormData = {
   useSSL: false,
   isEnabled: true,
   category: '',
+  postImportCategory: '',
+  addPaused: false,
   tags: '',
   recentPriority: 'default',
   removeCompletedDownloads: 'none',
@@ -564,6 +589,8 @@ watch(
         useSSL: newClient.useSSL,
         isEnabled: newClient.isEnabled,
         category: (settings?.category as string) || '',
+        postImportCategory: settings?.postImportCategory || '',
+        addPaused: settings?.addPaused === true,
         tags: (settings?.tags as string) || '',
         recentPriority: normalizeRecentPriority(settings?.recentPriority),
         removeCompletedDownloads:
@@ -617,6 +644,12 @@ const testConnection = async () => {
           : {}),
         ...(showUrlBase.value && formData.value.urlBase ? { urlBase: formData.value.urlBase } : {}),
         ...(formData.value.category && { category: formData.value.category }),
+        ...(formData.value.type === 'deluge' && {
+          addPaused: formData.value.addPaused,
+          ...(formData.value.postImportCategory.trim() && {
+            postImportCategory: formData.value.postImportCategory.trim(),
+          }),
+        }),
         ...(formData.value.tags && { tags: formData.value.tags }),
         recentPriority: formData.value.recentPriority,
         initialState: formData.value.initialState,
@@ -672,6 +705,12 @@ const handleSubmit = async () => {
           : {}),
         ...(showUrlBase.value && formData.value.urlBase ? { urlBase: formData.value.urlBase } : {}),
         ...(formData.value.category && { category: formData.value.category }),
+        ...(formData.value.type === 'deluge' && {
+          addPaused: formData.value.addPaused,
+          ...(formData.value.postImportCategory.trim() && {
+            postImportCategory: formData.value.postImportCategory.trim(),
+          }),
+        }),
         ...(formData.value.tags && { tags: formData.value.tags }),
         recentPriority: formData.value.recentPriority,
         initialState: formData.value.initialState,
