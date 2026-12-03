@@ -261,6 +261,8 @@ export interface DownloadClientSettings {
   apiKey?: string
   urlBase?: string
   category?: string
+  postImportCategory?: string
+  addPaused?: boolean
   tags?: string
   recentPriority?: string
   initialState?: string

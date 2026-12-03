@@ -17,11 +17,114 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import DownloadClientFormModal from '@/components/domain/download/DownloadClientFormModal.vue'
 
 describe('DownloadClientFormModal', () => {
+  describe('Deluge settings', () => {
+    const mountDeluge = async (settings: import('@/types').DownloadClientSettings = {}) => {
+      const pinia = createPinia()
+      const { useConfigurationStore } = await import('@/stores/configuration')
+      const save = vi.fn(async (config: import('@/types').DownloadClientConfiguration) => {
+        void config
+      })
+      useConfigurationStore(pinia).saveDownloadClientConfiguration = save
+      const wrapper = mount(DownloadClientFormModal, {
+        global: { plugins: [pinia] },
+        props: {
+          visible: true,
+          editingClient: {
+            id: 'deluge-settings',
+            name: 'Deluge',
+            type: 'deluge',
+            host: 'deluge.local',
+            port: 8112,
+            useSSL: false,
+            isEnabled: true,
+            downloadPath: '/downloads',
+            settings: { category: 'listenarr', ...settings },
+          },
+        },
+      })
+      const paused = () =>
+        wrapper
+          .findAll('label.input-checkbox')
+          .find((label) => label.text().includes('Add paused'))!
+          .find('input')
+      const submit = async () => {
+        await wrapper.find('form').trigger('submit')
+        await flushPromises()
+        expect(save).toHaveBeenCalledTimes(1)
+        return save.mock.calls[0]![0]
+      }
+      return { wrapper, paused, submit }
+    }
+
+    it('tests, saves and reopens paused additions and the post-import label', async () => {
+      const api = await import('@/services/api')
+      const test = vi.spyOn(api, 'testDownloadClient').mockResolvedValue({ success: true })
+      const first = await mountDeluge()
+      expect((first.paused().element as HTMLInputElement).checked).toBe(false)
+      expect((first.wrapper.find('#postImportCategory').element as HTMLInputElement).value).toBe('')
+      await first.paused().setValue(true)
+      await first.wrapper.find('#postImportCategory').setValue(' listenarr-imported ')
+      await first.wrapper.find('button.btn-info').trigger('click')
+      await flushPromises()
+      expect(test).toHaveBeenCalledWith(
+        expect.objectContaining({
+          settings: expect.objectContaining({
+            addPaused: true,
+            postImportCategory: 'listenarr-imported',
+          }),
+        }),
+      )
+      const saved = await first.submit()
+      expect(saved.settings).toMatchObject({
+        addPaused: true,
+        postImportCategory: 'listenarr-imported',
+        category: 'listenarr',
+      })
+      first.wrapper.unmount()
+      const reopened = await mountDeluge(saved.settings)
+      expect((reopened.paused().element as HTMLInputElement).checked).toBe(true)
+      expect((reopened.wrapper.find('#postImportCategory').element as HTMLInputElement).value).toBe(
+        'listenarr-imported',
+      )
+      expect((await reopened.submit()).settings).toMatchObject(saved.settings)
+      reopened.wrapper.unmount()
+      test.mockRestore()
+    })
+
+    it('allows disabling paused additions and clearing the post-import label', async () => {
+      const { wrapper, paused, submit } = await mountDeluge({
+        addPaused: true,
+        postImportCategory: 'imported',
+      })
+      await paused().setValue(false)
+      await wrapper.find('#postImportCategory').setValue('   ')
+      const saved = await submit()
+      expect(saved.settings.addPaused).toBe(false)
+      expect(saved.settings).not.toHaveProperty('postImportCategory')
+      expect(saved.settings.category).toBe('listenarr')
+      wrapper.unmount()
+    })
+
+    it('does not send Deluge settings when the client type changes', async () => {
+      const { wrapper, submit } = await mountDeluge({
+        addPaused: true,
+        postImportCategory: 'imported',
+      })
+      await wrapper.find('#type').setValue('transmission')
+      expect(wrapper.find('#postImportCategory').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Add paused')
+      const saved = await submit()
+      expect(saved.settings).not.toHaveProperty('addPaused')
+      expect(saved.settings).not.toHaveProperty('postImportCategory')
+      wrapper.unmount()
+    })
+  })
+
   it('configures Deluge with its Web port, label guidance and reverse proxy prefix', async () => {
     const api = await import('@/services/api')
     const test = vi.spyOn(api, 'testDownloadClient').mockResolvedValue({

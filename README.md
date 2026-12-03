@@ -390,6 +390,9 @@ Supported download clients:
   - Connect to the Web UI port (default `8112`), not the daemon RPC port. Enable
     Deluge's **Label** plugin when using a category; Listenarr creates missing
     labels automatically. An optional URL Base supports reverse-proxy prefixes.
+  - **Add paused** lets you start submitted torrents manually in Deluge. An optional
+    **Post-import Category** applies a label after a successful import; leave it
+    blank to keep the current category.
 - **SABnzbd** - Usenet downloader
 - **NZBGet** - Efficient usenet client
 
