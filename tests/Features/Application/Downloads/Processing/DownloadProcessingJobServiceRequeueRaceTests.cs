@@ -26,14 +26,14 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
 {
     // A retry request reads the download as blocked, decides what to save, and saves it. Another
     // retry for the same download can run to completion in between, so what the request read is
-    // no longer true by the time it writes. These run on SQLite because the guard is a re-read
-    // inside the save's transaction, which the in-memory provider does not have, and a
-    // transaction-start hook is how the other retry is made to land at an exact point.
+    // no longer true by the time it writes. These run on SQLite because the guard is the
+    // conditional set-based update of the job, which the in-memory provider cannot run, and a
+    // hook on that update is how the other retry is made to land at an exact point.
     [Trait("Name", "DownloadProcessingJobServiceRequeueRaceTests")]
     [Trait("Category", "DownloadProcessingJob")]
     public class DownloadProcessingJobServiceRequeueRaceTests : BaseTests
     {
-        private readonly TransactionStartHook _hook = new();
+        private readonly JobUpdateHook _hook = new();
         private readonly SqliteFactory _factory;
 
         public DownloadProcessingJobServiceRequeueRaceTests()
@@ -62,15 +62,16 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
             // The reported probe: this request read ImportBlocked, another retry was queued and
             // imported, and only then did this one reach the requeue. Applied as read, it moved
             // the Moved download back to ImportPending and put the completed job back on the queue.
+            // The completed job is the answer: nothing is left to retry.
             const string id = "d-requeue-after-import";
             await AddBlockedDownloadWithFailedJobAsync(id);
             var stale = (await _downloadRepository.FindAsync(id))!.Unblock();
 
             await RetryAndFinishTheImportAsync(id);
-            var error = await Record.ExceptionAsync(() => Service().RequeueAsync(stale));
+            var jobId = await Service().RequeueAsync(stale);
 
             await AssertTheImportIsUntouchedAsync(id);
-            Assert.IsType<InvalidOperationException>(error);
+            Assert.Equal($"job-{id}", jobId);
         }
 
         [Fact]
@@ -79,18 +80,18 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
         public async Task RequeueAsync_WhenTheImportFinishesBeforeTheSaveBegins_LeavesTheImportAlone()
         {
             // The narrower window: this request has already read the jobs and chosen the failed
-            // one to reuse when the other retry imports. Only a re-read inside the save's
-            // transaction sees that; one made any earlier passes and saves the stale decision.
+            // one to reuse when the other retry imports. Only a condition evaluated by the write
+            // itself sees that; a check made any earlier passes and saves the stale decision.
             const string id = "d-requeue-import-at-save";
             await AddBlockedDownloadWithFailedJobAsync(id);
             var stale = (await _downloadRepository.FindAsync(id))!.Unblock();
 
             _hook.Arm(() => RetryAndFinishTheImportAsync(id));
-            var error = await Record.ExceptionAsync(() => Service().RequeueAsync(stale));
+            var jobId = await Service().RequeueAsync(stale);
 
             Assert.Equal(1, _hook.Fired);
             await AssertTheImportIsUntouchedAsync(id);
-            Assert.IsType<InvalidOperationException>(error);
+            Assert.Equal($"job-{id}", jobId);
         }
 
         [Fact]
@@ -127,11 +128,13 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
         public async Task RequeueAsync_WhenNothingChangesBeforeTheSave_RequeuesTheJob()
         {
             // The control. The same stale read and the same hook, doing nothing: the retry must
-            // still go through, so the refusals above are the re-check and not a save that never
-            // lands on this provider.
+            // still go through, so the outcomes above are the conditional update and not a save
+            // that never lands on this provider. The download is unblocked first, as the endpoint
+            // does before it requeues; the requeue itself writes only the job.
             const string id = "d-requeue-unchanged";
             await AddBlockedDownloadWithFailedJobAsync(id);
             var stale = (await _downloadRepository.FindAsync(id))!.Unblock();
+            Assert.True(await _downloadRepository.TryUnblockImportAsync(id));
 
             _hook.Arm(() => Task.CompletedTask);
             var jobId = await Service().RequeueAsync(stale);
@@ -183,9 +186,10 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
                 .Build());
         }
 
-        // Runs an action once, just before the next transaction begins, on whichever context
-        // begins it. The action's own writes begin transactions too, so it disarms first.
-        private sealed class TransactionStartHook : DbTransactionInterceptor
+        // Runs an action once, just before the next set-based update of a processing job runs, on
+        // whichever context runs it. The action's own writes run such updates too, so it disarms
+        // first.
+        private sealed class JobUpdateHook : DbCommandInterceptor
         {
             private Func<Task>? _armed;
 
@@ -193,17 +197,20 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
 
             public void Arm(Func<Task> action) => _armed = action;
 
-            public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
-                DbConnection connection,
-                TransactionStartingEventData eventData,
-                InterceptionResult<DbTransaction> result,
+            public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+                DbCommand command,
+                CommandEventData eventData,
+                InterceptionResult<int> result,
                 CancellationToken cancellationToken = default)
             {
-                var action = Interlocked.Exchange(ref _armed, null);
-                if (action != null)
+                if (command.CommandText.Contains("UPDATE \"DownloadProcessingJobs\"", StringComparison.Ordinal))
                 {
-                    Fired++;
-                    await action();
+                    var action = Interlocked.Exchange(ref _armed, null);
+                    if (action != null)
+                    {
+                        Fired++;
+                        await action();
+                    }
                 }
 
                 return result;
