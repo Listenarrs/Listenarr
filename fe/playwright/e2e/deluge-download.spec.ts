@@ -92,6 +92,7 @@ for (const mapped of [false, true]) {
       `${join(filesystem, 'deluge-downloads')}:${remoteDownloads}`,
       image,
     )
+    let lastSnapshot: unknown
     try {
       const rpc = async <T>(method: string, params: unknown[] = []): Promise<T> => {
         const { stdout } = await docker(
@@ -201,9 +202,25 @@ for (const mapped of [false, true]) {
       const { downloadId } = (await sent.json()) as { downloadId: string }
       await expect
         .poll(
-          async () =>
-            (await listenarr.get<{ status: string }>(`/api/v1/downloads/${downloadId}`)).status,
-          { timeout: 90_000 },
+          async () => {
+            const snapshot = await rpc<{ torrents: Record<string, { state: string }> }>(
+              'web.update_ui',
+              [['state', 'message', 'progress', 'save_path'], {}],
+            )
+            lastSnapshot = snapshot
+            return Object.values(snapshot.torrents).map(({ state }) => state)
+          },
+          { timeout: 60_000 },
+        )
+        .toEqual(['Seeding'])
+      await expect
+        .poll(
+          async () => {
+            await listenarr.send('POST', '/api/v1/test/downloads/process')
+            return (await listenarr.get<{ status: string }>(`/api/v1/downloads/${downloadId}`))
+              .status
+          },
+          { timeout: 30_000 },
         )
         .toBe('Moved')
       const book = await listenarr.get<{ files: { path: string; size: number }[] }>(
@@ -229,6 +246,10 @@ for (const mapped of [false, true]) {
       await page.goto(`/audiobooks/${audiobook.id}`)
       await expect(page.getByRole('heading', { name: 'Deluge E2E', exact: true })).toBeVisible()
     } catch (error) {
+      await test.info().attach('deluge-status.json', {
+        body: JSON.stringify(lastSnapshot ?? null, null, 2),
+        contentType: 'application/json',
+      })
       const logs = await docker('logs', name)
       await test
         .info()

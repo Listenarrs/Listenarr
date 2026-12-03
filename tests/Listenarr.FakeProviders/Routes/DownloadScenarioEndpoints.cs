@@ -3,6 +3,7 @@ using Listenarr.Application.Downloads.Contracts.Repositories;
 using Listenarr.Application.Downloads.Submission;
 using Listenarr.Domain.Downloads;
 using Listenarr.Infrastructure.Downloads.Monitoring;
+using Listenarr.Infrastructure.Downloads.Processing;
 
 namespace Listenarr.FakeProviders.Routes;
 
@@ -36,6 +37,16 @@ internal static class DownloadScenarioEndpoints
             var candidate = new TrustedDownloadCandidate("e2e-probe", "Download E2E probe", "", "",
                 "E2E fixture", null, null, 1, null, source);
             return Results.Ok(new { downloadReference = references.Create(candidate) });
+        });
+
+        // This host deliberately disables download workers. Drive their real processors
+        // deterministically without enabling unrelated background work in the shared suite.
+        routes.MapPost("/process", async (IServiceProvider services, CancellationToken ct) =>
+        {
+            await ActivatorUtilities.CreateInstance<DownloadMonitorProcessor>(services).RunCycleAsync(ct);
+            using var importer = ActivatorUtilities.CreateInstance<DownloadProcessingJobProcessor>(services);
+            await importer.ProcessQueueAsync(ct);
+            return Results.NoContent();
         });
 
         routes.MapPost("/{id}/reconcile", async (string id, IDownloadRepository downloads,
