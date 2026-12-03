@@ -1,4 +1,5 @@
 using Listenarr.Api.Startup;
+using Listenarr.Application.Downloads.Cleanup;
 using Listenarr.Infrastructure.DependencyInjection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Hosting;
@@ -70,6 +71,11 @@ public sealed class ProductionCompositionValidationTests : BaseTests
 
             Type[] affectedScopedServiceTypes =
             [
+                typeof(IDownloadClientCatalog),
+                typeof(DownloadClientSelector),
+                typeof(DownloadRemovalWorkflow),
+                typeof(IDownloadQueueService),
+                typeof(IDownloadService),
                 typeof(IAuthorMonitoringService),
                 typeof(ISeriesMonitoringService),
                 typeof(ILibraryAddService),

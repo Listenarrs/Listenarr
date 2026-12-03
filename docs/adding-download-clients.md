@@ -1,0 +1,35 @@
+# Adding a download client
+
+Implement the adapter, define its settings, register its services, and add protocol fixtures and tests. Shared selection, torrent classification, and the settings editor discover registered `IDownloadClientAdapter` implementations. Do not add client-name switches to those paths.
+
+## Adapter and definition
+
+- Implement `IDownloadClientAdapter`. Keep transport, authentication, external IDs, categories, polling, import lookup, and removal behind it. Return remote paths unchanged; the gateway owns remote path mapping and filesystem identity checks.
+- Supply `Definition` beside the adapter. Its ID and protocols must match `ClientType` and `Protocols`. The catalog rejects mismatches and duplicate IDs. Keep identifiers stable once released.
+- Define a display name, default port, port guidance, selection order, and settings fields. Fields describe a group, label, type (`text`, `password`, `boolean`, or `select`), default, required status, help, placeholder, and select options. Username/password use `Location: "configuration"`; other fields use the existing settings dictionary. Do not put credentials into schema defaults.
+- Mark every secret as a `password` field, even if its name does not contain “password”, “token”, or “key”. The controller uses this metadata to preserve blank or masked saved values and redact responses. Changing client type does not inherit credentials.
+- Use option aliases for supported legacy values. `AllowUnlistedValues` is reserved for settings whose existing planner intentionally accepts arbitrary values with a fallback. Set `Trim` only when the setting requires it; category names and other exact values retain whitespace. Backend validation runs before saving or testing a connection; protocol-specific validation still belongs to the adapter.
+
+The existing persisted format is unchanged: connection fields remain on `DownloadClientConfiguration`, client settings remain in its JSON dictionary, and unknown saved settings survive edits to the same type. Explicitly clearing ordinary fields removes them. Secret fields retain the existing blank-means-keep behavior.
+
+## Registration and selection
+
+Register the adapter as a scoped `IDownloadClientAdapter`, together with its workflows and HTTP client, in the infrastructure download-client registration. Keep circuit breakers isolated and cookies under the adapter's authentication policy. The catalog is scoped because adapters can have scoped dependencies; do not capture it in hosted-service singletons. Resolve it inside the operation's scope.
+
+Manual and automatic selection both use `DownloadClientSelector` and `IDownloadClientCatalog.Select`. Enabled configurations are filtered by registered supported protocols, then ordered by the definition's `SelectionOrder`. Equal priorities retain configuration order. Existing precedence is qBittorrent → Transmission → Deluge for torrents and SABnzbd → NZBGet for Usenet. New clients default to order 100. Explicit choices continue through the gateway's supported-protocol check. DDL stays internal.
+
+The authenticated `GET /api/v1/download-clients/definitions` endpoint supplies the generic Vue editor. No frontend union, port map, authentication switch, or conditional form section is required for a new identifier. An optional SVG under `fe/src/assets/icons/clients/{identifier}.svg` is discovered automatically.
+
+## Safety contract and tests
+
+Inherit `tests/Common/DownloadClientAdapterContract.cs` and supply a real adapter plus a protocol fixture, as demonstrated by `DelugeAdapterContractTests`. The shared tests cover verified submission IDs, cancellation, failed/incomplete polling, tracked identity after category changes, and preserving seeding sources. Extend client-specific tests for rejection, rollback, authentication, state transitions, and current-source verification. Some protocols need additional cases beyond the common contract.
+
+Failed polls must throw. Partial polls must report an incomplete snapshot or throw; absence in a partial snapshot cannot authorize cleanup. `GetTrackedQueueAsync` ignores configured categories and returns identity-only rows. Those rows do not authorize importing, moving, or deleting files.
+
+Movement and removal permissions remain per-item decisions from current client state and ownership. Definition metadata never grants them. Preserve remote Windows/Unix/UNC paths, current-source verification, and seeding files. Recheck live state before actions; cached telemetry is insufficient.
+
+For real-client E2E scenarios, reuse `fe/playwright/e2e/support/download-client-fixtures.ts` for synthetic audio, private loopback web-seed torrents, and bounded Docker commands. Use the existing isolated stack and `ListenarrApi` helper in `support/test.ts`; clean up sidecars in `finally`. The Deluge scenario demonstrates both direct and mapped paths, paused submission, import, and retained seeding sources. Never use public downloads or a user's configured clients as fixtures.
+
+After changing definitions, capture the authenticated definitions response into `fe/src/__tests__/fixtures/download-client-definitions.json`. This is test data, not a production registry. `DownloadClientCatalogTests.FrontendSchemaFixture_MatchesRegisteredProductionDefinitions` verifies it against registered production adapters. Add a frontend test configuring the new schema; the future-client test demonstrates an identifier with previously unknown fields.
+
+Run the focused adapter/catalog/API/form tests, the complete production service-graph validation, formatting, frontend type checking and API contract checks. Run native Windows and Linux backend checks and the existing real-client E2E suite on the final commit. A platform skip does not validate that platform.

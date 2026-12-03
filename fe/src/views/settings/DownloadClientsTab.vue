@@ -49,32 +49,11 @@
             <div class="indexer-info">
               <h4>{{ client.name }}</h4>
               <img
-                v-if="client.type === 'qbittorrent'"
-                src="@/assets/icons/clients/qbittorrent.svg"
-                alt="qBittorrent"
+                v-if="clientIcons[client.type.toLowerCase()]"
+                :src="clientIcons[client.type.toLowerCase()]"
+                :alt="client.type"
                 class="client-type-icon"
-                title="qBittorrent"
-              />
-              <img
-                v-else-if="client.type === 'transmission'"
-                src="@/assets/icons/clients/transmission.svg"
-                alt="Transmission"
-                class="client-type-icon"
-                title="Transmission"
-              />
-              <img
-                v-else-if="client.type === 'sabnzbd'"
-                src="@/assets/icons/clients/sabnzbd.svg"
-                alt="SABnzbd"
-                class="client-type-icon"
-                title="SABnzbd"
-              />
-              <img
-                v-else-if="client.type === 'nzbget'"
-                src="@/assets/icons/clients/nzbget.svg"
-                alt="NZBGet"
-                class="client-type-icon"
-                title="NZBGet"
+                :title="client.type"
               />
             </div>
             <div class="indexer-actions">
@@ -290,6 +269,16 @@
 </template>
 
 <script setup lang="ts">
+const clientIcons = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>('@/assets/icons/clients/*.svg', {
+      eager: true,
+      import: 'default',
+      query: '?url',
+    }),
+  ).map(([path, url]) => [path.split('/').pop()!.replace('.svg', ''), url]),
+)
+
 import { ref, reactive, onMounted, nextTick } from 'vue'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useToast } from '@/services/toastService'

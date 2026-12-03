@@ -28,236 +28,115 @@
         :title="
           (editingClient ? 'Edit Download Client' : 'Add Download Client') +
           ' - ' +
-          formData.type.toUpperCase()
+          (definition?.displayName || formData.type)
         "
         :icon="PhDownload"
         @close="closeModal"
       />
     </template>
-
     <template #default>
       <ModalBody>
+        <p v-if="catalogError" role="alert">{{ catalogError }}</p>
         <form @submit.prevent="handleSubmit">
-          <!-- Activation -->
           <FormSection title="Activation" :icon="PhToggleRight">
-            <div class="checkbox-group">
-              <Checkbox v-model="formData.isEnabled">
-                <strong>Enable</strong>
-                <small>Enable this download client</small>
-              </Checkbox>
-            </div>
+            <Checkbox v-model="formData.isEnabled"
+              ><strong>Enable</strong><small>Enable this download client</small></Checkbox
+            >
           </FormSection>
-
           <FormSection title="Basic" :icon="PhInfo">
             <div class="form-group">
-              <label for="name">Name *</label>
-              <input
-                id="name"
-                v-model="formData.name"
-                type="text"
-                required
-                placeholder="e.g., SABnzbd, qBittorrent"
-              />
+              <label for="name">Name *</label><input id="name" v-model="formData.name" required />
             </div>
-
             <div class="form-group">
               <label for="type">Type *</label>
               <select id="type" v-model="formData.type" required @change="onTypeChange">
-                <option value="qbittorrent">qBittorrent</option>
-                <option value="transmission">Transmission</option>
-                <option value="deluge">Deluge</option>
-                <option value="sabnzbd">SABnzbd</option>
-                <option value="nzbget">NZBGet</option>
+                <option v-for="client in definitions" :key="client.id" :value="client.id">
+                  {{ client.displayName }}
+                </option>
               </select>
             </div>
-
             <div class="form-group">
-              <label for="host">Host *</label>
-              <input
+              <label for="host">Host *</label
+              ><input
                 id="host"
                 v-model="formData.host"
-                type="text"
                 required
-                :placeholder="getHostPlaceholder()"
+                :placeholder="formData.type + '.tld.com'"
               />
             </div>
-
             <div class="form-group">
-              <label for="port">Port *</label>
-              <input
+              <label for="port">Port *</label
+              ><input
                 id="port"
                 v-model.number="formData.port"
                 type="number"
                 required
                 min="1"
                 max="65535"
-                :placeholder="getPortPlaceholder()"
-              />
-              <small>{{ getPortHelpText() }}</small>
+                :placeholder="definition?.defaultPort.toString()"
+              /><small>{{ definition?.portHelp }}</small>
             </div>
-
             <div class="form-group">
-              <label for="downloadPath">Download Path</label>
-              <input
+              <label for="downloadPath">Download Path</label
+              ><input
                 id="downloadPath"
                 v-model="formData.downloadPath"
-                type="text"
                 placeholder="Leave blank to use client's default"
-              />
-              <small
-                >Optional: Override the download client's default save path. Leave blank to use the
-                client's configured download directory.</small
-              >
+              /><small>Optional: Override the download client's default save path.</small>
             </div>
-
-            <div class="checkbox-group">
-              <Checkbox v-model="formData.useSSL">
-                <strong>Use SSL</strong>
-                <small>{{ `Use secure connection when connecting to ${formData.type}` }}</small>
+            <Checkbox v-model="formData.useSSL"
+              ><strong>Use SSL</strong><small>Use a secure connection</small></Checkbox
+            >
+          </FormSection>
+          <FormSection
+            v-for="group in fieldGroups"
+            :key="group.name"
+            :title="group.name"
+            :icon="PhGear"
+          >
+            <div v-for="field in group.fields" :key="field.key" class="form-group">
+              <Checkbox
+                v-if="field.type === 'boolean'"
+                :model-value="fieldValue(field) === true"
+                @update:model-value="setFieldValue(field, $event)"
+              >
+                <strong>{{ field.label }}</strong
+                ><small>{{ field.help }}</small>
               </Checkbox>
-            </div>
-
-            <div class="form-group" v-if="showUrlBase">
-              <label for="urlBase">URL Base</label>
-              <input
-                id="urlBase"
-                v-model="formData.urlBase"
-                type="text"
-                :placeholder="getUrlBasePlaceholder()"
-              />
-              <small v-if="formData.type === 'qbittorrent'"
-                >Path prefix for qBittorrent instances behind a reverse proxy (e.g.
-                <code>/qbittorrent</code>). Must match the prefix your reverse proxy strips before
-                forwarding to qBittorrent's own root-relative API - qBittorrent itself has no
-                built-in base path setting. Leave blank if qBittorrent is reachable directly at the
-                host/port above.</small
-              >
-              <small v-else-if="formData.type === 'deluge'"
-                >Optional reverse proxy prefix for Deluge Web. The JSON-RPC endpoint will be
-                <code>/json</code> under this path.</small
-              >
-              <small v-else
-                >RPC path for the Transmission endpoint. Default is <code>/transmission/rpc</code>.
-                Some seedbox providers use a custom path (e.g. <code>/rpc</code>).</small
-              >
-            </div>
-          </FormSection>
-
-          <!-- Authentication -->
-          <FormSection title="Authentication" :icon="PhLock" v-if="requiresAuth">
-            <div class="form-group" v-if="requiresApiKey">
-              <label for="apiKey">API Key *</label>
-              <PasswordInput
-                id="apiKey"
-                v-model="formData.apiKey"
-                autocomplete="off"
-                placeholder="********"
-                required
-                class="admin-input"
-              />
-            </div>
-
-            <div v-else>
-              <div class="form-group">
-                <label for="username">Username</label>
-                <input
-                  id="username"
-                  v-model="formData.username"
-                  type="text"
-                  placeholder="admin"
-                  :required="formData.type === 'nzbget'"
-                />
-                <small v-if="formData.type === 'nzbget'"
-                  >Required when NZBGet authentication is enabled.</small
-                >
-              </div>
-
-              <div class="form-group">
-                <label for="password">Password</label>
+              <template v-else>
+                <label :for="field.key">{{ field.label }}{{ field.required ? ' *' : '' }}</label>
                 <PasswordInput
-                  id="password"
-                  v-model="formData.password"
-                  :placeholder="
-                    props.editingClient && !formData.password ? '(Saved password)' : '********'
-                  "
-                  :required="formData.type === 'nzbget'"
-                  class="admin-input"
+                  v-if="field.type === 'password'"
+                  :id="field.key"
+                  :model-value="String(fieldValue(field) ?? '')"
+                  :required="field.required && !editingClient"
+                  :placeholder="editingClient ? '(Saved secret)' : '********'"
+                  autocomplete="off"
+                  @update:model-value="setFieldValue(field, $event)"
                 />
-                <small v-if="formData.type === 'nzbget'"
-                  >Use the NZBGet RPC password (default: nzbget).</small
+                <select
+                  v-else-if="field.type === 'select'"
+                  :id="field.key"
+                  :value="fieldValue(field)"
+                  @change="setFieldValue(field, ($event.target as HTMLSelectElement).value)"
                 >
-              </div>
+                  <option v-for="option in field.options" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </select>
+                <input
+                  v-else
+                  :id="field.key"
+                  :value="fieldValue(field)"
+                  :required="field.required"
+                  :placeholder="field.placeholder"
+                  @input="setFieldValue(field, ($event.target as HTMLInputElement).value)"
+                />
+                <small>{{ field.help }}</small>
+              </template>
             </div>
           </FormSection>
-
-          <!-- Category & Tags -->
-          <FormSection :title="isUsenet ? 'Category' : 'Category & Tags'" :icon="PhTag">
-            <div class="form-group">
-              <label for="category">Category</label>
-              <input
-                id="category"
-                v-model="formData.category"
-                type="text"
-                :placeholder="isUsenet ? 'e.g., audiobooks' : 'e.g., audiobooks'"
-              />
-              <small>{{ getCategoryHelp() }}</small>
-            </div>
-
-            <div class="form-group" v-if="!isUsenet">
-              <label for="tags">Tags</label>
-              <input
-                id="tags"
-                v-model="formData.tags"
-                type="text"
-                placeholder="Leave blank to use with all series"
-              />
-              <small
-                >Only use this download client for series with at least one matching tag. Leave
-                blank to use with all series.</small
-              >
-            </div>
-          </FormSection>
-
-          <!-- Priority -->
-          <FormSection title="Priority" :icon="PhSortAscending" v-if="isUsenet">
-            <div class="form-group">
-              <label for="recentPriority">Priority</label>
-              <!--
-                These values are the ones the planners actually accept. The list used to offer
-                Default, Last and First, which intersect with nothing the switch statements in
-                NzbgetRequestPlanner and SabnzbdAddRequestPlanner match, so every choice other
-                than Default fell through to normal.
-              -->
-              <select id="recentPriority" v-model="formData.recentPriority">
-                <option value="default">Default</option>
-                <option value="low">Low</option>
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-                <option value="force">Very High</option>
-              </select>
-              <small
-                >Priority to give a download when it is sent to the client. Default leaves the
-                priority to SABnzbd's category; NZBGet is always sent Normal.</small
-              >
-            </div>
-          </FormSection>
-
-          <!-- Client Specific Settings -->
           <FormSection title="Completed Download Handling" :icon="PhCheckSquare">
-            <div class="form-group" v-if="formData.type === 'deluge'">
-              <label for="postImportCategory">Post-import Category</label>
-              <input
-                id="postImportCategory"
-                v-model="formData.postImportCategory"
-                type="text"
-                placeholder="Leave blank to keep the current category"
-              />
-              <small
-                >Label to apply after a successful import. Requires Deluge's Label plugin; missing
-                labels are created automatically. Use lowercase letters, numbers, '.', '_' or
-                '-'.</small
-              >
-            </div>
             <div class="form-group">
               <label for="removeCompletedDownloads">Completed Download Action</label>
               <select id="removeCompletedDownloads" v-model="formData.removeCompletedDownloads">
@@ -265,110 +144,54 @@
                 <option value="remove">Remove - Remove from client</option>
                 <option value="remove_and_delete">
                   Remove and Delete - Remove from client and delete files
-                </option>
-              </select>
-              <small
-                >Action to take after a download is successfully imported. "Remove and Delete" will
-                delete the downloaded files from the download client after import.</small
-              >
+                </option></select
+              ><small>Action to take after a download is successfully imported.</small>
             </div>
           </FormSection>
-
-          <FormSection title="Advanced Settings" :icon="PhWrench" v-if="formData.type === 'deluge'">
-            <div class="checkbox-group">
-              <Checkbox v-model="formData.addPaused">
-                <strong>Add paused</strong>
-                <small>Add new torrents paused so you can start them manually in Deluge.</small>
-              </Checkbox>
-            </div>
-          </FormSection>
-
-          <FormSection
-            title="Advanced Settings"
-            :icon="PhWrench"
-            v-if="formData.type === 'qbittorrent'"
-          >
-            <div class="form-group">
-              <label for="initialState">Initial State</label>
-              <select id="initialState" v-model="formData.initialState">
-                <option value="default">Default</option>
-                <option value="start">Start</option>
-                <option value="forceStart">Force Start</option>
-                <option value="pause">Pause</option>
-              </select>
-              <small
-                >Initial state for torrents added to qBittorrent. Note that Forced Torrents do not
-                abide by seed restrictions</small
-              >
-            </div>
-
-            <div class="checkbox-group">
-              <Checkbox v-model="formData.sequentialOrder">
-                <strong>Sequential Order</strong>
-                <small>Download in sequential order (qBittorrent 4.1.0+)</small>
-              </Checkbox>
-            </div>
-
-            <div class="checkbox-group">
-              <Checkbox v-model="formData.firstAndLastFirst">
-                <strong>First and Last First</strong>
-                <small>Download first and last pieces first (qBittorrent 4.1.0+)</small>
-              </Checkbox>
-            </div>
-
-            <div class="form-group">
-              <label for="contentLayout">Content Layout</label>
-              <select id="contentLayout" v-model="formData.contentLayout">
-                <option value="default">Default</option>
-                <option value="original">Original</option>
-                <option value="subfolder">Create Subfolder</option>
-                <option value="nosubfolder">Don't Create Subfolder</option>
-              </select>
-              <small
-                >Whether to use the original layout from the torrent, always create a subfolder, or
-                leave it to qBittorrent's own configured content layout (Default)</small
-              >
-            </div>
-          </FormSection>
-
-          <!-- Remote Path Mappings (only for existing clients) -->
-          <FormSection title="Remote Path Mappings" :icon="PhFolder" v-if="editingClient?.id">
+          <FormSection v-if="editingClient?.id" title="Remote Path Mappings" :icon="PhFolder">
             <div class="form-group">
               <label for="remoteMappings">Select Remote Path Mappings</label>
-              <select id="remoteMappings" v-model="formData.remotePathMappingIds" multiple size="5">
-                <option v-for="m in remotePathMappings" :key="m.id" :value="m.id">
-                  {{ m.name }} — {{ m.remotePath }}
+              <select id="remoteMappings" v-model="remotePathMappingIds" multiple size="5">
+                <option v-for="mapping in remotePathMappings" :key="mapping.id" :value="mapping.id">
+                  {{ mapping.name }} — {{ mapping.remotePath }}
                 </option>
               </select>
-              <small
-                >Choose one or more remote path mappings to apply for this download client (Shift +
-                Click to select multiple). If none selected, no mapping will be applied.</small
-              >
+              <small>Choose one or more remote path mappings for this download client.</small>
             </div>
           </FormSection>
         </form>
       </ModalBody>
     </template>
-
     <template #footer>
-      <ModalFooter :showCancel="false">
-        <template #left>
-          <button type="button" class="btn btn-danger" @click="handleDelete" v-if="editingClient">
+      <ModalFooter :showCancel="false"
+        ><template #left>
+          <button v-if="editingClient" type="button" class="btn btn-danger" @click="handleDelete">
             <PhTrash /> Delete
           </button>
-          <button type="button" class="cancel-button" @click="closeModal"><PhX /> Cancel</button>
-        </template>
-        <template #default>
-          <button type="button" class="btn btn-info" @click="testConnection" :disabled="testing">
-            <PhSpinner v-if="testing" class="ph-spin" />
-            <PhGear v-else /> {{ testing ? 'Testing...' : 'Test' }}
+          <button type="button" class="cancel-button" @click="closeModal">
+            <PhX /> Cancel
+          </button> </template
+        ><template #default>
+          <button
+            type="button"
+            class="btn btn-info"
+            :disabled="testing || !definition"
+            @click="testConnection"
+          >
+            <PhSpinner v-if="testing" class="ph-spin" /><PhGear v-else />
+            {{ testing ? 'Testing...' : 'Test' }}
           </button>
-          <button type="button" class="btn btn-primary" @click="handleSubmit" :disabled="saving">
-            <PhSpinner v-if="saving" class="ph-spin" />
-            <PhFloppyDisk v-else /> {{ saving ? 'Saving...' : 'Save' }}
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="saving || !definition"
+            @click="handleSubmit"
+          >
+            <PhSpinner v-if="saving" class="ph-spin" /><PhFloppyDisk v-else />
+            {{ saving ? 'Saving...' : 'Save' }}
           </button>
-        </template>
-      </ModalFooter>
+        </template></ModalFooter
+      >
     </template>
   </Modal>
 </template>
@@ -376,6 +199,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import PasswordInput from '@/components/form/PasswordInput.vue'
+import Checkbox from '@/components/form/Checkbox.vue'
+import FormSection from '@/components/settings/FormSection.vue'
 import { Modal, ModalHeader, ModalBody, ModalFooter } from '@/components/feedback'
 import {
   PhX,
@@ -385,292 +210,183 @@ import {
   PhFloppyDisk,
   PhDownload,
   PhInfo,
-  PhLock,
-  PhTag,
-  PhSortAscending,
   PhCheckSquare,
-  PhWrench,
   PhFolder,
   PhToggleRight,
 } from '@phosphor-icons/vue'
-import Checkbox from '@/components/form/Checkbox.vue'
-import FormSection from '@/components/settings/FormSection.vue'
-import type { DownloadClientConfiguration, DownloadClientSettings } from '@/types'
+import type {
+  DownloadClientConfiguration,
+  DownloadClientDefinition,
+  DownloadClientSettingField,
+  DownloadClientSettings,
+  RemotePathMapping,
+} from '@/types'
 import { useToast } from '@/services/toastService'
 import { useConfigurationStore } from '@/stores/configuration'
-import { getRemotePathMappings, testDownloadClient } from '@/services/api'
+import {
+  getDownloadClientDefinitions,
+  getRemotePathMappings,
+  testDownloadClient,
+} from '@/services/api'
 import { logger } from '@/utils/logger'
-import type { RemotePathMapping } from '@/types'
 
-interface Props {
-  visible: boolean
-  editingClient: DownloadClientConfiguration | null
-}
-
-interface Emits {
-  (e: 'close'): void
-  (e: 'saved'): void
-  (e: 'delete', id: string): void
-}
-
-const props = defineProps<Props>()
-const emit = defineEmits<Emits>()
+const props = defineProps<{ visible: boolean; editingClient: DownloadClientConfiguration | null }>()
+const emit = defineEmits<{ close: []; saved: []; delete: [id: string] }>()
 const configStore = useConfigurationStore()
 const toast = useToast()
-
 const saving = ref(false)
 const testing = ref(false)
-
-const defaultFormData = {
+const catalogError = ref('')
+const definitions = ref<DownloadClientDefinition[]>([])
+const remotePathMappings = ref<RemotePathMapping[]>([])
+const remotePathMappingIds = ref<number[]>([])
+const emptyForm = (): DownloadClientConfiguration => ({
+  id: '',
   name: '',
-  type: 'qbittorrent' as 'qbittorrent' | 'transmission' | 'deluge' | 'sabnzbd' | 'nzbget',
+  type: '',
   host: '',
   port: 8080,
   username: '',
   password: '',
-  apiKey: '',
   downloadPath: '',
   useSSL: false,
   isEnabled: true,
-  category: '',
-  postImportCategory: '',
-  addPaused: false,
-  tags: '',
-  recentPriority: 'default',
   removeCompletedDownloads: 'none',
-  initialState: 'default',
-  sequentialOrder: false,
-  firstAndLastFirst: false,
-  contentLayout: 'default',
-  urlBase: '',
   settings: {},
-  remotePathMappingIds: [] as number[],
-}
-
-const formData = ref({ ...defaultFormData })
-
-const remotePathMappings = ref<RemotePathMapping[]>([])
-
-const loadRemotePathMappings = async () => {
-  try {
-    remotePathMappings.value = await getRemotePathMappings()
-  } catch (e) {
-    logger.debug('Failed to load remote path mappings', e)
-    remotePathMappings.value = []
-  }
-}
-
-const normalizeHost = (value: string): string => {
-  const trimmed = (value || '').trim()
-  if (!trimmed) return ''
-
-  const withoutScheme = trimmed.replace(/^[a-z]+:\/\//i, '')
-  const withoutTrailingSlashes = withoutScheme.replace(/\/+$/, '')
-  const firstSlash = withoutTrailingSlashes.indexOf('/')
-
-  return firstSlash >= 0 ? withoutTrailingSlashes.slice(0, firstSlash) : withoutTrailingSlashes
-}
-
-const PRIORITY_OPTIONS = ['default', 'low', 'normal', 'high', 'force'] as const
-
-// Stored rows still carry the values the old list offered. `last` and `first` are not in the new
-// list and are not in either planner's switch, so before this change both were sent as Normal by
-// SABnzbd and NZBGet alike. Reading them back as `normal` keeps the wire behaviour identical and
-// stops the select rendering with nothing chosen, which is what a value outside its own option
-// list does. Anything else unrecognised falls back the same way `default` always did.
-const normalizeRecentPriority = (stored: unknown): string => {
-  const value = typeof stored === 'string' ? stored.trim().toLowerCase() : ''
-  if (!value) return 'default'
-  if (value === 'last' || value === 'first') return 'normal'
-  return (PRIORITY_OPTIONS as readonly string[]).includes(value) ? value : 'default'
-}
-
-const isUsenet = computed(() => {
-  return formData.value.type === 'sabnzbd' || formData.value.type === 'nzbget'
 })
-
-const requiresAuth = computed(() => {
-  return true // All clients require some form of auth
+const formData = ref(emptyForm())
+const definition = computed(() =>
+  definitions.value.find((d) => d.id.toLowerCase() === formData.value.type.toLowerCase()),
+)
+const fieldGroups = computed(() => {
+  const groups = new Map<string, DownloadClientSettingField[]>()
+  for (const field of definition.value?.settingsFields ?? []) {
+    if (!groups.has(field.group)) groups.set(field.group, [])
+    groups.get(field.group)!.push(field)
+  }
+  return [...groups].map(([name, fields]) => ({ name, fields }))
 })
-
-const requiresApiKey = computed(() => {
-  return formData.value.type === 'sabnzbd'
-})
-
-const getHostPlaceholder = () => {
-  const placeholders: Record<string, string> = {
-    qbittorrent: 'qbittorrent.tld.com',
-    transmission: 'transmission.tld.com',
-    deluge: 'deluge.tld.com',
-    sabnzbd: 'sabnzbd.tld.com',
-    nzbget: 'nzbget.tld.com',
+const fieldValue = (field: DownloadClientSettingField): unknown => {
+  const value =
+    field.location === 'configuration'
+      ? formData.value[field.key as 'username' | 'password']
+      : (formData.value.settings[field.key] ??
+        (field.type === 'text' || field.type === 'password' ? '' : (field.defaultValue ?? '')))
+  if (field.type === 'boolean') return String(value).toLowerCase() === 'true'
+  if (field.type === 'select') {
+    const text = String(value).trim().toLowerCase()
+    return (
+      field.options?.find(
+        (option) =>
+          option.value.toLowerCase() === text ||
+          option.aliases?.some((alias) => alias.toLowerCase() === text),
+      )?.value ?? field.defaultValue
+    )
   }
-  return placeholders[formData.value.type] || 'localhost'
+  return value === 'REDACTED' && field.type === 'password' ? '' : value
 }
-
-const getPortPlaceholder = () => {
-  const ports: Record<string, number> = {
-    qbittorrent: 8080,
-    transmission: 9091,
-    deluge: 8112,
-    sabnzbd: 8080,
-    nzbget: 6789,
-  }
-  return ports[formData.value.type]?.toString() || '8080'
+const setFieldValue = (field: DownloadClientSettingField, value: unknown) => {
+  if (field.location === 'configuration')
+    formData.value[field.key as 'username' | 'password'] = String(value ?? '')
+  else formData.value.settings[field.key] = value
 }
-
-const getPortHelpText = () => {
-  const hints: Record<string, string> = {
-    transmission:
-      'RPC port (default: 9091). This is not the web UI port if you changed it separately.',
-    deluge: 'Deluge Web UI port (default: 8112). The adapter uses Deluge Web JSON-RPC at /json.',
-    qbittorrent: 'Web UI port (default: 8080). Found in qBittorrent → Options → Web UI.',
-    sabnzbd: 'Web interface port (default: 8080). Found in SABnzbd → Config → General.',
-    nzbget: 'Web interface port (default: 6789). Found in NZBGet → Settings → Connection.',
-  }
-  return hints[formData.value.type] || 'Port the download client is listening on.'
-}
-
-const showUrlBase = computed(() => {
-  return ['transmission', 'qbittorrent', 'deluge'].includes(formData.value.type)
-})
-
-const getUrlBasePlaceholder = () => {
-  if (formData.value.type === 'deluge') return '/deluge'
-  return formData.value.type === 'qbittorrent' ? '/qbittorrent' : '/transmission/rpc'
-}
-
-const getCategoryHelp = () => {
-  if (isUsenet.value) {
-    return 'Adding a category specific to Listenarr avoids conflicts with unrelated non-Listenarr downloads. Using a category is optional, but strongly recommended.'
-  }
-  if (formData.value.type === 'deluge') {
-    return 'Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Deluge category support requires the Label plugin to be enabled.'
-  }
-  return 'Adding a category specific to Listenarr avoids conflicts with unrelated downloads.'
-}
-
+const normalizeHost = (value: string) =>
+  (value || '')
+    .trim()
+    .replace(/^[a-z]+:\/\//i, '')
+    .replace(/\/+$/, '')
+    .split('/')[0] || ''
 const onTypeChange = () => {
-  // Update default port when type changes
-  const defaultPorts: Record<string, number> = {
-    qbittorrent: 8080,
-    transmission: 9091,
-    deluge: 8112,
-    sabnzbd: 8080,
-    nzbget: 6789,
-  }
-  formData.value.port = defaultPorts[formData.value.type] || 8080
-
-  if (formData.value.type === 'sabnzbd') {
-    formData.value.username = ''
-    formData.value.password = ''
-  } else {
-    formData.value.apiKey = ''
-    if (formData.value.type === 'deluge' && !formData.value.category)
-      formData.value.category = 'listenarr'
+  formData.value.port = definition.value?.defaultPort ?? 8080
+  formData.value.username = ''
+  formData.value.password = ''
+  formData.value.settings = {}
+  for (const field of definition.value?.settingsFields ?? [])
+    if (field.defaultValue !== null) setFieldValue(field, field.defaultValue)
+}
+const reset = () => {
+  const client = props.editingClient
+  formData.value = client
+    ? {
+        ...client,
+        host: normalizeHost(client.host),
+        settings: { ...client.settings },
+        username: client.username || '',
+        password: client.password || '',
+      }
+    : emptyForm()
+  remotePathMappingIds.value = [...(client?.settings?.remotePathMappingIds ?? [])]
+  if (!client && definitions.value.length) {
+    formData.value.type = definitions.value[0]!.id
+    onTypeChange()
   }
 }
-
-// Watch for editing client changes
+watch(() => [props.editingClient, props.visible], reset, { immediate: true })
 watch(
-  () => props.editingClient,
-  (newClient) => {
-    if (newClient) {
-      const settings = newClient.settings as DownloadClientSettings
-      formData.value = {
-        name: newClient.name,
-        type: newClient.type,
-        host: normalizeHost(newClient.host),
-        port: newClient.port,
-        username: newClient.username || '',
-        password: newClient.password || '',
-        apiKey: (settings?.apiKey as string) || '',
-        downloadPath: newClient.downloadPath,
-        useSSL: newClient.useSSL,
-        isEnabled: newClient.isEnabled,
-        category: (settings?.category as string) || '',
-        postImportCategory: settings?.postImportCategory || '',
-        addPaused: settings?.addPaused === true,
-        tags: (settings?.tags as string) || '',
-        recentPriority: normalizeRecentPriority(settings?.recentPriority),
-        removeCompletedDownloads:
-          newClient.removeCompletedDownloads ||
-          (settings?.removeCompletedDownloads as string) ||
-          'none',
-        initialState: (settings?.initialState as string) || 'default',
-        sequentialOrder: (settings?.sequentialOrder as boolean) || false,
-        firstAndLastFirst: (settings?.firstAndLastFirst as boolean) || false,
-        contentLayout: (settings?.contentLayout as string) || 'default',
-        urlBase: (settings?.urlBase as string) || '',
-        settings: newClient.settings || {},
-        remotePathMappingIds:
-          settings && settings.remotePathMappingIds ? settings.remotePathMappingIds : [],
+  () => props.visible,
+  async (visible) => {
+    if (!visible) return
+    catalogError.value = ''
+    try {
+      if (!definitions.value.length) definitions.value = await getDownloadClientDefinitions()
+      if (!props.editingClient && !formData.value.type && definitions.value.length) {
+        formData.value.type = definitions.value[0]!.id
+        onTypeChange()
       }
-      // Load available mappings when editing a client so the dropdown can show options
-      void loadRemotePathMappings()
-    } else {
-      formData.value = { ...defaultFormData }
+    } catch (error) {
+      catalogError.value =
+        'Unable to load download client definitions. Reopen this dialog to retry.'
+      logger.error('Failed to load download client definitions', error)
+    }
+    try {
+      remotePathMappings.value = await getRemotePathMappings()
+    } catch (error) {
+      logger.debug('Failed to load remote path mappings', error)
     }
   },
   { immediate: true },
 )
-
+const buildConfiguration = (): DownloadClientConfiguration => {
+  const settings: DownloadClientSettings = { ...formData.value.settings }
+  // Preserve unknown saved settings for this adapter; type changes explicitly reset them.
+  for (const field of definition.value?.settingsFields ?? []) {
+    if (field.location !== 'settings') continue
+    const raw = fieldValue(field)
+    const value = field.trim && typeof raw === 'string' ? raw.trim() : raw
+    if (value === '' || value == null) delete settings[field.key]
+    else settings[field.key] = value
+  }
+  if (remotePathMappingIds.value.length)
+    settings.remotePathMappingIds = [...remotePathMappingIds.value]
+  else delete settings.remotePathMappingIds
+  return {
+    ...formData.value,
+    id: props.editingClient?.id || crypto.randomUUID(),
+    host: normalizeHost(formData.value.host),
+    settings,
+  }
+}
 const closeModal = () => {
-  formData.value = { ...defaultFormData }
+  reset()
   emit('close')
 }
-
+const handleDelete = () => {
+  if (props.editingClient) {
+    emit('delete', props.editingClient.id)
+    closeModal()
+  }
+}
 const testConnection = async () => {
+  if (!definition.value) return
   testing.value = true
   try {
-    // Build config for testing with proper settings structure.
-    // When editing an existing client, include id so the backend can reuse
-    // saved credentials (for example password/apiKey) if the form input is left blank.
-    const configToTest: Partial<DownloadClientConfiguration> = {
-      ...(props.editingClient?.id ? { id: props.editingClient.id } : {}),
-      name: formData.value.name,
-      type: formData.value.type,
-      host: normalizeHost(formData.value.host),
-      port: formData.value.port,
-      username: formData.value.username || '',
-      password: formData.value.password || '',
-      downloadPath: formData.value.downloadPath || '',
-      useSSL: formData.value.useSSL,
-      isEnabled: formData.value.isEnabled,
-      removeCompletedDownloads: formData.value.removeCompletedDownloads,
-      settings: {
-        ...(formData.value.type === 'sabnzbd' && formData.value.apiKey
-          ? { apiKey: formData.value.apiKey }
-          : {}),
-        ...(showUrlBase.value && formData.value.urlBase ? { urlBase: formData.value.urlBase } : {}),
-        ...(formData.value.category && { category: formData.value.category }),
-        ...(formData.value.type === 'deluge' && {
-          addPaused: formData.value.addPaused,
-          ...(formData.value.postImportCategory.trim() && {
-            postImportCategory: formData.value.postImportCategory.trim(),
-          }),
-        }),
-        ...(formData.value.tags && { tags: formData.value.tags }),
-        recentPriority: formData.value.recentPriority,
-        initialState: formData.value.initialState,
-        sequentialOrder: formData.value.sequentialOrder,
-        firstAndLastFirst: formData.value.firstAndLastFirst,
-        contentLayout: formData.value.contentLayout,
-        ...(formData.value.remotePathMappingIds && formData.value.remotePathMappingIds.length > 0
-          ? { remotePathMappingIds: formData.value.remotePathMappingIds }
-          : {}),
-      },
-    }
-
-    const result = await testDownloadClient(configToTest)
-    if (result.success) {
+    const result = await testDownloadClient(buildConfiguration())
+    if (result.success)
       toast.success(
         'Connection successful',
         result.message || 'Download client connection test successful',
       )
-    } else {
-      toast.error('Connection failed', result.message || 'Failed to connect to download client')
-    }
+    else toast.error('Connection failed', result.message || 'Failed to connect to download client')
   } catch (error) {
     logger.error('Failed to test download client connection:', error)
     toast.error('Test failed', 'An error occurred while testing the download client connection')
@@ -678,57 +394,15 @@ const testConnection = async () => {
     testing.value = false
   }
 }
-
 const handleSubmit = async () => {
+  if (!definition.value) return
   saving.value = true
   try {
-    // Generate a simple UUID fallback
-    const generateId = () => {
-      return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
-    }
-
-    const clientConfig: DownloadClientConfiguration = {
-      id: props.editingClient?.id || generateId(),
-      name: formData.value.name,
-      type: formData.value.type,
-      host: normalizeHost(formData.value.host),
-      port: formData.value.port,
-      username: formData.value.username || '',
-      password: formData.value.password || '',
-      downloadPath: formData.value.downloadPath || '',
-      useSSL: formData.value.useSSL,
-      isEnabled: formData.value.isEnabled,
-      removeCompletedDownloads: formData.value.removeCompletedDownloads,
-      settings: {
-        ...(formData.value.type === 'sabnzbd' && formData.value.apiKey
-          ? { apiKey: formData.value.apiKey }
-          : {}),
-        ...(showUrlBase.value && formData.value.urlBase ? { urlBase: formData.value.urlBase } : {}),
-        ...(formData.value.category && { category: formData.value.category }),
-        ...(formData.value.type === 'deluge' && {
-          addPaused: formData.value.addPaused,
-          ...(formData.value.postImportCategory.trim() && {
-            postImportCategory: formData.value.postImportCategory.trim(),
-          }),
-        }),
-        ...(formData.value.tags && { tags: formData.value.tags }),
-        recentPriority: formData.value.recentPriority,
-        initialState: formData.value.initialState,
-        sequentialOrder: formData.value.sequentialOrder,
-        firstAndLastFirst: formData.value.firstAndLastFirst,
-        contentLayout: formData.value.contentLayout,
-        ...(formData.value.remotePathMappingIds && formData.value.remotePathMappingIds.length > 0
-          ? { remotePathMappingIds: formData.value.remotePathMappingIds }
-          : {}),
-      },
-    }
-
-    await configStore.saveDownloadClientConfiguration(clientConfig)
+    await configStore.saveDownloadClientConfiguration(buildConfiguration())
     toast.success(
       'Saved',
       `Download client ${props.editingClient ? 'updated' : 'created'} successfully`,
     )
-
     emit('saved')
     closeModal()
   } catch (error) {
@@ -739,13 +413,6 @@ const handleSubmit = async () => {
     )
   } finally {
     saving.value = false
-  }
-}
-
-const handleDelete = () => {
-  if (props.editingClient) {
-    emit('delete', props.editingClient.id)
-    closeModal()
   }
 }
 </script>

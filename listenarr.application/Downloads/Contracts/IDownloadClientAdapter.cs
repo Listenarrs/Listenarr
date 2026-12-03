@@ -40,6 +40,8 @@ namespace Listenarr.Application.Downloads.Contracts
 
         List<DownloadProtocol> Protocols => [Protocol];
 
+        DownloadClientDefinition Definition => new(ClientType, ClientType, Protocols);
+
         Task<(bool Success, string Message)> TestConnectionAsync(DownloadClientConfiguration client, CancellationToken ct = default);
 
         /// <summary>

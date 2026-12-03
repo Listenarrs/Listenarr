@@ -14,6 +14,7 @@ const contractOperations = {
   '/api/v1/configuration/settings': ['get'],
   '/api/v1/configuration/startupconfig': ['get'],
   '/api/v1/download-clients': ['get'],
+  '/api/v1/download-clients/definitions': ['get'],
   '/api/v1/downloads': ['get'],
   '/api/v1/filesystem/check-volume': ['get'],
   '/api/v1/filesystem/validate': ['get'],

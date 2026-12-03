@@ -61,6 +61,7 @@ namespace Listenarr.Infrastructure.Downloads.Cleanup
         {
             using var scope = scopeFactory.CreateScope();
             var downloadRepository = scope.ServiceProvider.GetRequiredService<IDownloadRepository>();
+            var catalog = scope.ServiceProvider.GetRequiredService<IDownloadClientCatalog>();
             var configurationService = scope.ServiceProvider.GetRequiredService<IConfigurationService>();
             var downloadClientGateway = scope.ServiceProvider.GetRequiredService<IDownloadClientGateway>();
             var processingJobRepository = scope.ServiceProvider.GetRequiredService<IDownloadProcessingJobRepository>();
@@ -237,10 +238,8 @@ namespace Listenarr.Infrastructure.Downloads.Cleanup
                     // the wrong DownloadClientId.
                     if (!removed && !clientRetained && !string.IsNullOrEmpty(torrentHash))
                     {
-                        var torrentClientTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                            { "qbittorrent", "transmission", "deluge" };
                         var otherTorrentClients = allEnabledClients
-                            .Where(c => torrentClientTypes.Contains(c.Type ?? "") &&
+                            .Where(c => catalog.Supports(c.Type, DownloadProtocol.Torrent) &&
                                         c.Id != download.DownloadClientId)
                             .ToList();
 

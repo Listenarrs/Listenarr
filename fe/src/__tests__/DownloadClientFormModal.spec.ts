@@ -15,13 +15,116 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import DownloadClientFormModal from '@/components/domain/download/DownloadClientFormModal.vue'
 
+import * as api from '@/services/api'
+import definitions from './fixtures/download-client-definitions.json'
+import type { DownloadClientDefinition } from '@/types'
+
 describe('DownloadClientFormModal', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'getDownloadClientDefinitions').mockResolvedValue(
+      definitions as DownloadClientDefinition[],
+    )
+    vi.spyOn(api, 'getRemotePathMappings').mockResolvedValue([])
+  })
+
+  it('configures and reopens a newly registered identifier using only its schema', async () => {
+    const future: DownloadClientDefinition = {
+      id: 'future-client',
+      displayName: 'Future Client',
+      protocols: ['Torrent'],
+      defaultPort: 1234,
+      selectionOrder: 100,
+      portHelp: 'Future RPC port',
+      settingsFields: [
+        {
+          key: 'credential',
+          label: 'Credential',
+          group: 'Authentication',
+          type: 'password',
+          defaultValue: null,
+          location: 'settings',
+          required: true,
+          help: '',
+          placeholder: '',
+          options: null,
+        },
+        {
+          key: 'paused',
+          label: 'Add paused',
+          group: 'Advanced Settings',
+          type: 'boolean',
+          defaultValue: false,
+          location: 'settings',
+          required: false,
+          help: '',
+          placeholder: '',
+          options: null,
+        },
+      ],
+    }
+    vi.mocked(api.getDownloadClientDefinitions).mockResolvedValue([future])
+    const pinia = createPinia()
+    const { useConfigurationStore } = await import('@/stores/configuration')
+    const save = vi.fn(async (config: import('@/types').DownloadClientConfiguration) => {
+      void config
+    })
+    useConfigurationStore(pinia).saveDownloadClientConfiguration = save
+    const wrapper = mount(DownloadClientFormModal, {
+      global: { plugins: [pinia] },
+      props: { visible: true, editingClient: null },
+    })
+    await flushPromises()
+    expect(wrapper.find('#type option').text()).toBe('Future Client')
+    expect((wrapper.find('#port').element as HTMLInputElement).value).toBe('1234')
+    await wrapper.find('#name').setValue('Future')
+    await wrapper.find('#host').setValue('future.local')
+    const credential = wrapper.findComponent({ name: 'PasswordInput' })
+    await credential.vm.$emit('update:modelValue', 'test-secret')
+    const paused = wrapper
+      .findAll('label.input-checkbox')
+      .find((label) => label.text().includes('Add paused'))!
+      .find('input')
+    await paused.setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    const saved = save.mock.calls[0]![0]
+    expect(saved.type).toBe(future.id)
+    expect(saved.settings).toMatchObject({ credential: 'test-secret', paused: true })
+    await wrapper.setProps({
+      editingClient: {
+        ...saved,
+        settings: { ...saved.settings, unknownSavedOption: ' retained ' },
+      },
+    })
+    expect(wrapper.findComponent({ name: 'PasswordInput' }).props('modelValue')).toBe('test-secret')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(save.mock.calls[1]![0].settings.unknownSavedOption).toBe(' retained ')
+    wrapper.unmount()
+  })
+
+  it('disables saving after a catalog failure and retries when reopened', async () => {
+    vi.mocked(api.getDownloadClientDefinitions).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mount(DownloadClientFormModal, {
+      global: { plugins: [createPinia()] },
+      props: { visible: true, editingClient: null },
+    })
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect(wrapper.find('button.btn-primary').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ visible: false })
+    await wrapper.setProps({ visible: true })
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('#type option').exists()).toBe(true)
+    wrapper.unmount()
+  })
   describe('Deluge settings', () => {
     const mountDeluge = async (settings: import('@/types').DownloadClientSettings = {}) => {
       const pinia = createPinia()
@@ -47,6 +150,7 @@ describe('DownloadClientFormModal', () => {
           },
         },
       })
+      await flushPromises()
       const paused = () =>
         wrapper
           .findAll('label.input-checkbox')
@@ -60,6 +164,13 @@ describe('DownloadClientFormModal', () => {
       }
       return { wrapper, paused, submit }
     }
+
+    it('keeps an existing client without a category unfiltered', async () => {
+      const { wrapper, submit } = await mountDeluge({ category: undefined })
+      expect((wrapper.find('#category').element as HTMLInputElement).value).toBe('')
+      expect((await submit()).settings).not.toHaveProperty('category')
+      wrapper.unmount()
+    })
 
     it('tests, saves and reopens paused additions and the post-import label', async () => {
       const api = await import('@/services/api')
@@ -135,6 +246,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
     await wrapper.find('#type').setValue('deluge')
     expect((wrapper.find('#port').element as HTMLInputElement).value).toBe('8112')
     expect((wrapper.find('#category').element as HTMLInputElement).value).toBe('listenarr')
@@ -158,6 +270,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
 
     // Provide an editingClient prop to initialize formData for qbittorrent
     await wrapper.setProps({
@@ -186,6 +299,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
 
     await wrapper.setProps({
       editingClient: {
@@ -220,6 +334,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
 
     await wrapper.setProps({
       editingClient: {
@@ -266,6 +381,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
 
     await wrapper.setProps({
       editingClient: {
@@ -313,6 +429,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
 
     await wrapper.setProps({
       editingClient: {
@@ -345,6 +462,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
 
     await wrapper.setProps({
       editingClient: {
@@ -386,6 +504,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
 
     await wrapper.setProps({
       editingClient: {
@@ -420,6 +539,7 @@ describe('DownloadClientFormModal', () => {
       global: { plugins: [createPinia()] },
       props: { visible: true, editingClient: null },
     })
+    await flushPromises()
 
     await wrapper.setProps({
       editingClient: {
@@ -484,6 +604,7 @@ describe('DownloadClientFormModal', () => {
         global: { plugins: [pinia] },
         props: { visible: true, editingClient: null },
       })
+      await flushPromises()
       await wrapper.setProps({ editingClient })
       await nextTick()
 
@@ -520,7 +641,7 @@ describe('DownloadClientFormModal', () => {
 
     it('removes URL Base from the saved settings when the field is cleared', async () => {
       const { wrapper, submit } = await mountWithSaveSpy(
-        storedClient({ urlBase: '/qbittorrent', category: 'listenarr' }),
+        storedClient({ urlBase: '/qbittorrent', category: ' listenarr ' }),
       )
 
       const input = wrapper.find('input[id="urlBase"]')
@@ -532,7 +653,7 @@ describe('DownloadClientFormModal', () => {
       // be two different stored states.
       expect(saved.settings).not.toHaveProperty('urlBase')
       // The control: clearing one setting leaves the others alone.
-      expect(saved.settings.category).toBe('listenarr')
+      expect(saved.settings.category).toBe(' listenarr ')
       wrapper.unmount()
     })
   })

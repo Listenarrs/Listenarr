@@ -27,6 +27,7 @@ namespace Listenarr.Api.Features.DownloadClients
     [Tags("Download Clients")]
     public class DownloadClientController : ControllerBase
     {
+        private readonly IDownloadClientCatalog _catalog;
         private readonly IConfigurationService _configurationService;
         private readonly IDownloadClientGateway _downloadClientGateway;
         private readonly ILogger<DownloadClientController> _logger;
@@ -34,12 +35,18 @@ namespace Listenarr.Api.Features.DownloadClients
         public DownloadClientController(
             IConfigurationService configurationService,
             IDownloadClientGateway downloadClientGateway,
-            ILogger<DownloadClientController> logger)
+            ILogger<DownloadClientController> logger,
+            IDownloadClientCatalog catalog)
         {
             _configurationService = configurationService;
             _downloadClientGateway = downloadClientGateway;
             _logger = logger;
+            _catalog = catalog;
         }
+
+        /// <summary>Settings schemas derived from registered download client adapters.</summary>
+        [HttpGet("definitions")]
+        public ActionResult<IReadOnlyList<DownloadClientDefinition>> GetDefinitions() => Ok(_catalog.Definitions);
 
         /// <summary>
         /// Get all download client configurations.
@@ -54,7 +61,7 @@ namespace Listenarr.Api.Features.DownloadClients
                 var configs = await _configurationService.GetDownloadClientConfigurationsAsync();
                 var redactSecrets = HttpSecurityRequestUtils.ShouldRedactSecretsForCaller(HttpContext);
                 var response = configs
-                    .Select(c => redactSecrets ? ApiResponseRedactor.RedactDownloadClientConfiguration(c) : c)
+                    .Select(c => redactSecrets ? RedactConfiguration(c) : c)
                     .Select(ApiResponseRedactor.ToDownloadClientSummaryResponse)
                     .ToList();
 
@@ -86,7 +93,7 @@ namespace Listenarr.Api.Features.DownloadClients
                 }
 
                 var responseConfig = HttpSecurityRequestUtils.ShouldRedactSecretsForCaller(HttpContext)
-                    ? ApiResponseRedactor.RedactDownloadClientConfiguration(config)
+                    ? RedactConfiguration(config)
                     : config;
                 var response = ApiResponseRedactor.ToDownloadClientDetailResponse(responseConfig);
 
@@ -113,57 +120,9 @@ namespace Listenarr.Api.Features.DownloadClients
                     return BadRequest("Missing download client configuration");
                 }
 
-                if (!string.IsNullOrWhiteSpace(config.Id))
-                {
-                    var existing = await _configurationService.GetDownloadClientConfigurationAsync(config.Id);
-                    if (existing != null)
-                    {
-                        if (string.IsNullOrWhiteSpace(config.Username) && !string.IsNullOrWhiteSpace(existing.Username))
-                        {
-                            config.Username = existing.Username;
-                        }
-
-                        if (string.IsNullOrWhiteSpace(config.Password) && !string.IsNullOrWhiteSpace(existing.Password))
-                        {
-                            config.Password = existing.Password;
-                        }
-
-                        try
-                        {
-                            if (existing.Settings != null)
-                            {
-                                if (!config.Settings?.ContainsKey("apiKey") ?? true)
-                                {
-                                    if (existing.Settings.TryGetValue("apiKey", out var existingApiKeyObj))
-                                    {
-                                        var existingApiKey = existingApiKeyObj?.ToString();
-                                        if (!string.IsNullOrWhiteSpace(existingApiKey))
-                                        {
-                                            config.Settings ??= new Dictionary<string, object>();
-                                            config.Settings["apiKey"] = existingApiKey;
-                                        }
-                                    }
-                                }
-                                else if (config.Settings != null && config.Settings.TryGetValue("apiKey", out var incomingApiKeyObj))
-                                {
-                                    var incomingApiKey = incomingApiKeyObj?.ToString();
-                                    if (string.IsNullOrWhiteSpace(incomingApiKey) && existing.Settings.TryGetValue("apiKey", out var exKey))
-                                    {
-                                        var existingApiKey = exKey?.ToString();
-                                        if (!string.IsNullOrWhiteSpace(existingApiKey))
-                                        {
-                                            config.Settings["apiKey"] = existingApiKey;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        catch (Exception caughtEx) when (caughtEx is not OperationCanceledException && caughtEx is not OutOfMemoryException && caughtEx is not StackOverflowException)
-                        {
-                            _logger.LogDebug(caughtEx, "Unable to preserve download client API key settings while saving configuration {Id}", config.Id);
-                        }
-                    }
-                }
+                await PreserveSecretsAsync(config);
+                var errors = _catalog.Validate(config);
+                if (errors.Count > 0) return BadRequest(new { errors });
 
                 var id = await _configurationService.SaveDownloadClientConfigurationAsync(config);
                 return Ok(new { id });
@@ -209,45 +168,15 @@ namespace Listenarr.Api.Features.DownloadClients
                     return BadRequest(new { success = false, message = "Missing download client configuration" });
                 }
 
-                if (!string.IsNullOrWhiteSpace(config.Id))
-                {
-                    var existing = await _configurationService.GetDownloadClientConfigurationAsync(config.Id);
-                    if (existing != null)
-                    {
-                        if (string.IsNullOrWhiteSpace(config.Username) && !string.IsNullOrWhiteSpace(existing.Username))
-                        {
-                            config.Username = existing.Username;
-                        }
-
-                        if (string.IsNullOrWhiteSpace(config.Password) && !string.IsNullOrWhiteSpace(existing.Password))
-                        {
-                            config.Password = existing.Password;
-                        }
-
-                        try
-                        {
-                            if (existing.Settings != null)
-                            {
-                                config.Settings ??= new Dictionary<string, object>();
-
-                                foreach (var kvp in existing.Settings.Where(kvp => !config.Settings.ContainsKey(kvp.Key)))
-                                {
-                                    config.Settings[kvp.Key] = kvp.Value;
-                                }
-                            }
-                        }
-                        catch (Exception caughtEx) when (caughtEx is not OperationCanceledException && caughtEx is not OutOfMemoryException && caughtEx is not StackOverflowException)
-                        {
-                            _logger.LogDebug(caughtEx, "Unable to merge existing download client settings while testing configuration {Id}", config.Id);
-                        }
-                    }
-                }
+                await PreserveSecretsAsync(config);
+                var errors = _catalog.Validate(config, requireName: false);
+                if (errors.Count > 0) return BadRequest(new { success = false, message = string.Join(" ", errors) });
 
                 var (success, message) = await _downloadClientGateway.TestConnectionAsync(config);
                 var clientResponse = config;
                 if (HttpSecurityRequestUtils.ShouldRedactSecretsForCaller(HttpContext))
                 {
-                    clientResponse = ApiResponseRedactor.RedactDownloadClientConfiguration(clientResponse);
+                    clientResponse = RedactConfiguration(clientResponse);
                 }
                 return Ok(new { success, message, client = clientResponse });
             }
@@ -256,6 +185,39 @@ namespace Listenarr.Api.Features.DownloadClients
                 _logger.LogError(ex, "Error testing download client configuration");
                 return StatusCode(500, new { success = false, message = ex.Message });
             }
+        }
+        private async Task PreserveSecretsAsync(DownloadClientConfiguration config)
+        {
+            if (string.IsNullOrWhiteSpace(config.Id)) return;
+            var existing = await _configurationService.GetDownloadClientConfigurationAsync(config.Id);
+            // A changed adapter must never inherit credentials belonging to another client type.
+            if (existing == null || !string.Equals(existing.Type, config.Type, StringComparison.OrdinalIgnoreCase)) return;
+            if (string.IsNullOrWhiteSpace(config.Username) || config.Username == ApiResponseRedactor.RedactedValue)
+                config.Username = existing.Username;
+            if (string.IsNullOrWhiteSpace(config.Password) || config.Password == ApiResponseRedactor.RedactedValue)
+                config.Password = existing.Password;
+            var settings = config.Settings;
+            var oldSettings = existing.Settings;
+            var fields = _catalog.Definitions.FirstOrDefault(d => string.Equals(d.Id, config.Type, StringComparison.OrdinalIgnoreCase))?.SettingsFields ?? [];
+            foreach (var field in fields.Where(f => f.Location == "settings" && f.Type == "password"))
+            {
+                var incoming = settings.GetValueOrDefault(field.Key)?.ToString();
+                if ((string.IsNullOrWhiteSpace(incoming) || incoming == ApiResponseRedactor.RedactedValue) &&
+                    oldSettings.TryGetValue(field.Key, out var saved)) settings[field.Key] = saved;
+            }
+            config.Settings = settings;
+        }
+
+        private DownloadClientConfiguration RedactConfiguration(DownloadClientConfiguration config)
+        {
+            var clone = ApiResponseRedactor.RedactDownloadClientConfiguration(config);
+            var settings = clone.Settings;
+            var fields = _catalog.Definitions.FirstOrDefault(d => string.Equals(d.Id, config.Type, StringComparison.OrdinalIgnoreCase))?.SettingsFields ?? [];
+            foreach (var field in fields.Where(f => f.Location == "settings" && f.Type == "password"))
+                if (settings.TryGetValue(field.Key, out var value) && !string.IsNullOrEmpty(value?.ToString()))
+                    settings[field.Key] = ApiResponseRedactor.RedactedValue;
+            clone.Settings = settings;
+            return clone;
         }
     }
 }

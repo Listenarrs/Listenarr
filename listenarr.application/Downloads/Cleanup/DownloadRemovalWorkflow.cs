@@ -18,7 +18,8 @@ namespace Listenarr.Application.Downloads.Cleanup
         IDownloadRepository _downloadRepository,
         IDownloadClientGateway _clientGateway,
         IDownloadQueueService _downloadQueueService,
-        ILogger<DownloadRemovalWorkflow> _logger)
+        ILogger<DownloadRemovalWorkflow> _logger,
+        IDownloadClientCatalog catalog)
     {
         public async Task<bool> RemoveAsync(string downloadId, string? downloadClientId = null, bool force = false)
         {
@@ -195,9 +196,7 @@ namespace Listenarr.Application.Downloads.Cleanup
                 var clientItemId = downloadId;
                 if (downloadRecord?.Metadata != null)
                 {
-                    if ((string.Equals(client.Type, "qbittorrent", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(client.Type, "transmission", StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(client.Type, "deluge", StringComparison.OrdinalIgnoreCase)) &&
+                    if (catalog.Supports(client.Type, DownloadProtocol.Torrent) &&
                         downloadRecord.Metadata.TryGetValue("TorrentHash", out var hashObj))
                     {
                         var hash = hashObj?.ToString();

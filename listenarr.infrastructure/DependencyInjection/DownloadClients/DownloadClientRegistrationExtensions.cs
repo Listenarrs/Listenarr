@@ -104,6 +104,7 @@ internal static class DownloadClientRegistrationExtensions
             sp.GetRequiredService<NzbgetItemFetchWorkflow>(),
             sp.GetRequiredService<NzbgetImportItemResolver>()));
         services.AddScoped<IDownloadClientAdapterFactory, DownloadClientAdapterFactory>();
+        services.AddScoped<IDownloadClientCatalog, DownloadClientCatalog>();
         services.AddScoped<IDownloadItemService, DownloadItemService>();
         return services;
     }

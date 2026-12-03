@@ -90,6 +90,8 @@ Note: there is also a `watch` task available in the workspace tasks that runs `d
 
 ### Contributing Code
 
+For a new download client, follow the [adapter, schema, registration, and testing checklist](docs/adding-download-clients.md).
+
 **Before you start:**
 - If you're adding a new feature, please check [GitHub Issues](https://github.com/Listenarrs/Listenarr/issues) to see if it's already requested
 - Comment on the issue so work isn't duplicated

@@ -23,6 +23,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
         public string ClientType => DownloadClientTypes.Transmission;
         public DownloadProtocol Protocol => DownloadProtocol.Torrent;
 
+        public DownloadClientDefinition Definition => new(ClientType, "Transmission", [Protocol], 9091, 1,
+            "RPC port (default: 9091). This is not the web UI port if changed separately.",
+            [ClientSettingFields.Username, ClientSettingFields.Password,
+                ClientSettingFields.UrlBase("/transmission/rpc", "RPC path for Transmission. Default is /transmission/rpc; some providers use a custom path such as /rpc."),
+                ClientSettingFields.Category(), ClientSettingFields.Tags]);
+
         private readonly TransmissionConnectionTester _connectionTester;
         private readonly TransmissionAddWorkflow _addWorkflow;
         private readonly TransmissionRemovalWorkflow _removalWorkflow;

@@ -17,6 +17,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
         public string ClientType => DownloadClientTypes.Nzbget;
         public DownloadProtocol Protocol => DownloadProtocol.Usenet;
 
+        public DownloadClientDefinition Definition => new(ClientType, "NZBGet", [Protocol], 6789, 1,
+            "Web interface port (default: 6789). Found in NZBGet → Settings → Connection.",
+            [ClientSettingFields.Username, ClientSettingFields.Password,
+                ClientSettingFields.Category("Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Optional, but strongly recommended."),
+                ClientSettingFields.Priority]);
+
         private readonly NzbgetConnectionTester _connectionTester;
         private readonly NzbgetAddWorkflow _addWorkflow;
         private readonly NzbgetRemovalWorkflow _removalWorkflow;

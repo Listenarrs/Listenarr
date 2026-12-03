@@ -1,0 +1,538 @@
+[
+  {
+    "id": "qbittorrent",
+    "displayName": "qBittorrent",
+    "protocols": ["Torrent"],
+    "defaultPort": 8080,
+    "selectionOrder": 0,
+    "portHelp": "Web UI port (default: 8080). Found in qBittorrent \u2192 Options \u2192 Web UI.",
+    "settingsFields": [
+      {
+        "key": "username",
+        "label": "Username",
+        "group": "Authentication",
+        "type": "text",
+        "defaultValue": null,
+        "location": "configuration",
+        "required": false,
+        "help": "",
+        "placeholder": "admin",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "password",
+        "label": "Password",
+        "group": "Authentication",
+        "type": "password",
+        "defaultValue": null,
+        "location": "configuration",
+        "required": false,
+        "help": "",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "urlBase",
+        "label": "URL Base",
+        "group": "Basic",
+        "type": "text",
+        "defaultValue": null,
+        "location": "settings",
+        "required": false,
+        "help": "Path prefix for qBittorrent behind a reverse proxy. Must match the prefix your proxy strips before forwarding to qBittorrent\u0027s root-relative API. Leave blank for direct access.",
+        "placeholder": "/qbittorrent",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "category",
+        "label": "Category",
+        "group": "Category \u0026 Tags",
+        "type": "text",
+        "defaultValue": "",
+        "location": "settings",
+        "required": false,
+        "help": "Adding a category specific to Listenarr avoids conflicts with unrelated downloads.",
+        "placeholder": "e.g., audiobooks",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "tags",
+        "label": "Tags",
+        "group": "Category \u0026 Tags",
+        "type": "text",
+        "defaultValue": null,
+        "location": "settings",
+        "required": false,
+        "help": "Only use this download client for series with at least one matching tag. Leave blank to use with all series.",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "initialState",
+        "label": "Initial State",
+        "group": "Advanced Settings",
+        "type": "select",
+        "defaultValue": "default",
+        "location": "settings",
+        "required": false,
+        "help": "Forced torrents do not abide by seed restrictions.",
+        "placeholder": "",
+        "options": [
+          {
+            "value": "default",
+            "label": "Default",
+            "aliases": null
+          },
+          {
+            "value": "start",
+            "label": "Start",
+            "aliases": null
+          },
+          {
+            "value": "forceStart",
+            "label": "Force Start",
+            "aliases": null
+          },
+          {
+            "value": "pause",
+            "label": "Pause",
+            "aliases": null
+          }
+        ],
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "sequentialOrder",
+        "label": "Sequential Order",
+        "group": "Advanced Settings",
+        "type": "boolean",
+        "defaultValue": false,
+        "location": "settings",
+        "required": false,
+        "help": "Download in sequential order (qBittorrent 4.1.0\u002B)",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "firstAndLastFirst",
+        "label": "First and Last First",
+        "group": "Advanced Settings",
+        "type": "boolean",
+        "defaultValue": false,
+        "location": "settings",
+        "required": false,
+        "help": "Download first and last pieces first (qBittorrent 4.1.0\u002B)",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "contentLayout",
+        "label": "Content Layout",
+        "group": "Advanced Settings",
+        "type": "select",
+        "defaultValue": "default",
+        "location": "settings",
+        "required": false,
+        "help": "Default uses qBittorrent\u0027s configured content layout.",
+        "placeholder": "",
+        "options": [
+          {
+            "value": "default",
+            "label": "Default",
+            "aliases": null
+          },
+          {
+            "value": "original",
+            "label": "Original",
+            "aliases": null
+          },
+          {
+            "value": "subfolder",
+            "label": "Create Subfolder",
+            "aliases": null
+          },
+          {
+            "value": "nosubfolder",
+            "label": "Don\u0027t Create Subfolder",
+            "aliases": null
+          }
+        ],
+        "allowUnlistedValues": false,
+        "trim": false
+      }
+    ]
+  },
+  {
+    "id": "transmission",
+    "displayName": "Transmission",
+    "protocols": ["Torrent"],
+    "defaultPort": 9091,
+    "selectionOrder": 1,
+    "portHelp": "RPC port (default: 9091). This is not the web UI port if changed separately.",
+    "settingsFields": [
+      {
+        "key": "username",
+        "label": "Username",
+        "group": "Authentication",
+        "type": "text",
+        "defaultValue": null,
+        "location": "configuration",
+        "required": false,
+        "help": "",
+        "placeholder": "admin",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "password",
+        "label": "Password",
+        "group": "Authentication",
+        "type": "password",
+        "defaultValue": null,
+        "location": "configuration",
+        "required": false,
+        "help": "",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "urlBase",
+        "label": "URL Base",
+        "group": "Basic",
+        "type": "text",
+        "defaultValue": null,
+        "location": "settings",
+        "required": false,
+        "help": "RPC path for Transmission. Default is /transmission/rpc; some providers use a custom path such as /rpc.",
+        "placeholder": "/transmission/rpc",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "category",
+        "label": "Category",
+        "group": "Category \u0026 Tags",
+        "type": "text",
+        "defaultValue": "",
+        "location": "settings",
+        "required": false,
+        "help": "Adding a category specific to Listenarr avoids conflicts with unrelated downloads.",
+        "placeholder": "e.g., audiobooks",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "tags",
+        "label": "Tags",
+        "group": "Category \u0026 Tags",
+        "type": "text",
+        "defaultValue": null,
+        "location": "settings",
+        "required": false,
+        "help": "Only use this download client for series with at least one matching tag. Leave blank to use with all series.",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      }
+    ]
+  },
+  {
+    "id": "deluge",
+    "displayName": "Deluge",
+    "protocols": ["Torrent"],
+    "defaultPort": 8112,
+    "selectionOrder": 2,
+    "portHelp": "Deluge Web UI port (default: 8112). Uses Deluge Web JSON-RPC at /json.",
+    "settingsFields": [
+      {
+        "key": "username",
+        "label": "Username",
+        "group": "Authentication",
+        "type": "text",
+        "defaultValue": null,
+        "location": "configuration",
+        "required": false,
+        "help": "",
+        "placeholder": "admin",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "password",
+        "label": "Password",
+        "group": "Authentication",
+        "type": "password",
+        "defaultValue": null,
+        "location": "configuration",
+        "required": false,
+        "help": "",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "urlBase",
+        "label": "URL Base",
+        "group": "Basic",
+        "type": "text",
+        "defaultValue": null,
+        "location": "settings",
+        "required": false,
+        "help": "Optional reverse proxy prefix for Deluge Web. The JSON-RPC endpoint is /json under this path.",
+        "placeholder": "/deluge",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "category",
+        "label": "Category",
+        "group": "Category \u0026 Tags",
+        "type": "text",
+        "defaultValue": "listenarr",
+        "location": "settings",
+        "required": false,
+        "help": "Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Requires Deluge\u0027s Label plugin.",
+        "placeholder": "e.g., audiobooks",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "tags",
+        "label": "Tags",
+        "group": "Category \u0026 Tags",
+        "type": "text",
+        "defaultValue": null,
+        "location": "settings",
+        "required": false,
+        "help": "Only use this download client for series with at least one matching tag. Leave blank to use with all series.",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "postImportCategory",
+        "label": "Post-import Category",
+        "group": "Completed Download Handling",
+        "type": "text",
+        "defaultValue": null,
+        "location": "settings",
+        "required": false,
+        "help": "Label to apply after successful import. Requires the Label plugin; missing labels are created automatically. Use lowercase letters, numbers, \u0027.\u0027, \u0027_\u0027 or \u0027-\u0027.",
+        "placeholder": "Leave blank to keep the current category",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": true
+      },
+      {
+        "key": "addPaused",
+        "label": "Add paused",
+        "group": "Advanced Settings",
+        "type": "boolean",
+        "defaultValue": false,
+        "location": "settings",
+        "required": false,
+        "help": "Add new torrents paused so you can start them manually in Deluge.",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      }
+    ]
+  },
+  {
+    "id": "sabnzbd",
+    "displayName": "SABnzbd",
+    "protocols": ["Usenet"],
+    "defaultPort": 8080,
+    "selectionOrder": 0,
+    "portHelp": "Web interface port (default: 8080). Found in SABnzbd \u2192 Config \u2192 General.",
+    "settingsFields": [
+      {
+        "key": "apiKey",
+        "label": "API Key",
+        "group": "Authentication",
+        "type": "password",
+        "defaultValue": null,
+        "location": "settings",
+        "required": true,
+        "help": "",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "category",
+        "label": "Category",
+        "group": "Category \u0026 Tags",
+        "type": "text",
+        "defaultValue": "",
+        "location": "settings",
+        "required": false,
+        "help": "Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Optional, but strongly recommended.",
+        "placeholder": "e.g., audiobooks",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "recentPriority",
+        "label": "Priority",
+        "group": "Priority",
+        "type": "select",
+        "defaultValue": "default",
+        "location": "settings",
+        "required": false,
+        "help": "Priority to give a download when it is sent to the client. Default leaves the priority to SABnzbd\u0027s category; NZBGet is always sent Normal.",
+        "placeholder": "",
+        "options": [
+          {
+            "value": "default",
+            "label": "Default",
+            "aliases": null
+          },
+          {
+            "value": "low",
+            "label": "Low",
+            "aliases": null
+          },
+          {
+            "value": "normal",
+            "label": "Normal",
+            "aliases": ["first", "last"]
+          },
+          {
+            "value": "high",
+            "label": "High",
+            "aliases": null
+          },
+          {
+            "value": "force",
+            "label": "Very High",
+            "aliases": null
+          }
+        ],
+        "allowUnlistedValues": true,
+        "trim": false
+      }
+    ]
+  },
+  {
+    "id": "nzbget",
+    "displayName": "NZBGet",
+    "protocols": ["Usenet"],
+    "defaultPort": 6789,
+    "selectionOrder": 1,
+    "portHelp": "Web interface port (default: 6789). Found in NZBGet \u2192 Settings \u2192 Connection.",
+    "settingsFields": [
+      {
+        "key": "username",
+        "label": "Username",
+        "group": "Authentication",
+        "type": "text",
+        "defaultValue": null,
+        "location": "configuration",
+        "required": false,
+        "help": "",
+        "placeholder": "admin",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "password",
+        "label": "Password",
+        "group": "Authentication",
+        "type": "password",
+        "defaultValue": null,
+        "location": "configuration",
+        "required": false,
+        "help": "",
+        "placeholder": "",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "category",
+        "label": "Category",
+        "group": "Category \u0026 Tags",
+        "type": "text",
+        "defaultValue": "",
+        "location": "settings",
+        "required": false,
+        "help": "Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Optional, but strongly recommended.",
+        "placeholder": "e.g., audiobooks",
+        "options": null,
+        "allowUnlistedValues": false,
+        "trim": false
+      },
+      {
+        "key": "recentPriority",
+        "label": "Priority",
+        "group": "Priority",
+        "type": "select",
+        "defaultValue": "default",
+        "location": "settings",
+        "required": false,
+        "help": "Priority to give a download when it is sent to the client. Default leaves the priority to SABnzbd\u0027s category; NZBGet is always sent Normal.",
+        "placeholder": "",
+        "options": [
+          {
+            "value": "default",
+            "label": "Default",
+            "aliases": null
+          },
+          {
+            "value": "low",
+            "label": "Low",
+            "aliases": null
+          },
+          {
+            "value": "normal",
+            "label": "Normal",
+            "aliases": ["first", "last"]
+          },
+          {
+            "value": "high",
+            "label": "High",
+            "aliases": null
+          },
+          {
+            "value": "force",
+            "label": "Very High",
+            "aliases": null
+          }
+        ],
+        "allowUnlistedValues": true,
+        "trim": false
+      }
+    ]
+  }
+]
