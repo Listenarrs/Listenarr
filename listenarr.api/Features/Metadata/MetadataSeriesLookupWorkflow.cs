@@ -87,9 +87,13 @@ namespace Listenarr.Api.Features.Metadata
                 {
                     _cache.Remove(cacheKey);
                 }
-                else if (_cache.TryGetValue(cacheKey, out MetadataSeriesLookupCacheEntry? cachedEntry) && cachedEntry != null)
+                else if (_cache.TryGetValue(cacheKey, out MetadataSeriesLookupCacheEntry? cachedEntry) &&
+                         cachedEntry != null &&
+                         // The name may have been looked up as another series, or as one without an
+                         // ASIN: an entry is served for a given ASIN only when it is that series.
+                         (normalizedAsin == null ||
+                          string.Equals(cachedEntry.Asin, normalizedAsin, StringComparison.OrdinalIgnoreCase)))
                 {
-                    cachedEntry.Asin ??= normalizedAsin;
                     return MetadataSeriesLookupResult.Ok(_lookupResponseCache.MapSeriesLookupResponse(cachedEntry, normalizedName));
                 }
 
@@ -101,11 +105,18 @@ namespace Listenarr.Api.Features.Metadata
                     return MetadataSeriesLookupResult.Ok(persistedResponse);
                 }
 
+                var requestedAsin = normalizedAsin;
                 normalizedAsin ??= persistedEntry?.SeriesAsin;
 
                 var resolvedSeries = !string.IsNullOrWhiteSpace(normalizedAsin)
                     ? await _audibleService.GetSeriesByAsinAsync(normalizedAsin, region)
                     : null;
+
+                // Audible doesn't know the requested ASIN; a series found by the name may be another one.
+                if (resolvedSeries == null && requestedAsin != null)
+                {
+                    return MetadataSeriesLookupResult.NotFound("Series not found");
+                }
 
                 resolvedSeries ??= await _audibleService.LookupSeriesAsync(normalizedName, region);
                 normalizedAsin ??= resolvedSeries?.Asin;
@@ -129,7 +140,8 @@ namespace Listenarr.Api.Features.Metadata
                     region,
                     limit: 250,
                     language: null,
-                    forceRefresh: refresh);
+                    forceRefresh: refresh,
+                    seriesAsin: resolvedSeries.Asin);
 
                 var imageUrl =
                     resolvedSeries.Image ??

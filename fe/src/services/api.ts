@@ -457,16 +457,18 @@ class ApiService {
     name: string,
     region: string = 'us',
     refresh: boolean = false,
+    asin?: string,
   ): Promise<SeriesCatalogResponse | null> {
     try {
       if (refresh) {
         return await this.request<SeriesCatalogResponse>('/metadata/series/books/refresh', {
           method: 'POST',
-          body: JSON.stringify({ name, region, limit: 250 }),
+          body: JSON.stringify({ name, region, limit: 250, asin }),
         })
       }
 
       const params = new URLSearchParams({ name, region })
+      if (asin) params.append('asin', asin)
       return await this.request<SeriesCatalogResponse>(
         `/metadata/series/books?${params.toString()}`,
       )
