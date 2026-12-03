@@ -9,8 +9,6 @@
  */
 
 using System.Text.Json;
-using System.Text.RegularExpressions;
-using Listenarr.Infrastructure.Torrents;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Deluge
@@ -30,6 +28,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                 throw new DownloadClientSubmissionException("Deluge requires a prepared torrent submission.");
             }
 
+            if (torrent.TorrentBytes is not { Length: > 0 } && string.IsNullOrWhiteSpace(torrent.MagnetUri))
+            {
+                throw new DownloadClientSubmissionException("Deluge requires prepared torrent bytes or a magnet link.");
+            }
+
+            var category = DownloadClientCategoryFilter.GetConfiguredCategory(client);
+            await rpcClient.EnsureLabelAsync(client, category, ct);
             var options = BuildTorrentOptions(client);
             string? id = null;
 
@@ -41,40 +46,44 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
             else
             {
-                var uri = !string.IsNullOrWhiteSpace(torrent.MagnetUri)
-                    ? DownloadClientUriBuilder.NormalizeMagnetLink(torrent.MagnetUri)
-                    : NormalizeTorrentUrl(torrent.OriginalLocator);
-                if (string.IsNullOrWhiteSpace(uri))
-                {
-                    throw new DownloadClientSubmissionException("No magnet link, torrent URL, or cached torrent file provided.");
-                }
-
-                if (uri.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
-                {
-                    var res = await rpcClient.InvokeAsync(client, "core.add_torrent_magnet", [uri, options], ct);
-                    id = res.ValueKind == JsonValueKind.String ? res.GetString() : TryExtractHashFromMagnet(uri);
-                }
-                else
-                {
-                    var tempPath = await rpcClient.InvokeAsync(client, "web.download_torrent_from_url", [uri], ct);
-                    var path = tempPath.GetString();
-                    if (!string.IsNullOrWhiteSpace(path))
-                    {
-                        var res = await rpcClient.InvokeAsync(client, "web.add_torrents", [new[] { new { path, options } }], ct);
-                        id = TryExtractAddedId(res);
-                    }
-                }
-            }
-
-            var category = GetSetting(client, "category");
-            if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(category))
-            {
-                await TrySetLabelAsync(client, id, category, ct);
+                var uri = DownloadClientUriBuilder.NormalizeMagnetLink(torrent.MagnetUri);
+                var res = await rpcClient.InvokeAsync(client, "core.add_torrent_magnet", [uri, options], ct);
+                id = res.ValueKind == JsonValueKind.String ? res.GetString() : null;
             }
 
             if (string.IsNullOrWhiteSpace(id))
             {
                 throw new DownloadClientSubmissionException("Deluge did not return a verified torrent identifier.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(category))
+            {
+                try
+                {
+                    await rpcClient.InvokeAsync(client, "label.set_torrent", [id, category], ct);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
+                {
+                    // A lost label/plugin after preflight must not leave an invisible torrent.
+                    // Remove only this successful add, retaining its downloaded data.
+                    using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    try
+                    {
+                        var removed = await rpcClient.InvokeAsync(client, "core.remove_torrent", [id, false], cleanup.Token);
+                        if (removed.ValueKind == JsonValueKind.False)
+                        {
+                            throw new InvalidOperationException("Deluge refused to remove the unlabeled torrent.");
+                        }
+                    }
+                    catch (Exception cleanupError) when (cleanupError is not OutOfMemoryException && cleanupError is not StackOverflowException)
+                    {
+                        logger.LogWarning(cleanupError, "Unable to roll back unlabeled Deluge torrent {TorrentId}", id);
+                        throw new DownloadClientSubmissionException($"Deluge added torrent {id} but could not label or remove it. Check the torrent in Deluge before retrying.", ex);
+                    }
+
+                    ct.ThrowIfCancellationRequested();
+                    throw new DownloadClientSubmissionException("Unable to apply the Deluge category. The added torrent was removed without deleting its data; check the Label plugin before retrying.", ex);
+                }
             }
 
             return new DownloadClientSubmissionResult(id, torrent.InfoHash);
@@ -95,38 +104,11 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             return options;
         }
 
-        private async Task TrySetLabelAsync(
-            DownloadClientConfiguration client,
-            string id,
-            string label,
-            CancellationToken ct)
-        {
-            try
-            {
-                await rpcClient.InvokeAsync(client, "label.set_torrent", [id, label], ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                logger.LogDebug(ex, "Unable to set Deluge label/category. Is the Label plugin enabled?");
-            }
-        }
-
         private static string? GetSetting(DownloadClientConfiguration c, string key) =>
             c.Settings != null && c.Settings.TryGetValue(key, out var v) ? v?.ToString() : null;
 
         private static string SanitizeTorrentFileName(string? title) =>
             string.Join("_", (title ?? "listenarr").Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)).Trim();
 
-        private static string? NormalizeTorrentUrl(string? url) =>
-            string.IsNullOrWhiteSpace(url) ? null : url.Trim();
-
-        private static string? TryExtractHashFromMagnet(string magnet)
-        {
-            var m = Regex.Match(magnet, @"btih:([A-Fa-f0-9]{40})");
-            return m.Success ? m.Groups[1].Value.ToLowerInvariant() : null;
-        }
-
-        private static string? TryExtractAddedId(JsonElement res) =>
-            res.ValueKind == JsonValueKind.Array && res.GetArrayLength() > 0 ? res[0].GetString() : null;
     }
 }

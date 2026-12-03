@@ -308,8 +308,8 @@ namespace Listenarr.Domain.Common
         /// </summary>
         public static string CombineExternalPath(string? basePath, string? candidatePath)
         {
-            var baseStr = (basePath ?? string.Empty).Trim();
-            var candidateStr = (candidatePath ?? string.Empty).Trim();
+            var baseStr = basePath ?? string.Empty;
+            var candidateStr = candidatePath ?? string.Empty;
 
             if (string.IsNullOrEmpty(baseStr))
             {
@@ -321,28 +321,36 @@ namespace Listenarr.Domain.Common
                 return baseStr;
             }
 
-            var isWindowsRemote = baseStr.Contains('\\')
-                || candidateStr.Contains('\\')
-                || Regex.IsMatch(baseStr, @"^[A-Za-z]:");
+            // The base owns the syntax. A backslash can be a literal Unix filename
+            // character, and whitespace in either path is part of its identity.
+            var isWindowsRemote = baseStr.StartsWith(@"\\", StringComparison.Ordinal)
+                || Regex.IsMatch(baseStr, @"^[A-Za-z]:[\\/]");
 
             var remoteSep = isWindowsRemote ? '\\' : '/';
+            var separators = isWindowsRemote ? new[] { '\\', '/' } : new[] { '/' };
+            if (candidateStr.Split(separators).Any(segment => segment is "." or ".."))
+            {
+                return string.Empty;
+            }
 
             if (candidateStr.StartsWith('/')
-                || candidateStr.StartsWith('\\')
-                || Regex.IsMatch(candidateStr, @"^[A-Za-z]:"))
+                || (isWindowsRemote && (candidateStr.StartsWith('\\')
+                    || Regex.IsMatch(candidateStr, @"^[A-Za-z]:"))))
             {
-                return isWindowsRemote ? candidateStr.Replace('/', '\\') : candidateStr.Replace('\\', '/');
+                var syntax = isWindowsRemote ? FileSystemPathSyntax.Windows : FileSystemPathSyntax.Unix;
+                var absoluteCandidate = isWindowsRemote ? candidateStr.Replace('/', '\\') : candidateStr;
+                return FileSystemPathIdentity.IsSameOrInside(absoluteCandidate, baseStr,
+                    new FileSystemPathSemantics(syntax, FileSystemCaseSensitivity.Sensitive))
+                    ? absoluteCandidate : string.Empty;
             }
 
             var normalizedCandidate = isWindowsRemote
                 ? candidateStr.Replace('/', '\\').TrimStart('\\')
-                : candidateStr.Replace('\\', '/').TrimStart('/');
+                : candidateStr;
 
-            var trimmedBase = baseStr.TrimEnd('/', '\\');
+            var trimmedBase = isWindowsRemote ? baseStr.TrimEnd('/', '\\') : baseStr.TrimEnd('/');
 
-            return string.IsNullOrEmpty(trimmedBase)
-                ? normalizedCandidate
-                : trimmedBase + remoteSep + normalizedCandidate;
+            return trimmedBase + remoteSep + normalizedCandidate;
         }
     }
 }

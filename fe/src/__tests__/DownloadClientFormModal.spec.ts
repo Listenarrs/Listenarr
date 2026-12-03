@@ -22,6 +22,34 @@ import { createPinia } from 'pinia'
 import DownloadClientFormModal from '@/components/domain/download/DownloadClientFormModal.vue'
 
 describe('DownloadClientFormModal', () => {
+  it('configures Deluge with its Web port, label guidance and reverse proxy prefix', async () => {
+    const api = await import('@/services/api')
+    const test = vi.spyOn(api, 'testDownloadClient').mockResolvedValue({
+      success: true,
+      message: 'Connected',
+    })
+    const wrapper = mount(DownloadClientFormModal, {
+      global: { plugins: [createPinia()] },
+      props: { visible: true, editingClient: null },
+    })
+    await wrapper.find('#type').setValue('deluge')
+    expect((wrapper.find('#port').element as HTMLInputElement).value).toBe('8112')
+    expect((wrapper.find('#category').element as HTMLInputElement).value).toBe('listenarr')
+    expect(wrapper.text()).toContain('Label plugin')
+    await wrapper.find('#urlBase').setValue('/deluge')
+    await wrapper.find('#host').setValue('deluge.local')
+    await wrapper.find('button.btn-info').trigger('click')
+    expect(test).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'deluge',
+        port: 8112,
+        settings: expect.objectContaining({ urlBase: '/deluge', category: 'listenarr' }),
+      }),
+    )
+    wrapper.unmount()
+    test.mockRestore()
+  })
+
   it('renders password input for qbittorrent', async () => {
     const wrapper = mount(DownloadClientFormModal, {
       global: { plugins: [createPinia()] },

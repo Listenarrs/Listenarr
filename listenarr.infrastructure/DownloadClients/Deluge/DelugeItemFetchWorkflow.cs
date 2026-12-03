@@ -9,6 +9,7 @@
  */
 
 using System.Text.Json;
+using Listenarr.Domain.Common;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Deluge
@@ -58,7 +59,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                         TotalSize = total,
                         RemainingSize = Math.Max(0, total - done),
                         OutputPath = BuildOutputPath(t),
-                        Status = MapStatus(GetString(t, "state"), GetDouble(t, "progress")),
+                        Status = DelugeQueueFetchWorkflow.MapStatus(GetString(t, "state"), total, done),
                         Message = GetString(t, "message"),
                         Progress = GetDouble(t, "progress"),
                         DownloadSpeed = GetDouble(t, "download_payload_rate"),
@@ -84,25 +85,6 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
 
             return list;
-        }
-
-        private static DownloadItemStatus MapStatus(string state, double progress)
-        {
-            var normalizedState = (state ?? string.Empty).Trim().ToLowerInvariant();
-            var payloadComplete = progress >= 100.0;
-
-            return normalizedState switch
-            {
-                "seeding" or "finished" => DownloadItemStatus.Completed,
-                "paused" when payloadComplete => DownloadItemStatus.Completed,
-                "paused" => DownloadItemStatus.Paused,
-                "queued" when payloadComplete => DownloadItemStatus.Completed,
-                "queued" => DownloadItemStatus.Queued,
-                "downloading" or "downloading metadata" => DownloadItemStatus.Downloading,
-                "error" => DownloadItemStatus.Failed,
-                "checking" => DownloadItemStatus.Checking,
-                _ => payloadComplete ? DownloadItemStatus.Completed : DownloadItemStatus.Unknown
-            };
         }
 
         private static string BuildOutputPath(JsonElement t)

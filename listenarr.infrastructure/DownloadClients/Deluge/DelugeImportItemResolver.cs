@@ -9,6 +9,7 @@
  */
 
 using System.Text.Json;
+using Listenarr.Domain.Common;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Deluge
@@ -31,7 +32,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             var torrent = await TryGetTorrentAsync(client, item.DownloadId, ct);
             if (torrent == null)
             {
-                return item;
+                throw new DownloadClientAdapterPollingException("Deluge no longer reports the torrent; refusing to import from an unverified cached path.");
             }
 
             var result = item.Clone();
@@ -64,7 +65,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             var torrent = await TryGetTorrentAsync(client, hash, ct);
             if (torrent == null)
             {
-                return result;
+                throw new DownloadClientAdapterPollingException("Deluge no longer reports the torrent; refusing to import from an unverified cached path.");
             }
 
             result.Id = hash;
@@ -72,7 +73,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             var savePath = torrent.Value.TryGetProperty("save_path", out var savePathProp) ? savePathProp.GetString() : null;
             var name = torrent.Value.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
             var state = torrent.Value.TryGetProperty("state", out var stateProp) ? stateProp.GetString() : null;
-            var progress = torrent.Value.TryGetProperty("progress", out var progressProp) && progressProp.TryGetDouble(out var d) ? d : 0.0;
+            var total = torrent.Value.TryGetProperty("total_size", out var size) && size.TryGetInt64(out var totalBytes) ? totalBytes : 0;
+            var done = torrent.Value.TryGetProperty("total_done", out var completed) && completed.TryGetInt64(out var doneBytes) ? doneBytes : 0;
 
             if (!string.IsNullOrEmpty(savePath))
             {
@@ -86,7 +88,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
 
             if (!string.IsNullOrEmpty(state))
             {
-                result.Status = MapStatus(state, progress).ToString().ToLowerInvariant();
+                result.Status = DelugeQueueFetchWorkflow.MapStatus(state, total, done).ToString().ToLowerInvariant();
             }
 
             if (!string.IsNullOrEmpty(savePath) && torrent.Value.TryGetProperty("files", out var filesProp) && filesProp.ValueKind == JsonValueKind.Array)
@@ -109,25 +111,6 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             return result;
         }
 
-        private static DownloadItemStatus MapStatus(string state, double progress)
-        {
-            var normalizedState = (state ?? string.Empty).Trim().ToLowerInvariant();
-            var payloadComplete = progress >= 100.0;
-
-            return normalizedState switch
-            {
-                "seeding" or "finished" => DownloadItemStatus.Completed,
-                "paused" when payloadComplete => DownloadItemStatus.Completed,
-                "paused" => DownloadItemStatus.Paused,
-                "queued" when payloadComplete => DownloadItemStatus.Completed,
-                "queued" => DownloadItemStatus.Queued,
-                "downloading" or "downloading metadata" => DownloadItemStatus.Downloading,
-                "error" => DownloadItemStatus.Failed,
-                "checking" => DownloadItemStatus.Checking,
-                _ => payloadComplete ? DownloadItemStatus.Completed : DownloadItemStatus.Unknown
-            };
-        }
-
         private async Task<JsonElement?> TryGetTorrentAsync(
             DownloadClientConfiguration client,
             string torrentId,
@@ -147,6 +130,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 logger.LogWarning(ex, "Error resolving import item for Deluge torrent {TorrentId}", torrentId);
+                throw new DownloadClientAdapterPollingException("Unable to verify the current Deluge import source.", ex);
             }
 
             return null;
