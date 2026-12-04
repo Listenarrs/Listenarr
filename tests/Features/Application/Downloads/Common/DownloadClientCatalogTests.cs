@@ -96,4 +96,73 @@ public sealed class DownloadClientCatalogTests : BaseTests
             Fields: [new("providerCode", "Code", "Authentication", "password", "must-never-be-exposed")]));
         Assert.Throws<InvalidOperationException>(() => new DownloadClientCatalog([adapter.Object]));
     }
+
+    [Theory]
+    [InlineData("duplicate")]
+    [InlineData("blank-key")]
+    [InlineData("unsupported-type")]
+    [InlineData("unsupported-location")]
+    [InlineData("unsupported-configuration-key")]
+    public void InvalidFieldSchemas_AreRejectedAtRegistration(string scenario)
+    {
+        var field = new DownloadClientSettingField("option", "Option", "Advanced");
+        DownloadClientSettingField[] fields = scenario switch
+        {
+            "duplicate" => [field, field with { Label = "Duplicate option" }],
+            "blank-key" => [field with { Key = " " }],
+            "unsupported-type" => [field with { Type = "script" }],
+            "unsupported-location" => [field with { Location = "environment" }],
+            "unsupported-configuration-key" => [field with { Location = "configuration" }],
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+
+        var exception = Assert.Throws<InvalidOperationException>(() => CreateFieldCatalog(fields));
+        Assert.Contains("Invalid settings schema", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", true)]
+    [InlineData("TRUE", true)]
+    [InlineData("1", false)]
+    [InlineData("0", false)]
+    [InlineData("enabled", false)]
+    public void BooleanSettings_RejectInvalidValues(string value, bool valid)
+    {
+        var catalog = CreateFieldCatalog(new DownloadClientSettingField("enabled", "Enabled", "Advanced", "boolean"));
+        var client = new DownloadClientConfigurationBuilder().WithType("future").WithName("Future")
+            .WithSettings("enabled", value).Build();
+
+        var errors = catalog.Validate(client);
+        if (valid) Assert.Empty(errors);
+        else Assert.Equal("Enabled must be a boolean.", Assert.Single(errors));
+    }
+
+    [Theory]
+    [InlineData("normal", false, true)]
+    [InlineData("NORMAL", false, true)]
+    [InlineData("legacy", false, true)]
+    [InlineData("invalid", false, false)]
+    [InlineData("invalid", true, true)]
+    public void SelectSettings_ValidateOptionsAliasesAndExplicitUnlistedPolicy(string value, bool allowUnlisted, bool valid)
+    {
+        var catalog = CreateFieldCatalog(new DownloadClientSettingField("mode", "Mode", "Advanced", "select",
+            Options: [new("normal", "Normal", ["legacy"])], AllowUnlistedValues: allowUnlisted));
+        var client = new DownloadClientConfigurationBuilder().WithType("future").WithName("Future")
+            .WithSettings("mode", value).Build();
+
+        var errors = catalog.Validate(client);
+        if (valid) Assert.Empty(errors);
+        else Assert.Equal("Mode has an invalid value.", Assert.Single(errors));
+        Assert.Equal(value, client.Settings["mode"].ToString());
+    }
+
+    private static DownloadClientCatalog CreateFieldCatalog(params DownloadClientSettingField[] fields)
+    {
+        var adapter = new Mock<IDownloadClientAdapter>();
+        adapter.SetupGet(a => a.ClientType).Returns("future");
+        adapter.SetupGet(a => a.Protocols).Returns([DownloadProtocol.Torrent]);
+        adapter.SetupGet(a => a.Definition).Returns(new DownloadClientDefinition("future", "Future", [DownloadProtocol.Torrent], Fields: fields));
+        return new DownloadClientCatalog([adapter.Object]);
+    }
 }

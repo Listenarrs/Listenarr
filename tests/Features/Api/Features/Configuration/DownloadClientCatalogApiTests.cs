@@ -12,10 +12,10 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration;
 [Trait("Category", "Api")]
 public sealed class DownloadClientCatalogApiTests : BaseTests
 {
-    private DownloadClientController CreateController()
+    private DownloadClientController CreateController(Mock<IDownloadClientGateway>? gateway = null)
     {
         return new DownloadClientController(_provider.GetRequiredService<IConfigurationService>(),
-            new Mock<IDownloadClientGateway>().Object, NullLogger<DownloadClientController>.Instance,
+            (gateway ?? new Mock<IDownloadClientGateway>()).Object, NullLogger<DownloadClientController>.Instance,
             _provider.GetRequiredService<IDownloadClientCatalog>())
         {
             ControllerContext = new ControllerContext
@@ -25,13 +25,13 @@ public sealed class DownloadClientCatalogApiTests : BaseTests
         };
     }
 
-    private void RegisterFutureClient()
+    private void RegisterFutureClient(params DownloadClientSettingField[] additionalFields)
     {
         var adapter = new Mock<IDownloadClientAdapter>();
         adapter.SetupGet(a => a.ClientType).Returns("future-client");
         adapter.SetupGet(a => a.Protocols).Returns([DownloadProtocol.Torrent]);
         adapter.SetupGet(a => a.Definition).Returns(new DownloadClientDefinition("future-client", "Future", [DownloadProtocol.Torrent],
-            Fields: [new("providerCode", "Provider code", "Authentication", "password", Required: true)]));
+            Fields: [new("providerCode", "Provider code", "Authentication", "password", Required: true), .. additionalFields]));
         Init(builder => builder.WithSingleton(adapter.Object));
     }
 
@@ -100,5 +100,25 @@ public sealed class DownloadClientCatalogApiTests : BaseTests
         Assert.IsType<BadRequestObjectResult>((await controller.SaveDownloadClientConfiguration(client)).Result);
         Assert.Empty(await _downloadClientConfigurationRepository.GetAllAsync());
         Assert.IsType<BadRequestObjectResult>((await controller.TestDownloadClientConfiguration(client)).Result);
+    }
+
+    [Theory]
+    [InlineData("boolean", "enabled", "Enabled must be a boolean.")]
+    [InlineData("select", "unsupported", "Mode has an invalid value.")]
+    public async Task InvalidFieldValues_AreRejectedBeforePersistenceOrConnectionTest(string type, string value, string expectedError)
+    {
+        RegisterFutureClient(new DownloadClientSettingField("mode", type == "boolean" ? "Enabled" : "Mode", "Advanced", type,
+            Options: type == "select" ? [new("normal", "Normal")] : null));
+        var gateway = new Mock<IDownloadClientGateway>(MockBehavior.Strict);
+        var controller = CreateController(gateway);
+        var client = new DownloadClientConfigurationBuilder().WithType("future-client").WithName("Future")
+            .WithSettings("providerCode", "fixture-secret").WithSettings("mode", value).Build();
+
+        var save = Assert.IsType<BadRequestObjectResult>((await controller.SaveDownloadClientConfiguration(client)).Result);
+        Assert.Contains(expectedError, JsonSerializer.Serialize(save.Value));
+        Assert.Empty(await _downloadClientConfigurationRepository.GetAllAsync());
+        var test = Assert.IsType<BadRequestObjectResult>((await controller.TestDownloadClientConfiguration(client)).Result);
+        Assert.Contains(expectedError, JsonSerializer.Serialize(test.Value));
+        gateway.VerifyNoOtherCalls();
     }
 }
