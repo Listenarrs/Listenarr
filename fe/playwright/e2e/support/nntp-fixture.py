@@ -1,8 +1,10 @@
 """Serve one synthetic article on loopback; no proxying or external news access."""
 
 import binascii
+import os
 from pathlib import Path
 import socketserver
+import threading
 
 payload = Path('/fixture/deluge-source.wav').read_bytes()
 encoded = bytearray()
@@ -26,10 +28,28 @@ body = b'\r\n'.join([
     f'=yend size={len(payload)} crc32={binascii.crc32(payload):08x}'.encode(),
 ])
 article_id = '<listenarr-e2e@fixture.invalid>'
+stall_connections = int(os.environ.get('STALL_GREETING_CONNECTIONS', '0'))
 
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
+        try:
+            self.serve()
+        except (ConnectionResetError, BrokenPipeError, TimeoutError):
+            # SABnzbd also opens and immediately closes address-probe connections.
+            print('NNTP peer closed or timed out', flush=True)
+
+    def serve(self):
+        with self.server.connection_lock:
+            self.server.connections += 1
+            connection = self.server.connections
+        if connection <= stall_connections:
+            print(f'Withholding greeting for connection {connection}', flush=True)
+            self.request.settimeout(120)
+            # A real client must enforce its own timeout and reconnect. No greeting
+            # or article is sent on this connection, and no client status is faked.
+            self.rfile.read(1)
+            return
         self.request.settimeout(60)
         self.wfile.write(b'200 Listenarr isolated fixture\r\n')
         for raw in self.rfile:
@@ -59,6 +79,8 @@ class Handler(socketserver.StreamRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    connection_lock = threading.Lock()
+    connections = 0
 
 
 with Server(('127.0.0.1', 1119), Handler) as server:

@@ -45,6 +45,7 @@ export async function startLiveClient(
   app: string,
   filesystem: string,
   remote: string,
+  options: { stallGreetingConnections?: number } = {},
 ) {
   const definition = liveClients[type]
   const name = `${app}-${type}-live`
@@ -89,6 +90,7 @@ unwanted_extensions = ,
 host = 127.0.0.1
 port = 1119
 connections = 1
+timeout = 20
 enable = 1
 ssl = 0
 [categories]
@@ -162,6 +164,8 @@ priority = 0
         news,
         '--network',
         `container:${app}`,
+        '--env',
+        `STALL_GREETING_CONNECTIONS=${options.stallGreetingConnections ?? 0}`,
         '--volume',
         `${filesystem}:/fixture:ro`,
         '--volume',

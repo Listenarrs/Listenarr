@@ -43,7 +43,12 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
 <groups><group>alt.binaries.test</group></groups><segments><segment bytes="${payload.length}" number="1">listenarr-e2e@fixture.invalid</segment></segments>
 </file></nzb>`,
       )
-      const client = await startLiveClient(type, app, filesystem, remote)
+      const recoverGreeting = type === 'sabnzbd' && mapped
+      const client = await startLiveClient(type, app, filesystem, remote, {
+        // Include the address probe and the first real connection, so at least one
+        // downloader connection must time out and recover before completing the job.
+        stallGreetingConnections: recoverGreeting ? 2 : 0,
+      })
       let snapshot: unknown
       try {
         await page.goto('/settings#clients')
@@ -177,6 +182,13 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         expect(book.files[0]!.size).toBe(payload.length)
         const { stdout } = await docker('exec', app, 'sha256sum', book.files[0]!.path)
         expect(stdout.split(/\s/)[0]).toBe(hash(payload))
+        if (recoverGreeting) {
+          const { stdout: newsLog } = await docker('logs', client.news!)
+          expect(newsLog.match(/Withholding greeting/g)).toHaveLength(2)
+          expect(newsLog).toContain('BODY <listenarr-e2e@fixture.invalid>')
+          const { stdout: clientLog, stderr } = await docker('logs', client.name)
+          expect(clientLog + stderr).toContain('Timed out')
+        }
         if (definition.torrent) {
           expect(
             hash(await readFile(join(filesystem, `${type}-downloads`, 'Live client E2E.wav'))),

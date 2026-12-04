@@ -34,6 +34,8 @@ For real-client E2E scenarios, reuse `fe/playwright/e2e/support/download-client-
 
 Run all five clients with Docker available: `node scripts/e2e/run.mjs -- --grep "live client|Deluge imports"`. These scenarios also run in the ordinary full browser E2E suite.
 
+The mapped SABnzbd case withholds the NNTP greeting on the first two connections (including its address probe), requiring the real client to time out and reconnect before downloading. The local news-server configuration uses SABnzbd's minimum supported 20-second connection timeout so retries fit inside the unchanged 90-second completion check. The test verifies the client's timeout log, successful history, and the exact imported audio hash; no client status or transfer is simulated.
+
 After changing definitions, capture the authenticated definitions response into `fe/src/__tests__/fixtures/download-client-definitions.json`. This is test data, not a production registry. `DownloadClientCatalogTests.FrontendSchemaFixture_MatchesRegisteredProductionDefinitions` verifies it against registered production adapters. Add a frontend test configuring the new schema; the future-client test demonstrates an identifier with previously unknown fields.
 
 Run the focused adapter/catalog/API/form tests, the complete production service-graph validation, formatting, frontend type checking and API contract checks. Run native Windows and Linux backend checks and the existing real-client E2E suite on the final commit. A platform skip does not validate that platform.
