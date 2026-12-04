@@ -22,7 +22,7 @@ The authenticated `GET /api/v1/download-clients/definitions` endpoint supplies t
 
 ## Safety contract and tests
 
-Inherit `tests/Common/DownloadClientAdapterContract.cs` and supply a real adapter plus a protocol fixture, as demonstrated by `DelugeAdapterContractTests`. The shared tests cover verified submission IDs, cancellation, failed/incomplete polling, tracked identity after category changes, and preserving seeding sources. Extend client-specific tests for rejection, rollback, authentication, state transitions, and current-source verification. Some protocols need additional cases beyond the common contract.
+Inherit `DownloadClientAdapterContract` from `tests/Common/DownloadClientAdapterContract.cs` and supply a real adapter plus a protocol fixture. Torrent adapters inherit `TorrentDownloadClientAdapterContract`, which additionally checks that live seeding items cannot authorize movement. All five existing clients run the common suite for verified submission IDs, cancellation, failed/incomplete polling, and tracked identity after category changes. `DelugeAdapterContractTests` retains an additional import-resolution source-protection test; the other clients demonstrate the reusable controlled protocol fixture. Extend client-specific tests for rejection, rollback, authentication, state transitions, and current-source verification. Some protocols need additional cases beyond the common contract.
 
 Failed polls must throw. Partial polls must report an incomplete snapshot or throw; absence in a partial snapshot cannot authorize cleanup. `GetTrackedQueueAsync` ignores configured categories and returns identity-only rows. Those rows do not authorize importing, moving, or deleting files.
 

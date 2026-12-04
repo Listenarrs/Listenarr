@@ -1,5 +1,4 @@
 using Listenarr.Domain.Downloads.Exceptions;
-using Listenarr.Tests.Builders;
 
 namespace Listenarr.Tests.Common;
 
@@ -12,7 +11,7 @@ public abstract class DownloadClientAdapterContract : BaseTests
     protected abstract string ExternalId { get; }
     protected abstract void ArrangePollingFailure();
     protected abstract void ArrangeIncompletePolling();
-    protected abstract void ArrangeSeedingItem(string category);
+    protected abstract void ArrangeTrackedItem(string category);
 
     [Fact]
     public async Task Contract_SubmissionReturnsVerifiedExternalId()
@@ -57,24 +56,31 @@ public abstract class DownloadClientAdapterContract : BaseTests
     [Fact]
     public async Task Contract_TrackedIdentitySurvivesCategoryChangesWithoutMovementAuthority()
     {
-        Client.Settings = new Dictionary<string, object> { ["category"] = "listenarr" };
-        ArrangeSeedingItem("another-category");
+        var settings = Client.Settings;
+        settings["category"] = "listenarr";
+        Client.Settings = settings;
+        ArrangeTrackedItem("another-category");
         Assert.Empty(await Adapter.GetQueueAsync(Client));
         var tracked = Assert.Single(await Adapter.GetTrackedQueueAsync(Client, [ExternalId]));
         Assert.Equal(ExternalId, tracked.Id, ignoreCase: true);
         Assert.Null(tracked.SourceFiles);
         Assert.NotEqual(true, tracked.CanMoveFiles);
     }
+}
 
+/// <summary>Additional source protections for clients that seed torrents.</summary>
+public abstract class TorrentDownloadClientAdapterContract : DownloadClientAdapterContract
+{
     [Fact]
     public async Task Contract_SeedingSourceCannotBeMoved()
     {
-        ArrangeSeedingItem("listenarr");
+        Client.RemoveCompletedDownloads = "remove_and_delete";
+        ArrangeTrackedItem("listenarr");
         var queue = Assert.Single(await Adapter.GetQueueAsync(Client, [ExternalId]));
-        Assert.False(queue.CanMoveFiles);
-        var download = new DownloadBuilder().WithDownloadClientConfiguration(Client).Build();
-        download.SetExternalId(ExternalId);
-        var current = await Adapter.GetImportItemAsync(Client, download, queue);
+        Assert.NotEqual(true, queue.CanMoveFiles);
+        var current = Assert.Single(await Adapter.GetItemsAsync(Client));
+        Assert.Equal(ExternalId, current.DownloadId, ignoreCase: true);
+        Assert.Equal(DownloadItemStatus.Completed, current.Status);
         Assert.False(current.CanMoveFiles);
     }
 }
