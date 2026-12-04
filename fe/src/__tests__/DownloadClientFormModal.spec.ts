@@ -33,6 +33,57 @@ describe('DownloadClientFormModal', () => {
     vi.spyOn(api, 'getRemotePathMappings').mockResolvedValue([])
   })
 
+  it.each([
+    [' true ', true],
+    ['\tTRUE\t', true],
+    [' false ', false],
+    ['\tFALSE\t', false],
+  ] as const)(
+    'preserves backend-valid padded boolean %j when editing qBittorrent',
+    async (stored, expected) => {
+      const pinia = createPinia()
+      const { useConfigurationStore } = await import('@/stores/configuration')
+      const save = vi.fn(async (config: import('@/types').DownloadClientConfiguration) => {
+        void config
+      })
+      useConfigurationStore(pinia).saveDownloadClientConfiguration = save
+      const wrapper = mount(DownloadClientFormModal, {
+        global: { plugins: [pinia] },
+        props: {
+          visible: true,
+          editingClient: {
+            id: 'legacy-qbittorrent',
+            name: 'qBittorrent',
+            type: 'qbittorrent',
+            host: 'client.local',
+            port: 8080,
+            username: '',
+            password: '',
+            useSSL: false,
+            isEnabled: true,
+            downloadPath: '',
+            removeCompletedDownloads: 'none',
+            // The backend and torrent planner accept serialized boolean strings with whitespace.
+            settings: {
+              sequentialOrder: stored,
+            } as unknown as import('@/types').DownloadClientSettings,
+          },
+        },
+      })
+      await flushPromises()
+      const sequential = wrapper
+        .findAll('label.input-checkbox')
+        .find((label) => label.text().includes('Sequential Order'))!
+        .find('input')
+      expect((sequential.element as HTMLInputElement).checked).toBe(expected)
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save.mock.calls[0]![0].settings.sequentialOrder).toBe(expected)
+      wrapper.unmount()
+    },
+  )
+
   it('configures and reopens a newly registered identifier using only its schema', async () => {
     const future: DownloadClientDefinition = {
       id: 'future-client',

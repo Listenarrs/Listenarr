@@ -91,6 +91,21 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         const { id: clientId } = (await (await saved).json()) as { id: string }
         expect(clientId).toBeTruthy()
         await expect(dialog).toBeHidden()
+        const legacyBoolean = type === 'qbittorrent' && !mapped
+        if (legacyBoolean) {
+          const config = await listenarr.get<{ settings: Record<string, unknown> }>(
+            `/api/v1/download-clients/${clientId}`,
+          )
+          // Existing API-created settings may use boolean strings accepted by the backend.
+          await listenarr.send('POST', '/api/v1/download-clients', {
+            ...config,
+            settings: { ...config.settings, sequentialOrder: ' true ' },
+          })
+          const seeded = await listenarr.get<typeof config>(`/api/v1/download-clients/${clientId}`)
+          expect(seeded.settings.sequentialOrder).toBe(' true ')
+          // Reload the settings store after seeding through the API, as a fresh editor would.
+          await page.reload()
+        }
         await page
           .locator('.indexer-card')
           .filter({ has: page.getByRole('heading', { name: `Live ${type}`, exact: true }) })
@@ -99,6 +114,8 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         await expect(dialog.locator('#type')).toHaveValue(type)
         await expect(dialog.locator('#downloadPath')).toHaveValue(remote)
         await expect(dialog.locator('#category')).toHaveValue('listenarr')
+        if (legacyBoolean)
+          await expect(dialog.getByRole('checkbox', { name: /Sequential Order/ })).toBeChecked()
         // A fresh edit request must still authenticate with the saved/masked credentials.
         await testConnection()
         const resaved = page.waitForResponse(
@@ -107,6 +124,12 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         await dialog.getByRole('button', { name: 'Save', exact: true }).click()
         expect(await (await resaved).json()).toMatchObject({ id: clientId })
         await expect(dialog).toBeHidden()
+        if (legacyBoolean) {
+          const config = await listenarr.get<{ settings: { sequentialOrder: boolean } }>(
+            `/api/v1/download-clients/${clientId}`,
+          )
+          expect(config.settings.sequentialOrder).toBe(true)
+        }
         if (mapped)
           await listenarr.send('POST', '/api/v1/remotepathmappings', {
             downloadClientId: clientId,

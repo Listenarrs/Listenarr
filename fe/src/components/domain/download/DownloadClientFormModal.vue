@@ -272,7 +272,7 @@ const fieldValue = (field: DownloadClientSettingField): unknown => {
       ? formData.value[field.key as 'username' | 'password']
       : (formData.value.settings[field.key] ??
         (field.type === 'text' || field.type === 'password' ? '' : (field.defaultValue ?? '')))
-  if (field.type === 'boolean') return String(value).toLowerCase() === 'true'
+  if (field.type === 'boolean') return String(value).trim().toLowerCase() === 'true'
   if (field.type === 'select') {
     const text = String(value).trim().toLowerCase()
     return (
