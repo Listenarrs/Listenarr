@@ -60,6 +60,9 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         // Include the address probe and the first real connection, so at least one
         // downloader connection must time out and recover before completing the job.
         stallGreetingConnections: recoverGreeting ? 2 : 0,
+        // Keep direct-path coverage on username/password and prove password-only RPC
+        // through the mapped scenario's Test, Save, reopen, download and import.
+        passwordOnly: type === 'nzbget' && mapped,
       })
       let snapshot: unknown
       try {

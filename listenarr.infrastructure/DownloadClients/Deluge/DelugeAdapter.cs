@@ -26,7 +26,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
 
         public DownloadClientDefinition Definition => new(ClientType, "Deluge", [Protocol], 8112, 2,
             "Deluge Web UI port (default: 8112). Uses Deluge Web JSON-RPC at /json.",
-            [ClientSettingFields.Username, ClientSettingFields.Password,
+            [ClientSettingFields.Password,
                 ClientSettingFields.UrlBase("/deluge", "Optional reverse proxy prefix for Deluge Web. The JSON-RPC endpoint is /json under this path."),
                 ClientSettingFields.Category("Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Requires Deluge's Label plugin.", "listenarr"),
                 ClientSettingFields.Tags,

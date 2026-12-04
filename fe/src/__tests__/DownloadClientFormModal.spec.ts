@@ -33,6 +33,25 @@ describe('DownloadClientFormModal', () => {
     vi.spyOn(api, 'getRemotePathMappings').mockResolvedValue([])
   })
 
+  it.each([
+    ['qbittorrent', ['username', 'password']],
+    ['transmission', ['username', 'password']],
+    ['deluge', ['password']],
+    ['sabnzbd', ['apiKey']],
+    ['nzbget', ['username', 'password']],
+  ] as const)('shows only the authentication fields used by %s', async (type, expected) => {
+    const wrapper = mount(DownloadClientFormModal, {
+      global: { plugins: [createPinia()] },
+      props: { visible: true, editingClient: null },
+    })
+    await flushPromises()
+    await wrapper.find('#type').setValue(type)
+    for (const key of ['username', 'password', 'apiKey']) {
+      expect(wrapper.find(`#${key}`).exists()).toBe(expected.some((field) => field === key))
+    }
+    wrapper.unmount()
+  })
+
   it.each(['qbittorrent', 'transmission', 'deluge'])(
     'groups common and schema fields once for %s without changing saved values',
     async (type) => {

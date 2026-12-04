@@ -45,7 +45,7 @@ export async function startLiveClient(
   app: string,
   filesystem: string,
   remote: string,
-  options: { stallGreetingConnections?: number } = {},
+  options: { stallGreetingConnections?: number; passwordOnly?: boolean } = {},
 ) {
   const definition = liveClients[type]
   const name = `${app}-${type}-live`
@@ -104,12 +104,12 @@ priority = 0
       '/app/nzbget/share/nzbget/nzbget.conf',
     )
     let content = stdout
-    const options: Record<string, string> = {
+    const configOptions: Record<string, string> = {
       MainDir: remote,
       DestDir: `${remote}/complete`,
       InterDir: `${remote}/incomplete`,
       ControlIP: '0.0.0.0',
-      ControlUsername: 'fixture',
+      ControlUsername: options.passwordOnly ? '' : 'fixture',
       ControlPassword: password,
       'Server1.Active': 'yes',
       'Server1.Host': '127.0.0.1',
@@ -127,7 +127,7 @@ priority = 0
       ArticleCache: '0',
       UpdateCheck: 'none',
     }
-    for (const [key, value] of Object.entries(options)) {
+    for (const [key, value] of Object.entries(configOptions)) {
       const pattern = new RegExp(`^${key.replaceAll('.', '\\.')}=.*$`, 'm')
       content = pattern.test(content)
         ? content.replace(pattern, `${key}=${value}`)
@@ -359,14 +359,14 @@ priority = 0
         )
       }
     } else {
-      credentials.username = 'fixture'
+      credentials.username = options.passwordOnly ? '' : 'fixture'
       credentials.password = password
       const rpc = async (method: string, params: unknown[] = []) => {
         const result = JSON.parse(
           await curl('/jsonrpc', [
             '--fail',
             '--user',
-            `fixture:${password}`,
+            `${credentials.username}:${password}`,
             '--header',
             'Content-Type: application/json',
             '--data',

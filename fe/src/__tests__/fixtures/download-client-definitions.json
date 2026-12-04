@@ -266,20 +266,6 @@
     "portHelp": "Deluge Web UI port (default: 8112). Uses Deluge Web JSON-RPC at /json.",
     "settingsFields": [
       {
-        "key": "username",
-        "label": "Username",
-        "group": "Authentication",
-        "type": "text",
-        "defaultValue": null,
-        "location": "configuration",
-        "required": false,
-        "help": "",
-        "placeholder": "admin",
-        "options": null,
-        "allowUnlistedValues": false,
-        "trim": false
-      },
-      {
         "key": "password",
         "label": "Password",
         "group": "Authentication",
