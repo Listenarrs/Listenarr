@@ -85,14 +85,6 @@ check_new_rel = 0
 folder_rename = 0
 direct_unpack = 0
 unwanted_extensions = ,
-[servers]
-[[fixture]]
-host = 127.0.0.1
-port = 1119
-connections = 1
-timeout = 20
-enable = 1
-ssl = 0
 [categories]
 [[listenarr]]
 name = listenarr
@@ -300,11 +292,12 @@ priority = 0
         ).torrents
     } else if (type === 'sabnzbd') {
       credentials.apiKey = apiKey
-      const request = async (mode: string) =>
+      const request = async (mode: string, parameters: Record<string, string> = {}) =>
         JSON.parse(
-          await curl(`/api?${new URLSearchParams({ apikey: apiKey, output: 'json', mode })}`, [
-            '--fail',
-          ]),
+          await curl(
+            `/api?${new URLSearchParams({ apikey: apiKey, output: 'json', mode, ...parameters })}`,
+            ['--fail'],
+          ),
         )
       await expect
         .poll(
@@ -318,6 +311,25 @@ priority = 0
           { timeout: 45_000 },
         )
         .toBe(true)
+      // Add a new server after startup migrations. Pre-writing it into a minimal INI
+      // makes SABnzbd treat it as legacy and force pipelining_requests from 2 to 1.
+      await request('set_config', {
+        section: 'servers',
+        keyword: 'fixture',
+        host: '127.0.0.1',
+        port: '1119',
+        connections: '1',
+        timeout: '20',
+        enable: '1',
+        ssl: '0',
+      })
+      expect(await request('get_config', { section: 'servers', keyword: 'fixture' })).toMatchObject(
+        {
+          config: {
+            servers: [{ host: '127.0.0.1', port: 1119, timeout: 20, pipelining_requests: 2 }],
+          },
+        },
+      )
       state = async () => (await request('history')).history.slots
     } else {
       credentials.username = 'fixture'
