@@ -2,6 +2,7 @@ using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Nzbget;
 
+[Trait("Name", "NzbgetAdapterContractTests")]
 [Trait("Category", "DownloadClientAdapter")]
 public sealed class NzbgetAdapterContractTests : DownloadClientAdapterContract
 {

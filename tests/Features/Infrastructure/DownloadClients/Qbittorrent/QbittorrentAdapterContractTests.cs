@@ -2,6 +2,7 @@ using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent;
 
+[Trait("Name", "QbittorrentAdapterContractTests")]
 [Trait("Category", "DownloadClientAdapter")]
 public sealed class QbittorrentAdapterContractTests : TorrentDownloadClientAdapterContract
 {

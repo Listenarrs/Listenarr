@@ -2,6 +2,7 @@ using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Transmission;
 
+[Trait("Name", "TransmissionAdapterContractTests")]
 [Trait("Category", "DownloadClientAdapter")]
 public sealed class TransmissionAdapterContractTests : TorrentDownloadClientAdapterContract
 {

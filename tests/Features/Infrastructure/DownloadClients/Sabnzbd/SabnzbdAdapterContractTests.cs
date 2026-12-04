@@ -2,6 +2,7 @@ using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Sabnzbd;
 
+[Trait("Name", "SabnzbdAdapterContractTests")]
 [Trait("Category", "DownloadClientAdapter")]
 public sealed class SabnzbdAdapterContractTests : DownloadClientAdapterContract
 {
