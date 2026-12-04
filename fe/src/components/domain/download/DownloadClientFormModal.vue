@@ -87,54 +87,25 @@
             <Checkbox v-model="formData.useSSL"
               ><strong>Use SSL</strong><small>Use a secure connection</small></Checkbox
             >
+            <DownloadClientSettingFields
+              :fields="fieldsFor('Basic')"
+              :field-value="fieldValue"
+              :editing="!!editingClient"
+              @update-field="setFieldValue"
+            />
           </FormSection>
           <FormSection
-            v-for="group in fieldGroups"
+            v-for="group in additionalFieldGroups"
             :key="group.name"
             :title="group.name"
             :icon="PhGear"
           >
-            <div v-for="field in group.fields" :key="field.key" class="form-group">
-              <Checkbox
-                v-if="field.type === 'boolean'"
-                :model-value="fieldValue(field) === true"
-                @update:model-value="setFieldValue(field, $event)"
-              >
-                <strong>{{ field.label }}</strong
-                ><small>{{ field.help }}</small>
-              </Checkbox>
-              <template v-else>
-                <label :for="field.key">{{ field.label }}{{ field.required ? ' *' : '' }}</label>
-                <PasswordInput
-                  v-if="field.type === 'password'"
-                  :id="field.key"
-                  :model-value="String(fieldValue(field) ?? '')"
-                  :required="field.required && !editingClient"
-                  :placeholder="editingClient ? '(Saved secret)' : '********'"
-                  autocomplete="off"
-                  @update:model-value="setFieldValue(field, $event)"
-                />
-                <select
-                  v-else-if="field.type === 'select'"
-                  :id="field.key"
-                  :value="fieldValue(field)"
-                  @change="setFieldValue(field, ($event.target as HTMLSelectElement).value)"
-                >
-                  <option v-for="option in field.options" :key="option.value" :value="option.value">
-                    {{ option.label }}
-                  </option>
-                </select>
-                <input
-                  v-else
-                  :id="field.key"
-                  :value="fieldValue(field)"
-                  :required="field.required"
-                  :placeholder="field.placeholder"
-                  @input="setFieldValue(field, ($event.target as HTMLInputElement).value)"
-                />
-                <small>{{ field.help }}</small>
-              </template>
-            </div>
+            <DownloadClientSettingFields
+              :fields="group.fields"
+              :field-value="fieldValue"
+              :editing="!!editingClient"
+              @update-field="setFieldValue"
+            />
           </FormSection>
           <FormSection title="Completed Download Handling" :icon="PhCheckSquare">
             <div class="form-group">
@@ -147,6 +118,12 @@
                 </option></select
               ><small>Action to take after a download is successfully imported.</small>
             </div>
+            <DownloadClientSettingFields
+              :fields="fieldsFor('Completed Download Handling')"
+              :field-value="fieldValue"
+              :editing="!!editingClient"
+              @update-field="setFieldValue"
+            />
           </FormSection>
           <FormSection v-if="editingClient?.id" title="Remote Path Mappings" :icon="PhFolder">
             <div class="form-group">
@@ -198,7 +175,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import PasswordInput from '@/components/form/PasswordInput.vue'
+import DownloadClientSettingFields from './DownloadClientSettingFields.vue'
 import Checkbox from '@/components/form/Checkbox.vue'
 import FormSection from '@/components/settings/FormSection.vue'
 import { Modal, ModalHeader, ModalBody, ModalFooter } from '@/components/feedback'
@@ -266,6 +243,13 @@ const fieldGroups = computed(() => {
   }
   return [...groups].map(([name, fields]) => ({ name, fields }))
 })
+const fieldsFor = (name: string) =>
+  fieldGroups.value.find((group) => group.name === name)?.fields ?? []
+const additionalFieldGroups = computed(() =>
+  fieldGroups.value.filter(
+    (group) => group.name !== 'Basic' && group.name !== 'Completed Download Handling',
+  ),
+)
 const fieldValue = (field: DownloadClientSettingField): unknown => {
   const value =
     field.location === 'configuration'
@@ -417,6 +401,8 @@ const handleSubmit = async () => {
 }
 </script>
 
+<style scoped src="./download-client-form-fields.css"></style>
+
 <style scoped>
 /* Modal-specific styling moved to shared `modals.css` */
 .modal-body {
@@ -439,47 +425,6 @@ const handleSubmit = async () => {
   margin: 0 0 1rem 0;
   padding-bottom: 0.5rem;
   border-bottom: 1px solid #444;
-}
-
-.form-group {
-  margin-bottom: 1.5rem;
-}
-
-.form-group:last-child {
-  margin-bottom: 0;
-}
-
-.form-group label {
-  display: block;
-  color: #fff;
-  font-weight: 500;
-  font-size: 0.95rem;
-}
-
-.form-group input,
-.form-group select {
-  width: 100%;
-  padding: 0.75rem;
-  background-color: #1a1a1a;
-  border: 1px solid #444;
-  border-radius: 6px;
-  color: #fff;
-  font-size: 0.95rem;
-  transition: all 0.2s;
-}
-
-.form-group input:focus,
-.form-group select:focus {
-  outline: none;
-  border-color: var(--brand-focus);
-  box-shadow: 0 0 0 3px rgba(var(--brand-rgb), 0.1);
-}
-
-.form-group small {
-  display: block;
-  margin-top: 0.5rem;
-  color: #999;
-  font-size: 0.85rem;
 }
 
 /* Download client modal overrides */

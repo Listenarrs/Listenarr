@@ -33,6 +33,70 @@ describe('DownloadClientFormModal', () => {
     vi.spyOn(api, 'getRemotePathMappings').mockResolvedValue([])
   })
 
+  it.each(['qbittorrent', 'transmission', 'deluge'])(
+    'groups common and schema fields once for %s without changing saved values',
+    async (type) => {
+      const pinia = createPinia()
+      const { useConfigurationStore } = await import('@/stores/configuration')
+      const save = vi.fn(async (config: import('@/types').DownloadClientConfiguration) => {
+        void config
+      })
+      useConfigurationStore(pinia).saveDownloadClientConfiguration = save
+      const wrapper = mount(DownloadClientFormModal, {
+        global: { plugins: [pinia] },
+        props: {
+          visible: true,
+          editingClient: {
+            id: 'grouped-client',
+            name: 'Grouped client',
+            type,
+            host: 'client.local',
+            port: 8080,
+            username: 'fixture',
+            password: 'saved-secret',
+            useSSL: false,
+            isEnabled: true,
+            downloadPath: '/downloads',
+            removeCompletedDownloads: 'none',
+            settings: { category: 'listenarr' },
+          },
+        },
+      })
+      await flushPromises()
+      const sections = wrapper.findAll('.form-section')
+      const basic = sections.filter((section) => section.find('h3').text() === 'Basic')
+      const completed = sections.filter(
+        (section) => section.find('h3').text() === 'Completed Download Handling',
+      )
+      expect(basic).toHaveLength(1)
+      expect(completed).toHaveLength(1)
+      expect(basic[0]!.find('#host').exists()).toBe(true)
+      expect(basic[0]!.find('#urlBase').exists()).toBe(true)
+      expect(wrapper.findAll('#urlBase')).toHaveLength(1)
+      expect(completed[0]!.find('#removeCompletedDownloads').exists()).toBe(true)
+      await wrapper.find('#urlBase').setValue('/proxy')
+      await wrapper.find('#removeCompletedDownloads').setValue('remove')
+      expect(completed[0]!.find('#postImportCategory').exists()).toBe(type === 'deluge')
+      expect(wrapper.findAll('#postImportCategory')).toHaveLength(type === 'deluge' ? 1 : 0)
+      if (type === 'deluge') await wrapper.find('#postImportCategory').setValue(' imported ')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(save.mock.calls[0]![0]).toMatchObject({
+        type,
+        username: 'fixture',
+        password: 'saved-secret',
+        downloadPath: '/downloads',
+        removeCompletedDownloads: 'remove',
+        settings: { urlBase: '/proxy', category: 'listenarr' },
+      })
+      expect(save.mock.calls[0]![0].settings.postImportCategory).toBe(
+        type === 'deluge' ? 'imported' : undefined,
+      )
+      wrapper.unmount()
+    },
+  )
+
   it.each([
     [' true ', true],
     ['\tTRUE\t', true],
@@ -119,6 +183,20 @@ describe('DownloadClientFormModal', () => {
         },
       ],
     }
+    for (const [key, label, group] of [
+      ['endpointSuffix', 'Endpoint suffix', 'Basic'],
+      ['finishedLabel', 'Finished label', 'Completed Download Handling'],
+    ]) {
+      future.settingsFields.push({
+        ...future.settingsFields[0]!,
+        key: key!,
+        label: label!,
+        group: group!,
+        type: 'text',
+        required: false,
+        defaultValue: '',
+      })
+    }
     vi.mocked(api.getDownloadClientDefinitions).mockResolvedValue([future])
     const pinia = createPinia()
     const { useConfigurationStore } = await import('@/stores/configuration')
@@ -135,6 +213,17 @@ describe('DownloadClientFormModal', () => {
     expect((wrapper.find('#port').element as HTMLInputElement).value).toBe('1234')
     await wrapper.find('#name').setValue('Future')
     await wrapper.find('#host').setValue('future.local')
+    await wrapper.find('#endpointSuffix').setValue('/rpc')
+    await wrapper.find('#finishedLabel').setValue(' done ')
+    const sections = wrapper.findAll('.form-section')
+    for (const [title, key] of [
+      ['Basic', 'endpointSuffix'],
+      ['Completed Download Handling', 'finishedLabel'],
+    ]) {
+      const group = sections.filter((section) => section.find('h3').text() === title)
+      expect(group).toHaveLength(1)
+      expect(group[0]!.find(`#${key}`).exists()).toBe(true)
+    }
     const credential = wrapper.findComponent({ name: 'PasswordInput' })
     await credential.vm.$emit('update:modelValue', 'test-secret')
     const paused = wrapper
@@ -146,7 +235,12 @@ describe('DownloadClientFormModal', () => {
     await flushPromises()
     const saved = save.mock.calls[0]![0]
     expect(saved.type).toBe(future.id)
-    expect(saved.settings).toMatchObject({ credential: 'test-secret', paused: true })
+    expect(saved.settings).toMatchObject({
+      credential: 'test-secret',
+      paused: true,
+      endpointSuffix: '/rpc',
+      finishedLabel: ' done ',
+    })
     await wrapper.setProps({
       editingClient: {
         ...saved,
@@ -154,6 +248,8 @@ describe('DownloadClientFormModal', () => {
       },
     })
     expect(wrapper.findComponent({ name: 'PasswordInput' }).props('modelValue')).toBe('test-secret')
+    expect((wrapper.find('#endpointSuffix').element as HTMLInputElement).value).toBe('/rpc')
+    expect((wrapper.find('#finishedLabel').element as HTMLInputElement).value).toBe(' done ')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(save.mock.calls[1]![0].settings.unknownSavedOption).toBe(' retained ')

@@ -62,6 +62,23 @@ test.describe('Settings UI integration', () => {
               placeholder: '',
               options: null,
             },
+            ...[
+              { key: 'endpointSuffix', label: 'Endpoint suffix', group: 'Basic' },
+              {
+                key: 'finishedLabel',
+                label: 'Finished label',
+                group: 'Completed Download Handling',
+              },
+            ].map((field) => ({
+              ...field,
+              type: 'text',
+              location: 'settings',
+              defaultValue: '',
+              required: false,
+              help: '',
+              placeholder: '',
+              options: null,
+            })),
           ],
         },
       ])
@@ -93,6 +110,21 @@ test.describe('Settings UI integration', () => {
       await dialog.getByLabel('Name', { exact: false }).fill('Future download client')
       await dialog.getByLabel('Host', { exact: false }).fill('future.local')
       await dialog.locator('#providerCode').fill('test-secret')
+      for (const [title, key, value] of [
+        ['Basic', 'endpointSuffix', '/rpc'],
+        ['Completed Download Handling', 'finishedLabel', ' done '],
+      ]) {
+        const section = dialog.locator('.form-section').filter({
+          has: page.getByRole('heading', { name: title, exact: true }),
+        })
+        await expect(section).toHaveCount(1)
+        await section.locator(`#${key}`).fill(value!)
+      }
+      const hostPadding = await dialog
+        .locator('#host')
+        .evaluate((input) => getComputedStyle(input).paddingTop)
+      expect(hostPadding).not.toBe('0px')
+      await expect(dialog.locator('#endpointSuffix')).toHaveCSS('padding-top', hostPadding)
       await dialog.getByRole('button', { name: 'Test', exact: true }).click()
       const tested = await api.wait('testDownloadClient')
       expect(tested.request.body.id).toBe('')
@@ -102,7 +134,7 @@ test.describe('Settings UI integration', () => {
         id: '',
         type: 'future-client',
         port: 1234,
-        settings: { providerCode: 'test-secret' },
+        settings: { providerCode: 'test-secret', endpointSuffix: '/rpc', finishedLabel: ' done ' },
       })
     })
   }
