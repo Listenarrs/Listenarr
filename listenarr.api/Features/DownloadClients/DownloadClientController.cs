@@ -124,6 +124,8 @@ namespace Listenarr.Api.Features.DownloadClients
                 var errors = _catalog.Validate(config);
                 if (errors.Count > 0) return BadRequest(new { errors });
 
+                // New clients can be configured over plain HTTP, where browser UUID APIs are unavailable.
+                if (string.IsNullOrWhiteSpace(config.Id)) config.Id = Guid.NewGuid().ToString();
                 var id = await _configurationService.SaveDownloadClientConfigurationAsync(config);
                 return Ok(new { id });
             }
@@ -213,9 +215,9 @@ namespace Listenarr.Api.Features.DownloadClients
             var clone = ApiResponseRedactor.RedactDownloadClientConfiguration(config);
             var settings = clone.Settings;
             var fields = _catalog.Definitions.FirstOrDefault(d => string.Equals(d.Id, config.Type, StringComparison.OrdinalIgnoreCase))?.SettingsFields ?? [];
-            foreach (var field in fields.Where(f => f.Location == "settings" && f.Type == "password"))
-                if (settings.TryGetValue(field.Key, out var value) && !string.IsNullOrEmpty(value?.ToString()))
-                    settings[field.Key] = ApiResponseRedactor.RedactedValue;
+            foreach (var field in fields.Where(f => f.Location == "settings" && f.Type == "password" &&
+                settings.TryGetValue(f.Key, out var value) && !string.IsNullOrEmpty(value?.ToString())))
+                settings[field.Key] = ApiResponseRedactor.RedactedValue;
             clone.Settings = settings;
             return clone;
         }

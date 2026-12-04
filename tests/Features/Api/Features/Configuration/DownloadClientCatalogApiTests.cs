@@ -74,6 +74,24 @@ public sealed class DownloadClientCatalogApiTests : BaseTests
     }
 
     [Fact]
+    public async Task NewClientsWithBlankIds_GetDistinctServerGeneratedIds()
+    {
+        RegisterFutureClient();
+        var controller = CreateController();
+        var ids = new List<string>();
+        foreach (var name in new[] { "First", "Second" })
+        {
+            var client = new DownloadClientConfigurationBuilder().WithId("").WithType("future-client")
+                .WithName(name).WithSettings("providerCode", "test-code").Build();
+            Assert.IsType<OkObjectResult>((await controller.SaveDownloadClientConfiguration(client)).Result);
+            Assert.True(Guid.TryParse(client.Id, out _));
+            ids.Add(client.Id);
+        }
+        Assert.NotEqual(ids[0], ids[1]);
+        Assert.Equal(2, (await _downloadClientConfigurationRepository.GetAllAsync()).Count);
+    }
+
+    [Fact]
     public async Task InvalidSchemaSettings_ReturnBadRequestWithoutSaving()
     {
         RegisterFutureClient();

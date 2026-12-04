@@ -722,4 +722,13 @@ export class ApiStubs {
       'saveDownloadClient',
     )
   }
+
+  stubDownloadClientTest() {
+    return this.stubJson(
+      'POST',
+      '**/api/v1/download-clients/test',
+      { success: true, message: 'Connected' },
+      'testDownloadClient',
+    )
+  }
 }

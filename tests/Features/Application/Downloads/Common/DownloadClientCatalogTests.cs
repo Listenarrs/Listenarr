@@ -65,8 +65,21 @@ public sealed class DownloadClientCatalogTests : BaseTests
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new JsonStringEnumConverter());
         var actual = JsonSerializer.SerializeToNode(definitions, options);
-        var expected = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "download-client-definitions.json")));
+        var expected = JsonNode.Parse(File.ReadAllText(Path.Join(AppContext.BaseDirectory, "Fixtures", "download-client-definitions.json")));
         Assert.True(JsonNode.DeepEquals(expected, actual), "Refresh the frontend fixture from the registered schemas when changing client definitions.");
+    }
+
+    [Fact]
+    public void Validate_PreservesExistingHostPortFallback()
+    {
+        var catalog = _provider.GetRequiredService<IDownloadClientCatalog>();
+        foreach (var port in new[] { 0, -1 })
+        {
+            var client = new DownloadClientConfigurationBuilder().WithName("Existing client")
+                .WithType("qbittorrent").WithHost("http://client.local:8181").WithPort(port).Build();
+            Assert.Empty(catalog.Validate(client));
+            Assert.Equal(8181, DownloadClientUriBuilder.BuildUri(client, "/").Port);
+        }
     }
 
     [Fact]

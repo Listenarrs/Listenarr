@@ -35,50 +35,75 @@ test.describe('Settings UI integration', () => {
     await expect(page.getByText('Settings saved successfully')).toBeVisible()
   })
 
-  test('configures an unknown client identifier from its registered settings schema', async ({
-    page,
-    api,
-  }) => {
-    await api.stubDownloadClientDefinitions([
-      {
-        id: 'future-client',
-        displayName: 'Future Client',
-        protocols: ['Torrent'],
-        defaultPort: 1234,
-        selectionOrder: 100,
-        portHelp: 'Future RPC port',
-        settingsFields: [
-          {
-            key: 'providerCode',
-            label: 'Provider code',
-            group: 'Authentication',
-            type: 'password',
-            location: 'settings',
-            defaultValue: null,
-            required: true,
-            help: 'Future credential',
-            placeholder: '',
-            options: null,
-          },
-        ],
-      },
-    ])
-    await api.stubDownloadClientSave()
-    await page.goto('/settings#clients')
-    await page.getByRole('button', { name: 'Add Download Client', exact: true }).click()
-    await api.wait('getClientDefinitions')
-    const dialog = page.getByRole('dialog')
-    await expect(dialog.locator('#type')).toHaveValue('future-client')
-    await expect(dialog.locator('#port')).toHaveValue('1234')
-    await dialog.getByLabel('Name', { exact: false }).fill('Future download client')
-    await dialog.getByLabel('Host', { exact: false }).fill('future.local')
-    await dialog.locator('#providerCode').fill('test-secret')
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
-    const { request } = await api.wait('saveDownloadClient')
-    expect(request.body).toMatchObject({
-      type: 'future-client',
-      port: 1234,
-      settings: { providerCode: 'test-secret' },
+  for (const insecure of [false, true]) {
+    test(`configures an unknown client identifier from its schema${insecure ? ' over insecure LAN HTTP' : ''}`, async ({
+      page,
+      api,
+      baseURL,
+    }) => {
+      await api.stubDownloadClientDefinitions([
+        {
+          id: 'future-client',
+          displayName: 'Future Client',
+          protocols: ['Torrent'],
+          defaultPort: 1234,
+          selectionOrder: 100,
+          portHelp: 'Future RPC port',
+          settingsFields: [
+            {
+              key: 'providerCode',
+              label: 'Provider code',
+              group: 'Authentication',
+              type: 'password',
+              location: 'settings',
+              defaultValue: null,
+              required: true,
+              help: 'Future credential',
+              placeholder: '',
+              options: null,
+            },
+          ],
+        },
+      ])
+      await api.stubDownloadClientSave()
+      await api.stubDownloadClientTest()
+      let address = '/settings#clients'
+      if (insecure) {
+        const origin = new URL(baseURL!)
+        origin.hostname = 'listenarr-http.test'
+        // Serve the real frontend at a non-loopback HTTP origin; API fixtures remain unchanged.
+        await page.route(`${origin.origin}/**`, async (route) => {
+          const target = new URL(route.request().url())
+          if (target.pathname.startsWith('/api/')) return route.fallback()
+          target.hostname = new URL(baseURL!).hostname
+          await route.fulfill({ response: await route.fetch({ url: target.toString() }) })
+        })
+        address = `${origin.origin}/settings#clients`
+      }
+      await page.goto(address)
+      if (insecure) {
+        expect(await page.evaluate(() => window.isSecureContext)).toBe(false)
+        expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe('undefined')
+      }
+      await page.getByRole('button', { name: 'Add Download Client', exact: true }).click()
+      await api.wait('getClientDefinitions')
+      const dialog = page.getByRole('dialog')
+      await expect(dialog.locator('#type')).toHaveValue('future-client')
+      await expect(dialog.locator('#port')).toHaveValue('1234')
+      await dialog.getByLabel('Name', { exact: false }).fill('Future download client')
+      await dialog.getByLabel('Host', { exact: false }).fill('future.local')
+      await dialog.locator('#providerCode').fill('test-secret')
+      await dialog.getByRole('button', { name: 'Test', exact: true }).click()
+      const tested = await api.wait('testDownloadClient')
+      expect(tested.request.body.id).toBe('')
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+      const { request } = await api.wait('saveDownloadClient')
+      expect(request.body).toMatchObject({
+        id: '',
+        type: 'future-client',
+        port: 1234,
+        settings: { providerCode: 'test-secret' },
+      })
     })
-  })
+  }
 })

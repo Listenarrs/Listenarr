@@ -361,7 +361,7 @@ const buildConfiguration = (): DownloadClientConfiguration => {
   else delete settings.remotePathMappingIds
   return {
     ...formData.value,
-    id: props.editingClient?.id || crypto.randomUUID(),
+    id: props.editingClient?.id || '',
     host: normalizeHost(formData.value.host),
     settings,
   }

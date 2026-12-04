@@ -44,7 +44,8 @@ public sealed class DownloadClientCatalog : IDownloadClientCatalog
             return ["Unknown download client type."];
         if (requireName && string.IsNullOrWhiteSpace(configuration.Name)) errors.Add("Name is required.");
         if (string.IsNullOrWhiteSpace(configuration.Host)) errors.Add("Host is required.");
-        if (configuration.Port is < 1 or > 65535) errors.Add("Port must be between 1 and 65535.");
+        // Existing URI builders use nonpositive ports to retain the host's port or the scheme default.
+        if (configuration.Port > 65535) errors.Add("Port must not exceed 65535.");
         var settings = configuration.Settings;
         foreach (var field in definition.SettingsFields)
         {
