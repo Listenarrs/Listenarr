@@ -19,6 +19,16 @@ internal static class DownloadScenarioEndpoints
         var routes = app.MapGroup("/api/v1/test/downloads");
         // Fixed paths in the isolated E2E filesystem; never included in the production host.
         routes.MapGet("/media", () => Results.File("/e2e/deluge-source.wav", "audio/wav", enableRangeProcessing: true));
+        routes.MapGet("/fixture.nzb", () => Results.File("/e2e/client-fixture.nzb", "application/x-nzb"));
+        routes.MapPost("/usenet-reference", (IDownloadReferenceService references) =>
+        {
+            var source = new DownloadSourceDescriptor(null, null, DownloadProtocol.Usenet,
+                [new DownloadSourceLocator(DownloadSourceLocatorKind.NzbUrl,
+                    "http://127.0.0.1:4545/api/v1/test/downloads/fixture.nzb", "client-fixture.nzb")]);
+            var candidate = new TrustedDownloadCandidate("e2e-usenet", "Live client E2E", "", "",
+                "E2E fixture", null, null, 262144, null, source);
+            return Results.Ok(new { downloadReference = references.Create(candidate) });
+        });
         routes.MapPost("/media-reference", async (IDownloadReferenceService references, CancellationToken ct) =>
         {
             var bytes = await File.ReadAllBytesAsync("/e2e/deluge-fixture.torrent", ct);
