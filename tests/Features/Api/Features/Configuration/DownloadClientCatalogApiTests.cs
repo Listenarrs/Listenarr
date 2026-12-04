@@ -73,6 +73,53 @@ public sealed class DownloadClientCatalogApiTests : BaseTests
         Assert.Equal("saved-code", client.Settings["providerCode"].ToString());
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("REDACTED")]
+    [InlineData("unsaved-secret")]
+    public async Task Test_UsesSubmittedValuesAndOnlyRestoresMissingSecretsWithoutSaving(string secret)
+    {
+        RegisterFutureClient();
+        var saved = new DownloadClientConfigurationBuilder().WithId("existing").WithType("future-client")
+            .WithName("Saved").WithPassword("saved-secret").WithSettings("providerCode", "saved-secret").Build();
+        saved.Username = "saved-secret";
+        saved.Host = "saved.local";
+        saved.Port = 1234;
+        saved.Settings = new Dictionary<string, object> { ["providerCode"] = "saved-secret", ["category"] = "saved-category", ["urlBase"] = "/saved" };
+        Assert.IsType<OkObjectResult>((await CreateController().SaveDownloadClientConfiguration(saved)).Result);
+        var submitted = JsonSerializer.Deserialize<DownloadClientConfiguration>(JsonSerializer.Serialize(saved))!;
+        submitted.Host = "unsaved.local";
+        submitted.Port = 4321;
+        submitted.DownloadPath = "/unsaved";
+        submitted.Username = submitted.Password = secret == "REDACTED" ? ApiResponseRedactor.RedactedValue : secret;
+        submitted.Settings = new Dictionary<string, object> { ["providerCode"] = submitted.Password, ["urlBase"] = "/unsaved" };
+        DownloadClientConfiguration? tested = null;
+        var gateway = new Mock<IDownloadClientGateway>(MockBehavior.Strict);
+        gateway.Setup(g => g.TestConnectionAsync(It.IsAny<DownloadClientConfiguration>(), It.IsAny<CancellationToken>()))
+            .Callback<DownloadClientConfiguration, CancellationToken>((config, _) => tested = config)
+            .ReturnsAsync((true, "Connected"));
+
+        Assert.IsType<OkObjectResult>((await CreateController(gateway).TestDownloadClientConfiguration(submitted)).Result);
+        Assert.NotNull(tested);
+        Assert.Equal("unsaved.local", tested.Host);
+        Assert.Equal(4321, tested.Port);
+        Assert.Equal("/unsaved", tested.DownloadPath);
+        Assert.Equal("/unsaved", tested.Settings["urlBase"].ToString());
+        Assert.False(tested.Settings.ContainsKey("category"));
+        var expectedSecret = secret == "unsaved-secret" ? secret : "saved-secret";
+        Assert.Equal(expectedSecret, tested.Username);
+        Assert.Equal(expectedSecret, tested.Password);
+        Assert.Equal(expectedSecret, tested.Settings["providerCode"].ToString());
+        gateway.VerifyAll();
+        var persisted = await _downloadClientConfigurationRepository.GetByIdAsync(saved.Id);
+        Assert.NotNull(persisted);
+        Assert.Equal("saved.local", persisted.Host);
+        Assert.Equal(1234, persisted.Port);
+        Assert.Equal("saved-secret", persisted.Password);
+        Assert.Equal("saved-category", persisted.Settings["category"].ToString());
+        Assert.Equal("/saved", persisted.Settings["urlBase"].ToString());
+    }
+
     [Fact]
     public async Task NewClientsWithBlankIds_GetDistinctServerGeneratedIds()
     {
