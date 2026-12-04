@@ -206,8 +206,9 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
           page.getByRole('heading', { name: 'Live client E2E', exact: true }),
         ).toBeVisible()
       } catch (error) {
+        const diagnostics = await client.diagnostics().catch(() => snapshot ?? null)
         await test.info().attach(`${type}-status.json`, {
-          body: JSON.stringify(snapshot ?? null, null, 2),
+          body: JSON.stringify(diagnostics, null, 2),
           contentType: 'application/json',
         })
         for (const name of [client.name, client.news].filter((name): name is string =>

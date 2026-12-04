@@ -184,6 +184,14 @@ priority = 0
       '--env',
       `PGID=${process.getgid?.() ?? 0}`,
       ...(type === 'transmission' ? ['--env', 'USER=fixture', '--env', `PASS=${password}`] : []),
+      ...(type === 'sabnzbd'
+        ? [
+            '--env',
+            'PYTHONPATH=/e2e-python',
+            '--volume',
+            `${resolve('playwright/e2e/support/sabnzbd-sitecustomize.py')}:/e2e-python/sitecustomize.py:ro`,
+          ]
+        : []),
       '--volume',
       `${config}:/config`,
       '--volume',
@@ -207,6 +215,7 @@ priority = 0
       ).stdout
     const credentials: Record<string, string> = {}
     let state: () => Promise<unknown>
+    let diagnostics: (() => Promise<unknown>) | undefined
     if (type === 'qbittorrent') {
       let temporary = ''
       await expect
@@ -330,7 +339,25 @@ priority = 0
           },
         },
       )
+      const startupLog = await docker('logs', name)
+      expect(startupLog.stdout + startupLog.stderr).toContain('SAB E2E thread diagnostics enabled')
       state = async () => (await request('history')).history.slots
+      diagnostics = async () => {
+        const names = ['history', 'queue', 'servers', 'directWrite', 'fullStatus']
+        const results = await Promise.allSettled([
+          request('history'),
+          request('queue'),
+          request('get_config', { section: 'servers' }),
+          request('get_config', { section: 'misc', keyword: 'direct_write' }),
+          request('fullstatus'),
+        ])
+        return Object.fromEntries(
+          results.map((result, index) => [
+            names[index],
+            result.status === 'fulfilled' ? result.value : { error: String(result.reason) },
+          ]),
+        )
+      }
     } else {
       credentials.username = 'fixture'
       credentials.password = password
@@ -363,7 +390,14 @@ priority = 0
         .toBe(true)
       state = () => rpc('history', [false])
     }
-    return { name, credentials, state, stop, news: newsStarted ? news : undefined }
+    return {
+      name,
+      credentials,
+      state,
+      diagnostics: diagnostics ?? state,
+      stop,
+      news: newsStarted ? news : undefined,
+    }
   } catch (error) {
     try {
       if (started) {
