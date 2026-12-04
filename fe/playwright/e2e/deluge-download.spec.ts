@@ -226,15 +226,19 @@ for (const mapped of [false, true]) {
       )
       expect(await rpc<string[]>('label.get_labels')).toContain('listenarr')
       if (mapped) expect(await rpc<string[]>('label.get_labels')).toContain('listenarr-imported')
-      const snapshot = await rpc<{ torrents: Record<string, { label: string; state: string }> }>(
-        'web.update_ui',
-        [['label', 'state'], {}],
-      )
-      expect(Object.values(snapshot.torrents)).toHaveLength(1)
-      expect(Object.values(snapshot.torrents)[0]).toMatchObject({
-        label: mapped ? 'listenarr-imported' : 'listenarr',
-        state: 'Seeding',
-      })
+      // Deluge's Web UI caches torrent status for 1.5 seconds after a label change.
+      await expect
+        .poll(
+          async () => {
+            const snapshot = await rpc<{
+              torrents: Record<string, { label: string; state: string }>
+            }>('web.update_ui', [['label', 'state'], {}])
+            lastSnapshot = snapshot
+            return Object.values(snapshot.torrents).map(({ label, state }) => ({ label, state }))
+          },
+          { timeout: 10_000 },
+        )
+        .toEqual([{ label: mapped ? 'listenarr-imported' : 'listenarr', state: 'Seeding' }])
       await page.goto(`/audiobooks/${audiobook.id}`)
       await expect(page.getByRole('heading', { name: 'Deluge E2E', exact: true })).toBeVisible()
     } catch (error) {
