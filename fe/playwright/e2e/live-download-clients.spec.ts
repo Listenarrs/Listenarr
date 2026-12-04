@@ -12,8 +12,21 @@ import {
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 for (const type of Object.keys(liveClients) as LiveClientType[]) {
-  for (const mapped of [false, true]) {
-    test(`${type} live client configures, downloads and imports${mapped ? ' with remote path mapping' : ' with direct paths'}`, async ({
+  const scenarios = [
+    { mapped: false, recoverGreeting: false, name: 'with direct paths' },
+    { mapped: true, recoverGreeting: false, name: 'with remote path mapping' },
+    ...(type === 'sabnzbd'
+      ? [
+          {
+            mapped: false,
+            recoverGreeting: true,
+            name: 'after an NNTP greeting timeout and reconnect',
+          },
+        ]
+      : []),
+  ]
+  for (const { mapped, recoverGreeting, name } of scenarios) {
+    test(`${type} live client configures, downloads and imports ${name}`, async ({
       page,
       listenarr,
     }) => {
@@ -43,7 +56,6 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
 <groups><group>alt.binaries.test</group></groups><segments><segment bytes="${payload.length}" number="1">listenarr-e2e@fixture.invalid</segment></segments>
 </file></nzb>`,
       )
-      const recoverGreeting = type === 'sabnzbd' && mapped
       const client = await startLiveClient(type, app, filesystem, remote, {
         // Include the address probe and the first real connection, so at least one
         // downloader connection must time out and recover before completing the job.

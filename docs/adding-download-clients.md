@@ -34,7 +34,7 @@ For real-client E2E scenarios, reuse `fe/playwright/e2e/support/download-client-
 
 Run all five clients with Docker available: `node scripts/e2e/run.mjs -- --grep "live client|Deluge imports"`. These scenarios also run in the ordinary full browser E2E suite.
 
-The mapped SABnzbd case withholds the NNTP greeting on the first two connections (including its address probe), requiring the real client to time out and reconnect before downloading. The local news-server configuration uses SABnzbd's minimum supported 20-second connection timeout so retries fit inside the unchanged 90-second completion check. The test verifies the client's timeout log, successful history, and the exact imported audio hash; no client status or transfer is simulated.
+A separate SABnzbd recovery case uses direct paths and withholds the NNTP greeting on the first two connections (including its address probe), requiring the real client to time out and reconnect before downloading. The local news-server configuration uses SABnzbd's minimum supported 20-second connection timeout so retries fit inside the unchanged 90-second completion check. The test verifies the client's timeout log, successful history, and the exact imported audio hash; no client status or transfer is simulated. The ordinary direct and mapped SABnzbd cases inject no failures, keeping path-mapping coverage independent of connection recovery.
 
 Create the SABnzbd news server through its configuration API after startup. Pre-populating a server in a minimal INI runs legacy conversions that force one pipelined request; a newly configured server uses two. The fixture reads the resulting configuration back and checks that the current default is retained.
 
