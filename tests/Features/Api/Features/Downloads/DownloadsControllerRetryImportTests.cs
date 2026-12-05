@@ -18,6 +18,8 @@
 using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace Listenarr.Tests.Features.Api.Features.Downloads
 {
@@ -83,8 +85,12 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
         [Fact]
         public async Task RetryBlockedImport_WhenTheDownloadIsBlockedAgainBeforeTheReload_ReturnsConflictAndAddsNoJob()
         {
-            var download = await AddBlockedDownloadAsync("d-blocked-again");
-            var controller = CreateController(afterUnblock: async () =>
+            // The unblock and the reload share one transaction, so a worker can no longer block the download
+            // between them (the next test pins that). It can still do so after the request loaded an
+            // ImportPending download and before the transaction starts, which reaches the same branch.
+            var download = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-blocked-again").WithStatus(DownloadStatus.ImportPending).Build());
+            var controller = CreateController(afterFirstFind: async () =>
             {
                 var worker = (await _downloadRepository.GetByIdAsync(download.Id))!;
                 worker.Blocked("RepeatedFailure", "still failing");
@@ -97,6 +103,31 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             Assert.Equal("ImportBlocked", ReadProperty(conflict.Value, "status"));
             Assert.Equal(DownloadStatus.ImportBlocked, (await _downloadRepository.GetByIdAsync(download.Id))!.Status);
             Assert.Empty(await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id));
+        }
+
+        [Fact]
+        [Trait("Method", "RetryBlockedImport")]
+        [Trait("Scenario", "A worker write between the unblock and the requeue waits for the retry to commit")]
+        public async Task RetryBlockedImport_WhenAWorkerWritesBetweenTheUnblockAndTheRequeue_TheWriteWaitsForTheCommit()
+        {
+            // The unblock, the reload and the requeue commit together, so another connection cannot
+            // land a write between them: it waits on SQLite's write lock until the retry commits.
+            // The worker here gives up after one second, which is how the test sees it was held off.
+            var download = await AddBlockedDownloadAsync("d-retry-locked");
+            Exception? workerFailure = null;
+            var controller = CreateController(afterUnblock: async () =>
+                workerFailure = await Record.ExceptionAsync(() => BlockFromAnotherConnectionAsync(download.Id)));
+
+            var result = await controller.RetryBlockedImport(download.Id);
+
+            var busy = Assert.IsType<SqliteException>(workerFailure);
+            Assert.Equal(SQLitePCL.raw.SQLITE_BUSY, busy.SqliteErrorCode);
+            var ok = Assert.IsType<OkObjectResult>(result);
+            Assert.Equal("Import retry queued", ReadProperty(ok.Value, "message"));
+            Assert.Equal(DownloadStatus.ImportPending, (await _downloadRepository.GetByIdAsync(download.Id))!.Status);
+            var job = Assert.Single(await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id));
+            Assert.Equal(ProcessingJobStatus.Pending, job.Status);
+            Assert.Equal(ReadProperty(ok.Value, "jobId"), job.Id);
         }
 
         [Fact]
@@ -140,6 +171,107 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             Assert.Equal("Downloading", ReadProperty(badRequest.Value, "status"));
         }
 
+        [Fact]
+        [Trait("Method", "RetryBlockedImport")]
+        [Trait("Scenario", "RetryBlockedImportActuallyQueuesTheImport")]
+        public async Task RetryBlockedImport_QueuesAProcessingJob()
+        {
+            // Clearing the blocked status is not a retry. Nothing watches that field, and the one
+            // thing that enqueues an import fires on the download client reporting completion,
+            // which has already happened and will not happen again. Without a job the download
+            // sits in ImportPending forever while the endpoint reports "Import retry queued".
+            await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-retry-queues")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-1))
+                .WithBlockedStatus("RepeatedFailure")
+                .WithImportAttempts(3)
+                .WithBlockMessage("still failing")
+                .Build());
+
+            Assert.Empty(await _downloadProcessingJobRepository.GetByDownloadIdAsync("d-retry-queues"));
+
+            var controller = MockUtils.CreateDownloadsController(_provider);
+            var ok = Assert.IsType<OkObjectResult>(await controller.RetryBlockedImport("d-retry-queues"));
+
+            var jobId = ok.Value!.GetType().GetProperty("jobId")?.GetValue(ok.Value)?.ToString();
+            Assert.False(string.IsNullOrWhiteSpace(jobId));
+
+            var queued = await _downloadProcessingJobRepository.GetActiveByDownloadIdAsync("d-retry-queues");
+            Assert.NotNull(queued);
+            Assert.Equal(jobId, queued!.Id);
+            Assert.Equal(ProcessingJobStatus.Pending, queued.Status);
+        }
+
+        [Fact]
+        [Trait("Method", "RetryBlockedImport")]
+        [Trait("Scenario", "RetryBlockedImportRefusesWhenAnotherDownloadForTheBookIsActive")]
+        public async Task RetryBlockedImport_AnotherActiveDownloadForSameAudiobook_ReturnsConflict()
+        {
+            // Only one download per audiobook may be active: the repository derives
+            // ActiveAudiobookDeduplicationKey from the audiobook id for active statuses and a
+            // filtered unique index enforces it. Unblocking makes this one ImportPending, which
+            // counts as active, so without a check it collides inside SaveChanges and the caller
+            // gets a SQLite constraint violation instead of an explanation.
+            var audiobook = await CreateAudiobook();
+
+            await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-active-sibling")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-2))
+                .WithAudiobook(audiobook)
+                .WithStatus(DownloadStatus.Downloading)
+                .Build());
+
+            await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-blocked-sibling")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-1))
+                .WithAudiobook(audiobook)
+                .WithBlockedStatus("RepeatedFailure")
+                .WithBlockMessage("still failing")
+                .Build());
+
+            var controller = MockUtils.CreateDownloadsController(_provider);
+            var result = await controller.RetryBlockedImport("d-blocked-sibling");
+
+            var conflict = Assert.IsType<ConflictObjectResult>(result);
+            var conflicting = conflict.Value!.GetType()
+                .GetProperty("conflictingDownloadId")?.GetValue(conflict.Value)?.ToString();
+            Assert.Equal("d-active-sibling", conflicting);
+
+            // And it must not have been half applied.
+            var untouched = await _downloadRepository.GetByIdAsync("d-blocked-sibling");
+            Assert.Equal(DownloadStatus.ImportBlocked, untouched!.Status);
+        }
+
+        [Fact]
+        [Trait("Method", "RetryBlockedImport")]
+        [Trait("Scenario", "RetryBlockedImportProceedsWhenTheOnlyOtherDownloadIsTerminal")]
+        public async Task RetryBlockedImport_SiblingIsTerminal_StillProceeds()
+        {
+            // The control. A terminal sibling holds no deduplication key, so it must not block
+            // the retry; otherwise this check would refuse every book that has ever failed twice.
+            var audiobook = await CreateAudiobook();
+
+            await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-failed-sibling")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-2))
+                .WithAudiobook(audiobook)
+                .WithStatus(DownloadStatus.Failed)
+                .Build());
+
+            await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-blocked-alone")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-1))
+                .WithAudiobook(audiobook)
+                .WithBlockedStatus("RepeatedFailure")
+                .WithBlockMessage("still failing")
+                .Build());
+
+            var controller = MockUtils.CreateDownloadsController(_provider);
+            var ok = Assert.IsType<OkObjectResult>(await controller.RetryBlockedImport("d-blocked-alone"));
+            Assert.False(string.IsNullOrWhiteSpace(
+                ok.Value!.GetType().GetProperty("jobId")?.GetValue(ok.Value)?.ToString()));
+        }
+
         private async Task<Download> AddBlockedDownloadAsync(string id, int? audiobookId = null)
         {
             var builder = new DownloadBuilder()
@@ -173,6 +305,8 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
 
                     return found;
                 });
+            repository.Setup(r => r.GetByAudiobookIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .Returns((int audiobookId, CancellationToken ct) => real.GetByAudiobookIdAsync(audiobookId, ct));
             // A whole-row save must reach the database too, or the stale-snapshot test could not catch its return.
             repository.Setup(r => r.UpdateAsync(It.IsAny<Download>()))
                 .Returns((Download d) => real.UpdateAsync(d));
@@ -192,7 +326,30 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
                 repository.Object,
                 _provider.GetRequiredService<IDownloadProcessingJobService>(),
                 _provider.GetRequiredService<ILogger<DownloadsController>>(),
-                _provider.GetRequiredService<IConfigurationService>());
+                _provider.GetRequiredService<IConfigurationService>(),
+                _provider.GetRequiredService<IRepositoryTransaction>());
+        }
+
+        // Stands in for the worker blocking the download again: its own connection, so it does not share
+        // the retry's transaction, with a one-second busy timeout so a held lock fails fast.
+        private async Task BlockFromAnotherConnectionAsync(string id)
+        {
+            var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
+            string connectionString;
+            await using (var probe = await factory.CreateDbContextAsync())
+            {
+                connectionString = probe.Database.GetConnectionString()!;
+            }
+
+            var builder = new SqliteConnectionStringBuilder(connectionString) { DefaultTimeout = 1, Pooling = false };
+            await using var worker = new ListenArrDbContext(new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseSqlite(builder.ToString())
+                .Options);
+            await worker.Downloads
+                .Where(d => d.Id == id)
+                .ExecuteUpdateAsync(updates => updates
+                    .SetProperty(d => d.Status, DownloadStatus.ImportBlocked)
+                    .SetProperty(d => d.ActiveAudiobookDeduplicationKey, (int?)null));
         }
 
         private static string? ReadProperty(object? value, string name)
