@@ -57,33 +57,36 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                 .ToListAsync();
         }
 
+        /// <remarks>Joins an ambient <see cref="EfRepositoryTransaction"/>.</remarks>
         public async Task<DownloadProcessingJob?> GetActiveByDownloadIdAsync(string downloadId)
         {
             var deduplicationKey = BuildActiveDeduplicationKey(downloadId);
-            await using var ctx = await _dbFactory.CreateDbContextAsync();
-            return await ctx.DownloadProcessingJobs
+            await using var lease = await AmbientDbContext.LeaseAsync(_dbFactory);
+            return await lease.Context.DownloadProcessingJobs
                 .Where(j => j.ActiveDeduplicationKey == deduplicationKey)
                 .OrderBy(j => j.CreatedAt)
                 .FirstOrDefaultAsync();
         }
 
+        /// <remarks>Joins an ambient <see cref="EfRepositoryTransaction"/>.</remarks>
         public async Task<DownloadProcessingJob?> GetRecentCompletedByDownloadIdAsync(string downloadId, DateTime cutoff)
         {
-            await using var ctx = await _dbFactory.CreateDbContextAsync();
-            return await ctx.DownloadProcessingJobs
+            await using var lease = await AmbientDbContext.LeaseAsync(_dbFactory);
+            return await lease.Context.DownloadProcessingJobs
                 .Where(j => j.DownloadId == downloadId && j.Status == ProcessingJobStatus.Completed && j.CompletedAt.HasValue && j.CompletedAt >= cutoff)
                 .OrderByDescending(j => j.CompletedAt)
                 .FirstOrDefaultAsync();
         }
 
+        /// <remarks>Joins an ambient <see cref="EfRepositoryTransaction"/>.</remarks>
         public async Task<DownloadProcessingJob> AddAsync(DownloadProcessingJob job)
         {
             job.ActiveDeduplicationKey = IsActive(job.Status)
                 ? BuildActiveDeduplicationKey(job.DownloadId)
                 : null;
-            await using var ctx = await _dbFactory.CreateDbContextAsync();
-            ctx.DownloadProcessingJobs.Add(job);
-            await ctx.SaveChangesAsync();
+            await using var lease = await AmbientDbContext.LeaseAsync(_dbFactory);
+            lease.Context.DownloadProcessingJobs.Add(job);
+            await lease.Context.SaveChangesAsync();
             return job;
         }
 
@@ -117,13 +120,14 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             await ctx.SaveChangesAsync();
         }
 
+        /// <remarks>Joins an ambient <see cref="EfRepositoryTransaction"/>.</remarks>
         public async Task<bool> TryRequeueFailedAsync(DownloadProcessingJob requeued, DateTime? failedCompletedAt)
         {
             var deduplicationKey = BuildActiveDeduplicationKey(requeued.DownloadId);
-            await using var ctx = await _dbFactory.CreateDbContextAsync();
+            await using var lease = await AmbientDbContext.LeaseAsync(_dbFactory);
             try
             {
-                var affected = await ctx.DownloadProcessingJobs
+                var affected = await lease.Context.DownloadProcessingJobs
                     .Where(j => j.Id == requeued.Id && j.Status == ProcessingJobStatus.Failed && j.CompletedAt == failedCompletedAt)
                     .ExecuteUpdateAsync(updates => updates
                         .SetProperty(j => j.Status, requeued.Status)
@@ -143,16 +147,18 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             }
         }
 
+        /// <remarks>Joins an ambient <see cref="EfRepositoryTransaction"/>.</remarks>
         public async Task<DownloadProcessingJob?> GetByIdAsync(string jobId)
         {
-            await using var ctx = await _dbFactory.CreateDbContextAsync();
-            return await ctx.DownloadProcessingJobs.FindAsync(jobId);
+            await using var lease = await AmbientDbContext.LeaseAsync(_dbFactory);
+            return await lease.Context.DownloadProcessingJobs.FindAsync(jobId);
         }
 
+        /// <remarks>Joins an ambient <see cref="EfRepositoryTransaction"/>.</remarks>
         public async Task<List<DownloadProcessingJob>> GetByDownloadIdAsync(string downloadId)
         {
-            await using var ctx = await _dbFactory.CreateDbContextAsync();
-            return await ctx.DownloadProcessingJobs
+            await using var lease = await AmbientDbContext.LeaseAsync(_dbFactory);
+            return await lease.Context.DownloadProcessingJobs
                 .Where(j => j.DownloadId == downloadId)
                 .OrderBy(j => j.CreatedAt)
                 .ToListAsync();
