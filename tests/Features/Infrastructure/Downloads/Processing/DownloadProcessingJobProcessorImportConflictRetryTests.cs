@@ -165,12 +165,15 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
                 _provider.GetRequiredService<IDownloadRepository>(),
                 flakyService.Object,
                 _provider.GetRequiredService<ILogger<DownloadsController>>(),
-                _provider.GetRequiredService<IConfigurationService>());
+                _provider.GetRequiredService<IConfigurationService>(),
+                _provider.GetRequiredService<IRepositoryTransaction>());
 
             var first = await controller.RetryBlockedImport(download.Id);
             Assert.Equal(500, Assert.IsType<ObjectResult>(first).StatusCode);
             Assert.Equal(ProcessingJobStatus.Failed, (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!.Status);
-            Assert.Equal(DownloadStatus.ImportPending, (await _downloadRepository.GetByIdAsync(download.Id))!.Status);
+            // The failed requeue rolls the unblock back with it, so the download is still blocked and the
+            // Retry Import button still shows for it.
+            Assert.Equal(DownloadStatus.ImportBlocked, (await _downloadRepository.GetByIdAsync(download.Id))!.Status);
 
             failOnce = false;
             Assert.IsType<OkObjectResult>(await controller.RetryBlockedImport(download.Id));

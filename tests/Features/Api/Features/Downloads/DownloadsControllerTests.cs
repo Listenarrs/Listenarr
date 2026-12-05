@@ -94,7 +94,7 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
                 .ThrowsAsync(new InvalidOperationException(secret));
             var logger = new CredentialLogRecorder<DownloadsController>();
             var controller = new DownloadsController(Mock.Of<IDownloadRepository>(),
-                Mock.Of<IDownloadProcessingJobService>(), logger, configuration.Object);
+                Mock.Of<IDownloadProcessingJobService>(), logger, configuration.Object, Mock.Of<IRepositoryTransaction>());
 
             var response = Assert.IsType<ObjectResult>((await controller.GetDownloads()).Result);
             Assert.Equal(500, response.StatusCode);
