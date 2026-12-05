@@ -156,7 +156,6 @@ namespace Listenarr.Application.Downloads.Queue
                                     queueItem.Language = matchedDownload.Language;
                                 }
 
-                                // Import states are Listenarr's own; a seeding torrent stays "completed" in its client.
                                 if (matchedDownload.Status is DownloadStatus.ImportPending or DownloadStatus.ImportBlocked)
                                 {
                                     queueItem.Status = ToQueueStatus(matchedDownload.Status);
