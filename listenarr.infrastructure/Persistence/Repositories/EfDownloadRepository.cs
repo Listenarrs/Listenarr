@@ -41,10 +41,11 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             return download;
         }
 
+        /// <remarks>Joins an ambient <see cref="EfRepositoryTransaction"/>.</remarks>
         public async Task<Download?> FindAsync(string id)
         {
-            await using var ctx = await _dbFactory.CreateDbContextAsync();
-            return await ctx.Downloads.FindAsync(id);
+            await using var lease = await AmbientDbContext.LeaseAsync(_dbFactory);
+            return await lease.Context.Downloads.FindAsync(id);
         }
 
         public async Task UpdateAsync(Download download)
@@ -108,12 +109,13 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             if (transaction != null) await transaction.CommitAsync();
         }
 
+        /// <remarks>Joins an ambient <see cref="EfRepositoryTransaction"/>.</remarks>
         public async Task<bool> TryUnblockImportAsync(string id, CancellationToken ct = default)
         {
-            await using var ctx = await _dbFactory.CreateDbContextAsync(ct);
+            await using var lease = await AmbientDbContext.LeaseAsync(_dbFactory, ct);
             try
             {
-                var affected = await ctx.Downloads
+                var affected = await lease.Context.Downloads
                     .Where(d => d.Id == id && d.Status == DownloadStatus.ImportBlocked)
                     .ExecuteUpdateAsync(updates => updates
                         .SetProperty(d => d.Status, DownloadStatus.ImportPending)
