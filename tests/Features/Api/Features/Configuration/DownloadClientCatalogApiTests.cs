@@ -107,7 +107,7 @@ public sealed class DownloadClientCatalogApiTests : BaseTests
         Assert.Equal("/unsaved", tested.Settings["urlBase"].ToString());
         Assert.False(tested.Settings.ContainsKey("category"));
         var expectedSecret = secret == "unsaved-secret" ? secret : "saved-secret";
-        Assert.Equal(expectedSecret, tested.Username);
+        Assert.Equal(secret == "" ? "" : expectedSecret, tested.Username);
         Assert.Equal(expectedSecret, tested.Password);
         Assert.Equal(expectedSecret, tested.Settings["providerCode"].ToString());
         gateway.VerifyAll();
@@ -118,6 +118,28 @@ public sealed class DownloadClientCatalogApiTests : BaseTests
         Assert.Equal("saved-secret", persisted.Password);
         Assert.Equal("saved-category", persisted.Settings["category"].ToString());
         Assert.Equal("/saved", persisted.Settings["urlBase"].ToString());
+    }
+
+    [Fact]
+    public async Task SaveAndTest_CanClearUsernameWithoutDiscardingSavedPassword()
+    {
+        RegisterFutureClient();
+        var saved = new DownloadClientConfigurationBuilder().WithId("username-transition").WithType("future-client")
+            .WithName("Transition").WithPassword("saved-password").WithSettings("providerCode", "saved-code").Build();
+        saved.Username = "legacy-user";
+        var controller = CreateController();
+        Assert.IsType<OkObjectResult>((await controller.SaveDownloadClientConfiguration(saved)).Result);
+        var submitted = JsonSerializer.Deserialize<DownloadClientConfiguration>(JsonSerializer.Serialize(saved))!;
+        submitted.Username = "";
+        submitted.Password = "";
+        Assert.IsType<OkObjectResult>((await controller.TestDownloadClientConfiguration(submitted)).Result);
+        Assert.Equal("", submitted.Username);
+        Assert.Equal("saved-password", submitted.Password);
+        Assert.Equal("legacy-user", (await _downloadClientConfigurationRepository.GetByIdAsync(saved.Id))!.Username);
+        Assert.IsType<OkObjectResult>((await controller.SaveDownloadClientConfiguration(submitted)).Result);
+        var persisted = await _downloadClientConfigurationRepository.GetByIdAsync(saved.Id);
+        Assert.Equal("", persisted!.Username);
+        Assert.Equal("saved-password", persisted.Password);
     }
 
     [Fact]

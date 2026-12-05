@@ -3,6 +3,38 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { expect } from './test.js'
 import { docker } from './download-client-fixtures.js'
+import type { Page } from '@playwright/test'
+
+export async function verifySavedClientAuthentication(
+  page: Page,
+  name: string,
+  credential: string,
+) {
+  const dialog = page.getByRole('dialog')
+  const testResult = async (button: ReturnType<Page['getByRole']>, success: boolean) => {
+    const response = page.waitForResponse(
+      (r) => r.url().endsWith('/api/v1/download-clients/test') && r.request().method() === 'POST',
+    )
+    await button.click()
+    expect(await (await response).json()).toMatchObject({ success })
+  }
+  await dialog.locator(`#${credential}`).fill('incorrect-unsaved-credential')
+  await testResult(dialog.getByRole('button', { name: 'Test', exact: true }), false)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  const card = page
+    .locator('.indexer-card')
+    .filter({ has: page.getByRole('heading', { name, exact: true }) })
+  await testResult(card.getByTitle('Test', { exact: true }), true)
+  await card.getByTitle('Edit', { exact: true }).click()
+  await expect(dialog.locator(`#${credential}`)).not.toHaveValue('incorrect-unsaved-credential')
+  await testResult(dialog.getByRole('button', { name: 'Test', exact: true }), true)
+}
+
+export type NzbgetAuthenticationMode =
+  | 'username-password'
+  | 'password-only'
+  | 'username-only'
+  | 'none'
 
 export const liveClients = {
   qbittorrent: {
@@ -45,7 +77,7 @@ export async function startLiveClient(
   app: string,
   filesystem: string,
   remote: string,
-  options: { stallGreetingConnections?: number; passwordOnly?: boolean } = {},
+  options: { stallGreetingConnections?: number; authentication?: NzbgetAuthenticationMode } = {},
 ) {
   const definition = liveClients[type]
   const name = `${app}-${type}-live`
@@ -53,6 +85,11 @@ export async function startLiveClient(
   const config = join(filesystem, `${type}-config`)
   const downloads = join(filesystem, `${type}-downloads`)
   const password = randomBytes(16).toString('hex')
+  const authentication = options.authentication ?? 'username-password'
+  const nzbgetUsername =
+    authentication === 'password-only' || authentication === 'none' ? '' : 'fixture'
+  const nzbgetPassword =
+    authentication === 'username-only' || authentication === 'none' ? '' : password
   const apiKey = randomBytes(16).toString('hex')
   await mkdir(config, { recursive: true })
   await mkdir(downloads, { recursive: true })
@@ -109,8 +146,13 @@ priority = 0
       DestDir: `${remote}/complete`,
       InterDir: `${remote}/incomplete`,
       ControlIP: '0.0.0.0',
-      ControlUsername: options.passwordOnly ? '' : 'fixture',
-      ControlPassword: password,
+      // NZBGet's shipped loopback exemption would otherwise bypass every
+      // credential check because this fixture shares the app's network.
+      AuthorizedIP: '',
+      ControlUsername: authentication === 'username-only' ? 'administrator' : nzbgetUsername,
+      ControlPassword: authentication === 'none' ? '' : password,
+      RestrictedUsername: authentication === 'username-only' ? nzbgetUsername : '',
+      RestrictedPassword: '',
       'Server1.Active': 'yes',
       'Server1.Host': '127.0.0.1',
       'Server1.Port': '1119',
@@ -359,14 +401,14 @@ priority = 0
         )
       }
     } else {
-      credentials.username = options.passwordOnly ? '' : 'fixture'
-      credentials.password = password
+      credentials.username = nzbgetUsername
+      credentials.password = nzbgetPassword
       const rpc = async (method: string, params: unknown[] = []) => {
         const result = JSON.parse(
           await curl('/jsonrpc', [
             '--fail',
             '--user',
-            `${credentials.username}:${password}`,
+            `${credentials.username}:${credentials.password}`,
             '--header',
             'Content-Type: application/json',
             '--data',

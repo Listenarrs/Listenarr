@@ -3,6 +3,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from './support/test.js'
 import { audio, docker, torrent } from './support/download-client-fixtures.js'
+import { verifySavedClientAuthentication } from './support/live-download-clients.js'
+import { restartApp } from '../support/docker-stack.js'
 
 const image =
   'lscr.io/linuxserver/deluge@sha256:52314116ba684ae5cdcbd380758be2a5f7cc866b4235f44ba7af8ff7c35c42b7'
@@ -113,6 +115,7 @@ for (const mapped of [false, true]) {
         host: '127.0.0.1',
         port: 8112,
         password: 'deluge',
+        username: 'legacy-unused-username',
         isEnabled: true,
         downloadPath: remoteDownloads,
         removeCompletedDownloads: 'none',
@@ -124,6 +127,25 @@ for (const mapped of [false, true]) {
       const connection = await listenarr.send('POST', '/api/v1/download-clients/test', client)
       expect(await connection.json()).toMatchObject({ success: true })
       await listenarr.send('POST', '/api/v1/download-clients', client)
+      if (mapped) {
+        await restartApp()
+      }
+      await page.goto('/settings#clients')
+      await page
+        .locator('.indexer-card')
+        .filter({ hasText: client.name })
+        .getByTitle('Edit', { exact: true })
+        .click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog.locator('#username')).toHaveCount(0)
+      await expect(dialog.locator('#password')).toBeVisible()
+      await verifySavedClientAuthentication(page, client.name, 'password')
+      const saved = page.waitForResponse(
+        (r) => r.url().endsWith('/api/v1/download-clients') && r.request().method() === 'POST',
+      )
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+      expect(await (await saved).json()).toMatchObject({ id: clientId })
+      await expect(dialog).toBeHidden()
       if (mapped)
         await listenarr.send('POST', '/api/v1/remotepathmappings', {
           downloadClientId: clientId,

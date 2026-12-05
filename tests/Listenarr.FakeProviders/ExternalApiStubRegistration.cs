@@ -40,7 +40,7 @@ public static class ExternalApiStubRegistration
             CancellationToken cancellationToken)
         {
             if (request.RequestUri is { Scheme: "http", Host: "127.0.0.1" } uri &&
-                ((downloadClient == "qbittorrent" && uri.Port == 8080 && uri.AbsolutePath.StartsWith("/api/v2/", StringComparison.Ordinal))
+                (((downloadClient == "qbittorrent" || downloadClient == "qbittorrent-test") && uri.Port == 8080 && uri.AbsolutePath.StartsWith("/api/v2/", StringComparison.Ordinal))
                 || (downloadClient == "deluge" && uri.Port == 8112 && uri.AbsolutePath == "/json")
                 || (downloadClient == "transmission" && uri.Port == 9091 && uri.AbsolutePath == "/transmission/rpc")
                 || (downloadClient == "sabnzbd" && uri.Port == 8085 && uri.AbsolutePath == "/api")

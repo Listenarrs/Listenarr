@@ -6,13 +6,20 @@ import { audio, docker, torrent } from './support/download-client-fixtures.js'
 import {
   liveClients,
   startLiveClient,
+  verifySavedClientAuthentication,
   type LiveClientType,
+  type NzbgetAuthenticationMode,
 } from './support/live-download-clients.js'
 
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 for (const type of Object.keys(liveClients) as LiveClientType[]) {
-  const scenarios = [
+  const scenarios: {
+    mapped: boolean
+    recoverGreeting: boolean
+    name: string
+    authentication?: NzbgetAuthenticationMode
+  }[] = [
     { mapped: false, recoverGreeting: false, name: 'with direct paths' },
     { mapped: true, recoverGreeting: false, name: 'with remote path mapping' },
     ...(type === 'sabnzbd'
@@ -24,8 +31,24 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
           },
         ]
       : []),
+    ...(type === 'nzbget'
+      ? [
+          {
+            mapped: false,
+            recoverGreeting: false,
+            name: 'with username-only authentication',
+            authentication: 'username-only' as const,
+          },
+          {
+            mapped: false,
+            recoverGreeting: false,
+            name: 'with authentication disabled',
+            authentication: 'none' as const,
+          },
+        ]
+      : []),
   ]
-  for (const { mapped, recoverGreeting, name } of scenarios) {
+  for (const { mapped, recoverGreeting, name, authentication } of scenarios) {
     test(`${type} live client configures, downloads and imports ${name}`, async ({
       page,
       listenarr,
@@ -62,7 +85,8 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         stallGreetingConnections: recoverGreeting ? 2 : 0,
         // Keep direct-path coverage on username/password and prove password-only RPC
         // through the mapped scenario's Test, Save, reopen, download and import.
-        passwordOnly: type === 'nzbget' && mapped,
+        authentication:
+          authentication ?? (type === 'nzbget' && mapped ? 'password-only' : 'username-password'),
       })
       let snapshot: unknown
       try {
@@ -78,6 +102,9 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         await dialog.locator('#removeCompletedDownloads').selectOption('none')
         for (const [key, value] of Object.entries(client.credentials))
           await dialog.locator(`#${key}`).fill(value)
+        // A password-only server accepts the old username too. Save it first, then
+        // explicitly clear it below to exercise migration of an existing configuration.
+        if (type === 'nzbget' && mapped) await dialog.locator('#username').fill('legacy-user')
         const testConnection = async () => {
           const response = page.waitForResponse(
             (r) =>
@@ -119,6 +146,18 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         await expect(dialog.locator('#category')).toHaveValue('listenarr')
         if (legacyBoolean)
           await expect(dialog.getByRole('checkbox', { name: /Sequential Order/ })).toBeChecked()
+        if (authentication !== 'none') {
+          await verifySavedClientAuthentication(
+            page,
+            `Live ${type}`,
+            type === 'sabnzbd'
+              ? 'apiKey'
+              : authentication === 'username-only'
+                ? 'username'
+                : 'password',
+          )
+        }
+        if (type === 'nzbget' && mapped) await dialog.locator('#username').fill('')
         // A fresh edit request must still authenticate with the saved/masked credentials.
         await testConnection()
         const resaved = page.waitForResponse(
@@ -127,6 +166,12 @@ for (const type of Object.keys(liveClients) as LiveClientType[]) {
         await dialog.getByRole('button', { name: 'Save', exact: true }).click()
         expect(await (await resaved).json()).toMatchObject({ id: clientId })
         await expect(dialog).toBeHidden()
+        if (type === 'nzbget' && mapped) {
+          const config = await listenarr.get<{ username: string }>(
+            `/api/v1/download-clients/${clientId}`,
+          )
+          expect(config.username).toBe('')
+        }
         if (legacyBoolean) {
           const config = await listenarr.get<{ settings: { sequentialOrder: boolean } }>(
             `/api/v1/download-clients/${clientId}`,

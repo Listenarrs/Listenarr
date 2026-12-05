@@ -194,7 +194,9 @@ namespace Listenarr.Api.Features.DownloadClients
             var existing = await _configurationService.GetDownloadClientConfigurationAsync(config.Id);
             // A changed adapter must never inherit credentials belonging to another client type.
             if (existing == null || !string.Equals(existing.Type, config.Type, StringComparison.OrdinalIgnoreCase)) return;
-            if (string.IsNullOrWhiteSpace(config.Username) || config.Username == ApiResponseRedactor.RedactedValue)
+            // Unlike a masked credential, an empty username is an intentional value
+            // (for example when switching NZBGet to password-only authentication).
+            if (config.Username == ApiResponseRedactor.RedactedValue)
                 config.Username = existing.Username;
             if (string.IsNullOrWhiteSpace(config.Password) || config.Password == ApiResponseRedactor.RedactedValue)
                 config.Password = existing.Password;

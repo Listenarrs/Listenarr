@@ -39,15 +39,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             {
                 var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
 
-                using var http = _httpClientFactory.CreateClient(_clientType);
+                using var http = _httpClientFactory.CreateClient($"{_clientType}-test");
+                // A pooled handler may already have a valid session for this host.
+                // Validate supplied credentials before trusting a protected GET.
+                if (!string.IsNullOrEmpty(client.Username))
+                    return await TryAuthenticatedConnectionAsync(client, baseUrl, http, ct);
                 using var resp = await http.GetAsync($"{baseUrl}/api/v2/app/version", ct);
                 if (resp.IsSuccessStatusCode)
                     return (true, "Successfully connected to qBittorrent.");
-
-                if (resp.StatusCode == HttpStatusCode.Forbidden && !string.IsNullOrEmpty(client.Username))
-                {
-                    return await TryAuthenticatedConnectionAsync(client, baseUrl, http, ct);
-                }
 
                 if (resp.StatusCode == HttpStatusCode.Forbidden || resp.StatusCode == HttpStatusCode.Unauthorized)
                 {
@@ -112,6 +111,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 {
                     if (loginResp.IsSuccessStatusCode)
                     {
+                        // qBittorrent reports rejected credentials as HTTP 200 with Fails.
+                        // Do not let an older cookie turn that rejection into success.
+                        if (string.Equals((await loginResp.Content.ReadAsStringAsync(ct)).Trim(), "Fails.", StringComparison.OrdinalIgnoreCase))
+                            return (false, "Authentication Failed. Check your username and/or password.");
                         return await VerifyAuthenticatedConnectionAsync(client, baseUrl, http, loginResp, ct);
                     }
 
@@ -144,6 +147,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             {
                 if (loginResp.Headers.TryGetValues("Set-Cookie", out _))
                 {
+                    // The test handler never pools cookies. Keep only this login's
+                    // session on this HttpClient so other tests cannot inherit it.
+                    var cookies = new CookieContainer();
+                    foreach (var cookie in loginResp.Headers.GetValues("Set-Cookie"))
+                        cookies.SetCookies(new Uri(baseUrl), cookie);
+                    http.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", cookies.GetCookieHeader(new Uri(baseUrl + "/api/v2/app/version")));
                     _logger.LogDebug("qBittorrent TestConnection: login returned Set-Cookie header for client {ClientId}", LogRedaction.SanitizeText(client.Id));
                 }
                 else
