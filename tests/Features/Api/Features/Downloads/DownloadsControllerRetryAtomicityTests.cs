@@ -32,13 +32,6 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
     [Trait("Category", "DownloadsController")]
     public class DownloadsControllerRetryAtomicityTests : BaseTests
     {
-        // The unblock and the requeue are two conditional writes that commit one after the other, so a
-        // failed job write leaves the download ImportPending without a job. Another Retry Import
-        // recovers it, since the endpoint accepts ImportPending, but the two writes are not yet one
-        // transaction. These pin the both-or-neither contract and stay skipped until they are.
-        private const string BothOrNeitherSkipReason =
-            "The unblock and the requeue do not yet commit in one transaction";
-
         private const string FailDownloadUpdates =
             "CREATE TRIGGER fail_download_update BEFORE UPDATE ON Downloads " +
             "BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;";
@@ -91,7 +84,7 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
                 (await _downloadRepository.GetByIdAsync("d-retry-download-write-fails"))!.Status);
         }
 
-        [Fact(Skip = BothOrNeitherSkipReason)]
+        [Fact]
         [Trait("Method", "RetryBlockedImport")]
         [Trait("Scenario", "A failed job write leaves the download blocked")]
         public async Task RetryBlockedImport_WhenTheJobWriteFails_LeavesTheDownloadBlocked()
@@ -135,16 +128,14 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             Assert.Equal(0, download.ImportAttempts);
         }
 
-        [Fact(Skip = BothOrNeitherSkipReason)]
+        [Fact]
         [Trait("Method", "RetryBlockedImport")]
         [Trait("Scenario", "A failed update of the reused job leaves the download blocked")]
         public async Task RetryBlockedImport_WhenReusingThePreviousJobFails_LeavesTheDownloadBlocked()
         {
-            // The reuse path updates the newest job and the download in one save. Failing the job
-            // half must roll the download half back, or the download reads ImportPending while its
-            // job is still the failed one. The pre-fix code did not take this path (it inserted a
-            // job and saved the download apart), so this guards the new path and is not a
-            // failing-before test.
+            // The reuse path requeues the failed job with a conditional update after the unblock.
+            // Failing that update must roll the unblock back, or the download reads ImportPending
+            // while its job is still the failed one.
             await AddBlockedDownloadAsync("d-retry-reuse-fails");
             await AddJobAsync("j-retry-reuse-fails", "d-retry-reuse-fails", ProcessingJobStatus.Failed);
             await InstallTriggerAsync(FailJobUpdates);
