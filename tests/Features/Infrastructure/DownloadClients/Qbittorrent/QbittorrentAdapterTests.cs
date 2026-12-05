@@ -68,6 +68,26 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
         }
 
         [Fact]
+        public async Task TestConnection_RejectsFailedLoginEvenWhenProtectedEndpointStillAcceptsOldSession()
+        {
+            var paths = new List<string>();
+            using var http = new HttpClient(new DelegatingHandlerMock((request, _) =>
+            {
+                paths.Add(request.RequestUri!.AbsolutePath);
+                return Task.FromResult(MockUtils.GetCannedResponse(
+                    request.RequestUri.AbsolutePath.EndsWith("/login") ? "Fails." : "v5.3.0"));
+            }));
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(value => value.CreateClient(It.IsAny<string>())).Returns(http);
+            var tester = new QbittorrentConnectionTester(factory.Object,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<QbittorrentAdapter>.Instance, "qbittorrent");
+            var (success, _) = await tester.TestConnectionAsync(_client);
+            Assert.False(success);
+            Assert.Equal(["/api/v2/auth/login"], paths);
+            factory.Verify(value => value.CreateClient("qbittorrent-test"), Times.Once);
+        }
+
+        [Fact]
         public async Task TestConnection_When_VersionForbidden_Then_LoginSucceeds_ReturnsSuccess()
         {
             var adapter = _provider.GetRequiredService<IDownloadClientGateway>();

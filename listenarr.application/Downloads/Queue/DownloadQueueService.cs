@@ -30,7 +30,8 @@ namespace Listenarr.Application.Downloads.Queue
         IDownloadRepository downloadRepository,
         DownloadQueueCandidateLoader candidateLoader,
         DownloadClientQueuePoller clientQueuePoller,
-        ILogger<DownloadQueueService> logger) : IDownloadQueueService
+        ILogger<DownloadQueueService> logger,
+        IDownloadClientCatalog catalog) : IDownloadQueueService
     {
         internal TimeSpan _clientQueueTimeout = TimeSpan.FromSeconds(15);
         private readonly int _maxParallelClientPolls = 4;
@@ -437,10 +438,7 @@ namespace Listenarr.Application.Downloads.Queue
 
             matchedDownload.Metadata ??= new Dictionary<string, object>();
 
-            var isTorrentClient =
-                string.Equals(client.Type, "qbittorrent", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(client.Type, "transmission", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(client.Type, "deluge", StringComparison.OrdinalIgnoreCase);
+            var isTorrentClient = catalog.Supports(client.Type, DownloadProtocol.Torrent);
 
             // Skip the write path when the snapshot already carries every identifier we could learn,
             // so a normal queue match of an already-recorded download never touches the database.

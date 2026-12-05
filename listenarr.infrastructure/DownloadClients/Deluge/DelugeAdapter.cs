@@ -24,6 +24,15 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
         public string ClientType => DownloadClientTypes.Deluge;
         public DownloadProtocol Protocol => DownloadProtocol.Torrent;
 
+        public DownloadClientDefinition Definition => new(ClientType, "Deluge", [Protocol], 8112, 2,
+            "Deluge Web UI port (default: 8112). Uses Deluge Web JSON-RPC at /json.",
+            [ClientSettingFields.Password,
+                ClientSettingFields.UrlBase("/deluge", "Optional reverse proxy prefix for Deluge Web. The JSON-RPC endpoint is /json under this path."),
+                ClientSettingFields.Category("Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Requires Deluge's Label plugin.", "listenarr"),
+                ClientSettingFields.Tags,
+                new("postImportCategory", "Post-import Category", "Completed Download Handling", Help: "Label to apply after successful import. Requires the Label plugin; missing labels are created automatically. Use lowercase letters, numbers, '.', '_' or '-'.", Placeholder: "Leave blank to keep the current category", Trim: true),
+                new("addPaused", "Add paused", "Advanced Settings", "boolean", false, Help: "Add new torrents paused so you can start them manually in Deluge.")]);
+
         private readonly DelugeRpcClient _rpcClient;
         private readonly DelugeConnectionTester _connectionTester;
         private readonly DelugeAddWorkflow _addWorkflow;

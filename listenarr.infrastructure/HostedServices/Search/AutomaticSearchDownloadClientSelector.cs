@@ -28,7 +28,6 @@ namespace Listenarr.Infrastructure.HostedServices.Search
         public async Task<string> GetAppropriateDownloadClientAsync(SearchResult searchResult, bool isTorrent)
         {
             using var scope = serviceScopeFactory.CreateScope();
-            var configurationService = scope.ServiceProvider.GetRequiredService<IConfigurationService>();
 
             if (searchResult.DownloadType?.Equals(DirectDownloadMetadataKeys.ClientId, StringComparison.OrdinalIgnoreCase) == true)
             {
@@ -36,47 +35,8 @@ namespace Listenarr.Infrastructure.HostedServices.Search
                 return DirectDownloadMetadataKeys.ClientId;
             }
 
-            var clients = await configurationService.GetDownloadClientConfigurationsAsync();
-            var enabledClients = clients.Where(c => c.IsEnabled).ToList();
-
-            logger.LogInformation("Looking for {ClientType} client. Found {Count} enabled download clients: {Clients}",
-                isTorrent ? "torrent" : "NZB",
-                enabledClients.Count,
-                string.Join(", ", enabledClients.Select(c => $"{c.Name} ({c.Type})")));
-
-            if (isTorrent)
-            {
-                var client = enabledClients.FirstOrDefault(c => c.Type.Equals("qbittorrent", StringComparison.OrdinalIgnoreCase))
-                          ?? enabledClients.FirstOrDefault(c => c.Type.Equals("transmission", StringComparison.OrdinalIgnoreCase))
-                          ?? enabledClients.FirstOrDefault(c => c.Type.Equals("deluge", StringComparison.OrdinalIgnoreCase));
-
-                if (client != null)
-                {
-                    logger.LogInformation("Selected torrent client: {ClientName} ({ClientType})", client.Name, client.Type);
-                }
-                else
-                {
-                    logger.LogWarning("No torrent client (qBittorrent, Transmission, or Deluge) found among enabled clients");
-                }
-
-                return client?.Id ?? string.Empty;
-            }
-            else
-            {
-                var client = enabledClients.FirstOrDefault(c => c.Type.Equals("sabnzbd", StringComparison.OrdinalIgnoreCase))
-                          ?? enabledClients.FirstOrDefault(c => c.Type.Equals("nzbget", StringComparison.OrdinalIgnoreCase));
-
-                if (client != null)
-                {
-                    logger.LogInformation("Selected NZB client: {ClientName} ({ClientType})", client.Name, client.Type);
-                }
-                else
-                {
-                    logger.LogWarning("No NZB client (SABnzbd or NZBGet) found among enabled clients");
-                }
-
-                return client?.Id ?? string.Empty;
-            }
+            return await scope.ServiceProvider.GetRequiredService<DownloadClientSelector>()
+                .GetAppropriateDownloadClientAsync(isTorrent) ?? string.Empty;
         }
     }
 }

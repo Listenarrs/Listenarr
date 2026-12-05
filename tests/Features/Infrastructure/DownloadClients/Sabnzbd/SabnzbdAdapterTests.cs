@@ -44,6 +44,26 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Sabnzbd
         }
 
         [Fact]
+        public async Task TestConnectionAsync_RejectsInvalidApiKeyDespitePublicVersionEndpoint()
+        {
+            var modes = new List<string?>();
+            using var http = new HttpClient(new DelegatingHandlerMock((request, _) =>
+            {
+                var mode = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["mode"];
+                modes.Add(mode);
+                return Task.FromResult(MockUtils.GetCannedResponse(mode == "version"
+                    ? """{"version":"5.1.3"}""" : """{"status":false,"error":"API Key Incorrect"}"""));
+            }));
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(value => value.CreateClient(It.IsAny<string>())).Returns(http);
+            var tester = new SabnzbdConnectionTester(factory.Object, new SabnzbdRequestBuilder(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<SabnzbdAdapter>.Instance, "sabnzbd");
+            var (success, _) = await tester.TestConnectionAsync(_client);
+            Assert.False(success);
+            Assert.Equal(["version", "queue"], modes);
+        }
+
+        [Fact]
         public async Task TestConnectionAsync_NormalizesHostWithSchemeAndPath()
         {
             var apiMock = _provider.GetRequiredService<SabnzbdApiMock>();
@@ -60,7 +80,7 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Sabnzbd
             Assert.Equal("192.168.50.111", capturedUri.Host);
             Assert.Equal(8080, capturedUri.Port);
             Assert.Equal("/api", capturedUri.AbsolutePath);
-            Assert.Contains("mode=version", capturedUri.Query, StringComparison.Ordinal);
+            Assert.Contains("mode=queue", capturedUri.Query, StringComparison.Ordinal);
             Assert.Contains("output=json", capturedUri.Query, StringComparison.Ordinal);
         }
 

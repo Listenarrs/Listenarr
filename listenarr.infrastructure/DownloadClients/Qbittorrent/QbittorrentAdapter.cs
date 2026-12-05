@@ -32,6 +32,20 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
         public string ClientType => DownloadClientTypes.Qbittorrent;
         public DownloadProtocol Protocol => DownloadProtocol.Torrent;
 
+        public DownloadClientDefinition Definition => new(ClientType, "qBittorrent", [Protocol], 8080, 0,
+            "Web UI port (default: 8080). Found in qBittorrent → Options → Web UI.",
+            [
+                ClientSettingFields.Username, ClientSettingFields.Password,
+                ClientSettingFields.UrlBase("/qbittorrent", "Path prefix for qBittorrent behind a reverse proxy. Must match the prefix your proxy strips before forwarding to qBittorrent's root-relative API. Leave blank for direct access."),
+                ClientSettingFields.Category(), ClientSettingFields.Tags,
+                ClientSettingFields.Choice("initialState", "Initial State", "Advanced Settings", "Forced torrents do not abide by seed restrictions.",
+                    ("default", "Default"), ("start", "Start"), ("forceStart", "Force Start"), ("pause", "Pause")),
+                new("sequentialOrder", "Sequential Order", "Advanced Settings", "boolean", false, Help: "Download in sequential order (qBittorrent 4.1.0+)"),
+                new("firstAndLastFirst", "First and Last First", "Advanced Settings", "boolean", false, Help: "Download first and last pieces first (qBittorrent 4.1.0+)"),
+                ClientSettingFields.Choice("contentLayout", "Content Layout", "Advanced Settings", "Default uses qBittorrent's configured content layout.",
+                    ("default", "Default"), ("original", "Original"), ("subfolder", "Create Subfolder"), ("nosubfolder", "Don't Create Subfolder"))
+            ]);
+
         private readonly QbittorrentConnectionTester _connectionTester;
         private readonly QbittorrentAddWorkflow _addWorkflow;
         private readonly QbittorrentImportMarkerWorkflow _importMarkerWorkflow;

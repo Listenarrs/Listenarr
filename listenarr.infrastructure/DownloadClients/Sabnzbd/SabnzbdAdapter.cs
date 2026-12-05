@@ -22,6 +22,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
         public string ClientType => DownloadClientTypes.Sabnzbd;
         public DownloadProtocol Protocol => DownloadProtocol.Usenet;
 
+        public DownloadClientDefinition Definition => new(ClientType, "SABnzbd", [Protocol], 8080, 0,
+            "Web interface port (default: 8080). Found in SABnzbd → Config → General.",
+            [new("apiKey", "API Key", "Authentication", "password", Required: true),
+                ClientSettingFields.Category("Adding a category specific to Listenarr avoids conflicts with unrelated downloads. Optional, but strongly recommended."),
+                ClientSettingFields.Priority]);
+
         private readonly SabnzbdConnectionTester _connectionTester;
         private readonly SabnzbdAddWorkflow _addWorkflow;
         private readonly SabnzbdRemovalWorkflow _removalWorkflow;

@@ -292,6 +292,8 @@ namespace Listenarr.Tests.Builders
 
             services.AddHttpClient("qbittorrent")
                 .ConfigurePrimaryHttpMessageHandler<QbittorrentApiMock>();
+            services.AddHttpClient("qbittorrent-test")
+                .ConfigurePrimaryHttpMessageHandler<QbittorrentApiMock>();
 
             services.AddHttpClient("deluge")
                 .ConfigurePrimaryHttpMessageHandler<DelugeApiMock>();

@@ -60,10 +60,16 @@ async function stopApp(name: string) {
 }
 
 /**
- * Puts the database and the files back as they were seeded, with the app stopped meanwhile. The app
- * restarts inside its running container: restarting the container would change the host's network,
- * and Chromium would abort the page loads in flight.
+ * Restarts only the app process, retaining its database, files and the shared container network.
  */
+export async function restartApp() {
+  if (!container) throw new Error('This suite needs the Docker E2E stack.')
+  await stopApp(container)
+  execFileSync('docker', ['kill', '--signal', 'USR2', container], { stdio: 'ignore' })
+  await waitForApi()
+}
+
+/** Restores seeded database and files while the app is stopped, then restarts it. */
 export async function restoreSeed() {
   if (
     !container ||

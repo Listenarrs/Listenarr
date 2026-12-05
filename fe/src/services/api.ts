@@ -20,6 +20,7 @@ import type {
   Download,
   ApiConfiguration,
   DownloadClientConfiguration,
+  DownloadClientDefinition,
   ApplicationSettings,
   ProwlarrImportConnectionSettings,
   Audiobook,
@@ -821,6 +822,10 @@ class ApiService {
   }
 
   // Download Clients
+  async getDownloadClientDefinitions(): Promise<DownloadClientDefinition[]> {
+    return this.request<DownloadClientDefinition[]>('/download-clients/definitions')
+  }
+
   async getDownloadClientConfigurations(): Promise<DownloadClientConfiguration[]> {
     return this.request<DownloadClientConfiguration[]>('/download-clients')
   }
@@ -2326,3 +2331,5 @@ export const testDownloadClient = (config: Partial<DownloadClientConfiguration>)
 // ...existing code...
 // ...existing code...
 export const ensureImageCached = apiService.ensureImageCached.bind(apiService)
+
+export const getDownloadClientDefinitions = () => apiService.getDownloadClientDefinitions()

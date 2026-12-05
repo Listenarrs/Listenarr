@@ -164,6 +164,39 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Nzbget
             }
         }
 
+        [Theory]
+        [InlineData("fixture", "secret", "fixture:secret")]
+        [InlineData("", "secret", ":secret")]
+        [InlineData("fixture", "", "fixture:")]
+        [InlineData("", "", null)]
+        public async Task TestConnectionAsync_UsesConfiguredAuthentication(string username, string password, string? expectedCredentials)
+        {
+            var responses = new Queue<string>([
+                XmlRpcValueResponse("<string>26.3</string>"),
+                NzbgetConfigResponse(("KeepHistory", "7"))
+            ]);
+            var headers = new List<string?>();
+            var handler = new DelegatingHandlerMock((request, _) =>
+            {
+                headers.Add(request.Headers.Authorization?.ToString());
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(responses.Dequeue())
+                });
+            });
+            using var http = new HttpClient(handler);
+            var client = CreateClient();
+            client.Username = username;
+            client.Password = password;
+
+            var (success, message) = await CreateAdapter(http).TestConnectionAsync(client);
+
+            Assert.True(success, message);
+            Assert.Equal(2, headers.Count);
+            var expected = expectedCredentials == null ? null : $"Basic {Convert.ToBase64String(Encoding.UTF8.GetBytes(expectedCredentials))}";
+            Assert.All(headers, header => Assert.Equal(expected, header));
+        }
+
         [Fact]
         public async Task CallAsync_CancellationDuringSend_PropagatesOperationCanceledException()
         {

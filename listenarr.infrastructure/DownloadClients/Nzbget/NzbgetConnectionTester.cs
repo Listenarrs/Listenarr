@@ -34,11 +34,6 @@ internal sealed class NzbgetConnectionTester(
             return (false, "NZBGet: Configuration not provided");
         }
 
-        if (!string.IsNullOrWhiteSpace(client.Username) && string.IsNullOrWhiteSpace(client.Password))
-        {
-            return (false, "NZBGet: Password is required when a username is specified");
-        }
-
         try
         {
             var versionResult = await xmlRpcClient.CallAsync(

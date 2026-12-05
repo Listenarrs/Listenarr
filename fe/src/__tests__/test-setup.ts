@@ -216,6 +216,9 @@ vi.mock('@/services/api', () => {
     apiService,
     // Path/remote helpers
     getRemotePathMappings: vi.fn(async () => []),
+    getDownloadClientDefinitions: vi.fn(
+      async () => (await import('./fixtures/download-client-definitions.json')).default,
+    ),
     testDownloadClient: vi.fn(async () => ({ success: true })),
 
     // Image helpers

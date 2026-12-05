@@ -27,7 +27,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Listenarr.Tests.Features.Api.Features.Configuration
 {
-    public class ConfigurationControllerDownloadClientTests
+    public class ConfigurationControllerDownloadClientTests : Listenarr.Tests.Common.BaseTests
     {
         [Fact]
         public async Task TestDownloadClientConfiguration_RemoteCaller_AllowsPrivateHost_AndRedactsSecrets()
@@ -61,7 +61,8 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
             var controller = new DownloadClientController(
                 configurationService.Object,
                 downloadClientGateway.Object,
-                logger);
+                logger,
+                _provider.GetRequiredService<IDownloadClientCatalog>());
 
             var httpContext = new DefaultHttpContext();
             httpContext.Connection.RemoteIpAddress = IPAddress.Parse("8.8.8.8");
@@ -147,7 +148,8 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
             var controller = new DownloadClientController(
                 configurationService.Object,
                 downloadClientGateway.Object,
-                logger);
+                logger,
+                _provider.GetRequiredService<IDownloadClientCatalog>());
 
             var httpContext = new DefaultHttpContext();
             // Simulate a trusted LAN/Synology-Docker caller.

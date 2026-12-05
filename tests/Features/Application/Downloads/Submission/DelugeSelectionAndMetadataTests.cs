@@ -34,7 +34,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Submission
                 Type = "deluge"
             };
 
-            DownloadClientMetadataUpdater.ApplyClientSpecificId(download, delugeClient, "HASH1234567890");
+            DownloadClientMetadataUpdater.ApplyClientSpecificId(download, delugeClient, "HASH1234567890", _provider.GetRequiredService<IDownloadClientCatalog>());
 
             Assert.NotNull(download.Metadata);
             Assert.Equal("HASH1234567890", download.Metadata["ClientDownloadId"]);

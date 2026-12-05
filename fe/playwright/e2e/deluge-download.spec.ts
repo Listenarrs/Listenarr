@@ -1,59 +1,14 @@
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { expect, test } from './support/test.js'
+import { audio, docker, torrent } from './support/download-client-fixtures.js'
+import { verifySavedClientAuthentication } from './support/live-download-clients.js'
+import { restartApp } from '../support/docker-stack.js'
 
-const exec = promisify(execFile)
 const image =
   'lscr.io/linuxserver/deluge@sha256:52314116ba684ae5cdcbd380758be2a5f7cc866b4235f44ba7af8ff7c35c42b7'
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-
-async function docker(...args: string[]) {
-  return exec('docker', args, { timeout: 120_000 })
-}
-
-// A private, trackerless torrent whose only source is the isolated test host.
-function torrent(payload: Buffer) {
-  const pieces: Buffer[] = []
-  for (let offset = 0; offset < payload.length; offset += 16384)
-    pieces.push(
-      createHash('sha1')
-        .update(payload.subarray(offset, offset + 16384))
-        .digest(),
-    )
-  const text = (value: string | Buffer) => {
-    const bytes = Buffer.from(value)
-    return Buffer.concat([Buffer.from(`${bytes.length}:`), bytes])
-  }
-  return Buffer.concat([
-    Buffer.from(`d4:infod6:lengthi${payload.length}e4:name`),
-    text('Deluge E2E.wav'),
-    Buffer.from('12:piece lengthi16384e6:pieces'),
-    text(Buffer.concat(pieces)),
-    Buffer.from('7:privatei1ee8:url-list'),
-    text('http://127.0.0.1:4545/api/v1/test/downloads/media'),
-    Buffer.from('e'),
-  ])
-}
-
-function audio() {
-  const bytes = Buffer.alloc(262144)
-  bytes.write('RIFF', 0)
-  bytes.writeUInt32LE(bytes.length - 8, 4)
-  bytes.write('WAVEfmt ', 8)
-  bytes.writeUInt32LE(16, 16)
-  bytes.writeUInt16LE(1, 20)
-  bytes.writeUInt16LE(1, 22)
-  bytes.writeUInt32LE(8000, 24)
-  bytes.writeUInt32LE(16000, 28)
-  bytes.writeUInt16LE(2, 32)
-  bytes.writeUInt16LE(16, 34)
-  bytes.write('data', 36)
-  bytes.writeUInt32LE(bytes.length - 44, 40)
-  return bytes
-}
 
 for (const mapped of [false, true]) {
   test(`Deluge imports a real torrent and retains its source${mapped ? ' after paused submission with remote path mapping and a post-import label' : ''}`, async ({
@@ -71,7 +26,10 @@ for (const mapped of [false, true]) {
     const payload = audio()
     await mkdir(join(filesystem, 'deluge-downloads'), { recursive: true })
     await writeFile(join(filesystem, 'deluge-source.wav'), payload)
-    await writeFile(join(filesystem, 'deluge-fixture.torrent'), torrent(payload))
+    await writeFile(
+      join(filesystem, 'deluge-fixture.torrent'),
+      torrent(payload, 'Deluge E2E.wav', 'http://127.0.0.1:4545/api/v1/test/downloads/media'),
+    )
     try {
       await docker('image', 'inspect', image)
     } catch {
@@ -157,6 +115,7 @@ for (const mapped of [false, true]) {
         host: '127.0.0.1',
         port: 8112,
         password: 'deluge',
+        username: 'legacy-unused-username',
         isEnabled: true,
         downloadPath: remoteDownloads,
         removeCompletedDownloads: 'none',
@@ -168,6 +127,25 @@ for (const mapped of [false, true]) {
       const connection = await listenarr.send('POST', '/api/v1/download-clients/test', client)
       expect(await connection.json()).toMatchObject({ success: true })
       await listenarr.send('POST', '/api/v1/download-clients', client)
+      if (mapped) {
+        await restartApp()
+      }
+      await page.goto('/settings#clients')
+      await page
+        .locator('.indexer-card')
+        .filter({ hasText: client.name })
+        .getByTitle('Edit', { exact: true })
+        .click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog.locator('#username')).toHaveCount(0)
+      await expect(dialog.locator('#password')).toBeVisible()
+      await verifySavedClientAuthentication(page, client.name, 'password')
+      const saved = page.waitForResponse(
+        (r) => r.url().endsWith('/api/v1/download-clients') && r.request().method() === 'POST',
+      )
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+      expect(await (await saved).json()).toMatchObject({ id: clientId })
+      await expect(dialog).toBeHidden()
       if (mapped)
         await listenarr.send('POST', '/api/v1/remotepathmappings', {
           downloadClientId: clientId,
@@ -270,15 +248,19 @@ for (const mapped of [false, true]) {
       )
       expect(await rpc<string[]>('label.get_labels')).toContain('listenarr')
       if (mapped) expect(await rpc<string[]>('label.get_labels')).toContain('listenarr-imported')
-      const snapshot = await rpc<{ torrents: Record<string, { label: string; state: string }> }>(
-        'web.update_ui',
-        [['label', 'state'], {}],
-      )
-      expect(Object.values(snapshot.torrents)).toHaveLength(1)
-      expect(Object.values(snapshot.torrents)[0]).toMatchObject({
-        label: mapped ? 'listenarr-imported' : 'listenarr',
-        state: 'Seeding',
-      })
+      // Deluge's Web UI caches torrent status for 1.5 seconds after a label change.
+      await expect
+        .poll(
+          async () => {
+            const snapshot = await rpc<{
+              torrents: Record<string, { label: string; state: string }>
+            }>('web.update_ui', [['label', 'state'], {}])
+            lastSnapshot = snapshot
+            return Object.values(snapshot.torrents).map(({ label, state }) => ({ label, state }))
+          },
+          { timeout: 10_000 },
+        )
+        .toEqual([{ label: mapped ? 'listenarr-imported' : 'listenarr', state: 'Seeding' }])
       await page.goto(`/audiobooks/${audiobook.id}`)
       await expect(page.getByRole('heading', { name: 'Deluge E2E', exact: true })).toBeVisible()
     } catch (error) {

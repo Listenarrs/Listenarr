@@ -25,7 +25,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
     {
         public static AuthenticationHeaderValue? BuildAuthHeader(DownloadClientConfiguration client)
         {
-            if (string.IsNullOrWhiteSpace(client.Username))
+            if (string.IsNullOrWhiteSpace(client.Username) && string.IsNullOrWhiteSpace(client.Password))
             {
                 return null;
             }

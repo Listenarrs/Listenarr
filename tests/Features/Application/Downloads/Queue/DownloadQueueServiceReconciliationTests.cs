@@ -22,7 +22,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Listenarr.Tests.Features.Application.Downloads.Queue
 {
     [Trait("Area", "QueueReconciliation")]
-    public class DownloadQueueServiceReconciliationTests : IDisposable
+    public class DownloadQueueServiceReconciliationTests : Listenarr.Tests.Common.BaseTests, IDisposable
     {
         private readonly List<IDisposable> _disposables = new();
 
@@ -56,7 +56,8 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
                 downloadRepository,
                 candidateLoader,
                 clientQueuePoller,
-                NullLogger<DownloadQueueService>.Instance);
+                NullLogger<DownloadQueueService>.Instance,
+                _provider.GetRequiredService<IDownloadClientCatalog>());
 
             service._clientQueueTimeout = (TimeSpan)(clientQueueTimeout == null ? service._clientQueueTimeout : clientQueueTimeout);
 

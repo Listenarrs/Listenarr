@@ -23,14 +23,13 @@ namespace Listenarr.Application.Downloads.Common
         public static void ApplyClientSpecificId(
             Download download,
             DownloadClientConfiguration downloadClient,
-            string clientSpecificId)
+            string clientSpecificId,
+            IDownloadClientCatalog catalog)
         {
             download.Metadata ??= new Dictionary<string, object>();
             download.Metadata["ClientDownloadId"] = clientSpecificId;
 
-            if (downloadClient.Type.Equals("qbittorrent", StringComparison.OrdinalIgnoreCase) ||
-                downloadClient.Type.Equals("transmission", StringComparison.OrdinalIgnoreCase) ||
-                downloadClient.Type.Equals("deluge", StringComparison.OrdinalIgnoreCase))
+            if (catalog.Supports(downloadClient.Type, DownloadProtocol.Torrent))
             {
                 download.Metadata["TorrentHash"] = clientSpecificId;
             }

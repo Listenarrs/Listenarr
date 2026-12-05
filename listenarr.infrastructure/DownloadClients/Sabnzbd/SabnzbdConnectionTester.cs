@@ -52,7 +52,22 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     return (false, $"SABnzbd: returned {resp.StatusCode}");
                 }
 
-                // Version check passed. If a category is configured, verify it exists in
+                // SABnzbd exposes its version without validating the API key. Prove
+                // access to a protected, read-only endpoint before reporting success.
+                var authUrl = requestBuilder.BuildUrl(requestContext, new Dictionary<string, string>
+                {
+                    ["mode"] = "queue",
+                    ["limit"] = "0",
+                    ["output"] = "json"
+                });
+                using var authResponse = await http.GetAsync(authUrl, ct);
+                if (!authResponse.IsSuccessStatusCode)
+                    return (false, "SABnzbd: unable to access queue (check API key and permissions)");
+                using var authDocument = JsonDocument.Parse(await authResponse.Content.ReadAsStringAsync(ct));
+                if (!authDocument.RootElement.TryGetProperty("queue", out var queue) || queue.ValueKind != JsonValueKind.Object)
+                    return (false, "SABnzbd: invalid queue response (check API key and permissions)");
+
+                // Authentication passed. If a category is configured, verify it exists in
                 // SABnzbd: unknown categories are silently reassigned to Default, which
                 // hides jobs from category-scoped reads and strands them unimported.
                 // This is an advisory, not a hard failure, so the connection tests green.

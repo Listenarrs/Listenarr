@@ -39,6 +39,7 @@ internal static class DownloadClientRegistrationExtensions
             .AddPolicyHandler(CreateCircuitBreakerPolicy());
 
         AddAdapterClient(services, DownloadClientTypes.Qbittorrent, useCookies: true, retryPolicy);
+        AddAdapterClient(services, $"{DownloadClientTypes.Qbittorrent}-test", useCookies: false, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Transmission, useCookies: false, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Deluge, useCookies: false, retryPolicy);
         AddAdapterClient(services, DownloadClientTypes.Sabnzbd, useCookies: false, retryPolicy);
@@ -104,6 +105,7 @@ internal static class DownloadClientRegistrationExtensions
             sp.GetRequiredService<NzbgetItemFetchWorkflow>(),
             sp.GetRequiredService<NzbgetImportItemResolver>()));
         services.AddScoped<IDownloadClientAdapterFactory, DownloadClientAdapterFactory>();
+        services.AddScoped<IDownloadClientCatalog, DownloadClientCatalog>();
         services.AddScoped<IDownloadItemService, DownloadItemService>();
         return services;
     }
