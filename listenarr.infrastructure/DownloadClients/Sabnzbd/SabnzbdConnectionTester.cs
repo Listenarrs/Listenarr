@@ -56,7 +56,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 // access to a protected, read-only endpoint before reporting success.
                 var authUrl = requestBuilder.BuildUrl(requestContext, new Dictionary<string, string>
                 {
-                    ["mode"] = "queue", ["limit"] = "0", ["output"] = "json"
+                    ["mode"] = "queue",
+                    ["limit"] = "0",
+                    ["output"] = "json"
                 });
                 using var authResponse = await http.GetAsync(authUrl, ct);
                 if (!authResponse.IsSuccessStatusCode)
