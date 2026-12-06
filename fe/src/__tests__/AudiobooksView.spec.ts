@@ -23,7 +23,7 @@ import AudiobooksView from '@/views/library/AudiobooksView.vue'
 import { useLibraryStore } from '@/stores/library'
 // apiService stubbed in vi.mock below if needed
 
-const { mockGetAudiobookDeleteCapabilities } = vi.hoisted(() => ({
+const { mockGetAudiobookDeleteCapabilities, mockGetAuthorLookup } = vi.hoisted(() => ({
   mockGetAudiobookDeleteCapabilities: vi.fn(async () => ({
     canRemoveFromLibrary: true,
     canDeleteTrackedFiles: true,
@@ -31,6 +31,7 @@ const { mockGetAudiobookDeleteCapabilities } = vi.hoisted(() => ({
     reason: null,
     fallbackAction: 'RemoveFromLibraryOnly' as const,
   })),
+  mockGetAuthorLookup: vi.fn(),
 }))
 
 vi.mock('@/services/api', () => ({
@@ -41,6 +42,7 @@ vi.mock('@/services/api', () => ({
     getStartupConfig: vi.fn(async () => ({})),
     getApplicationSettings: vi.fn(async () => ({})),
     getAudiobookDeleteCapabilities: mockGetAudiobookDeleteCapabilities,
+    getAuthorLookup: mockGetAuthorLookup,
   },
 }))
 
@@ -492,6 +494,85 @@ describe('AudiobooksView Grouping', () => {
     expect(collections.find((g) => g.name === 'Jane Doe')?.coverUrl).toBeUndefined()
     expect(collections.find((g) => g.name === 'John Smith')?.coverUrl).toBeUndefined()
     expect(collections.find((g) => g.name === 'Kim Lee')?.coverUrl).toBeUndefined()
+  })
+
+  it('shows the portrait returned by the name lookup on an author card without an aligned ASIN', async () => {
+    if (
+      typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver === 'undefined'
+    ) {
+      ;(globalThis as unknown as Record<string, unknown>).ResizeObserver = class {
+        observe() {}
+        disconnect() {}
+      }
+    }
+    if (typeof (globalThis as unknown as { WebSocket?: unknown }).WebSocket === 'undefined') {
+      ;(globalThis as unknown as Record<string, unknown>).WebSocket = function () {
+        /* noop */
+      }
+    }
+
+    delete (globalThis as unknown as { IntersectionObserver?: unknown }).IntersectionObserver
+    const cachedPath = '/config/cache/images/authors/B00JOHNSMITH.jpg'
+    mockGetAuthorLookup.mockReset()
+    mockGetAuthorLookup.mockResolvedValue({
+      asin: 'B00JOHNSMITH',
+      name: 'John Smith',
+      image: 'https://audible.example/john-smith.jpg',
+      cachedPath,
+    })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/audiobooks', name: 'audiobooks', component: AudiobooksView },
+      ],
+    })
+    await router.push('/audiobooks')
+    await router.isReady().catch(() => {})
+
+    const store = useLibraryStore()
+    store.audiobooks = [
+      {
+        id: 1,
+        title: 'A Partially Resolved Book',
+        // John's lookup failed, so the stored list holds only Kim's ASIN and cannot be
+        // aligned with the authors.
+        authors: ['John Smith', 'Kim Lee'],
+        authorAsins: ['B00KIMLEE1'],
+        files: [],
+      },
+    ] as unknown as import('@/types').Audiobook[]
+
+    store.fetchLibrary = vi.fn(async () => undefined)
+    const wrapper = mount(AudiobooksView, {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router],
+        stubs: [
+          'BulkEditModal',
+          'EditAudiobookModal',
+          'CustomFilterModal',
+          'FiltersDropdown',
+          'CustomSelect',
+        ],
+      },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+
+    const vm = getVm(wrapper)
+    await vm.setGroupBy?.('authors')
+    await wrapper.vm.$nextTick()
+    await flushPromises()
+
+    expect(mockGetAuthorLookup).toHaveBeenCalledWith('John Smith')
+    const portrait = wrapper.find('.author-cover')
+    expect(portrait.exists()).toBe(true)
+    expect(portrait.attributes('src')).toBe(cachedPath)
+
+    wrapper.unmount()
   })
 
   it('groups audiobooks by series when groupBy is series', async () => {
