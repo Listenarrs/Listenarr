@@ -134,6 +134,35 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
         }
 
         [Fact]
+        public async Task GetAuthorAsinByNameAsync_DoesNotShiftAsinsWhenAnAuthorLookupIsMissing()
+        {
+            var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options;
+            await using var db = new ListenArrDbContext(options);
+            // The middle author's lookup failed, so AuthorAsins holds only the first and
+            // third ASINs and their positions no longer line up with Authors. Pairing by
+            // index would hand John Smith the ASIN that belongs to Kim Lee.
+            var book = new AudiobookBuilder()
+                .WithTitle("Partially Resolved Co-authored Book")
+                .WithAuthor("Jane Doe")
+                .WithAuthor("John Smith")
+                .WithAuthor("Kim Lee")
+                .WithAuthorAsin("B00JANEDOE")
+                .WithAuthorAsin("B00KIMLEE1")
+                .Build();
+            db.Audiobooks.Add(book);
+            await db.SaveChangesAsync();
+            var repository = new AudiobookRepository(db);
+
+            Assert.Null(await repository.GetAuthorAsinByNameAsync("John Smith"));
+            Assert.Null(await repository.GetAuthorAsinByNameAsync("Kim Lee"));
+            // Even the author whose entry is still first gets nothing: the leftover list
+            // cannot prove that the surviving entry belongs to them.
+            Assert.Null(await repository.GetAuthorAsinByNameAsync("Jane Doe"));
+        }
+
+        [Fact]
         public async Task GetByIdQueries_DoNotTriggerMultipleCollectionIncludeWarning()
         {
             await using var connection = new SqliteConnection("DataSource=:memory:");
