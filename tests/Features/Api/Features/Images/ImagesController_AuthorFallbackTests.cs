@@ -128,6 +128,9 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             Directory.CreateDirectory(Path.Join(tempRoot, "config", "cache", "images", "temp"));
             var fullPath = Path.Join(tempRoot, relativePath);
             File.WriteAllText(fullPath, "fake author image");
+            // The neighbouring author's portrait really exists, so reusing their ASIN would
+            // serve it instead of a placeholder.
+            File.WriteAllText(Path.Join(tempRoot, otherAuthorCachedPath), "fake other author image");
 
             var mockPathService = new Mock<IApplicationPathService>();
             mockPathService.SetupGet(p => p.ContentRootPath).Returns(tempRoot);
