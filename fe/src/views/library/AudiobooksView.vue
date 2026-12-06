@@ -1510,13 +1510,27 @@ function getBookSeriesNames(book: Audiobook): string[] {
   return legacy ? [legacy] : []
 }
 
-// AuthorAsins is stored in Authors order; pick the entry that belongs to this author.
+// AuthorAsins only holds the lookups that succeeded, so its positions line up with Authors
+// only when every author produced one. A single missing lookup shifts the remaining ASINs
+// onto the wrong authors, so pair by index only when the lists are provably the same length.
 function getAuthorAsin(book: Audiobook, authorName: string): string | undefined {
-  const authorIndex = (book.authors ?? []).findIndex(
-    (author) => author?.trim().toLowerCase() === authorName.trim().toLowerCase(),
-  )
+  const authors: string[] = []
+  const seen = new Set<string>()
+  for (const author of book.authors ?? []) {
+    const name = author?.trim()
+    if (!name || seen.has(name.toLowerCase())) continue
+    seen.add(name.toLowerCase())
+    authors.push(name)
+  }
+
+  const asins = book.authorAsins ?? []
+  if (authors.length === 0 || authors.length !== asins.length) return undefined
+  if (asins.some((asin) => !asin?.trim())) return undefined
+
+  const target = authorName.trim().toLowerCase()
+  const authorIndex = authors.findIndex((author) => author.toLowerCase() === target)
   if (authorIndex < 0) return undefined
-  return book.authorAsins?.[authorIndex]?.trim() || undefined
+  return asins[authorIndex]?.trim() || undefined
 }
 
 const groupedCollections = computed(() => {
