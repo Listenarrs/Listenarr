@@ -91,7 +91,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
         }
 
         [Fact]
-        public async Task GetAuthorAsinByNameAsync_PairsEachAuthorWithTheirOwnAsin()
+        public async Task GetAuthorAsinByNameAsync_UsesExplicitNameAssociations()
         {
             var options = new DbContextOptionsBuilder<ListenArrDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -108,9 +108,89 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
             await db.SaveChangesAsync();
             var repository = new AudiobookRepository(db);
 
+            await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
+            {
+                AuthorName = "Jane Doe", AuthorAsin = "B00JANEDOE", Region = "us"
+            });
+            await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
+            {
+                AuthorName = "John Smith", AuthorAsin = "B00JOHNSMI", Region = "us"
+            });
+
             Assert.Equal("B00JANEDOE", await repository.GetAuthorAsinByNameAsync("Jane Doe"));
             Assert.Equal("B00JOHNSMI", await repository.GetAuthorAsinByNameAsync("John Smith"));
             Assert.Null(await repository.GetAuthorAsinByNameAsync("Someone Else"));
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task GetAuthorAsinByNameAsync_AuthorChangesNeverReassignLegacyAsins(
+            bool rescan, bool hasNamedCache)
+        {
+            await using var connection = new SqliteConnection("DataSource=:memory:");
+            await connection.OpenAsync();
+            await using var db = new ListenArrDbContext(new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseSqlite(connection).Options);
+            await db.Database.EnsureCreatedAsync();
+            var book = new Audiobook
+            {
+                Title = "Reordered credits",
+                Authors = new() { "Jane Doe", "John Smith" },
+                AuthorAsins = new() { "B00JANEDOE", "B00JOHNSMI" }
+            };
+            db.Audiobooks.Add(book);
+            await db.SaveChangesAsync();
+            var repository = new AudiobookRepository(db);
+            if (hasNamedCache)
+            {
+                await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
+                {
+                    AuthorName = "Jane Doe", AuthorAsin = "B00JANEDOE", Region = "us"
+                });
+            }
+
+            if (rescan)
+            {
+                var applyPatch = typeof(LibraryMetadataRescanWorkflow).GetMethod(
+                    "ApplyMetadataRescanPatch",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+                applyPatch.Invoke(null, new object[]
+                {
+                    book, new AudibleBookMetadata { Authors = new() { "John Smith", "Jane Doe" } }
+                });
+            }
+            else
+            {
+                book.Authors = new() { "John Smith", "Jane Doe" };
+            }
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+
+            Assert.Equal(hasNamedCache ? "B00JANEDOE" : null,
+                await repository.GetAuthorAsinByNameAsync("Jane Doe"));
+            Assert.Null(await repository.GetAuthorAsinByNameAsync("John Smith"));
+        }
+
+        [Fact]
+        public async Task GetAuthorAsinByNameAsync_ConflictingRegionalIdentitiesRequireNameLookup()
+        {
+            var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+            await using var db = new ListenArrDbContext(options);
+            var repository = new AudiobookRepository(db);
+            await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
+            {
+                AuthorName = "Jane Doe", AuthorAsin = "B00JANEDOE", Region = "us"
+            });
+            await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
+            {
+                AuthorName = "Jane Doe", AuthorAsin = "B00OTHER11", Region = "uk"
+            });
+
+            Assert.Null(await repository.GetAuthorAsinByNameAsync("Jane Doe"));
         }
 
         [Fact]

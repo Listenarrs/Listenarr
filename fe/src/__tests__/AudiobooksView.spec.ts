@@ -497,104 +497,112 @@ describe('AudiobooksView Grouping', () => {
     expect(collections.find((g) => g.name === 'Kim Lee')?.coverUrl).toBeUndefined()
   })
 
-  it('shows the portrait returned by the name lookup on an author card without an aligned ASIN', async () => {
-    if (
-      typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver === 'undefined'
-    ) {
-      ;(globalThis as unknown as Record<string, unknown>).ResizeObserver = class {
-        observe() {}
+  it.each([
+    ['incomplete', ['B00KIMLEE1']],
+    ['reordered', ['B00KIMLEE1', 'B00JOHNSMITH']],
+    ['equal length', ['B00JOHNSMITH', 'B00KIMLEE1']],
+  ])(
+    'uses the name lookup portrait when the legacy ASIN list is %s',
+    async (_label, authorAsins) => {
+      if (
+        typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver ===
+        'undefined'
+      ) {
+        ;(globalThis as unknown as Record<string, unknown>).ResizeObserver = class {
+          observe() {}
+          disconnect() {}
+        }
+      }
+      if (typeof (globalThis as unknown as { WebSocket?: unknown }).WebSocket === 'undefined') {
+        ;(globalThis as unknown as Record<string, unknown>).WebSocket = function () {
+          /* noop */
+        }
+      }
+
+      class ImmediateIntersectionObserver {
+        private readonly callback: IntersectionObserverCallback
+
+        constructor(callback: IntersectionObserverCallback) {
+          this.callback = callback
+        }
+
+        observe(target: Element) {
+          this.callback(
+            [{ isIntersecting: true, target } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          )
+        }
+
+        unobserve() {}
         disconnect() {}
       }
-    }
-    if (typeof (globalThis as unknown as { WebSocket?: unknown }).WebSocket === 'undefined') {
-      ;(globalThis as unknown as Record<string, unknown>).WebSocket = function () {
-        /* noop */
-      }
-    }
 
-    class ImmediateIntersectionObserver {
-      private readonly callback: IntersectionObserverCallback
+      ;(globalThis as unknown as Record<string, unknown>).IntersectionObserver =
+        ImmediateIntersectionObserver
+      const cachedPath = '/config/cache/images/authors/B00JOHNSMITH.jpg'
+      mockGetAuthorLookup.mockReset()
+      mockGetAuthorLookup.mockResolvedValue({
+        asin: 'B00JOHNSMITH',
+        name: 'John Smith',
+        image: 'https://audible.example/john-smith.jpg',
+        cachedPath,
+      })
 
-      constructor(callback: IntersectionObserverCallback) {
-        this.callback = callback
-      }
-
-      observe(target: Element) {
-        this.callback(
-          [{ isIntersecting: true, target } as IntersectionObserverEntry],
-          this as unknown as IntersectionObserver,
-        )
-      }
-
-      unobserve() {}
-      disconnect() {}
-    }
-
-    ;(globalThis as unknown as Record<string, unknown>).IntersectionObserver =
-      ImmediateIntersectionObserver
-    const cachedPath = '/config/cache/images/authors/B00JOHNSMITH.jpg'
-    mockGetAuthorLookup.mockReset()
-    mockGetAuthorLookup.mockResolvedValue({
-      asin: 'B00JOHNSMITH',
-      name: 'John Smith',
-      image: 'https://audible.example/john-smith.jpg',
-      cachedPath,
-    })
-
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/', name: 'home', component: { template: '<div />' } },
-        { path: '/audiobooks', name: 'audiobooks', component: AudiobooksView },
-      ],
-    })
-    await router.push('/audiobooks')
-    await router.isReady().catch(() => {})
-
-    const store = useLibraryStore()
-    store.audiobooks = [
-      {
-        id: 1,
-        title: 'A Partially Resolved Book',
-        // John's lookup failed, so the stored list holds only Kim's ASIN and cannot be
-        // aligned with the authors.
-        authors: ['John Smith', 'Kim Lee'],
-        authorAsins: ['B00KIMLEE1'],
-        files: [],
-      },
-    ] as unknown as import('@/types').Audiobook[]
-
-    store.fetchLibrary = vi.fn(async () => undefined)
-    const wrapper = mount(AudiobooksView, {
-      attachTo: document.body,
-      global: {
-        plugins: [pinia, router],
-        stubs: [
-          'BulkEditModal',
-          'EditAudiobookModal',
-          'CustomFilterModal',
-          'FiltersDropdown',
-          'CustomSelect',
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/', name: 'home', component: { template: '<div />' } },
+          { path: '/audiobooks', name: 'audiobooks', component: AudiobooksView },
         ],
-      },
-    })
-    await new Promise((r) => setTimeout(r, 0))
+      })
+      await router.push('/audiobooks')
+      await router.isReady().catch(() => {})
 
-    const vm = getVm(wrapper)
-    await vm.setGroupBy?.('authors')
-    await wrapper.vm.$nextTick()
-    await flushPromises()
+      const store = useLibraryStore()
+      store.audiobooks = [
+        {
+          id: 1,
+          title: 'A Partially Resolved Book',
+          // Equal lengths cannot establish a name-to-ASIN association after an edit
+          // or rescan. The observer must still resolve John's portrait by name.
+          authors: ['John Smith', 'Kim Lee'],
+          authorAsins,
+          files: [],
+        },
+      ] as unknown as import('@/types').Audiobook[]
 
-    expect(mockGetAuthorLookup).toHaveBeenCalledWith('John Smith')
-    const portrait = wrapper.find('.author-cover')
-    expect(portrait.exists()).toBe(true)
-    expect(portrait.attributes('src')).toBe(cachedPath)
+      store.fetchLibrary = vi.fn(async () => undefined)
+      const wrapper = mount(AudiobooksView, {
+        attachTo: document.body,
+        global: {
+          plugins: [pinia, router],
+          stubs: [
+            'BulkEditModal',
+            'EditAudiobookModal',
+            'CustomFilterModal',
+            'FiltersDropdown',
+            'CustomSelect',
+          ],
+        },
+      })
+      await new Promise((r) => setTimeout(r, 0))
 
-    wrapper.unmount()
-    delete (globalThis as unknown as { IntersectionObserver?: unknown }).IntersectionObserver
-  })
+      const vm = getVm(wrapper)
+      await vm.setGroupBy?.('authors')
+      await wrapper.vm.$nextTick()
+      await flushPromises()
+
+      expect(mockGetAuthorLookup).toHaveBeenCalledWith('John Smith')
+      const portrait = wrapper.find('.author-cover')
+      expect(portrait.exists()).toBe(true)
+      expect(portrait.attributes('src')).toBe(cachedPath)
+
+      wrapper.unmount()
+      delete (globalThis as unknown as { IntersectionObserver?: unknown }).IntersectionObserver
+    },
+  )
 
   it('groups audiobooks by series when groupBy is series', async () => {
     if (
