@@ -91,6 +91,49 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
         }
 
         [Fact]
+        public async Task GetAuthorAsinByNameAsync_PairsEachAuthorWithTheirOwnAsin()
+        {
+            var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options;
+            await using var db = new ListenArrDbContext(options);
+            var book = new AudiobookBuilder()
+                .WithTitle("Co-authored Book")
+                .WithAuthor("Jane Doe")
+                .WithAuthor("John Smith")
+                .WithAuthorAsin("B00JANEDOE")
+                .WithAuthorAsin("B00JOHNSMI")
+                .Build();
+            db.Audiobooks.Add(book);
+            await db.SaveChangesAsync();
+            var repository = new AudiobookRepository(db);
+
+            Assert.Equal("B00JANEDOE", await repository.GetAuthorAsinByNameAsync("Jane Doe"));
+            Assert.Equal("B00JOHNSMI", await repository.GetAuthorAsinByNameAsync("John Smith"));
+            Assert.Null(await repository.GetAuthorAsinByNameAsync("Someone Else"));
+        }
+
+        [Fact]
+        public async Task GetAuthorAsinByNameAsync_DoesNotBorrowAnotherAuthorsAsin()
+        {
+            var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options;
+            await using var db = new ListenArrDbContext(options);
+            var book = new AudiobookBuilder()
+                .WithTitle("Partially Resolved Book")
+                .WithAuthor("Jane Doe")
+                .WithAuthor("John Smith")
+                .WithAuthorAsin("B00JANEDOE")
+                .Build();
+            db.Audiobooks.Add(book);
+            await db.SaveChangesAsync();
+            var repository = new AudiobookRepository(db);
+
+            Assert.Null(await repository.GetAuthorAsinByNameAsync("John Smith"));
+        }
+
+        [Fact]
         public async Task GetByIdQueries_DoNotTriggerMultipleCollectionIncludeWarning()
         {
             await using var connection = new SqliteConnection("DataSource=:memory:");

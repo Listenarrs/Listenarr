@@ -1510,6 +1510,15 @@ function getBookSeriesNames(book: Audiobook): string[] {
   return legacy ? [legacy] : []
 }
 
+// AuthorAsins is stored in Authors order; pick the entry that belongs to this author.
+function getAuthorAsin(book: Audiobook, authorName: string): string | undefined {
+  const authorIndex = (book.authors ?? []).findIndex(
+    (author) => author?.trim().toLowerCase() === authorName.trim().toLowerCase(),
+  )
+  if (authorIndex < 0) return undefined
+  return book.authorAsins?.[authorIndex]?.trim() || undefined
+}
+
 const groupedCollections = computed(() => {
   if (groupBy.value === 'books') return []
 
@@ -1547,10 +1556,8 @@ const groupedCollections = computed(() => {
           } catch {}
 
           if (!cover) {
-            try {
-              const asin = (book as unknown as { authorAsins?: string[] })?.authorAsins?.[0]
-              if (asin) cover = buildApiPath(`/images/${encodeURIComponent(asin)}`)
-            } catch {}
+            const asin = getAuthorAsin(book, key)
+            if (asin) cover = buildApiPath(`/images/${encodeURIComponent(asin)}`)
           }
 
           groups.set(key, { name: key, count: 0, coverUrl: cover })
@@ -1562,10 +1569,8 @@ const groupedCollections = computed(() => {
       group.count++
       const bookCover = getBookImageUrl(book)
       if (groupBy.value === 'authors') {
-        try {
-          const authorAsin = (book as unknown as { authorAsins?: string[] })?.authorAsins?.[0]
-          if (authorAsin) group.coverUrl = buildApiPath(`/images/${encodeURIComponent(authorAsin)}`)
-        } catch {}
+        const authorAsin = getAuthorAsin(book, key)
+        if (authorAsin) group.coverUrl = buildApiPath(`/images/${encodeURIComponent(authorAsin)}`)
       }
       if (groupBy.value === 'series' && group.coverUrls && group.coverUrls.length < 8) {
         if (bookCover && !group.coverUrls.includes(bookCover)) {
@@ -1613,8 +1618,7 @@ const authorHasSpecificCoverMap = computed<Record<string, boolean>>(() => {
   for (const book of filteredAndSortedAudiobooks.value) {
     const name = book.authors?.[0]
     if (!name) continue
-    const authorAsin = (book as unknown as { authorAsins?: string[] })?.authorAsins?.[0]
-    if (authorAsin) map[name] = true
+    if (getAuthorAsin(book, name)) map[name] = true
   }
   return map
 })

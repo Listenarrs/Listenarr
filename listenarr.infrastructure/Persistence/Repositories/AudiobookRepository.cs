@@ -205,11 +205,16 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                     continue;
                 }
 
-                if (b.Authors.Any(a => NormalizeAuthorName(a) == target))
+                // AuthorAsins is stored in Authors order, so give the matched author their own
+                // ASIN. Falling back to the first entry hands every co-author the same picture.
+                var authorIndex = b.Authors.FindIndex(a => NormalizeAuthorName(a) == target);
+                if (authorIndex < 0 || authorIndex >= b.AuthorAsins.Count)
                 {
-                    var asin = b.AuthorAsins.FirstOrDefault();
-                    if (!string.IsNullOrWhiteSpace(asin)) return asin;
+                    continue;
                 }
+
+                var asin = b.AuthorAsins[authorIndex];
+                if (!string.IsNullOrWhiteSpace(asin)) return asin;
             }
 
             return null;
