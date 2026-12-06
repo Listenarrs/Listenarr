@@ -110,11 +110,15 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
 
             await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
             {
-                AuthorName = "Jane Doe", AuthorAsin = "B00JANEDOE", Region = "us"
+                AuthorName = "Jane Doe",
+                AuthorAsin = "B00JANEDOE",
+                Region = "us"
             });
             await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
             {
-                AuthorName = "John Smith", AuthorAsin = "B00JOHNSMI", Region = "us"
+                AuthorName = "John Smith",
+                AuthorAsin = "B00JOHNSMI",
+                Region = "us"
             });
 
             Assert.Equal("B00JANEDOE", await repository.GetAuthorAsinByNameAsync("Jane Doe"));
@@ -148,7 +152,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
             {
                 await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
                 {
-                    AuthorName = "Jane Doe", AuthorAsin = "B00JANEDOE", Region = "us"
+                    AuthorName = "Jane Doe",
+                    AuthorAsin = "B00JANEDOE",
+                    Region = "us"
                 });
             }
 
@@ -183,11 +189,15 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
             var repository = new AudiobookRepository(db);
             await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
             {
-                AuthorName = "Jane Doe", AuthorAsin = "B00JANEDOE", Region = "us"
+                AuthorName = "Jane Doe",
+                AuthorAsin = "B00JANEDOE",
+                Region = "us"
             });
             await repository.UpsertCachedAuthorAsync(new AuthorCacheEntry
             {
-                AuthorName = "Jane Doe", AuthorAsin = "B00OTHER11", Region = "uk"
+                AuthorName = "Jane Doe",
+                AuthorAsin = "B00OTHER11",
+                Region = "uk"
             });
 
             Assert.Null(await repository.GetAuthorAsinByNameAsync("Jane Doe"));
