@@ -334,6 +334,7 @@ describe('AudiobooksView Grouping', () => {
   beforeEach(() => {
     const pinia = createPinia()
     setActivePinia(pinia)
+    mockGetAuthorLookup.mockReset()
   })
 
   it('groups audiobooks by author when groupBy is authors', async () => {
@@ -511,7 +512,26 @@ describe('AudiobooksView Grouping', () => {
       }
     }
 
-    delete (globalThis as unknown as { IntersectionObserver?: unknown }).IntersectionObserver
+    class ImmediateIntersectionObserver {
+      private readonly callback: IntersectionObserverCallback
+
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback
+      }
+
+      observe(target: Element) {
+        this.callback(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        )
+      }
+
+      unobserve() {}
+      disconnect() {}
+    }
+
+    ;(globalThis as unknown as Record<string, unknown>).IntersectionObserver =
+      ImmediateIntersectionObserver
     const cachedPath = '/config/cache/images/authors/B00JOHNSMITH.jpg'
     mockGetAuthorLookup.mockReset()
     mockGetAuthorLookup.mockResolvedValue({
@@ -573,6 +593,7 @@ describe('AudiobooksView Grouping', () => {
     expect(portrait.attributes('src')).toBe(cachedPath)
 
     wrapper.unmount()
+    delete (globalThis as unknown as { IntersectionObserver?: unknown }).IntersectionObserver
   })
 
   it('groups audiobooks by series when groupBy is series', async () => {
