@@ -1510,6 +1510,12 @@ function getBookSeriesNames(book: Audiobook): string[] {
   return legacy ? [legacy] : []
 }
 
+// The collections a book is listed under in the Authors and Series groups; none means no card
+function getGroupKeys(book: Audiobook): string[] {
+  if (groupBy.value === 'authors') return book.authors?.[0] ? [book.authors[0]] : []
+  return getBookSeriesNames(book)
+}
+
 const groupedCollections = computed(() => {
   if (groupBy.value === 'books') return []
 
@@ -1520,13 +1526,7 @@ const groupedCollections = computed(() => {
   >()
 
   books.forEach((book) => {
-    const keys =
-      groupBy.value === 'authors'
-        ? book.authors?.[0]
-          ? [book.authors[0]]
-          : []
-        : getBookSeriesNames(book)
-    for (const key of keys) {
+    for (const key of getGroupKeys(book)) {
       if (!key) continue
       if (!groups.has(key)) {
         if (groupBy.value === 'authors') {
@@ -2408,10 +2408,20 @@ async function executeDelete() {
   }
 }
 
+// The selection outlives a search or filter change and a visit to a collection page, so it can
+// hold books not shown; Delete Selected deletes only the selected books shown
+const selectedShownIds = () =>
+  Array.from(libraryStore.selectedIds).filter((id) => shownBookIds.value.has(id))
+
 async function confirmBulkDelete() {
-  const count = libraryStore.selectedIds.size
+  const counted = selectedShownIds()
+  const count = counted.length
   if (count === 0) return
-  const message = `Are you sure you want to delete ${count} audiobook${count !== 1 ? 's' : ''}? This action cannot be undone.`
+  const hidden = libraryStore.selectedIds.size - count
+  let message = `Are you sure you want to delete ${count} audiobook${count !== 1 ? 's' : ''}? This action cannot be undone.`
+  if (hidden > 0) {
+    message += ` ${hidden} other selected audiobook${hidden !== 1 ? 's are' : ' is'} not shown and will not be deleted.`
+  }
   const ok = await showConfirm(message, 'Confirm Deletion', {
     danger: true,
     confirmText: 'Delete',
@@ -2419,15 +2429,18 @@ async function confirmBulkDelete() {
   })
   if (!ok) return
 
+  // Of the books counted, those still selected and shown at confirm time: never more than counted
+  const stillShown = new Set(selectedShownIds())
+  const idsToDelete = counted.filter((id) => stillShown.has(id))
+  if (idsToDelete.length === 0) return
   deleting.value = true
   try {
-    const idsToDelete = Array.from(libraryStore.selectedIds)
     await libraryStore.bulkRemoveFromLibrary(idsToDelete)
   } catch (err) {
     errorTracking.captureException(err as Error, {
       component: 'AudiobooksView',
       operation: 'confirmBulkDelete',
-      metadata: { count: libraryStore.selectedIds.size },
+      metadata: { count: idsToDelete.length },
     })
   } finally {
     deleting.value = false
@@ -2537,15 +2550,22 @@ async function handleEditSaved() {
   }
 }
 
-// In "Broken books", Select All takes only the broken books shown, so Repair and Delete
-// can't reach healthy books hidden by the group
+// The books shown (after search, filters and group). In the Authors and Series groups a book
+// with no author or series has no card and is not shown.
+const shownBookIds = computed(
+  () =>
+    new Set(
+      audiobooks.value
+        .filter((book) => groupBy.value === 'books' || getGroupKeys(book).length > 0)
+        .map((book) => book.id),
+    ),
+)
+
+// Select All takes only the books shown, so Edit, Organize, Repair and Delete Selected can't
+// reach the books the search, filters and group hide
 function selectAllBooks() {
-  if (!brokenOnly.value) {
-    libraryStore.selectAll()
-    return
-  }
   libraryStore.clearSelection()
-  for (const book of audiobooks.value) libraryStore.toggleSelection(book.id)
+  for (const id of shownBookIds.value) libraryStore.toggleSelection(id)
 }
 
 function applyCheckboxSelection(audiobook: Audiobook, shiftKey: boolean) {
