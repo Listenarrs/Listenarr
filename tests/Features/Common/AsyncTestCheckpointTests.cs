@@ -11,6 +11,9 @@ public sealed class AsyncTestCheckpointTests : BaseTests
 
     private static readonly TimeSpan Watchdog = TimeSpan.FromSeconds(60);
 
+    // Deliberately stalled tests must also be able to fail if the coordinator's watchdog regresses.
+    private static Task RunGuardedAsync(Func<Task> run) => Task.Run(run).WaitAsync(Watchdog);
+
     [Fact]
     public async Task RunAsync_VerifiesBeforeReleaseAndDrainsOperation()
     {
@@ -26,7 +29,7 @@ public sealed class AsyncTestCheckpointTests : BaseTests
         var operation = OperationAsync();
         var verified = false;
         await AsyncTestCheckpoint.RunAsync(entered.Task, release, operation, cancellation,
-            "registration", Watchdog, () => "journal", () =>
+            "registration", Watchdog, () => "journal", _ =>
             {
                 Assert.False(release.Task.IsCompleted);
                 Assert.False(operation.IsCompleted);
@@ -47,7 +50,7 @@ public sealed class AsyncTestCheckpointTests : BaseTests
         using var cancellation = new CancellationTokenSource();
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             AsyncTestCheckpoint.RunAsync(entered.Task, release, Task.CompletedTask, cancellation,
-                "registration", Watchdog, () => "journal", () => throw new InvalidOperationException("Unexpected verification")));
+                "registration", Watchdog, () => "journal", _ => throw new InvalidOperationException("Unexpected verification")));
 
         Assert.Contains("Operation completed before", failure.Message);
         Assert.Contains("registration", failure.Message);
@@ -63,7 +66,7 @@ public sealed class AsyncTestCheckpointTests : BaseTests
         var original = new IOException("import failure");
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             AsyncTestCheckpoint.RunAsync(entered.Task, release, Task.FromException(original), cancellation,
-                "registration", Watchdog, () => "journal", () => throw new InvalidOperationException("Unexpected verification")));
+                "registration", Watchdog, () => "journal", _ => throw new InvalidOperationException("Unexpected verification")));
 
         Assert.Same(original, failure.InnerException);
         Assert.True(release.Task.IsCompletedSuccessfully);
@@ -81,7 +84,7 @@ public sealed class AsyncTestCheckpointTests : BaseTests
         var original = new InvalidOperationException("verification failed");
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             AsyncTestCheckpoint.RunAsync(entered.Task, release, operation.Task, cancellation,
-                "registration", Watchdog, () => "journal", () => throw original));
+                "registration", Watchdog, () => "journal", _ => throw original));
 
         Assert.Same(original, failure);
         Assert.True(release.Task.IsCompletedSuccessfully);
@@ -98,8 +101,8 @@ public sealed class AsyncTestCheckpointTests : BaseTests
         try
         {
             var failure = await Assert.ThrowsAsync<AggregateException>(() =>
-                AsyncTestCheckpoint.RunAsync(entered.Task, release, operation.Task, cancellation,
-                    "registration", TimeSpan.Zero, () => "last journal state: TargetVerified", () => Task.CompletedTask));
+                RunGuardedAsync(() => AsyncTestCheckpoint.RunAsync(entered.Task, release, operation.Task, cancellation,
+                    "registration", TimeSpan.Zero, () => "last journal state: TargetVerified", _ => Task.CompletedTask)));
 
             Assert.IsType<TimeoutException>(failure.InnerExceptions[0]);
             Assert.Contains("registration", failure.InnerExceptions[0].Message);
@@ -110,7 +113,226 @@ public sealed class AsyncTestCheckpointTests : BaseTests
         }
         finally
         {
+            release.TrySetResult();
             operation.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_StalledVerificationCancelsAndDrainsBothTasks()
+    {
+        var entered = Signal();
+        var release = Signal();
+        using var cancellation = new CancellationTokenSource();
+        var verificationExited = Signal();
+        var rescue = Signal();
+        entered.SetResult();
+        try
+        {
+            var failure = await Assert.ThrowsAsync<TimeoutException>(() =>
+                RunGuardedAsync(() => AsyncTestCheckpoint.RunAsync(entered.Task, release, release.Task, cancellation,
+                    "registration", TimeSpan.FromSeconds(5), () => "journal", async token =>
+                    {
+                        try
+                        {
+                            await rescue.Task.WaitAsync(token);
+                        }
+                        finally
+                        {
+                            verificationExited.TrySetResult();
+                        }
+                    })));
+
+            Assert.Contains("Timed out verifying", failure.Message);
+            Assert.True(verificationExited.Task.IsCompletedSuccessfully);
+            Assert.True(release.Task.IsCompletedSuccessfully);
+            Assert.True(cancellation.IsCancellationRequested);
+        }
+        finally
+        {
+            rescue.TrySetResult();
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_RequestsCancellationBeforeReleaseWithoutWaitingForCallbacks()
+    {
+        var entered = Signal();
+        // Use synchronous continuations to observe the cancellation state at the instant of release.
+        var release = new TaskCompletionSource();
+        using var cancellation = new CancellationTokenSource();
+        using var registration = cancellation.Token.Register(() => release.Task.GetAwaiter().GetResult());
+        var operation = release.Task.ContinueWith(_ => Assert.True(cancellation.IsCancellationRequested),
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        entered.SetResult();
+        var original = new IOException("verification failed");
+
+        try
+        {
+            var failure = await Assert.ThrowsAsync<IOException>(() =>
+                RunGuardedAsync(() => AsyncTestCheckpoint.RunAsync(entered.Task, release, operation, cancellation,
+                    "registration", Watchdog, () => "journal", _ => throw original)));
+
+            Assert.Same(original, failure);
+            Assert.True(operation.IsCompletedSuccessfully);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_PreservesVerificationAndOperationFaults()
+    {
+        var entered = Signal();
+        var release = Signal();
+        using var cancellation = new CancellationTokenSource();
+        var original = new InvalidOperationException("verification failed");
+        var operationFailure = new IOException("import failed during cleanup");
+        async Task OperationAsync()
+        {
+            await release.Task;
+            throw operationFailure;
+        }
+
+        entered.SetResult();
+        var failure = await Assert.ThrowsAsync<AggregateException>(() =>
+            AsyncTestCheckpoint.RunAsync(entered.Task, release, OperationAsync(), cancellation,
+                "registration", Watchdog, () => "journal", _ => throw original));
+
+        Assert.Equal(2, failure.InnerExceptions.Count);
+        Assert.Same(original, failure.InnerExceptions[0]);
+        Assert.Same(operationFailure, failure.InnerExceptions[1]);
+    }
+
+    [Fact]
+    public async Task RunAsync_OperationTimeoutExceptionIsNotAWatchdogTimeout()
+    {
+        var entered = Signal();
+        var release = Signal();
+        using var cancellation = new CancellationTokenSource();
+        var original = new TimeoutException("import's own timeout");
+        async Task OperationAsync()
+        {
+            await release.Task;
+            throw original;
+        }
+
+        entered.SetResult();
+        var failure = await Assert.ThrowsAsync<TimeoutException>(() =>
+            AsyncTestCheckpoint.RunAsync(entered.Task, release, OperationAsync(), cancellation,
+                "registration", Watchdog, () => "journal", _ => Task.CompletedTask));
+
+        Assert.Same(original, failure);
+    }
+
+    [Fact]
+    public async Task RunAsync_OperationFaultDuringVerificationCancelsAndDrainsVerification()
+    {
+        var entered = Signal();
+        var release = Signal();
+        var operation = Signal();
+        var verificationExited = Signal();
+        var rescue = Signal();
+        using var cancellation = new CancellationTokenSource();
+        var original = new IOException("import failed while verifying");
+        entered.SetResult();
+
+        try
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RunGuardedAsync(() => AsyncTestCheckpoint.RunAsync(entered.Task, release, operation.Task, cancellation,
+                    "registration", Watchdog, () => "journal", async token =>
+                    {
+                        try
+                        {
+                            operation.TrySetException(original);
+                            await rescue.Task.WaitAsync(token);
+                        }
+                        finally
+                        {
+                            verificationExited.TrySetResult();
+                        }
+                    })));
+
+            Assert.Same(original, failure.InnerException);
+            Assert.True(verificationExited.Task.IsCompletedSuccessfully);
+            Assert.True(release.Task.IsCompletedSuccessfully);
+        }
+        finally
+        {
+            rescue.TrySetResult();
+            release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_PreservesCancellationCallbackFault()
+    {
+        var entered = Signal();
+        var release = Signal();
+        using var cancellation = new CancellationTokenSource();
+        var original = new IOException("verification failed");
+        var callbackFailure = new InvalidOperationException("cancellation callback failed");
+        using var registration = cancellation.Token.Register(() => throw callbackFailure);
+        entered.SetResult();
+
+        var failure = await Assert.ThrowsAsync<AggregateException>(() =>
+            AsyncTestCheckpoint.RunAsync(entered.Task, release, release.Task, cancellation,
+                "registration", Watchdog, () => "journal", _ => throw original));
+
+        Assert.Same(original, failure.InnerExceptions[0]);
+        Assert.Contains(callbackFailure, failure.Flatten().InnerExceptions);
+        Assert.True(release.Task.IsCompletedSuccessfully);
+    }
+
+    [Fact]
+    public async Task RunAsync_StalledSynchronousVerificationReportsBoundedCleanup()
+    {
+        var entered = Signal();
+        var release = Signal();
+        var verificationEntered = Signal();
+        var verificationExited = Signal();
+        using var blocker = new ManualResetEventSlim();
+        using var cancellation = new CancellationTokenSource();
+        entered.SetResult();
+
+        try
+        {
+            var failure = await Assert.ThrowsAsync<AggregateException>(() =>
+                RunGuardedAsync(() => AsyncTestCheckpoint.RunAsync(entered.Task, release, release.Task, cancellation,
+                    "registration", TimeSpan.FromSeconds(5), () => "journal", token =>
+                    {
+                        verificationEntered.TrySetResult();
+                        try
+                        {
+                            blocker.Wait();
+                            // The helper must not dispose the source while this callback is still running.
+                            using var registration = token.Register(() => { });
+                            return Task.CompletedTask;
+                        }
+                        finally
+                        {
+                            verificationExited.TrySetResult();
+                        }
+                    })));
+
+            Assert.True(verificationEntered.Task.IsCompletedSuccessfully);
+            Assert.Contains("Timed out verifying", failure.InnerExceptions[0].Message);
+            Assert.Contains(failure.InnerExceptions.Skip(1),
+                exception => exception is TimeoutException && exception.Message.Contains("draining verification"));
+            Assert.True(release.Task.IsCompletedSuccessfully);
+        }
+        finally
+        {
+            blocker.Set();
+            release.TrySetResult();
+            if (verificationEntered.Task.IsCompletedSuccessfully)
+            {
+                await verificationExited.Task.WaitAsync(Watchdog);
+            }
         }
     }
 }
