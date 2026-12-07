@@ -320,6 +320,12 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       'title',
       /no longer has the results of this scan/,
     )
+
+    // Stale because of the restart: listed under Stale, not counted on the cog
+    const cog = page.getByTestId('jobs-menu')
+    await expect(cog.locator('.notification-badge')).toHaveCount(0)
+    await cog.locator('button').first().click()
+    await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
   })
 
   test('a newer scan of the same folder makes the older one stale on the Jobs page', async ({
@@ -358,9 +364,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.getByTestId('jobs-section')).toHaveText(['In progress (1)', 'Stale (1)'])
     await expect(rows.getByTestId('job-phase')).toHaveText(['In progress', 'Stale'])
 
-    // The cog lists the stale scan under its own header, without counting it
+    // The cog lists the stale scan under its own header; replaced during use, it still counts
     const cog = page.getByTestId('jobs-menu')
-    await expect(cog.locator('.notification-badge')).toHaveText('1')
+    await expect(cog.locator('.notification-badge')).toHaveText('2')
     await cog.locator('button').first().click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['In progress', 'Stale'])
     await expect(cog.locator('.notification-badge')).toHaveCount(0)

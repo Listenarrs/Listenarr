@@ -94,6 +94,7 @@ type ScanTaskMock = {
   finishedAt: string | null
   error: string | null
   itemCount: number | null
+  resultsGone?: boolean
 }
 
 // The Library Import store, as far as the bell uses it: its scan task, kept reactive so the
@@ -1077,22 +1078,32 @@ describe('App.vue activity badge', () => {
       expect(w.find('[data-testid="jobs-menu"] .notification-badge').exists()).toBe(false)
     })
 
-    it('does not count a stale scan on the cog, and lists the jobs by phase', async () => {
+    it('does not count a scan whose results the server lost, counts a replaced one, and lists the jobs by phase', async () => {
       sessionStorage.clear()
       const { useLibraryImportStore } = await import('@/stores/libraryImport')
       useLibraryImportStore().scanHistory = [
+        // Replaced by the running scan of the same folder
         scanTask({
           id: 'scan-old',
           status: 'done',
           itemCount: 2,
           finishedAt: '2026-08-08T10:42:00Z',
         }),
+        // Another folder: the server lost its results (a restart)
+        scanTask({
+          id: 'scan-lost',
+          rootFolderId: 8,
+          status: 'done',
+          itemCount: 1,
+          finishedAt: '2026-08-08T10:41:00Z',
+          resultsGone: true,
+        }),
       ]
       try {
         const { wrapper: w } = await mountApp(scanTask(), { open: false })
 
-        // The running scan only: the older scan of the same folder is stale
-        expect(w.find('[data-testid="jobs-menu"] .notification-badge').text()).toBe('1')
+        // The running scan and the replaced one; not the one whose results were lost
+        expect(w.find('[data-testid="jobs-menu"] .notification-badge').text()).toBe('2')
 
         await w.find(JOBS_BUTTON).trigger('click')
         expect(

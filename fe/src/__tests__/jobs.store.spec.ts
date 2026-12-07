@@ -174,6 +174,7 @@ describe('jobs store', () => {
       const [newer, older] = useJobsStore().jobs
 
       expect(newer).toMatchObject({ stale: false, action: { label: 'Follow job progress' } })
+      expect(older!.resultsLost).toBeFalsy()
       expect(older).toMatchObject({
         stale: true,
         to: undefined,
@@ -193,6 +194,7 @@ describe('jobs store', () => {
 
       expect(job).toMatchObject({
         stale: true,
+        resultsLost: true,
         to: undefined,
         action: {
           label: 'See job results',
