@@ -141,7 +141,8 @@ test.describe('Library Import table', () => {
     // Closing the dialog changes nothing.
     await page.locator('.scan-controls button', { hasText: 'Choose another folder...' }).click()
     await expect(page.getByRole('heading', { name: 'Add Root Folder' })).toBeVisible()
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    // Exactly: Cancel Scan sits next to the Scan button
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Add Root Folder' })).toHaveCount(0)
     await expect(page.locator('.folder-select option')).toHaveCount(folderCount)
 
