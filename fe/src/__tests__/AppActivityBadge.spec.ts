@@ -1077,6 +1077,32 @@ describe('App.vue activity badge', () => {
       expect(w.find('[data-testid="jobs-menu"] .notification-badge').exists()).toBe(false)
     })
 
+    it('does not count a stale scan on the cog, and lists the jobs by phase', async () => {
+      sessionStorage.clear()
+      const { useLibraryImportStore } = await import('@/stores/libraryImport')
+      useLibraryImportStore().scanHistory = [
+        scanTask({
+          id: 'scan-old',
+          status: 'done',
+          itemCount: 2,
+          finishedAt: '2026-08-08T10:42:00Z',
+        }),
+      ]
+      try {
+        const { wrapper: w } = await mountApp(scanTask(), { open: false })
+
+        // The running scan only: the older scan of the same folder is stale
+        expect(w.find('[data-testid="jobs-menu"] .notification-badge').text()).toBe('1')
+
+        await w.find(JOBS_BUTTON).trigger('click')
+        expect(
+          w.findAll('[data-testid="jobs-menu"] .notification-section-header').map((h) => h.text()),
+        ).toEqual(['In progress', 'Stale'])
+      } finally {
+        useLibraryImportStore().scanHistory = []
+      }
+    })
+
     it('spins the cog while a job runs', async () => {
       const { wrapper: w } = await mountApp(scanTask(), { open: false })
       expect(w.find('[data-testid="jobs-menu"] .header-menu-icon').classes()).toContain('ph-spin')

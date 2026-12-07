@@ -166,7 +166,65 @@ describe('HeaderMenu', () => {
     expect(w.find('.nav-btn .header-menu-icon').classes()).not.toContain('ph-spin')
   })
 
+  describe('sections', () => {
+    const sections = (items: Record<string, HeaderMenuItem[]>) =>
+      Object.entries(items).map(([label, sectionItems]) => ({
+        id: label,
+        label,
+        items: sectionItems,
+      }))
+
+    it('lists its items under a header per section, without empty sections', async () => {
+      const { wrapper: w } = await mountMenu([], {
+        sections: sections({
+          'In progress': [item()],
+          Finished: [],
+          Stale: [item({ id: 'job-old', title: 'Scan of A finished', active: false })],
+        }),
+      })
+      await open(w)
+
+      expect(w.findAll('.notification-section-header').map((header) => header.text())).toEqual([
+        'In progress',
+        'Stale',
+      ])
+      expect(w.findAll('.notification-item')).toHaveLength(2)
+      expect(w.find('.notification-empty').exists()).toBe(false)
+    })
+
+    it('says it is empty when every section is', async () => {
+      const { wrapper: w } = await mountMenu([], { sections: sections({ Finished: [] }) })
+      await open(w)
+
+      expect(w.find('.notification-empty').text()).toBe('No jobs')
+    })
+  })
+
   describe('unread count', () => {
+    it('does not count an item that asks not to be', async () => {
+      const { wrapper: w } = await mountMenu([
+        item(),
+        item({ id: 'job-stale', active: false, countsAsUnread: false }),
+      ])
+      expect(badge(w)).toBe('1')
+
+      await w.setProps({ items: [item({ id: 'job-stale', active: false, countsAsUnread: false })] })
+      expect(badge(w)).toBeNull()
+    })
+
+    it('counts the items of its sections', async () => {
+      const { wrapper: w } = await mountMenu([], {
+        sections: [
+          { id: 'a', label: 'In progress', items: [item()] },
+          { id: 'b', label: 'Finished', items: [item({ id: 'job-2', active: false })] },
+        ],
+      })
+      expect(badge(w)).toBe('2')
+
+      await open(w)
+      expect(badge(w)).toBeNull()
+    })
+
     it('counts unread items, and opening reads them', async () => {
       const { wrapper: w } = await mountMenu([item(), item({ id: 'job-2' })])
       expect(badge(w)).toBe('2')
