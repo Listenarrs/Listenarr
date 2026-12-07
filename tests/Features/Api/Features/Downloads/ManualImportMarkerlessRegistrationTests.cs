@@ -1967,14 +1967,17 @@ public sealed class ManualImportMarkerlessRegistrationTests : BaseTests
         using var importScope = _provider.CreateScope();
         using var cancellation = new CancellationTokenSource();
         var controller = ActivatorUtilities.CreateInstance<ManualImportController>(importScope.ServiceProvider);
-        var importing = controller.Start(new ManualImportRequestDto
+        // The companion registration journal uses synchronous waits over asynchronous saves.
+        // Start on a separate worker so reaching the pause cannot block the test before its watchdog starts.
+        var importToken = cancellation.Token;
+        var importing = Task.Run(() => controller.Start(new ManualImportRequestDto
         {
             Path = sourceRoot,
             Mode = "interactive",
             Action = FileAction.Move,
             IncludeCompanionFiles = true,
             Items = [new ManualImportItemDto { FullPath = incoming, MatchedAudiobookId = book.Id }]
-        }, cancellation.Token);
+        }, importToken), importToken);
         // This is a deadlock watchdog, not a requirement that the import reach the checkpoint quickly.
         var watchdog = TimeSpan.FromMilliseconds(
             CoverageInstrumentation.TimeLimitMilliseconds(typeof(ManualImportController), 60_000));
