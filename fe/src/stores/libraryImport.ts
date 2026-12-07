@@ -69,12 +69,17 @@ export interface LibraryImportScanTask {
   itemCount: number | null
   // The server no longer has this scan (it restarted, or the job expired): its results are gone
   resultsGone?: boolean
+  // Deleted from the job log (the Jobs page): it stays in the scan history, stale, while the
+  // history can show it
+  deleted?: boolean
 }
 
 const SCAN_TASK_SESSION_KEY = 'listenarr.libraryImport.scanTask'
 // The session's earlier scans, newest first: the Jobs page lists them
 const SCAN_HISTORY_SESSION_KEY = 'listenarr.libraryImport.scanHistory'
 const SCAN_HISTORY_KEPT = 50
+// The scans the Library Import scan history shows: a deleted scan beyond them is erased
+const SCAN_HISTORY_SHOWN = 10
 
 let scanTaskSequence = 0
 function newScanTaskId(): string {
@@ -434,34 +439,56 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
   }
 
-  // Forgets one scan of the session: the current one (once it ended) or an earlier one
+  // Deletes one scan from the job log (the current one once it ended, or an earlier one): it
+  // stays in the scan history, stale
   function dismissScan(id: string) {
-    if (scanTask.value?.id === id) {
-      dismissScanTask()
-      return
-    }
-    _saveHistory(scanHistory.value.filter((task) => task.id !== id))
+    deleteScans([id])
   }
 
-  // Forgets the scans that ended; a running one stays
+  // Deletes the scans that ended from the job log; a running one stays
   function clearFinishedScans() {
-    dismissScanTask()
-    _saveHistory([])
+    deleteScans([
+      ...(scanTask.value ? [scanTask.value.id] : []),
+      ...scanHistory.value.map((t) => t.id),
+    ])
   }
 
-  // The latest scan of a folder in this session (running, or how it ended), whatever folder is shown
+  // Deletes these scans from the job log, a running one excepted: they stay in the scan history
+  // while it can show them
+  function deleteScans(ids: string[]) {
+    const toDelete = new Set(ids)
+    const current = scanTask.value
+    if (current && toDelete.has(current.id) && !scanTaskActive.value && !current.deleted)
+      _setTask({ ...current, deleted: true })
+    if (scanHistory.value.some((task) => toDelete.has(task.id) && !task.deleted))
+      _saveHistory(
+        scanHistory.value.map((task) =>
+          toDelete.has(task.id) ? { ...task, deleted: true } : task,
+        ),
+      )
+  }
+
+  // The latest scan of a folder in this session (running, or how it ended), whatever folder is
+  // shown. Deleted from the job log, it is stale: none (the older scans are stale already)
   function latestScanOf(folderId: number): LibraryImportScanTask | null {
-    if (scanTask.value?.rootFolderId === folderId) return scanTask.value
-    return scanHistory.value.find((task) => task.rootFolderId === folderId) ?? null
+    const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
+    const latest = tasks.find((task) => task.rootFolderId === folderId)
+    return latest && !latest.deleted ? latest : null
   }
 
   function _archiveTask(task: LibraryImportScanTask) {
     // The saved history first, or a scan started before the restore would replace it
     _restoreHistory()
-    _saveHistory([task, ...scanHistory.value].slice(0, SCAN_HISTORY_KEPT))
+    // A new scan is about to be the current one: the history starts after it
+    _saveHistory([task, ...scanHistory.value].slice(0, SCAN_HISTORY_KEPT), 1)
   }
 
-  function _saveHistory(history: LibraryImportScanTask[]) {
+  // A deleted scan stays while the scan history shows it (the current scan, then the history:
+  // the first SCAN_HISTORY_SHOWN), and is erased beyond: nothing could show it any more
+  function _saveHistory(saved: LibraryImportScanTask[], before = scanTask.value ? 1 : 0) {
+    const history = saved.filter(
+      (task, index) => !task.deleted || before + index < SCAN_HISTORY_SHOWN,
+    )
     scanHistory.value = history
     try {
       sessionStorage.setItem(SCAN_HISTORY_SESSION_KEY, JSON.stringify(history))
@@ -1054,6 +1081,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     cancelScan,
     dismissScanTask,
     dismissScan,
+    deleteScans,
     latestScanOf,
     checkScanResults,
     clearFinishedScans,

@@ -29,11 +29,20 @@
     <template #actions>
       <button
         class="btn btn-secondary"
+        data-testid="jobs-clear-stale"
+        :disabled="!hasStaleJobs"
+        @click="jobsStore.clearStale()"
+      >
+        <PhBroom /> Clear stale
+      </button>
+      <!-- Every job that ended; a running one stays -->
+      <button
+        class="btn btn-secondary"
         data-testid="jobs-clear"
         :disabled="!hasFinishedJobs"
         @click="jobsStore.clearFinished()"
       >
-        <PhBroom /> Clear finished
+        <PhBroom /> Clear all
       </button>
     </template>
 
@@ -272,6 +281,7 @@ const filteredJobs = computed(() => {
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
 
 const hasFinishedJobs = computed(() => jobsStore.jobs.some((job) => !job.active))
+const hasStaleJobs = computed(() => jobsStore.jobs.some((job) => job.stale))
 
 const STATUS_LABELS: Record<JobStatus, string> = {
   queued: 'Queued',

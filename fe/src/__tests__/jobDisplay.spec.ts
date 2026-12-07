@@ -65,6 +65,13 @@ describe('jobPhase', () => {
 })
 
 describe('jobTag', () => {
+  it('labels a job deleted from the job log as deleted, in the stale group', () => {
+    const deleted = ended({ status: 'canceled', stale: true, deleted: true })
+
+    expect(jobTag(deleted)).toEqual({ tag: 'deleted', label: 'Deleted' })
+    expect(jobPhase(deleted)).toBe('stale')
+  })
+
   it('labels a job with its phase, and a canceled one as canceled', () => {
     expect(jobTag(job())).toEqual({ tag: 'in-progress', label: 'In progress' })
     expect(jobTag(ended())).toEqual({ tag: 'finished', label: 'Finished' })

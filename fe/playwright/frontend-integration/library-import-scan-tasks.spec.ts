@@ -328,6 +328,46 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
   })
 
+  test('Clear stale and Clear all empty the Jobs page, and the scan history keeps the scans as Deleted', async ({
+    page,
+    api,
+  }) => {
+    // Signed in: the app's authenticated start restores the session's scans on any page
+    await api.stubAccount(signedIn)
+    const first = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    first.finish([])
+    await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
+    const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    await startScan(page, api, 'scan-a2')
+    second.finish([incomingBook])
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+
+    await page.goto('/jobs')
+    const rows = page.getByTestId('job-row')
+    await expect(rows).toHaveCount(2)
+    await page.getByTestId('jobs-clear-stale').click()
+    await expect(rows).toHaveCount(1)
+    await expect(page.getByTestId('jobs-section')).toHaveText(['Finished (1)'])
+    await expect(page.getByTestId('jobs-clear-stale')).toBeDisabled()
+
+    await page.goto(`/library-import?rootFolder=${incoming.id}`)
+    await openHistory(page)
+    await expect(historyLines(page).nth(0).getByTestId('job-phase')).toHaveText('Finished')
+    await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Deleted')
+    await expect(historyLines(page).nth(1).getByTestId('scan-history-link')).toHaveCount(0)
+
+    await page.goto('/jobs')
+    await page.getByTestId('jobs-clear').click()
+    await expect(rows).toHaveCount(0)
+
+    await page.goto(`/library-import?rootFolder=${incoming.id}`)
+    await openHistory(page)
+    await expect(historyLines(page).getByTestId('job-phase')).toHaveText(['Deleted', 'Deleted'])
+    await expect(historyLines(page).getByTestId('scan-history-link')).toHaveCount(0)
+  })
+
   test('a newer scan of the same folder makes the older one stale on the Jobs page', async ({
     page,
     api,

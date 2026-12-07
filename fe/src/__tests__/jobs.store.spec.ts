@@ -33,6 +33,7 @@ type ScanTask = {
   error: string | null
   itemCount: number | null
   resultsGone?: boolean
+  deleted?: boolean
 }
 
 const libraryImport = reactive({
@@ -40,6 +41,7 @@ const libraryImport = reactive({
   scanHistory: [] as ScanTask[],
   dismissScan: vi.fn(),
   clearFinishedScans: vi.fn(),
+  deleteScans: vi.fn(),
   cancelScan: vi.fn(async () => undefined),
   checkScanResults: vi.fn(),
 })
@@ -153,6 +155,53 @@ describe('jobs store', () => {
       ]
 
       expect(useJobsStore().jobs.map((job) => job.id)).toEqual(['scan-c', 'scan-b', 'scan-a'])
+    })
+
+    describe('a scan deleted from the job log', () => {
+      it('is stale, leads nowhere, and is kept for the scan history only', () => {
+        libraryImport.scanTask = scanTask({
+          id: 'scan-del',
+          status: 'done',
+          itemCount: 2,
+          deleted: true,
+        })
+        libraryImport.scanHistory = []
+
+        const store = useJobsStore()
+
+        expect(store.jobs).toEqual([])
+        expect(store.notificationJobs).toEqual([])
+        expect(store.libraryImportJobs).toHaveLength(1)
+        expect(store.libraryImportJobs[0]).toMatchObject({
+          id: 'scan-del',
+          stale: true,
+          deleted: true,
+          to: undefined,
+          action: { to: undefined, disabledReason: 'Deleted from the job log' },
+        })
+      })
+
+      it('keeps the older scans of its folder stale', () => {
+        libraryImport.scanTask = scanTask({ id: 'scan-new', status: 'done', deleted: true })
+        libraryImport.scanHistory = [scanTask({ id: 'scan-old', status: 'done', itemCount: 1 })]
+
+        const [older] = useJobsStore().jobs
+
+        expect(older).toMatchObject({ id: 'scan-old', stale: true })
+      })
+    })
+
+    it('clears the stale jobs only', () => {
+      libraryImport.scanTask = scanTask({ id: 'scan-new', status: 'done', itemCount: 1 })
+      libraryImport.scanHistory = [
+        scanTask({ id: 'scan-old', status: 'done', itemCount: 2 }),
+        scanTask({ id: 'scan-other', rootFolderId: 9, status: 'done', itemCount: 0 }),
+      ]
+      libraryImport.deleteScans.mockReset()
+
+      useJobsStore().clearStale()
+
+      expect(libraryImport.deleteScans).toHaveBeenCalledWith(['scan-old'])
     })
 
     it('lists the scans apart, for the Library Import scan history', () => {
