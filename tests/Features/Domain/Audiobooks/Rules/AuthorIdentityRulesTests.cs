@@ -107,6 +107,44 @@ public sealed class AuthorIdentityRulesTests : BaseTests
             new[] { Identifier(1, "B000000001"), Identifier(2, "b000000001") }, "us"));
     }
 
+    [Theory]
+    [InlineData(AuthorIdentityStatus.Conflict)]
+    [InlineData(AuthorIdentityStatus.Unresolved)]
+    public void ProjectLegacyAsins_OnlyBlocksCompetingClaimsFromUnresolvedOwners(AuthorIdentityStatus status)
+    {
+        var credits = new[] { Credit(1, 0) };
+        var identities = Map(Identity(1), Identity(2, status));
+
+        Assert.Equal(new[] { "B000000001" }, AuthorIdentityRules.ProjectLegacyAsins(42, credits, identities,
+            new[] { Identifier(1, "B000000001"), Identifier(2, "B000000002") }, "us"));
+        Assert.Empty(AuthorIdentityRules.ProjectLegacyAsins(42, credits, identities,
+            new[] { Identifier(1, "B000000001"), Identifier(2, "B000000001") }, "us"));
+    }
+
+    [Fact]
+    public void ProjectLegacyAsins_OnlyBlocksCompetingClaimsFromMissingOwners()
+    {
+        var credits = new[] { Credit(1, 0) };
+        var identities = Map(Identity(1));
+
+        Assert.Equal(new[] { "B000000001" }, AuthorIdentityRules.ProjectLegacyAsins(42, credits, identities,
+            new[] { Identifier(1, "B000000001"), Identifier(99, "B000000099") }, "us"));
+        Assert.Empty(AuthorIdentityRules.ProjectLegacyAsins(42, credits, identities,
+            new[] { Identifier(1, "B000000001"), Identifier(99, "B000000001") }, "us"));
+    }
+
+    [Fact]
+    public void ProjectLegacyAsins_MalformedClaimBlocksItsOwnerButNotUnrelatedCredits()
+    {
+        var credits = new[] { Credit(1, 0) };
+        var identities = Map(Identity(1), Identity(2));
+
+        Assert.Equal(new[] { "B000000001" }, AuthorIdentityRules.ProjectLegacyAsins(42, credits, identities,
+            new[] { Identifier(1, "B000000001"), Identifier(2, "invalid") }, "us"));
+        Assert.Empty(AuthorIdentityRules.ProjectLegacyAsins(42, credits, identities,
+            new[] { Identifier(1, "B000000001"), Identifier(1, "invalid") }, "us"));
+    }
+
     [Fact]
     public void ProjectLegacyAsins_RejectsConflictingIdentifiersAndUnverifiedHints()
     {

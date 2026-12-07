@@ -67,6 +67,8 @@ public static class AuthorIdentityRules
 
         var byOwner = new Dictionary<int, HashSet<string>>();
         var ownersByAsin = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
+        var ambiguousAsins = new HashSet<string>(StringComparer.Ordinal);
+        var malformedOwners = new HashSet<int>();
 
         foreach (var identifier in identifiers)
         {
@@ -77,16 +79,25 @@ public static class AuthorIdentityRules
                     or AuthorIdentifierEvidence.ExplicitUserConfirmation))
                 continue;
 
+            var owner = ResolveCanonical(identifier.AuthorId, identities);
             var rawAsin = identifier.Identifier?.Trim();
             if (rawAsin is null || rawAsin.Length != 10
                 || !rawAsin.All(character => character is >= 'A' and <= 'Z'
                     or >= 'a' and <= 'z' or >= '0' and <= '9'))
-                return Array.Empty<string>();
+            {
+                if (owner is not null)
+                    malformedOwners.Add(owner.Id);
+                continue;
+            }
             var asin = rawAsin.ToUpperInvariant();
 
-            var owner = ResolveCanonical(identifier.AuthorId, identities);
             if (owner is null || owner.Status != AuthorIdentityStatus.Resolved)
-                return Array.Empty<string>();
+            {
+                // An unresolvable claim invalidates its ASIN, not every book
+                // in the regional snapshot. A competing claim still fails closed.
+                ambiguousAsins.Add(asin);
+                continue;
+            }
 
             if (!byOwner.TryGetValue(owner.Id, out var values))
                 byOwner[owner.Id] = values = new HashSet<string>(StringComparer.Ordinal);
@@ -102,11 +113,12 @@ public static class AuthorIdentityRules
         {
             var author = ResolveCanonical(credit.AuthorId, identities);
             if (author is null || author.Status != AuthorIdentityStatus.Resolved
+                || malformedOwners.Contains(author.Id)
                 || !byOwner.TryGetValue(author.Id, out var candidates) || candidates.Count != 1)
                 return Array.Empty<string>();
 
             var asin = candidates.Single();
-            if (ownersByAsin[asin].Count != 1)
+            if (ownersByAsin[asin].Count != 1 || ambiguousAsins.Contains(asin))
                 return Array.Empty<string>();
 
             result.Add(asin);
