@@ -126,6 +126,31 @@ public sealed class AuthorIdentityRulesTests : BaseTests
     }
 
     [Fact]
+    public void ProjectLegacyAsins_RejectsGappedPositionsAndDuplicateCreditIds()
+    {
+        var first = Credit(1, 0);
+        var third = Credit(3, 2);
+        var identities = Map(Identity(1), Identity(3));
+        var identifiers = new[] { Identifier(1, "B000000001"), Identifier(3, "B000000003") };
+
+        Assert.Empty(AuthorIdentityRules.ProjectLegacyAsins(42,
+            new[] { first, third }, identities, identifiers, "us"));
+
+        third.Position = 1;
+        third.Id = first.Id;
+        Assert.Empty(AuthorIdentityRules.ProjectLegacyAsins(42,
+            new[] { first, third }, identities, identifiers, "us"));
+    }
+
+    [Fact]
+    public void ProjectLegacyAsins_RejectsUnicodeCharactersBeforeNormalization()
+    {
+        Assert.Empty(AuthorIdentityRules.ProjectLegacyAsins(42,
+            new[] { Credit(1, 0) }, Map(Identity(1)),
+            new[] { Identifier(1, "B00000000ſ") }, "us"));
+    }
+
+    [Fact]
     public void ProjectLegacyAsins_RejectsCreditsFromDifferentBooks()
     {
         var credit = Credit(1, 0);
