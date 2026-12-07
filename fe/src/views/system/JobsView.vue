@@ -62,6 +62,7 @@
         <div class="col-started">Started</div>
         <div class="col-finished">Finished</div>
         <div class="col-duration">Duration</div>
+        <div class="col-phase">Phase</div>
         <div class="col-status">Status</div>
         <div class="col-actions"></div>
       </div>
@@ -138,8 +139,10 @@
             <span v-if="duration(job) !== null">{{ duration(job) }}</span>
             <span v-else class="muted">-</span>
           </div>
-          <div class="col-status">
+          <div class="col-phase">
             <JobPhaseTag :job="job" />
+          </div>
+          <div class="col-status">
             <span :class="['status-badge', job.status]">{{ statusLabel(job.status) }}</span>
           </div>
           <div class="col-actions">
@@ -373,7 +376,7 @@ const formatTime = formatJobTime
   /* The Action column is as wide as its button, the same for every row */
   grid-template-columns:
     11.5rem minmax(0, 2.5fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr)
-    minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr) 40px;
+    minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.9fr) minmax(0, 1fr) 40px;
   align-items: center;
 }
 
@@ -459,13 +462,6 @@ const formatTime = formatJobTime
   opacity: 0.45;
   cursor: not-allowed;
   pointer-events: none;
-}
-
-.jobs-row .col-status {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.25rem;
 }
 
 .jobs-section {
@@ -646,7 +642,12 @@ const formatTime = formatJobTime
     grid-column: 2;
     grid-row: 1;
     justify-content: flex-end;
-    align-items: flex-end;
+  }
+
+  .jobs-row .col-phase {
+    grid-column: 2;
+    grid-row: 5;
+    justify-content: flex-end;
   }
 
   .jobs-row .col-description {

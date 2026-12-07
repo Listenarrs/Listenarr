@@ -137,11 +137,9 @@ describe('JobsView', () => {
       ]
       const { wrapper: w } = await mountView()
 
-      expect(rows(w).map((row) => row.find('[data-testid="job-phase"]').text())).toEqual([
-        'In progress',
-        'Finished',
-        'Stale',
-      ])
+      expect(rows(w).map((row) => row.find('.col-phase [data-testid="job-phase"]').text())).toEqual(
+        ['In progress', 'Finished', 'Stale'],
+      )
     })
   })
 
@@ -331,6 +329,7 @@ describe('JobsView', () => {
         'Started',
         'Finished',
         'Duration',
+        'Phase',
         'Status',
         '',
       ])
