@@ -45,6 +45,7 @@
       "
       :row-key="(job: JobEntry) => job.id"
       class-prefix="jobs"
+      min-width="70rem"
       :row-class="(job: JobEntry) => [`jobs-row--${job.status}`, { 'jobs-row--stale': job.stale }]"
       :row-attrs="(job: JobEntry) => ({ 'data-testid': 'job-row', 'data-job-id': job.id })"
     >
@@ -196,24 +197,25 @@ const columns: DataGridColumn[] = [
     overflow: 'visible',
     mobile: { column: '1', row: 3 },
   },
-  { key: 'started', label: 'Started', width: 'minmax(0, 1fr)', mobile: 'hidden' },
-  { key: 'finished', label: 'Finished', width: 'minmax(0, 1fr)', mobile: 'hidden' },
+  { key: 'started', label: 'Started', width: 'minmax(5.5rem, 1fr)', mobile: 'hidden' },
+  { key: 'finished', label: 'Finished', width: 'minmax(5.5rem, 1fr)', mobile: 'hidden' },
   {
     key: 'duration',
     label: 'Duration',
-    width: 'minmax(0, 0.8fr)',
+    width: 'minmax(5.5rem, 0.8fr)',
     mobile: { column: '1', row: 5 },
   },
   {
     key: 'phase',
     label: 'Phase',
-    width: 'minmax(0, 0.9fr)',
+    // Wide enough for "In progress"
+    width: '7rem',
     mobile: { column: '2', row: 5, align: 'end' },
   },
   {
     key: 'status',
     label: 'Status',
-    width: 'minmax(0, 1fr)',
+    width: 'minmax(6.5rem, 1fr)',
     mobile: { column: '2', row: 1, align: 'end' },
   },
   {
