@@ -270,12 +270,16 @@ for (const mapped of [false, true]) {
       )
       expect(await rpc<string[]>('label.get_labels')).toContain('listenarr')
       if (mapped) expect(await rpc<string[]>('label.get_labels')).toContain('listenarr-imported')
-      const snapshot = await rpc<{ torrents: Record<string, { label: string; state: string }> }>(
-        'web.update_ui',
-        [['label', 'state'], {}],
-      )
-      expect(Object.values(snapshot.torrents)).toHaveLength(1)
-      expect(Object.values(snapshot.torrents)[0]).toMatchObject({
+      // web.update_ui caches torrent status for 1.5s and can return the pre-import label.
+      // Read the retained torrent directly from the daemon after Listenarr reports Moved.
+      const torrentIds = await rpc<string[]>('core.get_session_state')
+      expect(torrentIds).toHaveLength(1)
+      const status = await rpc<{ label: string; state: string }>('core.get_torrent_status', [
+        torrentIds[0]!,
+        ['label', 'state'],
+      ])
+      lastSnapshot = { torrents: { [torrentIds[0]!]: status } }
+      expect(status).toMatchObject({
         label: mapped ? 'listenarr-imported' : 'listenarr',
         state: 'Seeding',
       })
