@@ -155,6 +155,18 @@ describe('jobs store', () => {
       expect(useJobsStore().jobs.map((job) => job.id)).toEqual(['scan-c', 'scan-b', 'scan-a'])
     })
 
+    it('lists the scans apart, for the Library Import scan history', () => {
+      libraryImport.scanTask = scanTask({ id: 'scan-c', rootFolderId: 9, folderName: 'C' })
+      libraryImport.scanHistory = [scanTask({ id: 'scan-b', status: 'done', itemCount: 2 })]
+
+      const store = useJobsStore()
+
+      expect(store.libraryImportJobs.map((job) => job.id)).toEqual(['scan-c', 'scan-b'])
+      expect(store.libraryImportJobs).toEqual(
+        store.jobs.filter((job) => job.kind === 'library-import-scan'),
+      )
+    })
+
     it('makes an older scan of a folder stale as soon as a newer one starts there', () => {
       libraryImport.scanTask = scanTask({ id: 'scan-new', status: 'starting' })
       libraryImport.scanHistory = [scanTask({ id: 'scan-old', status: 'done', itemCount: 2 })]
