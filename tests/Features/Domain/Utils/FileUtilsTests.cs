@@ -1414,5 +1414,41 @@ namespace Listenarr.Tests.Features.Domain.Utils
 
             Assert.False(FileUtils.MayBeAudioPendingProbe("Target Book"));
         }
+
+        [Theory]
+        [InlineData(".url")]
+        [InlineData(".URL")]
+        [InlineData(".Url")]
+        public void IsBlacklistedFile_MatchesTheConfiguredExtensionWhateverItsCase(string fileExtension)
+        {
+            // Releases ship `Visit Site.URL` beside the audio; a blacklist entry of `.url` has to
+            // catch it. The settings list normalizes case-insensitively, so the comparison here
+            // has to as well.
+            Assert.True(FileUtils.IsBlacklistedFile($"Visit Site{fileExtension}", [".url"]));
+            Assert.True(FileUtils.IsBlacklistedFile("Visit Site.url", [fileExtension]));
+        }
+
+        [Fact]
+        public void IsBlacklistedFile_StillBlocksTempFilesWhateverTheirCase()
+        {
+            Assert.True(FileUtils.IsBlacklistedFile("Book.part.TMP", []));
+            Assert.True(FileUtils.IsBlacklistedFile("Book.part.tmp", []));
+        }
+
+        [Fact]
+        public void IsBlacklistedFile_KeepsExtensionsThatAreNotListed()
+        {
+            Assert.False(FileUtils.IsBlacklistedFile("Book.m4b", [".url", ".nfo"]));
+            Assert.False(FileUtils.IsBlacklistedFile("Book.M4B", [".url"]));
+            Assert.False(FileUtils.IsBlacklistedFile("Visit Site.URL", [".urls"]));
+        }
+
+        [Fact]
+        public void IsBlacklistedFile_HandlesBlankPathsAndMissingExtensions()
+        {
+            Assert.True(FileUtils.IsBlacklistedFile(string.Empty, [".url"]));
+            Assert.True(FileUtils.IsBlacklistedFile("   ", [".url"]));
+            Assert.False(FileUtils.IsBlacklistedFile("README", [".url"]));
+        }
     }
 }
