@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest'
 import type { JobEntry } from '@/stores/jobs'
 import {
   groupJobsByPhase,
+  jobTag,
   jobDuration,
   jobPhase,
   toMenuItem,
@@ -60,6 +61,26 @@ describe('jobPhase', () => {
 
   it('puts a stale job (replaced, or its results lost) in stale', () => {
     expect(jobPhase(ended({ stale: true }))).toBe('stale')
+  })
+})
+
+describe('jobTag', () => {
+  it('labels a job with its phase, and a canceled one as canceled', () => {
+    expect(jobTag(job())).toEqual({ tag: 'in-progress', label: 'In progress' })
+    expect(jobTag(ended())).toEqual({ tag: 'finished', label: 'Finished' })
+    expect(jobTag(ended({ status: 'failed' }))).toEqual({ tag: 'finished', label: 'Finished' })
+    expect(jobTag(ended({ status: 'canceled' }))).toEqual({ tag: 'canceled', label: 'Canceled' })
+    // Replaced or its results lost: stale first
+    expect(jobTag(ended({ status: 'canceled', stale: true }))).toEqual({
+      tag: 'stale',
+      label: 'Stale',
+    })
+  })
+
+  it('keeps a canceled job in the finished group', () => {
+    expect(groupJobsByPhase([ended({ status: 'canceled' })]).map((group) => group.phase)).toEqual([
+      'finished',
+    ])
   })
 })
 

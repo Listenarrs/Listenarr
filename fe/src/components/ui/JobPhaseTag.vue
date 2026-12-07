@@ -15,21 +15,21 @@
   You should have received a copy of the GNU Affero General Public License
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- A job's phase: In progress, Finished or Stale -->
+<!-- A job's phase: In progress, Finished (or Canceled) or Stale -->
 <template>
-  <span class="job-phase-tag" :class="`job-phase-tag--${phase}`" data-testid="job-phase">
-    {{ jobPhaseLabel(job) }}
+  <span class="job-phase-tag" :class="`job-phase-tag--${tag.tag}`" data-testid="job-phase">
+    {{ tag.label }}
   </span>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { JobEntry } from '@/stores/jobs'
-import { jobPhase, jobPhaseLabel } from '@/utils/jobDisplay'
+import { jobTag } from '@/utils/jobDisplay'
 
 const props = defineProps<{ job: JobEntry }>()
 
-const phase = computed(() => jobPhase(props.job))
+const tag = computed(() => jobTag(props.job))
 </script>
 
 <style scoped>
@@ -50,6 +50,10 @@ const phase = computed(() => jobPhase(props.job))
 
 .job-phase-tag--finished {
   color: #8ce99a;
+}
+
+.job-phase-tag--canceled {
+  color: #ffa94d;
 }
 
 .job-phase-tag--stale {
