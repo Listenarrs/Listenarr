@@ -31,8 +31,8 @@ public static class AuthorIdentityRules
             }
 
             return identity.MergedIntoAuthorId is null
-                && identity.Status is AuthorIdentityStatus.Resolved
-                    or AuthorIdentityStatus.Unresolved or AuthorIdentityStatus.Conflict
+                && (identity.Status is AuthorIdentityStatus.Resolved
+                    or AuthorIdentityStatus.Unresolved or AuthorIdentityStatus.Conflict)
                 ? identity : null;
         }
 
@@ -56,11 +56,13 @@ public static class AuthorIdentityRules
             return Array.Empty<string>();
 
         var ordered = credits.OrderBy(credit => credit.Position).ToArray();
-        if (ordered.Any(credit => credit.AudiobookId != audiobookId
-            || credit.Id == Guid.Empty || credit.Position < 0
-            || string.IsNullOrWhiteSpace(credit.CreditedName))
-            || ordered.Select(credit => credit.Id).Distinct().Count() != ordered.Length
-            || ordered.Select(credit => credit.Position).Distinct().Count() != ordered.Length)
+        // Positions must be contiguous, not just unique. A partially loaded
+        // list with a missing middle credit must not produce a compacted array.
+        if (ordered.Length == 0
+            || ordered.Where((credit, index) => credit.AudiobookId != audiobookId
+                || credit.Id == Guid.Empty || credit.Position != index
+                || string.IsNullOrWhiteSpace(credit.CreditedName)).Any()
+            || ordered.Select(credit => credit.Id).Distinct().Count() != ordered.Length)
             return Array.Empty<string>();
 
         var byOwner = new Dictionary<int, HashSet<string>>();
@@ -75,10 +77,12 @@ public static class AuthorIdentityRules
                     or AuthorIdentifierEvidence.ExplicitUserConfirmation))
                 continue;
 
-            var asin = identifier.Identifier?.Trim().ToUpperInvariant();
-            if (asin is null || asin.Length != 10
-                || !asin.All(character => character is >= 'A' and <= 'Z' or >= '0' and <= '9'))
+            var rawAsin = identifier.Identifier?.Trim();
+            if (rawAsin is null || rawAsin.Length != 10
+                || !rawAsin.All(character => character is >= 'A' and <= 'Z'
+                    or >= 'a' and <= 'z' or >= '0' and <= '9'))
                 return Array.Empty<string>();
+            var asin = rawAsin.ToUpperInvariant();
 
             var owner = ResolveCanonical(identifier.AuthorId, identities);
             if (owner is null || owner.Status != AuthorIdentityStatus.Resolved)
