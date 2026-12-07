@@ -192,6 +192,7 @@ public sealed class AuthorIdentityPersistenceTests : BaseTests
             INSERT INTO AuthorExternalIdentifiers (AuthorId, Provider, Region, Identifier, Evidence, VerifiedAt)
             SELECT Id, 'audible', 'us', 'B000000001', 0, NULL FROM AuthorIdentities LIMIT 1
             """);
+        await context.Database.ExecuteSqlRawAsync("UPDATE AuthorIdentities SET Status = 1");
         await context.Database.ExecuteSqlRawAsync("""
             INSERT INTO AuthorExternalIdentifiers (AuthorId, Provider, Region, Identifier, Evidence, VerifiedAt)
             SELECT MIN(Id), 'audible', 'us', 'B000000001', 1, CURRENT_TIMESTAMP FROM AuthorIdentities
@@ -204,7 +205,70 @@ public sealed class AuthorIdentityPersistenceTests : BaseTests
             INSERT INTO AuthorExternalIdentifiers (AuthorId, Provider, Region, Identifier, Evidence, VerifiedAt)
             SELECT MAX(Id), 'Audible', 'US', 'b000000001', 1, CURRENT_TIMESTAMP FROM AuthorIdentities
             """);
+        await ExpectConstraintAsync(context, """
+            INSERT INTO AuthorExternalIdentifiers (AuthorId, Provider, Region, Identifier, Evidence, VerifiedAt)
+            SELECT MAX(Id), 'audible' || char(0) || 'other', 'us', 'B000000002', 1, CURRENT_TIMESTAMP FROM AuthorIdentities
+            """);
+        await ExpectConstraintAsync(context, """
+            INSERT INTO AuthorExternalIdentifiers (AuthorId, Provider, Region, Identifier, Evidence, VerifiedAt)
+            SELECT MAX(Id), 'audible', 'us', 'B000000002' || char(0), 1, CURRENT_TIMESTAMP FROM AuthorIdentities
+            """);
+        await ExpectConstraintAsync(context, """
+            INSERT INTO AudiobookAuthors (Id, AudiobookId, AuthorId, CreditedName, Position, Ownership)
+            SELECT lower(Id), AudiobookId, AuthorId, CreditedName, 99, Ownership
+            FROM AudiobookAuthors WHERE Position = 0
+            """);
         Assert.Single(await context.Set<AuthorExternalIdentifier>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Backfill_OuterRollbackLeavesLegacyDataAndAllowsRetry()
+    {
+        await using var connection = await OpenDatabaseAsync();
+        await using var context = new OptInContext(Options(connection));
+        context.Audiobooks.Add(new Audiobook
+        {
+            Id = 1,
+            Authors = ["Author"]
+        });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        await using (var transaction = await context.Database.BeginTransactionAsync())
+        {
+            await AuthorIdentityBackfill.BackfillAsync(context);
+            Assert.Single(await context.Set<AudiobookAuthor>().AsNoTracking().ToListAsync());
+            await transaction.RollbackAsync();
+        }
+
+        Assert.Empty(await context.Set<AudiobookAuthor>().AsNoTracking().ToListAsync());
+        Assert.Empty(await context.Set<AuthorIdentity>().AsNoTracking().ToListAsync());
+        await BackfillAndCommitAsync(context);
+        Assert.Single(await context.Set<AudiobookAuthor>().ToListAsync());
+        Assert.Single(await context.Audiobooks.AsNoTracking().ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("Invalid\0Name")]
+    public async Task Backfill_InvalidCreditFailsWithoutDroppingIt(string invalidName)
+    {
+        await using var connection = await OpenDatabaseAsync();
+        await using var context = new OptInContext(Options(connection));
+        context.Audiobooks.Add(new Audiobook
+        {
+            Id = 1,
+            Authors = ["Author", invalidName]
+        });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        await Assert.ThrowsAsync<InvalidDataException>(() => AuthorIdentityBackfill.BackfillAsync(context));
+        Assert.Empty(await context.Set<AudiobookAuthor>().ToListAsync());
+        Assert.Empty(await context.Set<AuthorIdentity>().ToListAsync());
+        await transaction.RollbackAsync();
+        Assert.Equal(new[] { "Author", invalidName }, (await context.Audiobooks.FindAsync(1))!.Authors);
     }
 
     [Fact]
