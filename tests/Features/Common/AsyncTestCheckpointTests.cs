@@ -2,7 +2,9 @@ using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Common;
 
-public sealed class AsyncTestCheckpointTests
+[Trait("Name", "AsyncTestCheckpointTests")]
+[Trait("Category", "TestInfrastructure")]
+public sealed class AsyncTestCheckpointTests : BaseTests
 {
     private static TaskCompletionSource Signal() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
