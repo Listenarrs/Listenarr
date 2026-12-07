@@ -670,7 +670,7 @@ describe('library import store', () => {
       })
 
       it.each(['done', 'failed', 'canceled'])(
-        'forgets a %s scan the server no longer knows (its results are gone)',
+        'keeps a %s scan the server no longer knows, marked as having lost its results',
         async (status) => {
           sessionStorage.setItem(
             'listenarr.libraryImport.scanTask',
@@ -683,10 +683,43 @@ describe('library import store', () => {
 
           store.restoreScanTask()
 
-          await vi.waitFor(() => expect(store.scanTask).toBeNull())
-          expect(sessionStorage.getItem('listenarr.libraryImport.scanTask')).toBeNull()
+          await vi.waitFor(() => expect(store.scanTask?.resultsGone).toBe(true))
+          expect(store.scanTask).toMatchObject({ jobId: 'job-1', status })
+          expect(
+            JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? '{}'),
+          ).toMatchObject({ resultsGone: true })
         },
       )
+
+      it('checks the latest scan of each folder in the history, and marks those the server lost', async () => {
+        const ended = (id: string, rootFolderId: number) => ({
+          ...savedTask('done'),
+          id,
+          jobId: id,
+          rootFolderId,
+        })
+        sessionStorage.setItem(
+          'listenarr.libraryImport.scanHistory',
+          JSON.stringify([ended('job-lost', 1), ended('job-kept', 2), ended('job-older', 1)]),
+        )
+        const store = await newStore()
+        getUnmatchedResults.mockImplementation((jobId: string) =>
+          jobId === 'job-kept'
+            ? Promise.resolve(completed(jobId))
+            : Promise.reject(Object.assign(new Error('Not found'), { status: 404 })),
+        )
+
+        store.restoreScanTask()
+
+        await vi.waitFor(() => expect(store.scanHistory[0]?.resultsGone).toBe(true))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(store.scanHistory[1]?.resultsGone).toBeFalsy()
+        // Already replaced by a newer scan of its folder: stale anyway, not asked about
+        expect(getUnmatchedResults).not.toHaveBeenCalledWith('job-older')
+        expect(
+          JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanHistory') ?? '[]')[0],
+        ).toMatchObject({ resultsGone: true })
+      })
 
       it('keeps a finished scan when the server cannot be reached', async () => {
         sessionStorage.setItem(

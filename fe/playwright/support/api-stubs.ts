@@ -230,6 +230,8 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 export type LibraryImportScanJob = {
   finish: (items: LibraryImportUnmatchedFile[]) => void
   fail: (error: string, errorReason?: string) => void
+  /** The server restarted: it no longer knows the job (its results endpoint answers 404). */
+  forget: () => void
 }
 type ReplySource = ApiReply | ((request: RecordedRequest) => ApiReply)
 type PendingCall = RecordedCall & { settled: boolean }
@@ -660,15 +662,16 @@ export class ApiStubs {
    */
   async stubLibraryImportScanJob(rootFolderId: number, jobId: string): Promise<LibraryImportScanJob> {
     let reply: Record<string, unknown> = { jobId, status: 'Processing' }
+    let forgotten = false
     await this.stubJson(
       'POST',
       `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
       { jobId },
       `startLibraryImportScan-${jobId}`,
     )
-    await this.register('GET', `**/api/v1/rootfolders/unmatched-results/${jobId}`, `getLibraryImportScanResults-${jobId}`, () => ({
-      body: reply,
-    }))
+    await this.register('GET', `**/api/v1/rootfolders/unmatched-results/${jobId}`, `getLibraryImportScanResults-${jobId}`, () =>
+      forgotten ? { statusCode: 404, body: { message: 'Scan job not found' } } : { body: reply },
+    )
     await this.register('POST', `**/api/v1/rootfolders/unmatched-jobs/${jobId}/cancel`, `cancelLibraryImportScan-${jobId}`, () => {
       reply = { jobId, status: 'Canceled' }
       return { body: { jobId, status: 'Canceled' } }
@@ -679,6 +682,9 @@ export class ApiStubs {
       },
       fail: (error, errorReason = 'scan-failed') => {
         reply = { jobId, status: 'Failed', error, errorReason }
+      },
+      forget: () => {
+        forgotten = true
       },
     }
   }

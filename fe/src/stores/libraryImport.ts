@@ -67,6 +67,8 @@ export interface LibraryImportScanTask {
   // Why it failed (see utils/libraryImportScanFailure); a scan saved before reasons were kept has none
   errorReason?: string | null
   itemCount: number | null
+  // The server no longer has this scan (it restarted, or the job expired): its results are gone
+  resultsGone?: boolean
 }
 
 const SCAN_TASK_SESSION_KEY = 'listenarr.libraryImport.scanTask'
@@ -479,9 +481,14 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   }
 
   // After a reload: the session's latest scan comes back, and is followed again if it was running;
-  // the earlier scans come back as they ended
+  // the earlier scans come back as they ended. Then the server is asked which still have results.
   function restoreScanTask() {
     _restoreHistory()
+    _restoreCurrentScan()
+    checkScanResults()
+  }
+
+  function _restoreCurrentScan() {
     if (scanTask.value) return
     let saved: LibraryImportScanTask | null = null
     try {
@@ -497,19 +504,49 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     if (task.status === 'starting' || task.status === 'running') {
       _setTask({ ...task, status: 'running' })
       _followScan(scan, jobId)
-    } else {
-      void _forgetIfServerLostIt(scan, jobId)
     }
   }
 
-  // A scan that ended is shown as it ended, unless the server no longer knows it (it restarted):
-  // its results are gone with it, so the scan is forgotten rather than lead to an empty folder
-  async function _forgetIfServerLostIt(scan: number, jobId: string) {
+  // A scan that ended keeps its place in the session, but the server may no longer have it (it
+  // restarted, or the job expired): its results are gone, so it is marked, and the Jobs page no
+  // longer leads to them. Only the latest scan of each folder is asked about: the older ones are
+  // stale already.
+  function checkScanResults() {
+    const seen = new Set<number>()
+    const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
+    for (const task of tasks) {
+      if (seen.has(task.rootFolderId)) continue
+      seen.add(task.rootFolderId)
+      const active = task.status === 'starting' || task.status === 'running'
+      if (active || !task.jobId || task.resultsGone || checkingResults.has(task.id)) continue
+      void _checkResultsOf(task.id, task.jobId)
+    }
+  }
+
+  const checkingResults = new Set<string>()
+
+  async function _checkResultsOf(taskId: string, jobId: string) {
+    checkingResults.add(taskId)
     try {
       await apiService.getUnmatchedResults(jobId)
     } catch (e) {
-      if ((e as { status?: number })?.status === 404 && scan === currentScan) dismissScanTask()
+      if ((e as { status?: number })?.status === 404) _markResultsGone(taskId)
+    } finally {
+      checkingResults.delete(taskId)
     }
+  }
+
+  function _markResultsGone(taskId: string) {
+    if (scanTask.value?.id === taskId) {
+      _setTask({ ...scanTask.value, resultsGone: true })
+      return
+    }
+    if (scanHistory.value.some((task) => task.id === taskId))
+      _saveHistory(
+        scanHistory.value.map((task) =>
+          task.id === taskId ? { ...task, resultsGone: true } : task,
+        ),
+      )
   }
 
   function _followScan(scan: number, jobId: string) {
@@ -1018,6 +1055,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     dismissScanTask,
     dismissScan,
     latestScanOf,
+    checkScanResults,
     clearFinishedScans,
     restoreScanTask,
     startProcessing,

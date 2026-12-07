@@ -171,7 +171,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
   PhArrowSquareOut,
@@ -187,6 +187,9 @@ import { EmptyState, ProgressBar } from '@/components/base'
 import { useJobsStore, type JobEntry, type JobStatus } from '@/stores/jobs'
 
 const jobsStore = useJobsStore()
+
+// The server may have lost a scan's results since (a restart): its job goes stale
+onMounted(() => jobsStore.checkScanResults())
 const router = useRouter()
 const filterText = ref('')
 
