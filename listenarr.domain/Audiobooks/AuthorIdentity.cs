@@ -41,6 +41,17 @@ public sealed class AuthorIdentity
     public int? MergedIntoAuthorId { get; set; }
 }
 
+/// <summary>
+/// Revision and ownership of the entire ordered credit list. This also
+/// protects an intentional removal (including an empty manual list).
+/// </summary>
+public sealed class AudiobookAuthorState
+{
+    public int AudiobookId { get; set; }
+    public long Revision { get; set; }
+    public bool ManualCreditsProtected { get; set; }
+}
+
 public sealed class AudiobookAuthor
 {
     // Generated when the credit is first persisted; never derived from its position.
