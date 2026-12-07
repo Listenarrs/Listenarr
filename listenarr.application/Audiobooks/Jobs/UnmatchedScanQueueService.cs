@@ -62,6 +62,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public DateTime? CompletedAt { get; set; }
         public string Status { get; set; } = "Queued";
         public string? Error { get; set; }
+        // UnmatchedScanFailureReason of a failed job: what the page may say about the failure
+        public string? ErrorReason { get; set; }
         public List<UnmatchedFileResult>? Results { get; set; }
         public List<string> Warnings { get; set; } = new();
 
@@ -83,7 +85,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
             string status,
             List<UnmatchedFileResult>? results = null,
             string? error = null,
-            List<string>? warnings = null);
+            List<string>? warnings = null,
+            string? errorReason = null);
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
         // Cancels a queued or running job (status Canceled); a finished one is left as it is
         bool TryCancel(Guid id, out UnmatchedScanJob? job);
@@ -154,7 +157,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
             string status,
             List<UnmatchedFileResult>? results = null,
             string? error = null,
-            List<string>? warnings = null)
+            List<string>? warnings = null,
+            string? errorReason = null)
         {
             if (!_jobs.TryGetValue(id, out var job)) return;
             lock (job)
@@ -163,6 +167,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (job.Status == "Canceled") return;
                 job.Status = status;
                 job.Error = error;
+                job.ErrorReason = errorReason;
                 if (results != null) job.Results = results;
                 if (warnings != null) job.Warnings = warnings;
                 if (status is "Completed" or "Failed")

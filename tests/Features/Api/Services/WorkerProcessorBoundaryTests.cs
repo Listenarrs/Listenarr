@@ -686,7 +686,7 @@ namespace Listenarr.Tests.Features.Api.Services
                 "replacement description");
             var parsed = new PathParsedMetadata();
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var failure = await Assert.ThrowsAsync<UnmatchedScanFailureException>(() =>
                 UnmatchedScanProcessor.ApplyPinnedFolderMetadataAsync(
                     parsed,
                     bookDirectory,
@@ -694,6 +694,7 @@ namespace Listenarr.Tests.Features.Api.Services
                     semantics,
                     CancellationToken.None));
 
+            Assert.Equal(UnmatchedScanFailureReason.FolderChanged, failure.Reason);
             Assert.Null(parsed.Description);
             Assert.Equal(
                 "original description",
@@ -727,7 +728,7 @@ namespace Listenarr.Tests.Features.Api.Services
             await queue.EnqueueAsync(foreignRoot);
             Assert.True(queue.Reader.TryRead(out var job));
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
                 processor.ProcessJobAsync(job, CancellationToken.None));
 
             Assert.True(File.Exists(file));
@@ -757,9 +758,11 @@ namespace Listenarr.Tests.Features.Api.Services
             Assert.True(queue.Reader.TryRead(out var job));
             Directory.Delete(missingRoot, recursive: true);
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var failure = await Assert.ThrowsAsync<UnmatchedScanFailureException>(() =>
                 processor.ProcessJobAsync(job, CancellationToken.None));
 
+            // The page explains it as a folder it cannot open
+            Assert.Equal(UnmatchedScanFailureReason.FolderInaccessible, failure.Reason);
             Assert.True(queue.TryGetJob(job.Id, out var updatedJob));
             Assert.Equal("Processing", updatedJob!.Status);
             clientProxy.Verify(

@@ -49,7 +49,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 string status,
                 List<UnmatchedFileResult>? results = null,
                 string? error = null,
-                List<string>? warnings = null)
+                List<string>? warnings = null,
+                string? errorReason = null)
             {
             }
             public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job)
@@ -553,6 +554,48 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Contains("book.m4b", json, StringComparison.Ordinal);
             Assert.Contains("One path could not be read and was skipped.", json, StringComparison.Ordinal);
             Assert.DoesNotContain("worker secret", json, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Theory]
+        [InlineData("Failed", "folder-changed", "folder-changed")]
+        // A failure recorded without a reason is still a failure the page can explain
+        [InlineData("Failed", null, "scan-failed")]
+        [InlineData("Completed", null, null)]
+        [InlineData("Canceled", null, null)]
+        public void GetUnmatchedResults_ReturnsThePublicFailureReason(
+            string status,
+            string? reason,
+            string? expected)
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob
+                {
+                    Id = Guid.NewGuid(),
+                    RootFolderPath = "/library",
+                    Status = status,
+                    Error = status == "Failed" ? "/library: worker secret" : null,
+                    ErrorReason = reason,
+                    Results = []
+                }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var result = controller.GetUnmatchedResults(queue.LastJob.Id);
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
+            var payload = JsonSerializer.SerializeToElement(ok.Value);
+            var errorReason = payload.GetProperty("errorReason");
+            if (expected == null)
+                Assert.Equal(JsonValueKind.Null, errorReason.ValueKind);
+            else
+                Assert.Equal(expected, errorReason.GetString());
         }
 
         [Fact]
