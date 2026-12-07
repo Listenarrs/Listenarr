@@ -42,16 +42,26 @@
           :class="`scan-history-item--${task.status}`"
           data-testid="scan-history-item"
         >
-          <component
-            :is="iconOf(task)"
-            class="scan-history-icon"
-            :class="{ 'ph-spin': isActive(task) }"
-            :size="15"
-          />
+          <!-- The phase of its job, as the Jobs page shows it -->
+          <JobPhaseTag v-if="jobOf(task)" :job="jobOf(task)!" class="scan-history-phase" />
           <div class="scan-history-text">
-            <p>
-              <strong>{{ folderName(task) }}</strong>
-              <span class="scan-history-result">{{ resultOf(task) }}</span>
+            <!-- A scan with something to show leads to its folder, like its job's action;
+                 otherwise the line says why it does not -->
+            <p :title="jobOf(task)?.action?.disabledReason">
+              <button
+                v-if="jobOf(task)?.action?.to"
+                type="button"
+                class="scan-history-link"
+                data-testid="scan-history-link"
+                @click="router.push(jobOf(task)!.action!.to!)"
+              >
+                <strong>{{ folderName(task) }}</strong>
+                <span class="scan-history-result">{{ resultOf(task) }}</span>
+              </button>
+              <template v-else>
+                <strong>{{ folderName(task) }}</strong>
+                <span class="scan-history-result">{{ resultOf(task) }}</span>
+              </template>
               <span class="scan-history-time">{{ timeOf(task) }}</span>
             </p>
             <p
@@ -70,15 +80,11 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import {
-  PhCaretDown,
-  PhCaretUp,
-  PhCheckCircle,
-  PhProhibit,
-  PhSpinner,
-  PhWarning,
-} from '@phosphor-icons/vue'
+import { useRouter } from 'vue-router'
+import { PhCaretDown, PhCaretUp } from '@phosphor-icons/vue'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
+import type { JobEntry } from '@/stores/jobs'
+import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 import { describeScanFailure } from '@/utils/libraryImportScanFailure'
 
 const SHOWN = 10
@@ -87,20 +93,23 @@ const props = defineProps<{
   // Newest first
   scans: LibraryImportScanTask[]
   folderName: (task: LibraryImportScanTask) => string
+  // The job of each scan (same id), from the jobs store: its phase and where it leads
+  jobs: JobEntry[]
 }>()
+
+const router = useRouter()
+
+const jobsById = computed(() => new Map(props.jobs.map((job) => [job.id, job])))
+
+function jobOf(task: LibraryImportScanTask): JobEntry | undefined {
+  return jobsById.value.get(task.id)
+}
 
 const open = ref(false)
 const shown = computed(() => props.scans.slice(0, SHOWN))
 
 function isActive(task: LibraryImportScanTask): boolean {
   return task.status === 'starting' || task.status === 'running'
-}
-
-function iconOf(task: LibraryImportScanTask) {
-  if (isActive(task)) return PhSpinner
-  if (task.status === 'done') return PhCheckCircle
-  if (task.status === 'failed') return PhWarning
-  return PhProhibit
 }
 
 function resultOf(task: LibraryImportScanTask): string {
@@ -175,18 +184,26 @@ function timeOf(task: LibraryImportScanTask): string {
   border-top: 0;
 }
 
-.scan-history-icon {
+.scan-history-phase {
   flex-shrink: 0;
-  margin-top: 0.1rem;
-  color: #9aa3b2;
+  min-width: 5.5rem;
+  text-align: center;
 }
 
-.scan-history-item--done .scan-history-icon {
-  color: #22c55e;
+.scan-history-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.scan-history-item--failed .scan-history-icon {
-  color: #ef4444;
+.scan-history-link:hover strong,
+.scan-history-link:focus-visible strong {
+  color: #74c0fc;
+  text-decoration: underline;
 }
 
 .scan-history-text {

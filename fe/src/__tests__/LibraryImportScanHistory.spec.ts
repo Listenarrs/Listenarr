@@ -15,10 +15,15 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+
+const routerPush = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
+
 import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
+import type { JobEntry } from '@/stores/jobs'
 
 const scan = (
   n: number,
@@ -39,9 +44,51 @@ const scan = (
   ...extra,
 })
 
-function mountHistory(scans: LibraryImportScanTask[]) {
+const folderPage = (task: LibraryImportScanTask) => ({
+  name: 'library-import',
+  query: { rootFolder: String(task.rootFolderId) },
+})
+
+// The job of a scan, as the jobs store gives it: a link to its folder unless the scan is stale or
+// has no results
+function jobOf(task: LibraryImportScanTask, overrides: Partial<JobEntry> = {}): JobEntry {
+  const active = task.status === 'starting' || task.status === 'running'
+  const stale = overrides.stale ?? false
+  const disabledReason =
+    overrides.action?.disabledReason ??
+    (stale
+      ? 'Stale result: this scan was replaced by a more recent scan of the same folder'
+      : task.status === 'failed'
+        ? 'This scan has no results: it failed'
+        : task.status === 'canceled'
+          ? 'This scan has no results: it was canceled'
+          : undefined)
+  return {
+    id: task.id,
+    kind: 'library-import-scan',
+    title: 'title',
+    description: 'description',
+    message: 'message',
+    status: active ? 'running' : task.status === 'starting' ? 'running' : (task.status as 'done'),
+    active,
+    cancelable: active,
+    stale,
+    icon: '',
+    ...overrides,
+    action: {
+      label: active ? 'Follow job progress' : 'See job results',
+      to: disabledReason ? undefined : folderPage(task),
+      disabledReason,
+    },
+  }
+}
+
+function mountHistory(
+  scans: LibraryImportScanTask[],
+  jobs: JobEntry[] = scans.map((t) => jobOf(t)),
+) {
   return mount(LibraryImportScanHistory, {
-    props: { scans, folderName: (task: LibraryImportScanTask) => task.folderName ?? '' },
+    props: { scans, jobs, folderName: (task: LibraryImportScanTask) => task.folderName ?? '' },
   })
 }
 
@@ -51,6 +98,8 @@ const lines = (wrapper: ReturnType<typeof mountHistory>) =>
   wrapper.findAll('[data-testid="scan-history-item"]')
 
 describe('LibraryImportScanHistory', () => {
+  beforeEach(() => routerPush.mockReset())
+
   it('starts closed, offering to show the last 10 scans', () => {
     const wrapper = mountHistory([scan(1)])
 
@@ -122,5 +171,100 @@ describe('LibraryImportScanHistory', () => {
     await toggle(wrapper).trigger('click')
 
     expect(wrapper.get('[data-testid="scan-history-empty"]').text()).toBe('No scans yet')
+  })
+
+  describe('each line', () => {
+    const link = (line: ReturnType<typeof lines>[number]) =>
+      line.find('[data-testid="scan-history-link"]')
+
+    it('leads to the folder of a running scan, or of a finished one that still has results', async () => {
+      const running = scan(1, 'running')
+      const done = scan(2, 'done')
+      const wrapper = mountHistory([running, done])
+      await toggle(wrapper).trigger('click')
+
+      await link(lines(wrapper)[0]!).trigger('click')
+      expect(routerPush).toHaveBeenLastCalledWith(folderPage(running))
+      await link(lines(wrapper)[1]!).trigger('click')
+      expect(routerPush).toHaveBeenLastCalledWith(folderPage(done))
+    })
+
+    it('is plain text, saying why, for a stale, failed or canceled scan', async () => {
+      const stale = scan(1, 'done')
+      const lost = scan(2, 'done')
+      const failed = scan(3, 'failed')
+      const canceled = scan(4, 'canceled')
+      const wrapper = mountHistory(
+        [stale, lost, failed, canceled],
+        [
+          jobOf(stale, { stale: true }),
+          jobOf(lost, {
+            stale: true,
+            action: {
+              label: 'See job results',
+              disabledReason: 'Stale result: the server no longer has the results of this scan',
+            },
+          }),
+          jobOf(failed),
+          jobOf(canceled),
+        ],
+      )
+      await toggle(wrapper).trigger('click')
+
+      const [staleLine, lostLine, failedLine, canceledLine] = lines(wrapper)
+      for (const line of [staleLine, lostLine, failedLine, canceledLine])
+        expect(link(line!).exists()).toBe(false)
+      expect(staleLine!.find('.scan-history-text p').attributes('title')).toContain(
+        'replaced by a more recent scan',
+      )
+      expect(lostLine!.find('.scan-history-text p').attributes('title')).toContain(
+        'no longer has the results',
+      )
+      expect(failedLine!.find('.scan-history-text p').attributes('title')).toBe(
+        'This scan has no results: it failed',
+      )
+      expect(canceledLine!.find('.scan-history-text p').attributes('title')).toBe(
+        'This scan has no results: it was canceled',
+      )
+    })
+
+    it('shows the phase of its job instead of an icon', async () => {
+      const running = scan(1, 'running')
+      const done = scan(2, 'done')
+      const stale = scan(3, 'done')
+      const wrapper = mountHistory(
+        [running, done, stale],
+        [jobOf(running), jobOf(done), jobOf(stale, { stale: true })],
+      )
+      await toggle(wrapper).trigger('click')
+
+      expect(lines(wrapper).map((line) => line.get('[data-testid="job-phase"]').text())).toEqual([
+        'In progress',
+        'Finished',
+        'Stale',
+      ])
+      expect(wrapper.find('.scan-history-icon').exists()).toBe(false)
+    })
+
+    it('follows its job as it changes', async () => {
+      const running = scan(1, 'running')
+      const wrapper = mountHistory([running])
+      await toggle(wrapper).trigger('click')
+      expect(lines(wrapper)[0]!.get('[data-testid="job-phase"]').text()).toBe('In progress')
+
+      const done = {
+        ...running,
+        status: 'done' as const,
+        itemCount: 2,
+        finishedAt: '2026-10-21T10:42:00Z',
+      }
+      await wrapper.setProps({ scans: [done], jobs: [jobOf(done)] })
+      expect(lines(wrapper)[0]!.get('[data-testid="job-phase"]').text()).toBe('Finished')
+      expect(lines(wrapper)[0]!.text()).toContain('2 unmatched books')
+
+      await wrapper.setProps({ jobs: [jobOf(done, { stale: true })] })
+      expect(lines(wrapper)[0]!.get('[data-testid="job-phase"]').text()).toBe('Stale')
+      expect(link(lines(wrapper)[0]!).exists()).toBe(false)
+    })
   })
 })

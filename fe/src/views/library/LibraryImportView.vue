@@ -83,7 +83,11 @@
         </button>
       </div>
 
-      <LibraryImportScanHistory :scans="recentScans" :folder-name="taskFolderName" />
+      <LibraryImportScanHistory
+        :scans="recentScans"
+        :jobs="jobsStore.libraryImportJobs"
+        :folder-name="taskFolderName"
+      />
     </section>
 
     <!-- The address asked for a root folder that no longer exists: say so above whatever the
@@ -324,6 +328,7 @@ import {
   PhStop,
 } from '@phosphor-icons/vue'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
+import { useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
@@ -349,6 +354,7 @@ const MAX_COLUMN_WIDTH = 960
 const MOBILE_TABLE_BREAKPOINT = 720
 
 const store = useLibraryImportStore()
+const jobsStore = useJobsStore()
 const route = useRoute()
 // The address named a root folder that doesn't exist (any more)
 const requestedFolderMissing = ref(false)

@@ -200,10 +200,20 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.getByTestId('results-header')).toContainText('Results for Archive')
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toHaveCount(0)
 
-    await folderSelect(page).selectOption(String(incoming.id))
+    // The history line leads to the folder of its results
+    await expect(historyLines(page).first().getByTestId('job-phase')).toHaveText('Finished')
+    await historyLines(page).first().getByTestId('scan-history-link').click()
     await expect(page.getByTestId('results-header')).toContainText('Results for Incoming')
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     await expect(page).toHaveURL(/[?&]rootFolder=1\b/)
+    await expect(folderSelect(page)).toHaveValue(String(incoming.id))
+
+    // A newer scan of the folder: the older line goes stale, and no longer leads anywhere
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    await startScan(page, api, 'scan-a2')
+    await expect(historyLines(page).nth(0).getByTestId('job-phase')).toHaveText('In progress')
+    await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Stale')
+    await expect(historyLines(page).nth(1).getByTestId('scan-history-link')).toHaveCount(0)
   })
 
   test('a running scan comes back after a reload and is followed to its end', async ({

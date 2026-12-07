@@ -390,6 +390,7 @@ export const useJobsStore = defineStore('jobs', () => {
   return {
     checkScanResults,
     jobs,
+    libraryImportJobs,
     notificationJobs,
     hasActiveJobs,
     dismiss,
