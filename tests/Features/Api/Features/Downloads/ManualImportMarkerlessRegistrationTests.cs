@@ -1981,21 +1981,21 @@ public sealed class ManualImportMarkerlessRegistrationTests : BaseTests
         await AsyncTestCheckpoint.RunAsync(
             pause.Entered.Task, pause.Release, importing, cancellation,
             afterSave ? "after companion registration save" : "before companion registration save",
-            watchdog, () => pause.LastObserved, async () =>
+            watchdog, () => pause.LastObserved, async verificationToken =>
             {
-                await using var paused = await factory.CreateDbContextAsync();
-                var journal = await paused.CompatibilityFilePublicationJournals.SingleAsync(item => item.IsCompanionFile);
+                await using var paused = await factory.CreateDbContextAsync(verificationToken);
+                var journal = await paused.CompatibilityFilePublicationJournals.SingleAsync(item => item.IsCompanionFile, verificationToken);
                 Assert.Equal(pause.OperationId, journal.OperationId);
                 Assert.Equal(afterSave ? CompatibilityFilePublicationState.RegistrationCommitted
                     : CompatibilityFilePublicationState.TargetVerified, journal.State);
                 Assert.Equal(afterSave ? book.Id : (int?)null, journal.AudiobookId);
-                Assert.Equal(1, await paused.AudiobookFiles.CountAsync());
-                Assert.Equal(2, await paused.CompatibilityFilePublicationJournals.CountAsync());
-                Assert.Empty(await paused.FileMutationJournals.ToListAsync());
+                Assert.Equal(1, await paused.AudiobookFiles.CountAsync(verificationToken));
+                Assert.Equal(2, await paused.CompatibilityFilePublicationJournals.CountAsync(verificationToken));
+                Assert.Empty(await paused.FileMutationJournals.ToListAsync(verificationToken));
                 if (cancelImport) cancellation.Cancel();
                 Assert.False(importing.IsCompleted);
-                Assert.Equal("selected audio", await File.ReadAllTextAsync(incoming));
-                Assert.Equal("cover bytes", await File.ReadAllTextAsync(companion));
+                Assert.Equal("selected audio", await File.ReadAllTextAsync(incoming, verificationToken));
+                Assert.Equal("cover bytes", await File.ReadAllTextAsync(companion, verificationToken));
             });
         var response = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>((await importing).Result);
         var payload = System.Text.Json.JsonSerializer.SerializeToElement(response.Value);
