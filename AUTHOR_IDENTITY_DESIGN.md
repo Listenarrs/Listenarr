@@ -1,6 +1,6 @@
 # First-class author identity
 
-Status: eight architectural decisions approved by the requester; implementation and validation pending. This PR is design-only.
+Status: eight architectural decisions approved; isolated domain implementation started. Persistence, runtime integration and validation are pending.
 
 ## Problem
 
@@ -91,7 +91,7 @@ Group possible matches by normalized name/region for presentation and lookup coa
 
 Follow BACKEND_ARCHITECTURE.md: domain owns entities/rules; application owns identity resolution contracts, selection policy and orchestration; infrastructure owns EF/SQLite, filesystem, metadata provider adapters and background job execution; API owns HTTP contracts and hosting. Audit all author/ASIN writers and readers (including author cache uniqueness, monitoring, catalog, image and acquisition workflows), existing migrations, backup/job mechanisms and legacy clients before implementation.
 
-Deliver as reviewable dependent phases: (1) schema, backup and local migration/cutover; (2) shared resolver, write paths, cache and monitoring reconciliation; (3) additive API and identity-scoped portrait endpoints; (4) web/iOS adoption, review/progress/manual controls and legacy deprecation. Phase boundaries must not expose a partially migrated authoritative model in production: keep unfinished paths gated or land dependent phases together before enabling cutover. No runtime changes in this design PR.
+Deliver as reviewable dependent phases: (1) schema, backup and local migration/cutover; (2) shared resolver, write paths, cache and monitoring reconciliation; (3) additive API and identity-scoped portrait endpoints; (4) web/iOS adoption, review/progress/manual controls and legacy deprecation. Phase boundaries must not expose a partially migrated authoritative model in production: keep unfinished paths gated or land dependent phases together before enabling cutover. The first implementation slice adds isolated domain models and pure policy rules; it does not register new EF entities, change existing reads/writes, or enable cutover.
 
 ## Required regression and integration tests
 
@@ -108,4 +108,12 @@ Deliver as reviewable dependent phases: (1) schema, backup and local migration/c
 
 ## Remaining implementation details
 
-The eight policy decisions above are settled. Exact EF schema/types, evidence verification rules per provider, deterministic regional/source preference, backup and recovery integration, redirect/split API semantics, lease/retention durations, authorization, notification contracts and retirement window must be specified and reviewed against the actual repository before shipping. These are engineering details to resolve, not permission to weaken the approved invariants. No source-level implementation, migration or live validation has been completed in this PR.
+The eight policy decisions above are settled. Exact EF schema/types, evidence verification rules per provider, deterministic regional/source preference, backup and recovery integration, redirect/split API semantics, lease/retention durations, authorization, notification contracts and retirement window must be specified and reviewed against the actual repository before shipping. These are engineering details to resolve, not permission to weaken the approved invariants. Initial domain implementation exists; no database migration, production integration or live validation has been completed in this PR.
+
+## Implementation checkpoint: isolated domain foundation
+
+Implemented AuthorIdentity, AudiobookAuthor and AuthorExternalIdentifier domain types and AuthorIdentityRules for redirect traversal and all-or-nothing legacy ASIN projection. Tests cover missing middle credits, same-name distinct identities, competing identifiers (including uncredited owners), regional selection, unverified claims, malformed identifiers, duplicate/gapped credits and redirect corruption. Static review tightened gap detection and validates ASCII ASIN characters before case normalization.
+
+The projection requires a complete credit list and all competing verified identifier claims from one consistent server-owned snapshot. The application/persistence layer must enforce this precondition, verification provenance, globally unique identifiers and revision checks; the helper does not authenticate provider evidence itself. Before integrating the helper into library-wide DTO projection, build a reusable batch index rather than repeatedly traversing every author identifier per book. Entities are deliberately not registered with EF until a tested migration and gated write-path strategy are in place.
+
+Initial audit confirmed independent ASIN append logic in LibraryAddService.Enrichment.cs and LibraryAddWorkflow.cs. Both must be replaced by the shared identity service; the audit is not exhaustive. DevSpace workspace opening failed, and the fallback container cannot resolve github.com and has neither Docker nor the .NET SDK. The added xUnit tests have not been executed locally or in a live application container. Do not treat this checkpoint as a migration or production-ready fix.
