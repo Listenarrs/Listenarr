@@ -1,6 +1,6 @@
 # First-class author identity
 
-Status: proposed (design review; no runtime or schema changes in this PR).
+Status: eight architectural decisions approved by the requester; implementation and validation pending. This PR is design-only.
 
 ## Problem
 
@@ -15,56 +15,97 @@ Relevant existing code:
 - listenarr.api/Features/Library/LibraryQueryWorkflow.cs
 - fe/src/views/library/AudiobooksView.vue
 
-## Decision proposed
+## Approved architecture decisions
 
-Introduce durable author identities independent of metadata caches:
-- Author: internal ID, display name, normalized search name, resolution status. Name is not a unique identity.
-- AudiobookAuthor: book ID, author ID, credited name, position. Preserve credit order and unresolved credits; a unique book/position constraint prevents ambiguous ordering.
-- AuthorExternalIdentifier: author ID, provider namespace, region where relevant, external ID; unique provider/region/identifier association. Normalize provider-specific identifiers consistently. Do not conflate distinct people sharing a name.
-- AuthorCacheEntry remains refreshable metadata (portrait, biography, catalog); associate cache data to verified identity rather than treating cache lifetime as library identity.
+### 1. Author identity lifecycle — verified automatic merges
 
-Keep domain rules in domain, orchestration/contracts in application, EF Core and provider adapters in infrastructure, and HTTP contracts in API per BACKEND_ARCHITECTURE.md.
+Treat authors as first-class library entities. Use stable internal IDs independent of providers and mutable metadata; normalized names are search keys, never unique identities.
 
-## Write paths and reconciliation
+- Author: ID, display name, normalized search name, identity status (Unresolved, Resolved, Conflict, Merged), identity revision, nullable merged-into author ID.
+- AudiobookAuthor: stable credit ID independent of position, audiobook ID, author ID, credited name, position, provenance/ownership. Enforce unique book/position and foreign keys; preserve credits and ordering.
+- AuthorExternalIdentifier: author ID, normalized provider namespace, region where applicable, external identifier and verification provenance. Enforce uniqueness of the provider/region/identifier tuple, including a non-null canonical region sentinel where region is not applicable.
+- Automatic merges require verified provider identity evidence or explicit user confirmation; name equality, portrait similarity, and positional legacy ASINs are insufficient. Ambiguous or contradictory evidence enters manual review.
+- Merge atomically: reassign credits without losing credited names or ordering, reconcile verified identifiers and dependent references, preserve audit evidence and create a permanent redirect from the retired ID. Resolve redirects to the canonical root, prevent cycles and dangling targets, exclude merged records from counts and normal lists. Never recycle retired IDs.
+- Provide manual correction/split and merge review. Splitting requires explicit assignment of affected credits, identifiers, monitoring settings and artwork; never infer ownership from names. Preserve redirect semantics and audit history rather than silently repointing old IDs to an unrelated person.
 
-Use one application-owned author identity service across add/import, manual edits, metadata refresh, rescan and enrichment. Audit all writers of Authors and AuthorAsins before cutover. Accept explicit provider name/identifier pairs only when identity is established; never reconstruct associations by index. Preserve unresolved credits with a stable local identity, even if metadata is unavailable. Reconcile conflicting candidates without guessing; same-name matches alone must not silently merge identities. Apply changes transactionally, preserve ordering, handle concurrent edits and retries idempotently. Do not replace manually edited credits with stale enrichment results.
+### 2. Author cache ownership — author/provider/region
 
-## Migration and compatibility
+AuthorCacheEntry is refreshable metadata, not the authority for author identity or library membership. Replace the current unique normalized-name/region constraint with a unique author-ID/provider/region constraint for verified metadata. Retain provider identifiers separately from cache lifetime. Store portrait candidates, biography, catalogs, timestamps and freshness independently per source. A centralized selection policy chooses the best available verified metadata, with deterministic provider/region preference and protected user overrides. An unavailable provider must not overwrite another source. Quarantine ambiguous legacy cache entries; unverified name-search candidates are separate from identity-owned cache records. Expiration, refresh and deletion must not delete identities or credits.
 
-1. Add relational schema and indexes using the project's EF migration conventions.
-2. Backfill from existing credited names and positions without network requests or positional ASIN assignment. Preserve ambiguous credits separately until identity can be established. Existing name-to-ASIN cache entries are candidates, not proof where ambiguous.
-3. Run resumable, rate-limited reconciliation outside schema migration. Preserve data on partial failure and restart. Record unresolved/conflicting identities for retry or manual correction.
-4. Switch reads and writes coherently; avoid divergent dual-write sources of truth. Keep legacy API fields during the compatibility window and document that authorAsins is not positional. Derive legacy projections from the canonical model once cutover is complete.
-5. Invalidate obsolete portrait cache keys without deleting unrelated book artwork. Never reuse an image from an unresolved or mismatched author.
+### 3. Database migration — transactional cutover and durable reconciliation
 
-## API proposal
+1. Preflight: quiesce writers/workers, validate the database and disk space, create a consistent SQLite backup using the existing backup infrastructure or an equivalent verified mechanism (including WAL consistency). Abort safely if prerequisites fail.
+2. Add schema and constraints using EF migration conventions. Preserve credited names, order, monitoring settings and other dependent records locally; never zip legacy ASIN arrays with names. Backfill stable credits and independent unresolved identities where evidence is insufficient. Existing verified name-to-identifier cache associations are candidates requiring validation in context. No network calls in migration.
+3. Validate credit counts/order, referential integrity, dependent records, uniqueness and legacy projections. Commit local migration and authoritative-read/write cutover together, with a durable schema/cutover marker. If provider-specific DDL cannot participate in that transaction, require an equivalent restart-safe staged protocol with normal service gated until integrity validation and cutover are complete. No mixed authoritative reads or writes. On failure roll back or recover from the verified backup; never start against partially migrated data.
+4. Resume normal library operation after local integrity is established; external providers must not gate startup.
+5. Reconcile in the background using existing durable job infrastructure where suitable. Persist job/credit or identity keys, revision, state (pending, processing, retry scheduled, resolved, manual review, unresolved), attempt count, retry time, sanitized error and expiring lease. Recover expired leases; rate-limit requests, bound retries/backoff, coalesce equivalent lookups without treating results as verified for every credit. Recheck revision and identity before commit.
+6. Surface progress and actionable failures/conflicts in the system tasks UI, including pending, resolved, retry and review counts. Progress is observable across restarts. Preserve unresolved credits and allow normal library access while enrichment is pending.
 
-Add authorDetails to both library list and detail DTOs, retaining existing fields initially. Each entry contains stable author ID, display/credited name, position, and nullable image URL. Example:
+### 4. Concurrency — optimistic revisions and field ownership
+
+Use application-managed revision tokens appropriate for SQLite on author identities and audiobook author-credit aggregates; include monitoring and image revisions where relevant. All writers (imports, add, edits, rescans, refresh, reconciliation, merge/split and cleanup) go through the shared application service. Fetch external data outside write transactions; re-read canonical IDs, expected revisions and ownership, then atomically compare-and-update revisions, related rows and job state in the final transaction. Stale jobs discard obsolete results or retry from current state; uniqueness conflicts resolve by re-read, not duplicate creation.
+
+Track provenance and ownership (provider-managed, imported, user-managed). Protect manual credit edits and portrait overrides from automatic replacement; an explicit unlock restores provider control. Protect removals as well as additions: use aggregate-level credit-list ownership or durable removal/override markers so a later fresh provider response cannot restore a deliberately removed credit. Unrelated metadata may continue to refresh. Expose revision-aware updates using ETag/If-Match where supported; stale preconditions return 412, domain conflicts 409, with actionable error details. Legacy writes without revision headers remain supported under the compatibility policy but must use server-side concurrency/ownership checks; document that they cannot detect all stale client edits. Never hold a transaction across a provider request.
+
+### 5. API compatibility — additive canonical projections
+
+Add authorDetails to library list and detail responses. Include stable author ID, credited/display name, position, identity status, nullable versioned image URL and verified provider identifiers. Both endpoints project the same canonical relationships; existing authors string array remains a convenient ordered display projection.
 
 ```json
-{"authorDetails":[{"id":101,"name":"Example Author","position":0,"imageUrl":"/api/v1/authors/101/image"},{"id":102,"name":"Unresolved Coauthor","position":1,"imageUrl":null}]}
+{
+  "authors": ["Author A", "Author B", "Author C"],
+  "authorAsins": [],
+  "authorDetails": [
+    {"id":101,"name":"Author A","position":0,"identityStatus":"resolved","imageUrl":"/api/v1/authors/101/image?v=2","identifiers":[{"provider":"audible","region":"us","identifier":"ASIN_A"}]},
+    {"id":102,"name":"Author B","position":1,"identityStatus":"unresolved","imageUrl":null,"identifiers":[]},
+    {"id":103,"name":"Author C","position":2,"identityStatus":"resolved","imageUrl":"/api/v1/authors/103/image?v=1","identifiers":[{"provider":"audible","region":"us","identifier":"ASIN_C"}]}
+  ]
+}
 ```
 
-Proposed authenticated endpoints: GET /api/v1/authors, GET /api/v1/authors/{id}, GET /api/v1/authors/{id}/image, GET /api/v1/authors/{id}/audiobooks, POST /api/v1/authors/{id}/refresh. Define pagination, authorization, error semantics and caching before implementation. Resolve library author DTOs in batches; avoid per-book/author provider requests or N+1 database queries. Clients render portraits lazily from stable URLs with validators, and use placeholders when unavailable. Update generated contracts and web/iOS consumers after the additive API ships.
+Return a legacy authorAsins array only when every credit has exactly one unambiguous verified applicable Audible ASIN for the selected region and in the same order as authors; otherwise return an empty array. This is intentionally safer than compacting entries, but changes legacy behavior and requires consumer tests. Never use incoming legacy arrays as positional identity evidence. Accept legacy name edits through the central identity service, preserve relationships for unrelated updates, validate structured ID writes, reject incompatible simultaneous representations, and protect manual changes. Generate all legacy projections from canonical data after cutover rather than maintaining independent arrays.
 
-## Delivery sequence
+Proposed authenticated endpoints: GET /api/v1/authors, GET /api/v1/authors/{id}, GET /api/v1/authors/{id}/image, GET /api/v1/authors/{id}/audiobooks, POST /api/v1/authors/{id}/refresh. Define canonical redirect behavior for API clients, pagination, authorization and error semantics before implementation. Batch list DTO queries and avoid N+1 provider/DB requests. Update OpenAPI/generated contracts, web and iOS consumers. Document and progressively deprecate authorAsins; removal only in a communicated breaking API release. Do not remove authors simply because structured details exist.
 
-- Schema and migration with tests against actual supported database versions.
-- Shared identity resolver and all metadata writers; reconciliation and concurrency tests.
-- Additive API projections and author endpoints; performance and authorization tests.
-- Web/iOS adoption and legacy deprecation; removal only after compatibility policy permits.
+### 6. Author monitoring — canonical relationships and safe acquisition
 
-## Acceptance criteria
+Audit and migrate monitored authors, quality profiles, catalog/discovery state, cached related authors and queued acquisition references to canonical author IDs. Preserve monitoring intent and preferences; do not require users to reconfigure monitoring after upgrade. Keep monitoring configuration distinct from author identity. For merges, preserve a sole monitored configuration; consolidate identical configurations; retain conflicting configurations for manual review and pause affected automatic acquisition rather than broadening policy silently. Unmonitored identities remain unmonitored.
 
-- Missing middle author identifier and stale equal-length arrays never misattribute portraits.
-- Reordered, replaced and removed authors preserve intended credits and ordering.
-- Same-name different authors remain distinct; one author may have multiple verified regional identifiers.
-- Failed enrichment and retries are safe; interrupted migration/reconciliation resumes without data loss.
-- List and detail endpoints agree on author identity; old clients retain supported behavior.
-- Author image caches are isolated by verified identity; missing images use placeholders.
-- Large library queries avoid N+1 lookups; authorization remains consistent with existing library APIs.
-- Integration tests cover migration, manual edits, imports, refresh/rescan, and concurrent updates.
+Allow unresolved monitoring intent, but pause automatic acquisition until verified identity and applicable rules are valid. Catalogs are discovery data, not authoritative book membership. Evaluate rules for coauthors, then deduplicate acquisition at the existing book/edition identity boundary, respecting quality and edition distinctions. Reuse existing acquisition infrastructure, with durable idempotency and canonical ID/revision/monitoring revalidation before dispatch. Reconcile already queued jobs and avoid duplicate downstream effects across retries; use existing durable dispatch mechanisms where available. Make blocked acquisition status and reasons visible.
 
-## Open decisions
+### 7. Portrait caching — identity-scoped revisions and atomic publication
 
-Identity merge/split administration, region selection, handling of historical same-name credits, and the legacy-field retirement window require maintainer agreement. This document proposes the direction, not a claim that all write paths have been audited or that implementation is complete.
+Use separate author and audiobook image namespaces. Scope author cache keys by server/tenant boundary as applicable, resource type, canonical author ID, provider, region and selected representation revision; clients also isolate their cache by connected server and authorization context where necessary. Dedicated author image endpoint returns authenticated versioned URLs; retain generic legacy image endpoint during transition. Use HTTP validators (ETag, Last-Modified, conditional GET/304) and appropriate private cache policies for authenticated representations.
+
+Track persistent portrait revision separately from identity revision. Increment it when selected bytes change, a verified identity is corrected, an override changes, or an image becomes invalid; do not churn on biography-only edits or identical content. A temporary provider outage may retain a last verified portrait, but known misattribution must invalidate immediately and show a placeholder. Prevent old version URLs or validators from serving an invalidated identity's bytes, including after merges and splits; document revalidation policy for cached clients.
+
+Stage candidate downloads, validate author association, remote URL safety, bounded response size and image decoding; compare hashes; publish validated bytes atomically with revision-checked metadata. Because filesystem and DB commits are not one atomic transaction, use immutable staged blobs plus a transactional pointer/revision update and restart-safe cleanup; never expose a missing or half-written selected image. Notify clients through existing realtime mechanisms where appropriate; retire obsolete unreferenced blobs without deleting book artwork. Protect custom user portraits from automatic replacement; support refresh, set custom portrait and reset-to-automatic. Require explicit review of conflicting protected overrides during merges/splits.
+
+### 8. Unresolved deduplication — evidence-based, non-destructive grouping
+
+Reuse verified canonical identities or explicitly selected user identities. Preserve independent unresolved credit identities across different books when evidence is insufficient, even if names match. Give each credit a stable ID independent of position; repeated import/rescan/enrichment of the same logical credit must reuse it. Use existing stable book/import identifiers and explicit credit reconciliation rather than position or name alone to distinguish reorder, removal and replacement. Enforce uniqueness for verified external IDs and handle concurrent insert races by re-reading the winning canonical record.
+
+Group possible matches by normalized name/region for presentation and lookup coalescing only. Never treat a candidate group as a permanent author identity, grant it automatic acquisition, or assign one result to all credits without per-credit verification. Provide a review queue to confirm identities, select alternate matches, keep separate, retry, correct/split prior associations; persist explicit rejected merges/keep-separate decisions so they are not repeatedly suggested or silently reversed. Record evidence and decisions durably. Cleanup is eligible only for unreferenced unresolved identities after a retention period; recheck credits, monitoring, jobs, redirects, protected metadata and other references transactionally before deletion. Retain redirect tombstones; expire provider caches independently.
+
+## Architecture boundaries and implementation plan
+
+Follow BACKEND_ARCHITECTURE.md: domain owns entities/rules; application owns identity resolution contracts, selection policy and orchestration; infrastructure owns EF/SQLite, filesystem, metadata provider adapters and background job execution; API owns HTTP contracts and hosting. Audit all author/ASIN writers and readers (including author cache uniqueness, monitoring, catalog, image and acquisition workflows), existing migrations, backup/job mechanisms and legacy clients before implementation.
+
+Deliver as reviewable dependent phases: (1) schema, backup and local migration/cutover; (2) shared resolver, write paths, cache and monitoring reconciliation; (3) additive API and identity-scoped portrait endpoints; (4) web/iOS adoption, review/progress/manual controls and legacy deprecation. Phase boundaries must not expose a partially migrated authoritative model in production: keep unfinished paths gated or land dependent phases together before enabling cutover. No runtime changes in this design PR.
+
+## Required regression and integration tests
+
+- Missing middle identifiers, stale equal-length arrays, author reordering/replacement/removal, repeated imports/rescans, same-name distinct authors and multiple verified regional identities.
+- Verified concurrent inserts/merges, ambiguous and rejected merges, manual splits, redirect cycle prevention, canonical reference preservation and correct counts.
+- Independent provider/region cache ownership, deterministic verified selection and legacy cache quarantine; cache expiration never removes identity.
+- Real supported SQLite database migration with incomplete/corrupt metadata, monitoring references, consistent backup/restore, injected crash before/during/after cutover, restart and reconciliation lease recovery; provider unavailable at startup; validate credit counts/order and integrity.
+- Stale background job vs manual edit/removal, simultaneous edits/merges, retries and idempotence, protected credit lists and explicit unlock, revision preconditions and domain conflicts.
+- Library/detail DTO parity, safe complete/empty ASIN projections, legacy writes, conflicting inputs, generated contracts, old-client empty-array behavior, endpoint authorization and bounded query counts.
+- Monitoring settings merge/conflict preservation, unresolved acquisition paused, multiple coauthors discovering one edition, concurrent/retried dispatch and queued-job revalidation.
+- Author/book cache isolation, version/validator changes, wrong-image invalidation, temporary outage retention, manual override, merge/split, unsafe image rejection and crash-safe publication/cleanup.
+- Candidate grouping without identity collapse, per-credit verification, durable keep-separate decisions, and orphan cleanup racing with new references.
+- Build and integration tests plus live container upgrade from representative legacy data; exercise web/iOS API consumers and verify actual portraits. No test is considered passed until executed on implementation.
+
+## Remaining implementation details
+
+The eight policy decisions above are settled. Exact EF schema/types, evidence verification rules per provider, deterministic regional/source preference, backup and recovery integration, redirect/split API semantics, lease/retention durations, authorization, notification contracts and retirement window must be specified and reviewed against the actual repository before shipping. These are engineering details to resolve, not permission to weaken the approved invariants. No source-level implementation, migration or live validation has been completed in this PR.
