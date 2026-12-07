@@ -20,8 +20,15 @@
 <template>
   <div
     ref="container"
-    :class="['data-grid', `${classPrefix}-grid-container`, { 'is-static': !isVirtual }]"
-    :style="{ '--data-grid-columns': columns.map((column) => column.width).join(' ') }"
+    :class="[
+      'data-grid',
+      `${classPrefix}-grid-container`,
+      { 'is-static': !isVirtual, 'data-grid--min-width': !!minWidth },
+    ]"
+    :style="{
+      '--data-grid-columns': columns.map((column) => column.width).join(' '),
+      '--data-grid-min-width': minWidth,
+    }"
     @scroll="updateVisibleRange"
   >
     <div :class="['data-grid-header', `${classPrefix}-header`]">
@@ -147,6 +154,8 @@ const props = defineProps<{
   // Render only the rows in view (fixed-height rows), on desktop
   virtual?: { rowHeight: number; buffer?: number }
   rowMemo?: (row: T) => unknown[]
+  // Below this width the columns stop shrinking and the grid scrolls sideways (desktop)
+  minWidth?: string
 }>()
 
 defineSlots<Record<`cell-${string}`, (props: { row: T }) => unknown>>()
@@ -290,6 +299,16 @@ function hasValue(row: T, column: DataGridColumn): boolean {
   display: grid;
   grid-template-columns: var(--data-grid-columns);
   align-items: center;
+}
+
+.data-grid--min-width {
+  overflow-x: auto;
+}
+
+.data-grid--min-width .data-grid-header,
+.data-grid--min-width .data-grid-row,
+.data-grid--min-width .data-grid-section {
+  min-width: var(--data-grid-min-width);
 }
 
 .data-grid-header {
@@ -452,6 +471,11 @@ function hasValue(row: T, column: DataGridColumn): boolean {
 
   .data-grid-header {
     display: none;
+  }
+
+  .data-grid--min-width .data-grid-row,
+  .data-grid--min-width .data-grid-section {
+    min-width: 0;
   }
 
   .data-grid-body-spacer {

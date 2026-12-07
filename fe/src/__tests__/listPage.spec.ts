@@ -179,6 +179,15 @@ describe('DataGrid', () => {
     expect(wrapper.findAll('[data-testid="things-section"]')).toHaveLength(2)
   })
 
+  it('keeps a minimum width, scrolling sideways below it, when asked', () => {
+    const wide = mountGrid({ rows: [row(1)], minWidth: '70rem' })
+    expect(wide.classes()).toContain('data-grid--min-width')
+    expect(wide.attributes('style')).toContain('--data-grid-min-width: 70rem')
+
+    const plain = mountGrid({ rows: [row(1)] })
+    expect(plain.classes()).not.toContain('data-grid--min-width')
+  })
+
   it('places its cells on the mobile card as its columns say', () => {
     const wrapper = mountGrid({ rows: [row(1)] })
     const cells = wrapper.get('.things-row').findAll(':scope > div')
