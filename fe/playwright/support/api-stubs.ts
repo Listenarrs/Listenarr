@@ -229,7 +229,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 /** A Library Import scan stubbed by `stubLibraryImportScanJob`, running until the test ends it. */
 export type LibraryImportScanJob = {
   finish: (items: LibraryImportUnmatchedFile[]) => void
-  fail: (error: string) => void
+  fail: (error: string, errorReason?: string) => void
 }
 type ReplySource = ApiReply | ((request: RecordedRequest) => ApiReply)
 type PendingCall = RecordedCall & { settled: boolean }
@@ -677,8 +677,8 @@ export class ApiStubs {
       finish: (items) => {
         reply = { jobId, status: 'Completed', items }
       },
-      fail: (error) => {
-        reply = { jobId, status: 'Failed', error }
+      fail: (error, errorReason = 'scan-failed') => {
+        reply = { jobId, status: 'Failed', error, errorReason }
       },
     }
   }

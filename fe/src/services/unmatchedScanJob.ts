@@ -21,7 +21,7 @@ import type { UnmatchedFilesResponse } from '@/types'
 
 export type UnmatchedScanJobOutcome =
   | { kind: 'completed'; response: UnmatchedFilesResponse }
-  | { kind: 'failed'; error: string }
+  | { kind: 'failed'; error: string; reason: string }
   | { kind: 'canceled' }
 
 const POLL_INTERVAL_MS = 2500
@@ -66,7 +66,11 @@ export function followUnmatchedScanJob(
       if (stopped) return
       if (response.status === 'Completed') end({ kind: 'completed', response })
       else if (response.status === 'Failed')
-        end({ kind: 'failed', error: response.error ?? 'Scan failed' })
+        end({
+          kind: 'failed',
+          error: response.error ?? 'Scan failed',
+          reason: response.errorReason ?? 'scan-failed',
+        })
       else if (response.status === 'Canceled') end({ kind: 'canceled' })
     } catch (e) {
       if (stopped) return
@@ -74,6 +78,7 @@ export function followUnmatchedScanJob(
         end({
           kind: 'failed',
           error: 'The server no longer knows this scan (it may have restarted). Scan again.',
+          reason: 'scan-lost',
         })
       }
       // Anything else is transient: the next poll asks again
