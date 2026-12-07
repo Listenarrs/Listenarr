@@ -139,7 +139,7 @@
         <HeaderMenu
           label="Jobs"
           :icon="PhGear"
-          :items="jobMenuItems"
+          :sections="jobMenuSections"
           read-storage-key="listenarr.jobs.read"
           :footer="{ to: '/jobs', label: 'View jobs' }"
           empty-text="No jobs"
@@ -577,6 +577,7 @@ import { ref as vueRef, reactive } from 'vue'
 import GlobalToast from '@/components/ui/GlobalToast.vue'
 import HeaderMenu from '@/components/ui/HeaderMenu.vue'
 import type { HeaderMenuItem } from '@/components/ui/HeaderMenu.vue'
+import { toMenuSections } from '@/utils/jobDisplay'
 import { useToast } from '@/services/toastService'
 import { logger } from '@/utils/logger'
 import BrandLogo from '@/components/base/BrandLogo.vue'
@@ -895,25 +896,8 @@ function dismissNotification(id: string) {
   }
 }
 
-// The cog: the job notifications, apart from the job log (the Jobs page). A running job shows a
-// spinner, or its progress bar when it knows a percentage, and can be dismissed: it goes on, and
-// is notified again when it ends.
-const jobMenuItems = computed<HeaderMenuItem[]>(() =>
-  jobsStore.notificationJobs.map((job) => ({
-    id: job.id,
-    title: job.title,
-    message: job.message,
-    icon: job.icon,
-    timestamp: job.startedAt,
-    active: job.active,
-    dismissible: true,
-    spinner: job.active && job.progress == null,
-    progress: job.progress,
-    showProgressPercentage: job.progress != null,
-    to: job.to,
-    testId: job.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
-  })),
-)
+// The cog: the job notifications, apart from the job log (the Jobs page), by phase
+const jobMenuSections = computed(() => toMenuSections(jobsStore.notificationJobs))
 
 let unsubscribeQueue: (() => void) | null = null
 let unsubscribeFilesRemoved: (() => void) | null = null

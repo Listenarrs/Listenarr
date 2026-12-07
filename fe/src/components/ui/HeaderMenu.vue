@@ -39,52 +39,57 @@
         <button class="clear-btn" title="Clear" @click.stop="emit('clear')">Clear</button>
       </div>
       <ul class="notification-list">
-        <li
-          v-for="item in items"
-          :key="item.id"
-          class="notification-item"
-          :data-testid="item.testId"
-        >
-          <div class="notif-icon">
-            <PhSpinner v-if="item.spinner" class="ph-spin" />
-            <component :is="iconComponent(item.icon)" v-else-if="iconComponent(item.icon)" />
-            <i v-else :class="item.icon"></i>
-          </div>
-          <div class="notif-content">
-            <!-- An item's title leads back to where it was started -->
-            <RouterLink
-              v-if="item.to"
-              :to="item.to"
-              class="notif-title notif-title-link"
-              @click="open = false"
-              >{{ item.title }}</RouterLink
-            >
-            <div v-else class="notif-title">{{ item.title }}</div>
-            <div class="notif-message">{{ item.message }}</div>
-            <ProgressBar
-              v-if="item.progress != null"
-              :value="item.progress"
-              variant="activity"
-              height="small"
-              :show-percentage="item.showProgressPercentage !== false"
-              :show-size="false"
-              :animating="item.active === true && item.indeterminate !== true"
-              :indeterminate="item.indeterminate === true"
-            />
-            <div v-if="item.timestamp" class="notif-time">{{ formatTime(item.timestamp) }}</div>
-          </div>
-          <div class="notif-actions">
-            <button
-              v-if="item.dismissible ?? !item.active"
-              class="dismiss-btn"
-              title="Dismiss"
-              @click.stop="emit('dismiss', item.id)"
-            >
-              <PhX />
-            </button>
-          </div>
-        </li>
-        <li v-if="items.length === 0" class="notification-empty">{{ emptyText }}</li>
+        <template v-for="section in shownSections" :key="section.id">
+          <li v-if="section.label" class="notification-section-header" role="presentation">
+            {{ section.label }}
+          </li>
+          <li
+            v-for="item in section.items"
+            :key="item.id"
+            class="notification-item"
+            :data-testid="item.testId"
+          >
+            <div class="notif-icon">
+              <PhSpinner v-if="item.spinner" class="ph-spin" />
+              <component :is="iconComponent(item.icon)" v-else-if="iconComponent(item.icon)" />
+              <i v-else :class="item.icon"></i>
+            </div>
+            <div class="notif-content">
+              <!-- An item's title leads back to where it was started -->
+              <RouterLink
+                v-if="item.to"
+                :to="item.to"
+                class="notif-title notif-title-link"
+                @click="open = false"
+                >{{ item.title }}</RouterLink
+              >
+              <div v-else class="notif-title">{{ item.title }}</div>
+              <div class="notif-message">{{ item.message }}</div>
+              <ProgressBar
+                v-if="item.progress != null"
+                :value="item.progress"
+                variant="activity"
+                height="small"
+                :show-percentage="item.showProgressPercentage !== false"
+                :show-size="false"
+                :animating="item.active === true && item.indeterminate !== true"
+                :indeterminate="item.indeterminate === true"
+              />
+              <div v-if="item.timestamp" class="notif-time">{{ formatTime(item.timestamp) }}</div>
+            </div>
+            <div class="notif-actions">
+              <button
+                v-if="item.dismissible ?? !item.active"
+                class="dismiss-btn"
+                title="Dismiss"
+                @click.stop="emit('dismiss', item.id)"
+              >
+                <PhX />
+              </button>
+            </div>
+          </li>
+        </template>
+        <li v-if="allItems.length === 0" class="notification-empty">{{ emptyText }}</li>
       </ul>
       <div class="dropdown-footer">
         <RouterLink :to="footer.to" class="view-all-link" @click="open = false">{{
@@ -127,12 +132,23 @@ export interface HeaderMenuItem {
   // Where clicking the title leads (the page the item was started from)
   to?: RouteLocationRaw
   testId?: string
+  // Left out of the unread count (a stale job): listed, never counted
+  countsAsUnread?: boolean
+}
+
+// Items listed under a header (the jobs by phase)
+export interface HeaderMenuSection {
+  id: string
+  label: string
+  items: HeaderMenuItem[]
 }
 
 const props = defineProps<{
   label: string
   icon: Component
-  items: HeaderMenuItem[]
+  // A flat list, or the same items under headers when sections are given
+  items?: HeaderMenuItem[]
+  sections?: HeaderMenuSection[]
   // Where the items read are kept for the browser session: one key per menu
   readStorageKey: string
   footer: { to: RouteLocationRaw; label: string }
@@ -147,6 +163,20 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
+
+const allItems = computed(() =>
+  props.sections ? props.sections.flatMap((section) => section.items) : (props.items ?? []),
+)
+
+// The sections that have items; a flat list is one section without a header
+const shownSections = computed(() =>
+  props.sections
+    ? props.sections.filter((section) => section.items.length > 0)
+    : [{ id: 'all', label: '', items: props.items ?? [] }],
+)
+
+// Only these are counted and marked read
+const countedItems = computed(() => allItems.value.filter((item) => item.countsAsUnread !== false))
 const rootRef = ref<HTMLElement | null>(null)
 
 useEventListener(document, 'click', (event: MouseEvent) => {
@@ -176,11 +206,11 @@ const readKeys = ref<string[]>(loadReadKeys())
 
 const unreadCount = computed(() => {
   const read = new Set(readKeys.value)
-  return props.items.filter((item) => !read.has(readKey(item))).length
+  return countedItems.value.filter((item) => !read.has(readKey(item))).length
 })
 
 function markShownItemsRead() {
-  const keys = props.items.map(readKey)
+  const keys = countedItems.value.map(readKey)
   if (keys.every((key) => readKeys.value.includes(key))) return
   const others = readKeys.value.filter((key) => !keys.includes(key))
   readKeys.value = [...others, ...keys].slice(-READ_KEYS_KEPT)
@@ -193,7 +223,7 @@ function markShownItemsRead() {
 
 // What the open list shows is read, including what arrives while it is open
 watch(
-  () => (open.value ? props.items.map(readKey).join('\0') : null),
+  () => (open.value ? countedItems.value.map(readKey).join('\0') : null),
   (shown) => {
     if (shown !== null) markShownItemsRead()
   },
@@ -434,6 +464,17 @@ function iconComponent(icon?: string): Component | null {
   font-size: 10px;
   color: #888;
   flex-shrink: 0;
+}
+
+.notification-section-header {
+  padding: 0.45rem 0.9rem 0.3rem;
+  color: #868e96;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid #333;
 }
 
 .notification-empty {

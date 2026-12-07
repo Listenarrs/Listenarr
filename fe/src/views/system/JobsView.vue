@@ -52,7 +52,7 @@
       </div>
     </div>
 
-    <div v-if="filteredJobs.length > 0" class="jobs-grid-container">
+    <div v-if="jobGroups.length > 0" class="jobs-grid-container">
       <div class="jobs-header">
         <div class="col-action">Action</div>
         <div class="col-title">Job</div>
@@ -65,95 +65,107 @@
         <div class="col-status">Status</div>
         <div class="col-actions"></div>
       </div>
-      <div
-        v-for="job in filteredJobs"
-        :key="job.id"
-        class="jobs-row"
-        :class="[`jobs-row--${job.status}`, { 'jobs-row--stale': job.stale }]"
-        data-testid="job-row"
-      >
-        <div class="col-action">
-          <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
-          <span
-            v-if="job.action"
-            class="job-action-wrap"
-            :title="job.action.disabledReason ?? job.action.label"
-          >
-            <button
-              type="button"
-              class="btn btn-secondary btn-sm job-action-btn"
-              data-testid="job-action"
-              :disabled="!job.action.to"
-              @click="job.action.to && router.push(job.action.to)"
+      <!-- In progress, finished, then stale: a heading row per phase, under the same columns -->
+      <template v-for="group in jobGroups" :key="group.phase">
+        <div
+          class="jobs-section"
+          :class="`jobs-section--${group.phase}`"
+          data-testid="jobs-section"
+        >
+          {{ group.label }} ({{ group.jobs.length }})
+        </div>
+        <div
+          v-for="job in group.jobs"
+          :key="job.id"
+          class="jobs-row"
+          :class="[`jobs-row--${job.status}`, { 'jobs-row--stale': job.stale }]"
+          data-testid="job-row"
+          :data-job-id="job.id"
+        >
+          <div class="col-action">
+            <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
+            <span
+              v-if="job.action"
+              class="job-action-wrap"
+              :title="job.action.disabledReason ?? job.action.label"
             >
-              <PhArrowSquareOut v-if="job.action.label === 'See job results'" />
-              <PhEye v-else />
-              <span>{{ job.action.label }}</span>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm job-action-btn"
+                data-testid="job-action"
+                :disabled="!job.action.to"
+                @click="job.action.to && router.push(job.action.to)"
+              >
+                <PhArrowSquareOut v-if="job.action.label === 'See job results'" />
+                <PhEye v-else />
+                <span>{{ job.action.label }}</span>
+              </button>
+            </span>
+          </div>
+          <div class="col-title">
+            <div class="title-cell">
+              <RouterLink v-if="job.to" :to="job.to" class="title-link" :title="job.title">{{
+                job.title
+              }}</RouterLink>
+              <span v-else class="title-text" :title="job.title">{{ job.title }}</span>
+            </div>
+          </div>
+          <div class="col-description" :title="job.description">{{ job.description }}</div>
+          <div class="col-details" :title="job.message">{{ job.message }}</div>
+          <div class="col-progress">
+            <div v-if="job.active" class="progress-cell">
+              <ProgressBar
+                v-if="job.progress != null"
+                :value="job.progress"
+                variant="activity"
+                height="small"
+                :show-size="false"
+                :animating="true"
+              />
+              <PhSpinner v-else class="ph-spin job-spinner" />
+            </div>
+            <span v-else class="muted">-</span>
+          </div>
+          <div class="col-started">
+            <span v-if="job.startedAt">{{ formatTime(job.startedAt) }}</span>
+            <span v-else class="muted">-</span>
+          </div>
+          <div class="col-finished">
+            <span v-if="job.finishedAt">{{ formatTime(job.finishedAt) }}</span>
+            <span v-else class="muted">-</span>
+          </div>
+          <div class="col-duration">
+            <span v-if="duration(job) !== null">{{ duration(job) }}</span>
+            <span v-else class="muted">-</span>
+          </div>
+          <div class="col-status">
+            <JobPhaseTag :job="job" />
+            <span :class="['status-badge', job.status]">{{ statusLabel(job.status) }}</span>
+          </div>
+          <div class="col-actions">
+            <button
+              v-if="job.cancelable"
+              class="btn-icon btn-danger-icon"
+              title="Cancel"
+              aria-label="Cancel"
+              data-testid="job-cancel"
+              @click="jobsStore.cancel(job.id)"
+            >
+              <PhStop />
             </button>
-          </span>
-        </div>
-        <div class="col-title">
-          <div class="title-cell">
-            <RouterLink v-if="job.to" :to="job.to" class="title-link" :title="job.title">{{
-              job.title
-            }}</RouterLink>
-            <span v-else class="title-text" :title="job.title">{{ job.title }}</span>
+            <button
+              v-else-if="!job.active"
+              class="btn-icon btn-danger-icon"
+              title="Dismiss"
+              aria-label="Dismiss"
+              data-testid="job-dismiss"
+              @click="jobsStore.dismiss(job.id)"
+            >
+              <PhX />
+            </button>
           </div>
         </div>
-        <div class="col-description" :title="job.description">{{ job.description }}</div>
-        <div class="col-details" :title="job.message">{{ job.message }}</div>
-        <div class="col-progress">
-          <div v-if="job.active" class="progress-cell">
-            <ProgressBar
-              v-if="job.progress != null"
-              :value="job.progress"
-              variant="activity"
-              height="small"
-              :show-size="false"
-              :animating="true"
-            />
-            <PhSpinner v-else class="ph-spin job-spinner" />
-          </div>
-          <span v-else class="muted">-</span>
-        </div>
-        <div class="col-started">
-          <span v-if="job.startedAt">{{ formatTime(job.startedAt) }}</span>
-          <span v-else class="muted">-</span>
-        </div>
-        <div class="col-finished">
-          <span v-if="job.finishedAt">{{ formatTime(job.finishedAt) }}</span>
-          <span v-else class="muted">-</span>
-        </div>
-        <div class="col-duration">
-          <span v-if="duration(job) !== null">{{ duration(job) }}</span>
-          <span v-else class="muted">-</span>
-        </div>
-        <div class="col-status">
-          <span :class="['status-badge', job.status]">{{ statusLabel(job.status) }}</span>
-        </div>
-        <div class="col-actions">
-          <button
-            v-if="job.cancelable"
-            class="btn-icon btn-danger-icon"
-            title="Cancel"
-            aria-label="Cancel"
-            data-testid="job-cancel"
-            @click="jobsStore.cancel(job.id)"
-          >
-            <PhStop />
-          </button>
-          <button
-            v-else-if="!job.active"
-            class="btn-icon btn-danger-icon"
-            title="Dismiss"
-            aria-label="Dismiss"
-            data-testid="job-dismiss"
-            @click="jobsStore.dismiss(job.id)"
-          >
-            <PhX />
-          </button>
-        </div>
-      </div>
+      </template>
     </div>
 
     <EmptyState
@@ -185,6 +197,8 @@ import {
 } from '@phosphor-icons/vue'
 import { EmptyState, ProgressBar } from '@/components/base'
 import { useJobsStore, type JobEntry, type JobStatus } from '@/stores/jobs'
+import { formatJobTime, groupJobsByPhase, jobDuration } from '@/utils/jobDisplay'
+import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 
 const jobsStore = useJobsStore()
 
@@ -213,17 +227,8 @@ onUnmounted(() => {
   if (clock) clearInterval(clock)
 })
 
-// How long the job took, or has been running: "45s", "2m 05s", "1h 02m"
 function duration(job: JobEntry): string | null {
-  if (!job.startedAt) return null
-  const start = new Date(job.startedAt).getTime()
-  const end = job.finishedAt ? new Date(job.finishedAt).getTime() : job.active ? now.value : NaN
-  if (Number.isNaN(start) || Number.isNaN(end)) return null
-  const seconds = Math.max(0, Math.round((end - start) / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
+  return jobDuration(job, now.value)
 }
 
 const filteredJobs = computed(() => {
@@ -236,6 +241,8 @@ const filteredJobs = computed(() => {
       job.message.toLowerCase().includes(needle),
   )
 })
+
+const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
 
 const hasFinishedJobs = computed(() => jobsStore.jobs.some((job) => !job.active))
 
@@ -251,19 +258,7 @@ function statusLabel(status: JobStatus): string {
   return STATUS_LABELS[status]
 }
 
-function formatTime(timestamp: string): string {
-  const date = new Date(timestamp)
-  if (Number.isNaN(date.getTime())) return timestamp
-  const sameDay = date.toDateString() === new Date().toDateString()
-  return sameDay
-    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : date.toLocaleString([], {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-}
+const formatTime = formatJobTime
 </script>
 
 <style scoped>
@@ -466,6 +461,24 @@ function formatTime(timestamp: string): string {
   pointer-events: none;
 }
 
+.jobs-row .col-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.jobs-section {
+  padding: 0.5rem 0.75rem;
+  background: #232323;
+  border-bottom: 1px solid #333;
+  color: #adb5bd;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .jobs-row--stale .col-title,
 .jobs-row--stale .col-description,
 .jobs-row--stale .col-details {
@@ -633,6 +646,7 @@ function formatTime(timestamp: string): string {
     grid-column: 2;
     grid-row: 1;
     justify-content: flex-end;
+    align-items: flex-end;
   }
 
   .jobs-row .col-description {

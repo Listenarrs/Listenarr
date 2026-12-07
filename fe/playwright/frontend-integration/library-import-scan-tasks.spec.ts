@@ -343,6 +343,17 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       'title',
       /replaced by a more recent scan of the same folder/,
     )
+
+    // The page separates the phases, and tags each job
+    await expect(page.getByTestId('jobs-section')).toHaveText(['In progress (1)', 'Stale (1)'])
+    await expect(rows.getByTestId('job-phase')).toHaveText(['In progress', 'Stale'])
+
+    // The cog lists the stale scan under its own header, without counting it
+    const cog = page.getByTestId('jobs-menu')
+    await expect(cog.locator('.notification-badge')).toHaveText('1')
+    await cog.locator('button').first().click()
+    await expect(cog.locator('.notification-section-header')).toHaveText(['In progress', 'Stale'])
+    await expect(cog.locator('.notification-badge')).toHaveCount(0)
   })
 
   test('Settings > Scan for unmatched files asks before replacing a running scan', async ({

@@ -1,0 +1,113 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+import type { HeaderMenuItem, HeaderMenuSection } from '@/components/ui/HeaderMenu.vue'
+import type { JobEntry } from '@/stores/jobs'
+
+// How the jobs are shown, the same way in the job notifications (the header's cog) and the job log
+// (the Jobs page): by phase, in progress first, then finished, then stale.
+
+export type JobPhase = 'in-progress' | 'finished' | 'stale'
+
+export const JOB_PHASES: ReadonlyArray<{ phase: JobPhase; label: string }> = [
+  { phase: 'in-progress', label: 'In progress' },
+  { phase: 'finished', label: 'Finished' },
+  { phase: 'stale', label: 'Stale' },
+]
+
+export function jobPhase(job: JobEntry): JobPhase {
+  if (job.active || job.status === 'queued') return 'in-progress'
+  // Replaced by a newer job on the same target, or its results lost on the server
+  return job.stale ? 'stale' : 'finished'
+}
+
+export function jobPhaseLabel(job: JobEntry): string {
+  const phase = jobPhase(job)
+  return JOB_PHASES.find((candidate) => candidate.phase === phase)!.label
+}
+
+export interface JobGroup {
+  phase: JobPhase
+  label: string
+  jobs: JobEntry[]
+}
+
+// The jobs of each phase, in phase order and in their own order within it; no empty group
+export function groupJobsByPhase(jobs: JobEntry[]): JobGroup[] {
+  return JOB_PHASES.map(({ phase, label }) => ({
+    phase,
+    label,
+    jobs: jobs.filter((job) => jobPhase(job) === phase),
+  })).filter((group) => group.jobs.length > 0)
+}
+
+// A job in the cog. A running job shows a spinner, or its progress bar when it knows a
+// percentage, and can be dismissed: it goes on, and is notified again when it ends. A stale job
+// is listed but not counted as unread.
+export function toMenuItem(job: JobEntry): HeaderMenuItem {
+  return {
+    id: job.id,
+    title: job.title,
+    message: job.message,
+    icon: job.icon,
+    timestamp: job.startedAt,
+    active: job.active,
+    dismissible: true,
+    spinner: job.active && job.progress == null,
+    progress: job.progress,
+    showProgressPercentage: job.progress != null,
+    to: job.to,
+    testId: job.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
+    countsAsUnread: jobPhase(job) !== 'stale',
+  }
+}
+
+export function toMenuSections(jobs: JobEntry[]): HeaderMenuSection[] {
+  return groupJobsByPhase(jobs).map((group) => ({
+    id: group.phase,
+    label: group.label,
+    items: group.jobs.map(toMenuItem),
+  }))
+}
+
+// How long the job took, or has been running (against now): "45s", "2m 05s", "1h 02m"
+export function jobDuration(job: JobEntry, now: number): string | null {
+  if (!job.startedAt) return null
+  const start = new Date(job.startedAt).getTime()
+  const end = job.finishedAt ? new Date(job.finishedAt).getTime() : job.active ? now : NaN
+  if (Number.isNaN(start) || Number.isNaN(end)) return null
+  const seconds = Math.max(0, Math.round((end - start) / 1000))
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
+}
+
+// A job's start or end: the time today, else the date and time
+export function formatJobTime(timestamp: string): string {
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return timestamp
+  const sameDay = date.toDateString() === new Date().toDateString()
+  return sameDay
+    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+}

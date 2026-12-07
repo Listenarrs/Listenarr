@@ -94,6 +94,57 @@ describe('JobsView', () => {
     expect(jobsStore.checkScanResults).toHaveBeenCalledTimes(1)
   })
 
+  describe('sections', () => {
+    const sectionHeadings = (w: VueWrapper) =>
+      w.findAll('[data-testid="jobs-section"]').map((heading) => heading.text())
+
+    it('separates the jobs in progress, finished and stale, in that order, with their counts', async () => {
+      jobsStore.jobs = [
+        job({ id: 'old', status: 'done', active: false, cancelable: false, stale: true }),
+        job({ id: 'done', status: 'done', active: false, cancelable: false }),
+        job({ id: 'run' }),
+        job({ id: 'failed', status: 'failed', active: false, cancelable: false }),
+      ]
+      const { wrapper: w } = await mountView()
+
+      expect(sectionHeadings(w)).toEqual(['In progress (1)', 'Finished (2)', 'Stale (1)'])
+      expect(rows(w).map((row) => row.attributes('data-job-id'))).toEqual([
+        'run',
+        'done',
+        'failed',
+        'old',
+      ])
+    })
+
+    it('hides an empty section, and a section the filter leaves empty', async () => {
+      jobsStore.jobs = [
+        job({ id: 'run' }),
+        job({ id: 'done', title: 'Moving Dune', status: 'done', active: false, cancelable: false }),
+      ]
+      const { wrapper: w } = await mountView()
+      expect(sectionHeadings(w)).toEqual(['In progress (1)', 'Finished (1)'])
+
+      await w.find('.filter-input').setValue('dune')
+
+      expect(sectionHeadings(w)).toEqual(['Finished (1)'])
+    })
+
+    it('tags each job with its phase', async () => {
+      jobsStore.jobs = [
+        job({ id: 'run' }),
+        job({ id: 'done', status: 'done', active: false, cancelable: false }),
+        job({ id: 'old', status: 'done', active: false, cancelable: false, stale: true }),
+      ]
+      const { wrapper: w } = await mountView()
+
+      expect(rows(w).map((row) => row.find('[data-testid="job-phase"]').text())).toEqual([
+        'In progress',
+        'Finished',
+        'Stale',
+      ])
+    })
+  })
+
   it('lists every job with its details, start and status', async () => {
     jobsStore.jobs = [
       job(),
