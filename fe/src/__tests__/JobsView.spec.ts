@@ -133,13 +133,20 @@ describe('JobsView', () => {
       jobsStore.jobs = [
         job({ id: 'run' }),
         job({ id: 'done', status: 'done', active: false, cancelable: false }),
+        job({ id: 'canceled', status: 'canceled', active: false, cancelable: false }),
         job({ id: 'old', status: 'done', active: false, cancelable: false, stale: true }),
       ]
       const { wrapper: w } = await mountView()
 
-      expect(rows(w).map((row) => row.find('.col-phase [data-testid="job-phase"]').text())).toEqual(
-        ['In progress', 'Finished', 'Stale'],
-      )
+      const tags = rows(w).map((row) => row.get('.col-phase [data-testid="job-phase"]'))
+      expect(tags.map((tag) => tag.text())).toEqual([
+        'In progress',
+        'Finished',
+        'Canceled',
+        'Stale',
+      ])
+      // Canceled stands out (orange)
+      expect(tags[2]!.classes()).toContain('job-phase-tag--canceled')
     })
   })
 
