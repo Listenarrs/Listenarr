@@ -1975,30 +1975,28 @@ public sealed class ManualImportMarkerlessRegistrationTests : BaseTests
             IncludeCompanionFiles = true,
             Items = [new ManualImportItemDto { FullPath = incoming, MatchedAudiobookId = book.Id }]
         }, cancellation.Token);
-        try
-        {
-            // 15 s: 10 s expired once on GitHub's Windows runner (import still on its way to the pause).
-            await Task.WhenAny(pause.Entered.Task, importing).WaitAsync(TimeSpan.FromSeconds(15));
-            Assert.False(importing.IsCompleted);
-            await pause.Entered.Task;
-            await using var paused = await factory.CreateDbContextAsync();
-            var journal = await paused.CompatibilityFilePublicationJournals.SingleAsync(item => item.IsCompanionFile);
-            Assert.Equal(afterSave ? CompatibilityFilePublicationState.RegistrationCommitted
-                : CompatibilityFilePublicationState.TargetVerified, journal.State);
-            Assert.Equal(afterSave ? book.Id : (int?)null, journal.AudiobookId);
-            Assert.Equal(1, await paused.AudiobookFiles.CountAsync());
-            Assert.Equal(2, await paused.CompatibilityFilePublicationJournals.CountAsync());
-            Assert.Empty(await paused.FileMutationJournals.ToListAsync());
-            if (cancelImport) cancellation.Cancel();
-            Assert.False(importing.IsCompleted);
-            Assert.Equal("selected audio", await File.ReadAllTextAsync(incoming));
-            Assert.Equal("cover bytes", await File.ReadAllTextAsync(companion));
-        }
-        finally
-        {
-            pause.Release.TrySetResult();
-            await importing;
-        }
+        // This is a deadlock watchdog, not a requirement that the import reach the checkpoint quickly.
+        var watchdog = TimeSpan.FromMilliseconds(
+            CoverageInstrumentation.TimeLimitMilliseconds(typeof(ManualImportController), 60_000));
+        await AsyncTestCheckpoint.RunAsync(
+            pause.Entered.Task, pause.Release, importing, cancellation,
+            afterSave ? "after companion registration save" : "before companion registration save",
+            watchdog, () => pause.LastObserved, async () =>
+            {
+                await using var paused = await factory.CreateDbContextAsync();
+                var journal = await paused.CompatibilityFilePublicationJournals.SingleAsync(item => item.IsCompanionFile);
+                Assert.Equal(pause.OperationId, journal.OperationId);
+                Assert.Equal(afterSave ? CompatibilityFilePublicationState.RegistrationCommitted
+                    : CompatibilityFilePublicationState.TargetVerified, journal.State);
+                Assert.Equal(afterSave ? book.Id : (int?)null, journal.AudiobookId);
+                Assert.Equal(1, await paused.AudiobookFiles.CountAsync());
+                Assert.Equal(2, await paused.CompatibilityFilePublicationJournals.CountAsync());
+                Assert.Empty(await paused.FileMutationJournals.ToListAsync());
+                if (cancelImport) cancellation.Cancel();
+                Assert.False(importing.IsCompleted);
+                Assert.Equal("selected audio", await File.ReadAllTextAsync(incoming));
+                Assert.Equal("cover bytes", await File.ReadAllTextAsync(companion));
+            });
         var response = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>((await importing).Result);
         var payload = System.Text.Json.JsonSerializer.SerializeToElement(response.Value);
         Assert.Equal(1, payload.GetProperty("importedCount").GetInt32());
@@ -2016,6 +2014,7 @@ public sealed class ManualImportMarkerlessRegistrationTests : BaseTests
         await using (var verification = await factory.CreateDbContextAsync())
         {
             var journal = await verification.CompatibilityFilePublicationJournals.SingleAsync(item => item.IsCompanionFile);
+            Assert.Equal(pause.OperationId, journal.OperationId);
             Assert.Equal(failCommit && !afterSave ? CompatibilityFilePublicationState.TargetVerified
                 : CompatibilityFilePublicationState.Completed, journal.State);
             Assert.Equal(CompatibilitySourceDisposition.Retained, journal.SourceDisposition);
@@ -2060,36 +2059,70 @@ public sealed class ManualImportMarkerlessRegistrationTests : BaseTests
         string destination, bool afterSave, bool failCommit) : SaveChangesInterceptor
     {
         private int _armed = 1;
+        private DbContext? _commitContext;
+        private string _lastObserved = "No matching companion journal observed.";
         public int Hits { get; private set; }
+        public Guid OperationId { get; private set; }
+        public string LastObserved => Volatile.Read(ref _lastObserved);
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
             InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (!afterSave) await PauseAsync(eventData.Context);
+            var entry = eventData.Context?.ChangeTracker.Entries<CompatibilityFilePublicationJournal>()
+                .SingleOrDefault(candidate => candidate.Entity.IsCompanionFile
+                    && candidate.Entity.DestinationPath == destination);
+            if (entry == null)
+            {
+                return result;
+            }
+
+            var state = entry.Property(candidate => candidate.State);
+            Volatile.Write(ref _lastObserved,
+                $"Journal {entry.Entity.OperationId}: {state.OriginalValue} -> {state.CurrentValue} ({entry.State}).");
+            if (entry.State == EntityState.Modified && state.IsModified
+                && state.OriginalValue == CompatibilityFilePublicationState.TargetVerified
+                && state.CurrentValue == CompatibilityFilePublicationState.RegistrationCommitted
+                && Interlocked.CompareExchange(ref _armed, 0, 1) == 1)
+            {
+                OperationId = entry.Entity.OperationId;
+                if (afterSave)
+                {
+                    // EF accepts changes after saving; remember the exact context and transition beforehand.
+                    _commitContext = eventData.Context;
+                }
+                else
+                {
+                    await PauseAsync();
+                }
+            }
+
             return result;
         }
 
         public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData,
             int result, CancellationToken cancellationToken = default)
         {
-            if (afterSave) await PauseAsync(eventData.Context);
+            if (afterSave && eventData.Context != null
+                && ReferenceEquals(eventData.Context, _commitContext))
+            {
+                _commitContext = null;
+                await PauseAsync();
+            }
+
             return result;
         }
 
-        private async Task PauseAsync(DbContext? context)
+        private async Task PauseAsync()
         {
-            if (context?.ChangeTracker.Entries<CompatibilityFilePublicationJournal>().Any(entry =>
-                    entry.Entity.DestinationPath == destination && entry.Entity.IsCompanionFile
-                    && entry.Entity.State == CompatibilityFilePublicationState.RegistrationCommitted) == true
-                && Interlocked.CompareExchange(ref _armed, 0, 1) == 1)
-            {
-                Hits++;
-                Entered.TrySetResult();
-                await Release.Task;
-                if (failCommit) throw new IOException("Injected additive companion commit failure.");
-            }
+            Hits++;
+            Volatile.Write(ref _lastObserved,
+                $"Journal {OperationId}: registration save checkpoint reached (afterSave={afterSave}).");
+            Entered.TrySetResult();
+            // Intentional cancellation must not release the pause before the test inspects the journal.
+            await Release.Task;
+            if (failCommit) throw new IOException("Injected additive companion commit failure.");
         }
     }
 
