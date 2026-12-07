@@ -93,6 +93,7 @@ for (const mapped of [false, true]) {
       image,
     )
     let lastSnapshot: unknown
+    let lastDaemonStatus: unknown
     try {
       const rpc = async <T>(method: string, params: unknown[] = []): Promise<T> => {
         const { stdout } = await docker(
@@ -273,12 +274,22 @@ for (const mapped of [false, true]) {
       // web.update_ui caches torrent status for 1.5s and can return the pre-import label.
       // Read the retained torrent directly from the daemon after Listenarr reports Moved.
       const torrentIds = await rpc<string[]>('core.get_session_state')
-      expect(torrentIds).toHaveLength(1)
-      const status = await rpc<{ label: string; state: string }>('core.get_torrent_status', [
-        torrentIds[0]!,
-        ['label', 'state'],
-      ])
-      lastSnapshot = { torrents: { [torrentIds[0]!]: status } }
+      if (torrentIds.length !== 1)
+        throw new Error(
+          torrentIds.length === 0
+            ? 'Deluge no longer retains the imported torrent: core.get_session_state returned no torrents after Listenarr reported Moved.'
+            : `Deluge should retain exactly one torrent after import, but core.get_session_state returned ${torrentIds.length}: ${JSON.stringify(torrentIds)}`,
+        )
+      const torrentId = torrentIds[0]!
+      const status = await rpc<Partial<{ label: string; state: string }>>(
+        'core.get_torrent_status',
+        [torrentId, ['label', 'state']],
+      )
+      if (Object.keys(status).length === 0)
+        throw new Error(
+          `Deluge no longer reports the retained torrent ${torrentId}: core.get_torrent_status returned an empty status after Listenarr reported Moved.`,
+        )
+      lastDaemonStatus = { torrents: { [torrentId]: status } }
       expect(status).toMatchObject({
         label: mapped ? 'listenarr-imported' : 'listenarr',
         state: 'Seeding',
@@ -290,6 +301,12 @@ for (const mapped of [false, true]) {
         body: JSON.stringify(lastSnapshot ?? null, null, 2),
         contentType: 'application/json',
       })
+      if (lastDaemonStatus !== undefined) {
+        await test.info().attach('deluge-daemon-status.json', {
+          body: JSON.stringify(lastDaemonStatus, null, 2),
+          contentType: 'application/json',
+        })
+      }
       const logs = await docker('logs', name)
       await test
         .info()
