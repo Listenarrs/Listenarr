@@ -47,6 +47,7 @@ internal static class AuthorIdentityBackfill
         try
         {
             var lastId = 0;
+            long expectedCredits = 0;
             while (true)
             {
                 var batch = await ReadBatchAsync(context, transaction, lastId, cancellationToken);
@@ -67,8 +68,8 @@ internal static class AuthorIdentityBackfill
                         var name = row.Names[position];
                         // Preserve the credited spelling and position exactly. A
                         // malformed credit requires repair, not silent deletion.
-                        if (string.IsNullOrWhiteSpace(name))
-                            throw new InvalidDataException($"Audiobook {row.Id} contains an empty author credit at position {position}.");
+                        if (string.IsNullOrWhiteSpace(name) || name.Contains('\0'))
+                            throw new InvalidDataException($"Audiobook {row.Id} contains an invalid author credit at position {position}.");
                         var displayName = name.Trim();
                         var identity = new AuthorIdentity
                         {
@@ -95,13 +96,32 @@ internal static class AuthorIdentityBackfill
                     });
                 }
                 await context.SaveChangesAsync(cancellationToken);
+                var endId = batch[^1].Id;
+                var persisted = await context.Set<AudiobookAuthor>()
+                    .AsNoTracking()
+                    .Where(credit => credit.AudiobookId > lastId && credit.AudiobookId <= endId)
+                    .OrderBy(credit => credit.AudiobookId)
+                    .ThenBy(credit => credit.Position)
+                    .ToArrayAsync(cancellationToken);
+                if (persisted.Length != credits.Count
+                    || persisted.Where((credit, index) =>
+                        credit.AudiobookId != credits[index].BookId
+                        || credit.Position != credits[index].Position
+                        || credit.AuthorId != credits[index].Identity.Id
+                        || !string.Equals(credit.CreditedName, credits[index].Name, StringComparison.Ordinal)).Any())
+                    throw new InvalidDataException("Author backfill failed credit integrity validation.");
+                expectedCredits += credits.Count;
                 context.ChangeTracker.Clear();
-                lastId = batch[^1].Id;
+                lastId = endId;
             }
 
             if (await context.Set<AudiobookAuthorState>().LongCountAsync(cancellationToken)
                 != await context.Audiobooks.LongCountAsync(cancellationToken))
                 throw new InvalidDataException("Author backfill did not preserve every audiobook's credit state.");
+
+            if (await context.Set<AudiobookAuthor>().LongCountAsync(cancellationToken) != expectedCredits
+                || await context.Set<AuthorIdentity>().LongCountAsync(cancellationToken) != expectedCredits)
+                throw new InvalidDataException("Author backfill did not preserve every credited identity.");
 
             await transaction.ReleaseSavepointAsync(Savepoint, cancellationToken);
         }
