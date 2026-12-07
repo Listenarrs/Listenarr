@@ -3,7 +3,6 @@
  * Copyright (C) 2024-2026 Listenarr Contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-using Listenarr.Domain.Audiobooks.Rules;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Domain.Audiobooks.Rules;
