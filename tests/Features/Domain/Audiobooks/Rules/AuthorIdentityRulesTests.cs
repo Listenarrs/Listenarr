@@ -3,7 +3,6 @@
  * Copyright (C) 2024-2026 Listenarr Contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-using Listenarr.Domain.Audiobooks;
 using Listenarr.Domain.Audiobooks.Rules;
 using Listenarr.Tests.Common;
 
@@ -15,16 +14,35 @@ public sealed class AuthorIdentityRulesTests : BaseTests
 {
     private static AuthorIdentity Identity(int id,
         AuthorIdentityStatus status = AuthorIdentityStatus.Resolved, int? redirect = null) =>
-        new() { Id = id, DisplayName = "Same Name", Status = status, MergedIntoAuthorId = redirect };
+        new()
+        {
+            Id = id,
+            DisplayName = "Same Name",
+            Status = status,
+            MergedIntoAuthorId = redirect
+        };
 
     private static AudiobookAuthor Credit(int owner, int position) =>
-        new() { Id = Guid.NewGuid(), AudiobookId = 42, AuthorId = owner,
-            Position = position, CreditedName = "Same Name" };
+        new()
+        {
+            Id = Guid.NewGuid(),
+            AudiobookId = 42,
+            AuthorId = owner,
+            Position = position,
+            CreditedName = "Same Name"
+        };
 
     private static AuthorExternalIdentifier Identifier(int owner, string asin,
         string region = "us", AuthorIdentifierEvidence evidence = AuthorIdentifierEvidence.VerifiedProviderCredit) =>
-        new() { AuthorId = owner, Provider = "audible", Region = region,
-            Identifier = asin, Evidence = evidence, VerifiedAt = DateTime.UtcNow };
+        new()
+        {
+            AuthorId = owner,
+            Provider = "audible",
+            Region = region,
+            Identifier = asin,
+            Evidence = evidence,
+            VerifiedAt = DateTime.UtcNow
+        };
 
     private static Dictionary<int, AuthorIdentity> Map(params AuthorIdentity[] identities) =>
         identities.ToDictionary(identity => identity.Id);
