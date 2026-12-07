@@ -45,8 +45,12 @@ export interface JobEntry {
   // The page the job was started from (none for a stale job)
   to?: RouteLocationRaw
   cancelable: boolean
-  // Replaced by a more recent job on the same target: its results are no longer the ones shown
+  // Replaced by a more recent job on the same target, or its results lost: its results are no
+  // longer the ones shown
   stale: boolean
+  // Stale because the server lost its results (it restarted, or they expired): known when the
+  // session comes back, so not news for the job notifications
+  resultsLost?: boolean
   // The Action column's button, for the jobs that have results to show
   action?: JobAction
   icon: string
@@ -163,6 +167,7 @@ export const useJobsStore = defineStore('jobs', () => {
       finishedAt: task.finishedAt ?? undefined,
       cancelable: active,
       stale,
+      resultsLost: !!task.resultsGone,
       to: stale ? undefined : folderPage,
       action: {
         label: active ? 'Follow job progress' : 'See job results',

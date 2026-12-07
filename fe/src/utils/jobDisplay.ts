@@ -67,8 +67,9 @@ export function groupJobsByPhase(jobs: JobEntry[]): JobGroup[] {
 }
 
 // A job in the cog. A running job shows a spinner, or its progress bar when it knows a
-// percentage, and can be dismissed: it goes on, and is notified again when it ends. A stale job
-// is listed but not counted as unread.
+// percentage, and can be dismissed: it goes on, and is notified again when it ends. A job whose
+// results the server lost (a restart) is listed but not counted as unread; one replaced while the
+// user works counts like any other change.
 export function toMenuItem(job: JobEntry): HeaderMenuItem {
   return {
     id: job.id,
@@ -83,7 +84,7 @@ export function toMenuItem(job: JobEntry): HeaderMenuItem {
     showProgressPercentage: job.progress != null,
     to: job.to,
     testId: job.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
-    countsAsUnread: jobPhase(job) !== 'stale',
+    countsAsUnread: !job.resultsLost,
   }
 }
 

@@ -127,14 +127,21 @@ describe('toMenuItem', () => {
     })
   })
 
-  it('does not count a stale job as unread', () => {
-    expect(toMenuItem(ended({ stale: true })).countsAsUnread).toBe(false)
+  it('does not count a job whose results the server lost as unread, and counts a replaced one', () => {
+    // Stale because the server lost its results (a restart): known when the session comes back,
+    // nothing new to tell
+    expect(toMenuItem(ended({ stale: true, resultsLost: true })).countsAsUnread).toBe(false)
+    // Replaced by a newer scan while the user works: it counts like any other change
+    expect(toMenuItem(ended({ stale: true })).countsAsUnread).toBe(true)
   })
 })
 
 describe('toMenuSections', () => {
   it('turns the jobs into one menu section per phase', () => {
-    const sections = toMenuSections([ended({ id: 'old', stale: true }), job({ id: 'new' })])
+    const sections = toMenuSections([
+      ended({ id: 'old', stale: true, resultsLost: true }),
+      job({ id: 'new' }),
+    ])
 
     expect(sections.map((section) => [section.id, section.label])).toEqual([
       ['in-progress', 'In progress'],
