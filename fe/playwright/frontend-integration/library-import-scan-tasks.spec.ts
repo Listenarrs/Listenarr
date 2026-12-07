@@ -287,6 +287,31 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.getByTestId('results-header')).toContainText('Results for Incoming')
   })
 
+  test('a scan whose results the server lost (a restart) is stale on the Jobs page', async ({
+    page,
+    api,
+  }) => {
+    // Signed in: the app's authenticated start restores the session's scans on any page
+    await api.stubAccount(signedIn)
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    scan.finish([incomingBook])
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+
+    scan.forget()
+    await page.goto('/jobs')
+
+    const row = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
+    const action = row.getByTestId('job-action')
+    await expect(action).toHaveText('See job results')
+    await expect(action).toBeDisabled()
+    await expect(row.locator('.job-action-wrap')).toHaveAttribute(
+      'title',
+      /no longer has the results of this scan/,
+    )
+  })
+
   test('a newer scan of the same folder makes the older one stale on the Jobs page', async ({
     page,
     api,

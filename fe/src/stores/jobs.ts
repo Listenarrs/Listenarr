@@ -64,6 +64,8 @@ const HIDDEN_NOTIFICATIONS_SESSION_KEY = 'listenarr.jobs.notifications.hidden'
 
 const STALE_SCAN_REASON =
   'Stale result: this scan was replaced by a more recent scan of the same folder'
+const RESULTS_GONE_REASON =
+  'Stale result: the server no longer has the results of this scan (it restarted, or they expired)'
 
 // The background jobs of the session: the Library Import scan, moves, folder scans and deletes.
 // The jobs stay in their own stores; this one only lists them and routes dismiss, clear and cancel.
@@ -101,7 +103,8 @@ export const useJobsStore = defineStore('jobs', () => {
     )
   })
 
-  function libraryImportJob(task: LibraryImportScanTask, stale: boolean): JobEntry {
+  function libraryImportJob(task: LibraryImportScanTask, replaced: boolean): JobEntry {
+    const stale = replaced || !!task.resultsGone
     const folder = task.folderName || 'root folder'
     const active = task.status === 'starting' || task.status === 'running'
     const startedAt = new Date(task.startedAt).toLocaleTimeString([], {
@@ -146,7 +149,10 @@ export const useJobsStore = defineStore('jobs', () => {
         : task.status === 'canceled'
           ? 'This scan has no results: it was canceled'
           : undefined
-    const disabledReason = stale ? STALE_SCAN_REASON : noResults
+    // A failed or canceled scan had no results to lose: it says why it has none
+    const disabledReason = replaced
+      ? STALE_SCAN_REASON
+      : (noResults ?? (task.resultsGone ? RESULTS_GONE_REASON : undefined))
     return {
       id: task.id,
       kind: 'library-import-scan',
@@ -376,7 +382,13 @@ export const useJobsStore = defineStore('jobs', () => {
     if (job?.kind === 'library-import-scan' && job.cancelable) await libraryImportStore.cancelScan()
   }
 
+  // Asks the server which Library Import scans still have their results (see the Library Import store)
+  function checkScanResults() {
+    libraryImportStore.checkScanResults()
+  }
+
   return {
+    checkScanResults,
     jobs,
     notificationJobs,
     hasActiveJobs,

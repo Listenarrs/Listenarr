@@ -32,6 +32,7 @@ type ScanTask = {
   finishedAt: string | null
   error: string | null
   itemCount: number | null
+  resultsGone?: boolean
 }
 
 const libraryImport = reactive({
@@ -40,6 +41,7 @@ const libraryImport = reactive({
   dismissScan: vi.fn(),
   clearFinishedScans: vi.fn(),
   cancelScan: vi.fn(async () => undefined),
+  checkScanResults: vi.fn(),
 })
 
 const moveJobs = reactive({
@@ -168,6 +170,23 @@ describe('jobs store', () => {
           to: undefined,
           disabledReason:
             'Stale result: this scan was replaced by a more recent scan of the same folder',
+        },
+      })
+    })
+
+    it('makes a scan whose results the server lost stale, with no way to its results', () => {
+      libraryImport.scanTask = scanTask({ status: 'done', itemCount: 2, resultsGone: true })
+
+      const [job] = useJobsStore().jobs
+
+      expect(job).toMatchObject({
+        stale: true,
+        to: undefined,
+        action: {
+          label: 'See job results',
+          to: undefined,
+          disabledReason:
+            'Stale result: the server no longer has the results of this scan (it restarted, or they expired)',
         },
       })
     })
@@ -336,6 +355,14 @@ describe('jobs store', () => {
 
     expect(libraryImport.clearFinishedScans).toHaveBeenCalled()
     expect(store.jobs.map((job) => job.id)).toEqual(['scan-running'])
+  })
+
+  it('has the Library Import store check which scans still have their results', () => {
+    libraryImport.checkScanResults.mockReset()
+
+    useJobsStore().checkScanResults()
+
+    expect(libraryImport.checkScanResults).toHaveBeenCalledTimes(1)
   })
 
   it('cancels a running Library Import scan', async () => {
