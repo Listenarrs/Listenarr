@@ -823,6 +823,44 @@ describe('library import store', () => {
         })
       })
 
+      it('says the folder cannot be opened when the server refuses to scan it', async () => {
+        const store = await newStore()
+        scanUnmatchedFiles.mockRejectedValue(
+          Object.assign(new Error('API error: 409 {...}'), {
+            status: 409,
+            body: JSON.stringify({
+              message: 'This folder is not currently available.',
+              code: 'root_folder_scan_unavailable',
+            }),
+          }),
+        )
+
+        await store.triggerScan(1)
+
+        expect(store.scanTask).toMatchObject({
+          status: 'failed',
+          errorReason: 'folder-inaccessible',
+        })
+      })
+
+      it("gives the server's own message when a scan cannot start", async () => {
+        const store = await newStore()
+        scanUnmatchedFiles.mockRejectedValue(
+          Object.assign(new Error('API error: 503 {"message":"Database is busy"}'), {
+            status: 503,
+            body: JSON.stringify({ message: 'Database is busy' }),
+          }),
+        )
+
+        await store.triggerScan(1)
+
+        expect(store.scanTask).toMatchObject({
+          status: 'failed',
+          errorReason: 'start-failed',
+          error: 'Database is busy',
+        })
+      })
+
       it('says a scan the server no longer knows was lost', async () => {
         const store = await newStore()
         scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })

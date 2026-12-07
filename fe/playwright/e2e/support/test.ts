@@ -103,14 +103,32 @@ export async function rowFolders(page: Page) {
   return paths.map((path) => path.trim().split('/').slice(-2, -1)[0])
 }
 
-export const scanButton = (page: Page) =>
-  page.locator('.scan-controls button', { hasText: /^\s*(Scan|Scanning\.\.\.)\s*$/ })
+export const scanButton = (page: Page) => page.getByTestId('scan-button')
 export const startMatchingButton = (page: Page) =>
   page.locator('.footer-center button', { hasText: 'Start Matching' })
 export const importButton = (page: Page) => page.locator('.footer-right button')
 
-/** Scans the selected root folder and waits for its results. */
+/** The scan the page keeps for the browser session: its id and status, or null. */
+async function savedScan(page: Page): Promise<{ id: string; status: string } | null> {
+  return page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null'),
+  )
+}
+
+/**
+ * Scans the selected root folder and waits for the scan to end. The Scan button stays the same
+ * while a scan runs: the end is that of the new scan the page keeps for the session.
+ */
 export async function scan(page: Page) {
+  const before = (await savedScan(page))?.id
   await scanButton(page).click()
-  await expect(scanButton(page)).toHaveText(/^\s*Scan\s*$/, { timeout: 60_000 })
+  await expect
+    .poll(
+      async () => {
+        const task = await savedScan(page)
+        return task && task.id !== before ? task.status : null
+      },
+      { timeout: 60_000 },
+    )
+    .toMatch(/^(done|failed|canceled)$/)
 }

@@ -77,6 +77,8 @@ export interface LibraryImportScanTask {
 const SCAN_TASK_SESSION_KEY = 'listenarr.libraryImport.scanTask'
 // The session's earlier scans, newest first: the Jobs page lists them
 const SCAN_HISTORY_SESSION_KEY = 'listenarr.libraryImport.scanHistory'
+// The failure reason of a scan its root folder could not be opened for (UnmatchedScanFailureReason)
+const UNMATCHED_SCAN_FOLDER_INACCESSIBLE = 'folder-inaccessible'
 const SCAN_HISTORY_KEPT = 50
 // The scans the Library Import scan history shows: a deleted scan beyond them is erased
 const SCAN_HISTORY_SHOWN = 10
@@ -395,8 +397,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     try {
       jobId = (await apiService.scanUnmatchedFiles(id)).jobId
     } catch (e) {
-      if (scan === currentScan)
-        _endTask('failed', (e as Error)?.message ?? 'Failed to start scan', 'start-failed')
+      if (scan === currentScan) {
+        const refusal = _startRefusal(e)
+        _endTask('failed', refusal.error, refusal.reason)
+      }
       return
     }
     if (scan !== currentScan) {
@@ -406,6 +410,22 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
     _setTask({ ...scanTask.value!, jobId, status: 'running' })
     _followScan(scan, jobId)
+  }
+
+  // Why the server would not start a scan: an unavailable root folder is one the page can explain;
+  // otherwise the server's own message, not the raw response
+  function _startRefusal(e: unknown): { error: string; reason: string } {
+    const failure = e as { message?: string; body?: string } | undefined
+    let body: { message?: string; code?: string } = {}
+    try {
+      body = JSON.parse(failure?.body ?? '{}') ?? {}
+    } catch {
+      body = {}
+    }
+    const error = body.message || failure?.message || 'Failed to start scan'
+    if (body.code === 'root_folder_scan_unavailable')
+      return { error, reason: UNMATCHED_SCAN_FOLDER_INACCESSIBLE }
+    return { error, reason: 'start-failed' }
   }
 
   // Stops the running scan on the server and on the page
