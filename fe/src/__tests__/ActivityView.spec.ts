@@ -94,8 +94,8 @@ async function mountActivity({ queue = [] as Item[], mobile = false } = {}) {
 }
 
 const rows = (w: VueWrapper) => w.findAll('.queue-row')
-// The remove modal, wherever it is rendered
-const modal = () => document.body.querySelector<HTMLElement>('.modal-content')
+// The remove modal, wherever it is rendered: its own markup, or the shared modal (inline in tests)
+const modal = () => document.body.querySelector<HTMLElement>('[role="dialog"], .modal-content')
 function modalButton(label: string): HTMLButtonElement {
   const button = [...(modal()?.querySelectorAll('button') ?? [])].find(
     (candidate) => candidate.textContent?.trim() === label,
