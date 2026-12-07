@@ -110,6 +110,8 @@ jobs:
 
       - name: Repository path-safety tests
         run: npm run --silent test:repository-paths
+      - name: Release policy tests
+        run: node --test scripts/ci/release-policy.test.mjs
 
       - name: E2E failure-GIF tests
         run: npm run --silent test:e2e-gif

@@ -18,25 +18,14 @@ jobs:
   check-version-label:
     runs-on: ubuntu-latest
     steps:
-      - name: Require patch, minor, or major label
-        uses: actions/github-script@v6
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require exactly one release label
+        uses: actions/github-script@v8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const labels = context.payload.pull_request.labels.map(l => l.name);
-            const valid = ['patch', 'minor', 'major'];
-            const found = valid.filter(l => labels.includes(l));
-
-            if (found.length === 0) {
-              core.setFailed(
-                `PR #${context.payload.pull_request.number} must have exactly one version label: ${valid.join(', ')}. ` +
-                `Current labels: ${labels.length ? labels.join(', ') : '(none)'}`
-              );
-            } else if (found.length > 1) {
-              core.setFailed(
-                `PR #${context.payload.pull_request.number} has multiple version labels (${found.join(', ')}). ` +
-                `Only one of ${valid.join(', ')} is allowed.`
-              );
-            } else {
-              core.info(`✅ Version label '${found[0]}' found on PR #${context.payload.pull_request.number}.`);
-            }
+            const { pathToFileURL } = require('node:url');
+            const { validatePullRequestReleaseLabel } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/ci/release-policy.mjs`).href);
+            validatePullRequestReleaseLabel({ context, core });
