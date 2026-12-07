@@ -43,6 +43,41 @@ public sealed class AsyncTestCheckpointTests : BaseTests
     }
 
     [Fact]
+    public async Task RunAsync_CoordinatesOperationThatBlocksBeforeReturningItsTask()
+    {
+        var entered = Signal();
+        var release = Signal();
+        using var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        Task OperationAsync()
+        {
+            entered.TrySetResult();
+            release.Task.GetAwaiter().GetResult();
+            return Task.CompletedTask;
+        }
+
+        var operation = Task.Run(OperationAsync, token);
+        try
+        {
+            await RunGuardedAsync(() => AsyncTestCheckpoint.RunAsync(
+                entered.Task, release, operation, cancellation,
+                "registration", Watchdog, () => "journal", _ =>
+                {
+                    Assert.False(operation.IsCompleted);
+                    Assert.False(release.Task.IsCompleted);
+                    return Task.CompletedTask;
+                }));
+
+            Assert.True(operation.IsCompletedSuccessfully);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await operation.WaitAsync(Watchdog);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_EarlyCompletionReportsCheckpointAndReleases()
     {
         var entered = Signal();
