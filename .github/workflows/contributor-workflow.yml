@@ -1,0 +1,38 @@
+name: Contributor workflow
+
+on:
+  pull_request_target:
+    branches: [canary, beta]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft, closed, labeled, unlabeled, review_requested, review_request_removed]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+# Serialize label reconciliation. GitHub may replace pending runs; the periodic
+# full reconciliation repairs missed events and fork review events.
+concurrency:
+  group: contributor-workflow
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.repository == 'Listenarrs/Listenarr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Never check out or execute the incoming PR head with a write token.
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          persist-credentials: false
+      - name: Test reconciliation
+        run: node --test scripts/ci/contributor-workflow.test.mjs
+      - name: Reconcile contributor workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/contributor-workflow.mjs

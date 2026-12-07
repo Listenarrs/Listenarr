@@ -90,6 +90,15 @@ Note: there is also a `watch` task available in the workspace tasks that runs `d
 
 ### Contributing Code
 
+**Development priorities and contributor workload:**
+
+- Consult the [Development Priorities project](https://github.com/orgs/Listenarrs/projects/6/) for issue priority and estimated scope. Coordinate on the issue before implementation and avoid duplicating active work.
+- The repository already limits contributors to five open PRs, including drafts. Prioritize existing reviews and deferred work before new submissions. Do not close PRs solely to cycle available slots. AI-assisted contributions are welcome, but contributors must understand, review and test their changes; submission volume must not overwhelm review capacity.
+- Maintainers can label a closed, unmerged PR `deferred` if it remains actionable, or `superseded` if replaced. Do not automatically classify every closed PR as deferred. Reconcile the backlog with the maintainer as slots become available; urgent work can receive an explicit `maintainer-approved` exception on its PR.
+- `awaiting-contributor` means a draft or changes requested on the current head by an associated reviewer; `awaiting-maintainer` means the PR is ready for review or a decision. These are coordination signals, not approval or merge eligibility. A push moves a stale review request back to the maintainer queue for re-review. The workflow reconciles labels from current GitHub state on PR events and twice hourly, including reviews from forks. Review labels may lag and do not replace GitHub review status.
+- `deferred-backlog` flags other closed, unmerged PRs explicitly marked deferred for the same author (excluding superseded work). It is informational, not a blocking check or automatic closure. `ready-for-development` is a manual maintainer signal on issues. Maintainers decide priorities, exceptions and enforcement; do not penalize contributors solely for review delays.
+- Maintainers may run the **Contributor workflow** manually to reconcile all open PRs and clean stale review labels on closed PRs. Missing labels are created by the workflow; existing label definitions are preserved. The workflow never closes PRs, changes project settings, or writes to the project board. Configure native GitHub Project workflows separately to add issues and update status on closure/reopening; keep assignment/priority decisions manual.
+
 **Before you start:**
 - If you're adding a new feature, please check [GitHub Issues](https://github.com/Listenarrs/Listenarr/issues) to see if it's already requested
 - Comment on the issue so work isn't duplicated
