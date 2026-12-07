@@ -64,6 +64,8 @@ export interface LibraryImportScanTask {
   startedAt: string
   finishedAt: string | null
   error: string | null
+  // Why it failed (see utils/libraryImportScanFailure); a scan saved before reasons were kept has none
+  errorReason?: string | null
   itemCount: number | null
 }
 
@@ -71,9 +73,6 @@ const SCAN_TASK_SESSION_KEY = 'listenarr.libraryImport.scanTask'
 // The session's earlier scans, newest first: the Jobs page lists them
 const SCAN_HISTORY_SESSION_KEY = 'listenarr.libraryImport.scanHistory'
 const SCAN_HISTORY_KEPT = 50
-// The task bar dismissed, as the scan was then: dismissing hides the bar, the scan goes on, and
-// the bar shows again when the scan ends (a new state to tell)
-const TASK_BAR_HIDDEN_SESSION_KEY = 'listenarr.libraryImport.taskBarHidden'
 
 let scanTaskSequence = 0
 function newScanTaskId(): string {
@@ -315,10 +314,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   const scanTask = ref<LibraryImportScanTask | null>(null)
   // The scans that came before it, newest first (each one ended: one scan runs at a time)
   const scanHistory = ref<LibraryImportScanTask[]>([])
-  const hiddenTaskBar = ref<string | null>(_loadHiddenTaskBar())
-  const taskBarVisible = computed(
-    () => !!scanTask.value && _taskBarKey(scanTask.value) !== hiddenTaskBar.value,
-  )
   const scanTaskActive = computed(
     () => scanTask.value?.status === 'starting' || scanTask.value?.status === 'running',
   )
@@ -354,7 +349,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       lastScannedAt.value = saved.lastScannedAt ?? null
       scanWarnings.value = saved.warnings ?? []
       _populateFromItems(saved.items, _loadPersistedMatches(id))
-      resultsLoaded.value = saved.items.length > 0
+      // A past scan that found nothing is a result too
+      resultsLoaded.value = saved.items.length > 0 || !!saved.lastScannedAt
     } catch (e) {
       logger.debug('[libraryImport] Failed to load saved results:', e)
     }
@@ -384,6 +380,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       startedAt: new Date().toISOString(),
       finishedAt: null,
       error: null,
+      errorReason: null,
       itemCount: null,
     })
 
@@ -391,7 +388,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     try {
       jobId = (await apiService.scanUnmatchedFiles(id)).jobId
     } catch (e) {
-      if (scan === currentScan) _endTask('failed', (e as Error)?.message ?? 'Failed to start scan')
+      if (scan === currentScan)
+        _endTask('failed', (e as Error)?.message ?? 'Failed to start scan', 'start-failed')
       return
     }
     if (scan !== currentScan) {
@@ -434,33 +432,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
   }
 
-  // The task bar's dismiss button hides the bar: a running scan goes on, and its bar shows again
-  // when it ends; a scan that ended stays hidden
-  function dismissTaskBar() {
-    const task = scanTask.value
-    if (!task) return
-    hiddenTaskBar.value = _taskBarKey(task)
-    try {
-      sessionStorage.setItem(TASK_BAR_HIDDEN_SESSION_KEY, hiddenTaskBar.value)
-    } catch {
-      /* non-fatal */
-    }
-  }
-
-  // A scan starting then running is one state: only its end shows the bar again
-  function _taskBarKey(task: LibraryImportScanTask): string {
-    const phase = task.status === 'starting' || task.status === 'running' ? 'active' : task.status
-    return `${task.id}:${phase}`
-  }
-
-  function _loadHiddenTaskBar(): string | null {
-    try {
-      return sessionStorage.getItem(TASK_BAR_HIDDEN_SESSION_KEY)
-    } catch {
-      return null
-    }
-  }
-
   // Forgets one scan of the session: the current one (once it ended) or an earlier one
   function dismissScan(id: string) {
     if (scanTask.value?.id === id) {
@@ -474,6 +445,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   function clearFinishedScans() {
     dismissScanTask()
     _saveHistory([])
+  }
+
+  // The latest scan of a folder in this session (running, or how it ended), whatever folder is shown
+  function latestScanOf(folderId: number): LibraryImportScanTask | null {
+    if (scanTask.value?.rootFolderId === folderId) return scanTask.value
+    return scanHistory.value.find((task) => task.rootFolderId === folderId) ?? null
   }
 
   function _archiveTask(task: LibraryImportScanTask) {
@@ -540,7 +517,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if (scan !== currentScan) return
       stopFollowingScan = null
       if (outcome.kind === 'completed') _applyScanResults(outcome.response)
-      else if (outcome.kind === 'failed') _endTask('failed', outcome.error)
+      else if (outcome.kind === 'failed') _endTask('failed', outcome.error, outcome.reason)
       else _endTask('canceled')
     })
   }
@@ -564,9 +541,19 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     resultsLoaded.value = true
   }
 
-  function _endTask(status: 'failed' | 'canceled', error: string | null = null) {
+  function _endTask(
+    status: 'failed' | 'canceled',
+    error: string | null = null,
+    errorReason: string | null = null,
+  ) {
     if (!scanTask.value) return
-    _setTask({ ...scanTask.value, status, error, finishedAt: new Date().toISOString() })
+    _setTask({
+      ...scanTask.value,
+      status,
+      error,
+      errorReason,
+      finishedAt: new Date().toISOString(),
+    })
   }
 
   function _setTask(task: LibraryImportScanTask) {
@@ -1009,7 +996,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     scanStatus,
     scanTask,
     scanHistory,
-    taskBarVisible,
     scanTaskActive,
     scanWarnings,
     lastScannedAt,
@@ -1031,7 +1017,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     cancelScan,
     dismissScanTask,
     dismissScan,
-    dismissTaskBar,
+    latestScanOf,
     clearFinishedScans,
     restoreScanTask,
     startProcessing,

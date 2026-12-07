@@ -1227,6 +1227,8 @@ export interface UnmatchedFilesResponse {
   jobId: string
   status: 'Queued' | 'Processing' | 'Completed' | 'Failed' | 'Canceled'
   error?: string
+  // Why a failed scan failed: folder-inaccessible, folder-changed, folder-unavailable, scan-failed
+  errorReason?: string | null
   enqueuedAt?: string
   completedAt?: string | null
   warnings?: string[]

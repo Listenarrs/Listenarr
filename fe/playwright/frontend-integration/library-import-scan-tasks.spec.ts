@@ -7,8 +7,9 @@ import {
   type ApiStubs,
 } from '../support/test.js'
 
-// Library Import scans as tasks of the folder that started them (#1078, PR 1): the task bar and its
-// Cancel, replacing a running scan, results kept to their folder, reload, the cog menu and System > Jobs.
+// Library Import scans as tasks of the folder that started them (#1078, PR 1): Cancel Scan, replacing a
+// running scan, a failed scan's reason, the scan history, results kept to their folder, reload, the cog
+// menu and System > Jobs.
 const incoming = { id: 1, name: 'Incoming', path: '/incoming' }
 const archive = { id: 2, name: 'Archive', path: '/archive' }
 // The page follows a job by polling it every 2.5 s (SignalR only speeds it up)
@@ -34,9 +35,17 @@ const incomingBook = libraryImportUnmatchedFixture({
   author: 'Author',
 })
 
-const taskBar = (page: Page) => page.getByTestId('scan-task')
 const folderSelect = (page: Page) => page.locator('select.folder-select')
-const confirmDialog = (page: Page) => page.locator('.confirm-dialog')
+const cancelScanButton = (page: Page) => page.getByTestId('cancel-scan-button')
+const scanningPanel = (page: Page) => page.getByText('Scanning for unmatched audio files...')
+const replaceScanModal = (page: Page) => page.getByTestId('replace-scan-modal')
+const historyLines = (page: Page) => page.getByTestId('scan-history-item')
+
+async function openHistory(page: Page) {
+  const toggle = page.getByTestId('scan-history-toggle')
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await expect(toggle).toHaveText('Hide scan history (10 last)')
+}
 
 async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.id) {
   await page.goto(`/library-import?rootFolder=${folderId}`)
@@ -66,31 +75,52 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await api.stubLibraryImportSavedResults(archive.id, [], 'savedArchive')
   })
 
-  test('Cancel scan cancels the job on the server and the bar says so', async ({ page, api }) => {
+  test('Cancel Scan is enabled while the folder shown is scanned, and cancels the job', async ({
+    page,
+    api,
+  }) => {
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
+    await expect(cancelScanButton(page)).toBeDisabled()
 
     await startScan(page, api, 'scan-a')
-    await expect(taskBar(page)).toContainText('Scanning Incoming')
-    await expect(taskBar(page)).toContainText('You can browse other folders while this runs.')
+    await expect(scanningPanel(page)).toBeVisible()
+    await expect(cancelScanButton(page)).toBeEnabled()
 
-    await page.getByTestId('scan-task-cancel').click()
+    // Another folder shown: nothing of its own to cancel
+    await folderSelect(page).selectOption(String(archive.id))
+    await expect(cancelScanButton(page)).toBeDisabled()
+    await folderSelect(page).selectOption(String(incoming.id))
+    await expect(cancelScanButton(page)).toBeEnabled()
+
+    await cancelScanButton(page).click()
     await api.wait('cancelLibraryImportScan-scan-a')
-    await expect(taskBar(page)).toContainText('Scan of Incoming canceled', jobEnd)
+    await expect(cancelScanButton(page)).toBeDisabled()
+    await openHistory(page)
+    await expect(historyLines(page).first()).toContainText('Incoming')
+    await expect(historyLines(page).first()).toContainText('Canceled')
   })
 
-  test("a failed scan says so with the server's reason", async ({ page, api }) => {
+  test("a failed scan shows its reason in place of the folder's results", async ({ page, api }) => {
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
 
-    scan.fail('Root folder is not readable')
-    await expect(taskBar(page)).toContainText('Scan of Incoming failed', jobEnd)
-    await expect(taskBar(page)).toContainText('Root folder is not readable')
-    await expect(page.getByTestId('scan-task-cancel')).toHaveCount(0)
+    scan.fail('The unmatched scan failed. Review the server logs for details.', 'folder-unavailable')
+    const error = page.getByTestId('scan-error')
+    await expect(error).toContainText('Folder became unavailable', jobEnd)
+    await expect(error).toContainText('Check the disk or network mount')
+    await expect(page.getByText('No scan results yet')).toHaveCount(0)
+    await expect(cancelScanButton(page)).toBeDisabled()
+
+    // Another folder shows its own results, and the failure comes back with its folder
+    await folderSelect(page).selectOption(String(archive.id))
+    await expect(error).toHaveCount(0)
+    await folderSelect(page).selectOption(String(incoming.id))
+    await expect(error).toContainText('Folder became unavailable')
   })
 
-  test('scanning another folder asks first, keeps the scan or replaces it', async ({
+  test('Scan while a scan runs shows the pending scan, then keeps or replaces it', async ({
     page,
     api,
   }) => {
@@ -98,27 +128,60 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await api.stubLibraryImportScanJob(archive.id, 'scan-b')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await expect(taskBar(page)).toContainText('Scanning Incoming')
 
-    // The folder list is not locked while a scan runs
+    // The folder list is not locked while a scan runs, nor is Scan
     await expect(folderSelect(page)).toBeEnabled()
     await folderSelect(page).selectOption(String(archive.id))
+    await expect(page.getByTestId('scan-button')).toBeEnabled()
     await page.getByTestId('scan-button').click()
-    await expect(confirmDialog(page)).toContainText(
-      'A scan of Incoming is running. Cancel it and scan Archive instead?',
-    )
+    await expect(replaceScanModal(page)).toContainText('cancel the pending scan and start a new one')
+    await expect(replaceScanModal(page)).toContainText('Incoming')
+    await expect(replaceScanModal(page)).toContainText('/incoming')
 
-    await confirmDialog(page).getByRole('button', { name: 'Keep the current scan' }).click()
-    await expect(taskBar(page)).toContainText('Scanning Incoming')
+    await replaceScanModal(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(replaceScanModal(page)).toHaveCount(0)
     await expect(folderSelect(page)).toHaveValue(String(archive.id))
     expect(api.calls('cancelLibraryImportScan-scan-a')).toHaveLength(0)
     expect(api.calls('startLibraryImportScan-scan-b')).toHaveLength(0)
 
     await page.getByTestId('scan-button').click()
-    await confirmDialog(page).getByRole('button', { name: 'Cancel it and scan' }).click()
+    await replaceScanModal(page).getByRole('button', { name: 'Continue' }).click()
     await api.wait('cancelLibraryImportScan-scan-a')
     await api.wait('startLibraryImportScan-scan-b')
-    await expect(taskBar(page)).toContainText('Scanning Archive')
+    await expect(scanningPanel(page)).toBeVisible()
+    await openHistory(page)
+    await expect(historyLines(page).nth(0)).toContainText('Archive')
+    await expect(historyLines(page).nth(0)).toContainText('Scanning')
+    await expect(historyLines(page).nth(1)).toContainText('Incoming')
+    await expect(historyLines(page).nth(1)).toContainText('Canceled')
+  })
+
+  test('Continue starts the new scan even when the pending one ended meanwhile', async ({
+    page,
+    api,
+  }) => {
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    await page.getByTestId('scan-button').click()
+    await expect(replaceScanModal(page)).toBeVisible()
+
+    scan.finish([])
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')?.status,
+        ),
+        jobEnd,
+      )
+      .toBe('done')
+    // The latest stub answers first: Continue starts the second job
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    await replaceScanModal(page).getByRole('button', { name: 'Continue' }).click()
+
+    await api.wait('startLibraryImportScan-scan-a2')
+    expect(api.calls('cancelLibraryImportScan-scan-a')).toHaveLength(0)
   })
 
   test("a scan's results go to its folder while another folder is shown", async ({ page, api }) => {
@@ -132,11 +195,12 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     // The server keeps the results of the folder it scanned
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingAfterScan')
     scan.finish([incomingBook])
-    await expect(taskBar(page)).toContainText('Scan of Incoming finished: 1 unmatched book', jobEnd)
+    await openHistory(page)
+    await expect(historyLines(page).first()).toContainText('1 unmatched book', jobEnd)
     await expect(page.getByTestId('results-header')).toContainText('Results for Archive')
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toHaveCount(0)
 
-    await page.getByTestId('scan-task-show').click()
+    await folderSelect(page).selectOption(String(incoming.id))
     await expect(page.getByTestId('results-header')).toContainText('Results for Incoming')
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     await expect(page).toHaveURL(/[?&]rootFolder=1\b/)
@@ -149,19 +213,20 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await expect(taskBar(page)).toContainText('Scanning Incoming')
+    await expect(scanningPanel(page)).toBeVisible()
 
     await page.reload()
-    await expect(taskBar(page)).toContainText('Scanning Incoming')
+    await expect(scanningPanel(page)).toBeVisible()
+    await expect(cancelScanButton(page)).toBeEnabled()
     expect(api.calls('startLibraryImportScan-scan-a')).toHaveLength(1)
 
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingAfterScan')
     scan.finish([incomingBook])
-    await expect(taskBar(page)).toContainText('Scan of Incoming finished: 1 unmatched book', jobEnd)
-    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+    await expect(cancelScanButton(page)).toBeDisabled()
   })
 
-  test("the bar names the scan's folder while the folder list loads", async ({ page, api }) => {
+  test("the history names the scan's folder while the folder list loads", async ({ page, api }) => {
     // Signed in: the app restores the scan before the page has its folder list
     await api.stubAccount(signedIn)
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
@@ -170,8 +235,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     await api.stubRootFolders(rootFolders, slowFolders)
     await page.reload()
-    await expect(taskBar(page)).toContainText('Scanning Incoming', { timeout: slowFolders / 2 })
-    await expect(taskBar(page)).not.toContainText('a removed folder')
+    await page.getByTestId('scan-history-toggle').click({ timeout: slowFolders / 2 })
+    await expect(historyLines(page).first()).toContainText('Incoming', { timeout: slowFolders / 2 })
+    await expect(historyLines(page).first()).not.toContainText('a removed folder')
   })
 
   test("a job's link followed while the page loads shows that folder", async ({ page, api }) => {
@@ -180,7 +246,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await openLibraryImport(page, api, archive.id)
     await startScan(page, api, 'scan-b')
     scan.finish([])
-    await expect(taskBar(page)).toContainText('Scan of Archive finished', jobEnd)
+    await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
 
     // Back on another folder, and the scan's link followed before the folder list has arrived
     await api.stubRootFolders(rootFolders, slowFolders)
@@ -204,7 +270,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
-    await expect(taskBar(page)).toContainText('Scan of Incoming finished', jobEnd)
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     await page.getByTestId('jobs-menu').locator('button').first().click()
     await expect(page.getByTestId('notification-library-import-scan')).toContainText('Incoming')
@@ -231,7 +297,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     first.finish([])
-    await expect(taskBar(page)).toContainText('Scan of Incoming finished', jobEnd)
+    await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
     // The latest stub answers first: the second click starts the second job
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
@@ -261,7 +327,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await expect(taskBar(page)).toContainText('Scanning Incoming')
+    await expect(scanningPanel(page)).toBeVisible()
 
     await page.goto('/settings#rootfolders')
     await page
@@ -270,8 +336,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       .click()
 
     await expect(page).toHaveURL(/\/library-import/)
-    await expect(confirmDialog(page)).toContainText(
-      'A scan of Incoming is running. Cancel it and scan Archive instead?',
-    )
+    await expect(replaceScanModal(page)).toContainText('Incoming')
+    await expect(replaceScanModal(page)).toContainText('start a new one of Archive')
   })
 })

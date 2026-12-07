@@ -59,11 +59,7 @@
         <button
           class="btn btn-primary btn-sm"
           data-testid="scan-button"
-          :disabled="
-            !selectedFolderId ||
-            store.scanStatus === 'scanning' ||
-            !filesystemReadinessStore.filesystemReady
-          "
+          :disabled="!selectedFolderId || !filesystemReadinessStore.filesystemReady"
           :title="
             !filesystemReadinessStore.filesystemReady
               ? 'Available after library filesystem initialization completes'
@@ -71,21 +67,23 @@
           "
           @click="startScan"
         >
-          <PhSpinner v-if="store.scanStatus === 'scanning'" class="ph-spin" :size="15" />
-          <PhMagnifyingGlass v-else :size="15" />
-          {{ store.scanStatus === 'scanning' ? 'Scanning...' : 'Scan' }}
+          <PhMagnifyingGlass :size="15" />
+          Scan
+        </button>
+
+        <!-- Enabled only while the folder shown is being scanned -->
+        <button
+          class="btn btn-danger btn-sm"
+          data-testid="cancel-scan-button"
+          :disabled="store.scanStatus !== 'scanning'"
+          @click="store.cancelScan()"
+        >
+          <PhStop :size="15" />
+          Cancel Scan
         </button>
       </div>
 
-      <LibraryImportScanTask
-        v-if="store.scanTask && store.taskBarVisible"
-        :task="store.scanTask"
-        :folder-name="taskFolderName(store.scanTask)"
-        :shown="store.rootFolderId === store.scanTask.rootFolderId"
-        @cancel="store.cancelScan()"
-        @dismiss="store.dismissTaskBar()"
-        @show="showScanTaskFolder"
-      />
+      <LibraryImportScanHistory :scans="recentScans" :folder-name="taskFolderName" />
     </section>
 
     <!-- The address asked for a root folder that no longer exists: say so above whatever the
@@ -117,7 +115,7 @@
         </span>
       </header>
 
-      <div v-if="store.scanWarnings.length > 0" class="scan-warnings" role="status">
+      <div v-if="store.scanWarnings.length > 0 && !failedScan" class="scan-warnings" role="status">
         <div v-for="warning in store.scanWarnings" :key="warning" class="scan-warning">
           <PhWarning :size="14" />
           <span>{{ warning }}</span>
@@ -128,6 +126,9 @@
         <PhSpinner class="ph-spin state-icon" />
         <p>Scanning for unmatched audio files...</p>
       </div>
+
+      <!-- The folder's latest scan failed: why, in place of older results -->
+      <LibraryImportScanError v-else-if="failedScan" :task="failedScan" />
 
       <div
         v-else-if="store.scanStatus === 'idle' && store.itemList.length === 0"
@@ -269,6 +270,36 @@
       :folders="rootFoldersStore.folders"
       :source-folder="selectedSourceFolder"
     />
+
+    <!-- Scan asked for while a scan runs: the pending scan, and what Continue does to it -->
+    <ConfirmModal
+      :visible="replacePrompt !== null"
+      title="A scan is already running"
+      confirm-label="Continue"
+      cancel-label="Cancel"
+      size="md"
+      data-testid="replace-scan-modal"
+      @confirm="answerReplaceScan(true)"
+      @cancel="answerReplaceScan(false)"
+    >
+      <template v-if="replacePrompt">
+        <p class="replace-scan-text">
+          Continuing will cancel the pending scan and start a new one of
+          <strong>{{ folderName(replacePrompt.folderId) }}</strong
+          >.
+        </p>
+        <dl class="replace-scan-details">
+          <dt>Folder</dt>
+          <dd>{{ taskFolderName(replacePrompt.task) }}</dd>
+          <dt>Path</dt>
+          <dd>
+            {{ replacePrompt.task.folderPath ?? folderPath(replacePrompt.task.rootFolderId) }}
+          </dd>
+          <dt>Started</dt>
+          <dd>{{ clock(replacePrompt.task.startedAt) }}</dd>
+        </dl>
+      </template>
+    </ConfirmModal>
   </div>
 
   <RootFolderFormModal
@@ -290,15 +321,17 @@ import {
   PhArrowUp,
   PhArrowsDownUp,
   PhFolderPlus,
+  PhStop,
 } from '@phosphor-icons/vue'
-import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import LibraryImportRow from '@/components/domain/audiobook/LibraryImportRow.vue'
 import LibraryImportFooter from '@/components/domain/audiobook/LibraryImportFooter.vue'
-import LibraryImportScanTask from '@/components/domain/audiobook/LibraryImportScanTask.vue'
-import { showConfirm } from '@/composables/confirmService'
+import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
+import LibraryImportScanError from '@/components/domain/audiobook/LibraryImportScanError.vue'
+import { ConfirmModal } from '@/components/feedback'
 import {
   DEFAULT_LIBRARY_IMPORT_COLUMN_WIDTHS,
   LIBRARY_IMPORT_COLUMN_MIN_WIDTHS,
@@ -483,35 +516,69 @@ async function onFolderChange() {
 }
 
 async function startScan() {
-  if (!selectedFolderId.value || store.scanStatus === 'scanning') return
+  if (!selectedFolderId.value) return
   requestedFolderMissing.value = false
-  await scanFolder(selectedFolderId.value)
+  const folderId = selectedFolderId.value
+  // Any scan running, of this folder or another, is replaced only if the user agrees
+  if (store.scanTaskActive && !(await askReplaceScan(folderId))) return
+  await replaceScan(folderId)
 }
 
-// Shows the folder and scans it. A scan running on another folder is replaced only if the user
-// agrees; one already running on this folder is shown as it is.
+// Shows the folder and scans it (a request from the address). A scan running on another folder is
+// replaced only if the user agrees; one already running on this folder is shown as it is.
 async function scanFolder(folderId: number) {
   selectedFolderId.value = folderId
   const task = store.scanTask
   if (store.scanTaskActive && task && task.rootFolderId !== folderId) {
     if (store.rootFolderId !== folderId) void store.initFromRootFolder(folderId)
-    const replace = await showConfirm(
-      `A scan of ${folderName(task.rootFolderId)} is running. Cancel it and scan ${folderName(folderId)} instead?`,
-      'A scan is already running',
-      { confirmText: 'Cancel it and scan', cancelText: 'Keep the current scan' },
-    )
-    if (!replace) return
+    if (!(await askReplaceScan(folderId))) return
+    await replaceScan(folderId)
+    return
   }
   await store.triggerScan(folderId)
 }
 
-async function showScanTaskFolder() {
+// The pending scan is canceled if it still runs (it may have ended while the user answered), and
+// the new scan starts either way
+async function replaceScan(folderId: number) {
+  await store.cancelScan({ showPreviousResults: false })
+  await store.triggerScan(folderId)
+}
+
+const replacePrompt = ref<{
+  task: LibraryImportScanTask
+  folderId: number
+  resolve: (replace: boolean) => void
+} | null>(null)
+
+function askReplaceScan(folderId: number): Promise<boolean> {
   const task = store.scanTask
-  if (!task) return
-  requestedFolderMissing.value = false
-  selectedFolderId.value = task.rootFolderId
-  showFolderInAddress(task.rootFolderId)
-  await store.initFromRootFolder(task.rootFolderId)
+  if (!task) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    replacePrompt.value = { task, folderId, resolve }
+  })
+}
+
+function answerReplaceScan(replace: boolean) {
+  const prompt = replacePrompt.value
+  replacePrompt.value = null
+  prompt?.resolve(replace)
+}
+
+// The session's scans, newest first: the current one, then those before it
+const recentScans = computed(() =>
+  store.scanTask ? [store.scanTask, ...store.scanHistory] : store.scanHistory,
+)
+
+// The latest scan of the folder shown, when it failed
+const failedScan = computed(() => {
+  if (store.rootFolderId === null) return null
+  const latest = store.latestScanOf(store.rootFolderId)
+  return latest?.status === 'failed' ? latest : null
+})
+
+function clock(isoString: string): string {
+  return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
 function folderName(folderId: number | null): string {
@@ -784,6 +851,26 @@ async function refreshRootFolders(newFolder: RootFolder) {
   gap: 0.35rem;
   font-size: 0.85rem;
   color: #f59e0b;
+}
+
+.replace-scan-text {
+  margin: 0 0 0.75rem;
+}
+
+.replace-scan-details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+
+.replace-scan-details dt {
+  color: #888;
+}
+
+.replace-scan-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .state-panel {

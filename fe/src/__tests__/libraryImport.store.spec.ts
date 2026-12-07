@@ -758,59 +758,100 @@ describe('library import store', () => {
       })
     })
 
-    describe("the task bar's dismiss button", () => {
-      it('hides the bar of a running scan, which goes on, and shows it again when it ends', async () => {
+    describe("a folder's latest scan", () => {
+      it('keeps why a scan failed', async () => {
         const store = await newStore()
         scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
-        getUnmatchedResults.mockResolvedValue(running('job-1'))
+        getUnmatchedResults.mockResolvedValue({
+          jobId: 'job-1',
+          status: 'Failed',
+          error: 'The unmatched scan failed. Review the server logs for details.',
+          errorReason: 'folder-changed',
+          items: [],
+        })
+
         await store.triggerScan(1)
-        expect(store.taskBarVisible).toBe(true)
 
-        await store.dismissTaskBar()
-
-        expect(cancelUnmatchedScan).not.toHaveBeenCalled()
-        expect(store.scanTask).toMatchObject({ jobId: 'job-1', status: 'running' })
-        expect(store.taskBarVisible).toBe(false)
-
-        getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
-        await unmatchedScanHandler?.({ jobId: 'job-1' })
-        await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-        expect(store.taskBarVisible).toBe(true)
+        await vi.waitFor(() =>
+          expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'folder-changed' }),
+        )
       })
 
-      it('only hides the bar of a scan that ended', async () => {
+      it('says a scan could not start, with the reason the request gave', async () => {
+        const store = await newStore()
+        scanUnmatchedFiles.mockRejectedValue(new Error('Network down'))
+
+        await store.triggerScan(1)
+
+        expect(store.scanTask).toMatchObject({
+          status: 'failed',
+          errorReason: 'start-failed',
+          error: 'Network down',
+        })
+      })
+
+      it('says a scan the server no longer knows was lost', async () => {
+        const store = await newStore()
+        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
+        getUnmatchedResults.mockRejectedValue({ status: 404 })
+
+        await store.triggerScan(1)
+
+        await vi.waitFor(() =>
+          expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'scan-lost' }),
+        )
+      })
+
+      it('gives the latest scan of each folder, whichever folder is shown', async () => {
+        const store = await newStore()
+        scanUnmatchedFiles.mockImplementation(async (rootFolderId: number) => ({
+          jobId: `job-${rootFolderId}`,
+        }))
+        getUnmatchedResults.mockImplementation((jobId: string) =>
+          Promise.resolve(jobId === 'job-1' ? completed(jobId) : running(jobId)),
+        )
+        await store.triggerScan(1)
+        await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+        await store.triggerScan(2)
+
+        expect(store.latestScanOf(1)).toMatchObject({ jobId: 'job-1', status: 'done' })
+        expect(store.latestScanOf(2)).toMatchObject({ jobId: 'job-2', status: 'running' })
+        expect(store.latestScanOf(3)).toBeNull()
+      })
+
+      it('leaves a scan that already ended as it ended when asked to cancel it', async () => {
         const store = await newStore()
         scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
         getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
         await store.triggerScan(1)
         await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
 
-        await store.dismissTaskBar()
+        await store.cancelScan({ showPreviousResults: false })
 
         expect(cancelUnmatchedScan).not.toHaveBeenCalled()
-        expect(store.scanTask).toMatchObject({ jobId: 'job-1', status: 'done' })
-        expect(store.taskBarVisible).toBe(false)
+        expect(store.scanTask?.status).toBe('done')
       })
 
-      it('keeps the bar hidden after a reload, and shows it again for a new scan', async () => {
+      it('counts a past scan that found nothing as results', async () => {
         const store = await newStore()
-        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
-        getUnmatchedResults.mockResolvedValue(completed('job-1'))
-        await store.triggerScan(1)
-        await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-        await store.dismissTaskBar()
+        getSavedUnmatchedFiles.mockResolvedValue({
+          lastScannedAt: '2026-10-21T10:42:00Z',
+          warnings: [],
+          items: [],
+        })
 
-        setActivePinia(createPinia())
-        vi.resetModules()
-        const reloaded = await newStore()
-        reloaded.restoreScanTask()
-        expect(reloaded.scanTask).not.toBeNull()
-        expect(reloaded.taskBarVisible).toBe(false)
+        await store.initFromRootFolder(1)
 
-        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-2' })
-        getUnmatchedResults.mockResolvedValue(running('job-2'))
-        await reloaded.triggerScan(1)
-        expect(reloaded.taskBarVisible).toBe(true)
+        expect(store.scanStatus).toBe('done')
+      })
+
+      it('has no results for a folder never scanned', async () => {
+        const store = await newStore()
+        getSavedUnmatchedFiles.mockResolvedValue({ lastScannedAt: null, warnings: [], items: [] })
+
+        await store.initFromRootFolder(1)
+
+        expect(store.scanStatus).toBe('idle')
       })
     })
 
