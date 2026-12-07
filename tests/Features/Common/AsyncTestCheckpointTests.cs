@@ -127,7 +127,7 @@ public sealed class AsyncTestCheckpointTests : BaseTests
     }
 
     [Fact]
-    public async Task RunAsync_StalledOperationReportsWatchdogAndCleanupFailure()
+    public async Task RunAsync_MissingCheckpointReportsWatchdogAndCleanupFailure()
     {
         var entered = Signal();
         var release = Signal();
@@ -140,11 +140,48 @@ public sealed class AsyncTestCheckpointTests : BaseTests
                     "registration", TimeSpan.Zero, () => "last journal state: TargetVerified", _ => Task.CompletedTask)));
 
             Assert.IsType<TimeoutException>(failure.InnerExceptions[0]);
+            Assert.Contains("Timed out waiting for", failure.InnerExceptions[0].Message);
             Assert.Contains("registration", failure.InnerExceptions[0].Message);
             Assert.Contains("TargetVerified", failure.InnerExceptions[0].Message);
-            Assert.Contains(failure.InnerExceptions.Skip(1), exception => exception is TimeoutException);
+            Assert.Contains(failure.InnerExceptions.Skip(1),
+                exception => exception is TimeoutException && exception.Message.Contains("draining operation during"));
             Assert.True(release.Task.IsCompletedSuccessfully);
             Assert.True(cancellation.IsCancellationRequested);
+        }
+        finally
+        {
+            release.TrySetResult();
+            operation.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_StalledOperationAfterReleaseReportsCompletionWatchdog()
+    {
+        var entered = Signal();
+        var release = Signal();
+        var operation = Signal();
+        var verified = Signal();
+        using var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        using var registration = token.Register(() => operation.TrySetCanceled(token));
+        entered.SetResult();
+
+        try
+        {
+            var failure = await Assert.ThrowsAsync<TimeoutException>(() =>
+                RunGuardedAsync(() => AsyncTestCheckpoint.RunAsync(entered.Task, release, operation.Task, cancellation,
+                    "registration", TimeSpan.FromSeconds(5), () => "journal", _ =>
+                    {
+                        Assert.False(release.Task.IsCompleted);
+                        verified.TrySetResult();
+                        return Task.CompletedTask;
+                    })));
+
+            Assert.Contains("Timed out completing operation after", failure.Message);
+            Assert.True(verified.Task.IsCompletedSuccessfully);
+            Assert.True(release.Task.IsCompletedSuccessfully);
+            Assert.True(operation.Task.IsCanceled);
         }
         finally
         {
@@ -330,7 +367,8 @@ public sealed class AsyncTestCheckpointTests : BaseTests
         var release = Signal();
         var verificationEntered = Signal();
         var verificationExited = Signal();
-        using var blocker = new ManualResetEventSlim();
+        var verificationUsedToken = Signal();
+        var blocker = Signal();
         using var cancellation = new CancellationTokenSource();
         entered.SetResult();
 
@@ -343,9 +381,11 @@ public sealed class AsyncTestCheckpointTests : BaseTests
                         verificationEntered.TrySetResult();
                         try
                         {
-                            blocker.Wait();
-                            // The helper must not dispose the source while this callback is still running.
-                            using var registration = token.Register(() => { });
+                            blocker.Task.GetAwaiter().GetResult();
+                            // Unlike Register, WaitHandle throws if the source has already been disposed.
+                            // Prove this late access succeeds instead of merely observing callback exit.
+                            Assert.True(token.WaitHandle.WaitOne(0));
+                            verificationUsedToken.TrySetResult();
                             return Task.CompletedTask;
                         }
                         finally
@@ -362,12 +402,14 @@ public sealed class AsyncTestCheckpointTests : BaseTests
         }
         finally
         {
-            blocker.Set();
+            blocker.TrySetResult();
             release.TrySetResult();
             if (verificationEntered.Task.IsCompletedSuccessfully)
             {
                 await verificationExited.Task.WaitAsync(Watchdog);
             }
         }
+
+        Assert.True(verificationUsedToken.Task.IsCompletedSuccessfully);
     }
 }
