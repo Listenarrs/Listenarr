@@ -209,7 +209,10 @@ namespace Listenarr.Domain.Common
             blacklistExtensions ??= [];
             blacklistExtensions = blacklistExtensions.Append(".tmp");
 
-            return blacklistExtensions != null && blacklistExtensions.ToHashSet().Contains(extension);
+            // Extensions are compared the way the settings list already normalizes them:
+            // case-insensitively. Releases ship `Visit Site.URL` next to `Something.Url`, and a
+            // case-sensitive set let every one of those through.
+            return blacklistExtensions.ToHashSet(StringComparer.OrdinalIgnoreCase).Contains(extension);
         }
 
         /// <summary>
