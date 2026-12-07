@@ -26,6 +26,7 @@ const jobsStore = reactive({
   dismiss: vi.fn(),
   cancel: vi.fn(async () => undefined),
   clearFinished: vi.fn(),
+  clearStale: vi.fn(),
   checkScanResults: vi.fn(),
 })
 
@@ -214,13 +215,42 @@ describe('JobsView', () => {
     expect(jobsStore.dismiss).toHaveBeenCalledWith('scan-1')
   })
 
-  it('clears the jobs that ended', async () => {
+  it('clears all the jobs that ended', async () => {
     jobsStore.jobs = [job({ status: 'done', active: false, cancelable: false })]
     const { wrapper: w } = await mountView()
 
-    await w.find('[data-testid="jobs-clear"]').trigger('click')
+    const clear = w.get('[data-testid="jobs-clear"]')
+    expect(clear.text()).toBe('Clear all')
+    await clear.trigger('click')
 
     expect(jobsStore.clearFinished).toHaveBeenCalled()
+  })
+
+  it('clears the stale jobs, when there are some', async () => {
+    jobsStore.clearStale.mockReset()
+    jobsStore.jobs = [job(), job({ id: 'done', status: 'done', active: false, cancelable: false })]
+    const { wrapper: w } = await mountView()
+    const clearStale = w.get('[data-testid="jobs-clear-stale"]')
+    expect(clearStale.text()).toBe('Clear stale')
+    expect(clearStale.attributes('disabled')).toBeDefined()
+
+    jobsStore.jobs = [
+      ...jobsStore.jobs,
+      job({ id: 'old', status: 'done', active: false, cancelable: false, stale: true }),
+    ]
+    await w.vm.$nextTick()
+    expect(clearStale.attributes('disabled')).toBeUndefined()
+    await clearStale.trigger('click')
+
+    expect(jobsStore.clearStale).toHaveBeenCalled()
+  })
+
+  it('has nothing to clear while every job runs', async () => {
+    jobsStore.jobs = [job()]
+    const { wrapper: w } = await mountView()
+
+    expect(w.get('[data-testid="jobs-clear"]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-testid="jobs-clear-stale"]').attributes('disabled')).toBeDefined()
   })
 
   it('filters the jobs on their title and details', async () => {

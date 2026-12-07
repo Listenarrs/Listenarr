@@ -51,6 +51,9 @@ export interface JobEntry {
   // Stale because the server lost its results (it restarted, or they expired): known when the
   // session comes back, so not news for the job notifications
   resultsLost?: boolean
+  // Deleted from the job log: stale, left out of the Jobs page and the job notifications, kept for
+  // the Library Import scan history
+  deleted?: boolean
   // The Action column's button, for the jobs that have results to show
   action?: JobAction
   icon: string
@@ -68,6 +71,7 @@ const HIDDEN_NOTIFICATIONS_SESSION_KEY = 'listenarr.jobs.notifications.hidden'
 
 const STALE_SCAN_REASON =
   'Stale result: this scan was replaced by a more recent scan of the same folder'
+const DELETED_REASON = 'Deleted from the job log'
 const RESULTS_GONE_REASON =
   'Stale result: the server no longer has the results of this scan (it restarted, or they expired)'
 
@@ -108,7 +112,8 @@ export const useJobsStore = defineStore('jobs', () => {
   })
 
   function libraryImportJob(task: LibraryImportScanTask, replaced: boolean): JobEntry {
-    const stale = replaced || !!task.resultsGone
+    const deleted = !!task.deleted
+    const stale = replaced || !!task.resultsGone || deleted
     const folder = task.folderName || 'root folder'
     const active = task.status === 'starting' || task.status === 'running'
     const startedAt = new Date(task.startedAt).toLocaleTimeString([], {
@@ -154,9 +159,11 @@ export const useJobsStore = defineStore('jobs', () => {
           ? 'This scan has no results: it was canceled'
           : undefined
     // A failed or canceled scan had no results to lose: it says why it has none
-    const disabledReason = replaced
-      ? STALE_SCAN_REASON
-      : (noResults ?? (task.resultsGone ? RESULTS_GONE_REASON : undefined))
+    const disabledReason = deleted
+      ? DELETED_REASON
+      : replaced
+        ? STALE_SCAN_REASON
+        : (noResults ?? (task.resultsGone ? RESULTS_GONE_REASON : undefined))
     return {
       id: task.id,
       kind: 'library-import-scan',
@@ -168,6 +175,7 @@ export const useJobsStore = defineStore('jobs', () => {
       cancelable: active,
       stale,
       resultsLost: !!task.resultsGone,
+      deleted,
       to: stale ? undefined : folderPage,
       action: {
         label: active ? 'Follow job progress' : 'See job results',
@@ -310,8 +318,9 @@ export const useJobsStore = defineStore('jobs', () => {
       }),
   )
 
+  // The job log: the scans deleted from it stay for the Library Import scan history only
   const jobs = computed<JobEntry[]>(() => [
-    ...libraryImportJobs.value,
+    ...libraryImportJobs.value.filter((job) => !job.deleted),
     ...moveJobs.value,
     ...folderScanJobs.value,
     ...deleteJobs.value,
@@ -375,7 +384,16 @@ export const useJobsStore = defineStore('jobs', () => {
     else if (job?.kind === 'delete') deleteOperationsStore.dismiss(id)
   }
 
-  // The jobs that ended are forgotten; the running ones stay
+  // The stale jobs are removed from the job log (a Library Import scan stays in its scan history)
+  function clearStale() {
+    const stale = jobs.value.filter((job) => job.stale)
+    const scans = stale.filter((job) => job.kind === 'library-import-scan').map((job) => job.id)
+    if (scans.length > 0) libraryImportStore.deleteScans(scans)
+    for (const job of stale) if (job.kind !== 'library-import-scan') dismiss(job.id)
+  }
+
+  // The jobs that ended are removed from the job log (a Library Import scan stays in its scan
+  // history); the running ones stay
   function clearFinished() {
     libraryImportStore.clearFinishedScans()
     scanNotificationsStore.clearFinished()
@@ -396,6 +414,7 @@ export const useJobsStore = defineStore('jobs', () => {
     checkScanResults,
     jobs,
     libraryImportJobs,
+    clearStale,
     notificationJobs,
     hasActiveJobs,
     dismiss,
