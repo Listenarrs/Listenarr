@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Library.Scanning
 {
-    public class UnmatchedScanBackgroundService(
+    public partial class UnmatchedScanBackgroundService(
         IUnmatchedScanQueueService queue,
         IUnmatchedScanProcessor processor,
         ILibraryFilesystemReadiness filesystemReadiness,
@@ -150,27 +150,6 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 logger.LogWarning(
                     notificationException,
                     "Unmatched scan job {JobId} failed, but its completion notification could not be published",
-                    jobId);
-            }
-        }
-
-        private async Task PublishCanceledAsync(Guid jobId, CancellationToken stoppingToken)
-        {
-            try
-            {
-                await hubContext.Clients.All.SendAsync(
-                    "UnmatchedScanComplete",
-                    new { jobId = jobId.ToString(), count = 0, canceled = true },
-                    stoppingToken);
-            }
-            catch (Exception notificationException) when (
-                notificationException is OperationCanceledException
-                    ? !stoppingToken.IsCancellationRequested
-                    : WorkerExceptionClassifier.IsNonFatal(notificationException))
-            {
-                logger.LogWarning(
-                    notificationException,
-                    "Unmatched scan job {JobId} was canceled, but its notification could not be published",
                     jobId);
             }
         }
