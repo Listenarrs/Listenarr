@@ -104,7 +104,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
             {
                 try
                 {
-                    queue.UpdateJob(jobId, "Failed", error: ex.Message);
+                    queue.UpdateJob(
+                        jobId,
+                        "Failed",
+                        error: ex.Message,
+                        errorReason: UnmatchedScanFailure.ReasonOf(ex));
                 }
                 catch (OperationCanceledException statusException) when (
                     !stoppingToken.IsCancellationRequested)
@@ -132,7 +136,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     {
                         jobId = jobId.ToString(),
                         count = 0,
-                        error = UnmatchedScanPublicError.FromInternal(ex.Message)
+                        error = UnmatchedScanPublicError.FromInternal(ex.Message),
+                        errorReason = UnmatchedScanFailure.ReasonOf(ex)
                     },
                     stoppingToken);
             }
@@ -243,7 +248,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 || authorization.Path == null
                 || !authorization.Identity.HasValue)
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderInaccessible,
                     authorization.Error
                         ?? "The unmatched scan root could not be authorized safely.");
             }
@@ -273,7 +279,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 canonicalRootFolderPath);
             if (!pinnedRoot.VisiblePathMatches())
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderChanged,
                     "The unmatched scan root changed after authorization.");
             }
             var enumeration = ScanFileDiscovery.CollectCandidates(
@@ -287,7 +294,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
             if (enumeration.Issues.Any(issue =>
                     issue.Kind == ScanDiscoveryIssueKind.DirectoryGenerationChanged))
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderChanged,
                     "The unmatched scan root changed during enumeration.");
             }
 
@@ -300,7 +308,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     semantics));
             if (rootEnumerationFailure)
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderUnavailable,
                     "The unmatched scan root became unavailable during enumeration.");
             }
 
@@ -424,7 +433,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                                 token);
                             if (!lease.MatchesCurrentPublication())
                             {
-                                throw new InvalidOperationException(
+                                throw new UnmatchedScanFailureException(
+                                    UnmatchedScanFailureReason.FolderChanged,
                                     "The unmatched metadata candidate changed during embedded-tag extraction.");
                             }
                         }

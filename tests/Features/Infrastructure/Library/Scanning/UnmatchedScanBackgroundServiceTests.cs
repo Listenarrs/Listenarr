@@ -46,10 +46,58 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 first.Id,
                 "Failed",
                 null,
-                "first scan failed"), Times.Once);
+                "first scan failed",
+                null,
+                UnmatchedScanFailureReason.ScanFailed), Times.Once);
             processor.Verify(candidate => candidate.ProcessJobAsync(
                 second,
                 It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_FailureWithAReason_RecordsAndNotifiesTheReasonOnly()
+    {
+        var first = new UnmatchedScanJob { RootFolderPath = "/library/first" };
+        var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
+        var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
+        await channel.Writer.WriteAsync(first);
+        await channel.Writer.WriteAsync(second);
+        var queue = CreateQueue(channel, first);
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        var secondProcessed = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.IsAny<UnmatchedScanJob>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<UnmatchedScanJob, CancellationToken>((job, _) =>
+            {
+                if (job.Id == first.Id)
+                {
+                    return Task.FromException(new UnmatchedScanFailureException(
+                        UnmatchedScanFailureReason.FolderUnavailable,
+                        "/library/first became unavailable: worker secret"));
+                }
+
+                secondProcessed.TrySetResult();
+                return Task.CompletedTask;
+            });
+        var notifications = new List<string>();
+        var hub = CreateHubContext(notificationFailure: null, notifications);
+        var service = CreateService(queue, processor, hub);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("folder-unavailable", first.ErrorReason);
+            var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.Equal("folder-unavailable", notification.GetProperty("errorReason").GetString());
+            Assert.DoesNotContain("worker secret", notification.GetRawText(), StringComparison.Ordinal);
         }
         finally
         {
@@ -93,7 +141,9 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 first.Id,
                 "Failed",
                 null,
-                It.IsAny<string?>()), Times.Once);
+                It.IsAny<string?>(),
+                null,
+                UnmatchedScanFailureReason.ScanFailed), Times.Once);
             processor.Verify(candidate => candidate.ProcessJobAsync(
                 second,
                 It.IsAny<CancellationToken>()), Times.Once);
@@ -146,6 +196,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 first.Id,
                 "Failed",
                 It.IsAny<List<UnmatchedFileResult>?>(),
+                It.IsAny<string?>(),
+                It.IsAny<List<string>?>(),
                 It.IsAny<string?>()), Times.Never);
             Assert.Equal("Completed", first.Status);
             processor.Verify(candidate => candidate.ProcessJobAsync(
@@ -209,7 +261,9 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 first.Id,
                 "Failed",
                 null,
-                "first scan failed"), Times.Once);
+                "first scan failed",
+                null,
+                UnmatchedScanFailureReason.ScanFailed), Times.Once);
             processor.Verify(candidate => candidate.ProcessJobAsync(
                 second,
                 It.IsAny<CancellationToken>()), Times.Once);
@@ -379,6 +433,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             failedJob.Id,
             "Failed",
             null,
+            It.IsAny<string?>(),
+            It.IsAny<List<string>?>(),
             It.IsAny<string?>()));
         if (statusFailure != null)
         {
@@ -386,11 +442,12 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         }
         else
         {
-            update.Callback<Guid, string, List<UnmatchedFileResult>?, string?, List<string>?>(
-                (_, status, results, error, warnings) =>
+            update.Callback<Guid, string, List<UnmatchedFileResult>?, string?, List<string>?, string?>(
+                (_, status, results, error, warnings, errorReason) =>
                 {
                     failedJob.Status = status;
                     failedJob.Error = error;
+                    failedJob.ErrorReason = errorReason;
                     if (results != null)
                     {
                         failedJob.Results = results;

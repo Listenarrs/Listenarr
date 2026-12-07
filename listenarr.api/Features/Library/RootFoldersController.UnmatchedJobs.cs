@@ -18,6 +18,9 @@ public partial class RootFoldersController
             jobId = job.Id.ToString(),
             status = job.Status,
             error = UnmatchedScanPublicError.FromInternal(job.Error),
+            errorReason = job.Status == "Failed"
+                ? job.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
+                : null,
             enqueuedAt = job.EnqueuedAt,
             completedAt = job.CompletedAt,
             warnings = job.Warnings,
