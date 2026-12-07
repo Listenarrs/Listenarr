@@ -12,7 +12,7 @@ permissions:
 jobs:
   release-policy:
     if: >
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/canary') ||
       (
         github.event_name == 'push' &&
         github.actor != 'github-actions[bot]' &&
@@ -49,6 +49,7 @@ jobs:
       contents: write
       pull-requests: write
       packages: write
+      statuses: write
     uses: ./.github/workflows/canary-publish.yml
     with:
       bump: ${{ needs.release-policy.outputs.bump }}
