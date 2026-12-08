@@ -99,8 +99,11 @@ async function mountView() {
   return wrapper
 }
 
+const findToolbarButton = (wrapper: ReturnType<typeof mount>, label: string) =>
+  wrapper.findAll('button.toolbar-btn').find((b) => b.text().startsWith(label))
+
 const toolbarButton = (wrapper: ReturnType<typeof mount>, label: string) => {
-  const button = wrapper.findAll('button.toolbar-btn').find((b) => b.text().startsWith(label))
+  const button = findToolbarButton(wrapper, label)
   expect(button).toBeDefined()
   return button!
 }
@@ -190,18 +193,67 @@ describe('AudiobooksView Delete Selected with hidden selected books', () => {
     expect(deletedIds()).toEqual([2, 3])
   })
 
-  it('deletes nothing and asks nothing when no selected book is shown', async () => {
+  it('leaves out a book shown only after the confirmation opened', async () => {
+    const wrapper = await mountView()
+    await toolbarButton(wrapper, 'Select All').trigger('click')
+    await chooseFilter(wrapper, 'Unmonitored Only')
+    await toolbarButton(wrapper, 'Delete Selected').trigger('click')
+    await flushPromises()
+    expect(confirmService.message.value).toContain('delete 2 audiobooks?')
+
+    await chooseFilter(wrapper, 'Reset filter')
+    expect(shownTitles(wrapper)).toEqual([1, 2, 3])
+    expect(useLibraryStore().selectedIds.size).toBe(3)
+    confirmService.confirm()
+    await flushPromises()
+
+    expect(deletedIds()).toEqual([2, 3])
+  })
+
+  it('hides Delete Selected and deletes nothing when no selected book is shown', async () => {
     const store = useLibraryStore()
     store.toggleSelection(1)
     const wrapper = await mountView()
+    expect(toolbarButton(wrapper, 'Delete Selected').text()).toBe('Delete Selected (1)')
+
     await chooseFilter(wrapper, 'Unmonitored Only')
 
-    await toolbarButton(wrapper, 'Delete Selected').trigger('click')
-    await flushPromises()
-
+    expect(findToolbarButton(wrapper, 'Delete Selected')).toBeUndefined()
+    expect(toolbarButton(wrapper, 'Repair Selected').text()).toBe('Repair Selected (1)')
+    expect(toolbarButton(wrapper, 'Edit Selected').exists()).toBe(true)
+    expect(toolbarButton(wrapper, 'Organize Selected').exists()).toBe(true)
+    expect(toolbarButton(wrapper, 'Clear Selection').exists()).toBe(true)
     expect(confirmService.visible.value).toBe(false)
     expect(deletedIds()).toEqual([])
     expect(store.selectedIds.size).toBe(1)
+  })
+
+  it('counts only the shown selected books on Delete Selected', async () => {
+    const wrapper = await mountView()
+    await toolbarButton(wrapper, 'Select All').trigger('click')
+    await chooseFilter(wrapper, 'Unmonitored Only')
+
+    expect(shownTitles(wrapper)).toEqual([2, 3])
+    expect(toolbarButton(wrapper, 'Delete Selected').text()).toBe('Delete Selected (2)')
+    expect(toolbarButton(wrapper, 'Repair Selected').text()).toBe('Repair Selected (3)')
+  })
+
+  it('updates the Delete Selected count when the filter changes', async () => {
+    const wrapper = await mountView()
+    await toolbarButton(wrapper, 'Select All').trigger('click')
+    const label = () => toolbarButton(wrapper, 'Delete Selected').text()
+    expect(label()).toBe('Delete Selected (3)')
+
+    await chooseFilter(wrapper, 'Unmonitored Only')
+    expect(label()).toBe('Delete Selected (2)')
+
+    await chooseFilter(wrapper, 'Monitored Only')
+    expect(shownTitles(wrapper)).toEqual([1])
+    expect(label()).toBe('Delete Selected (1)')
+
+    await chooseFilter(wrapper, 'Reset filter')
+    expect(label()).toBe('Delete Selected (3)')
+    expect(toolbarButton(wrapper, 'Repair Selected').text()).toBe('Repair Selected (3)')
   })
 
   it('keeps the plain message when every selected book is shown', async () => {
