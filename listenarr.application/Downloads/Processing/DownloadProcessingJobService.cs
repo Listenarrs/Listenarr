@@ -61,6 +61,11 @@ namespace Listenarr.Application.Downloads.Processing
 
         public async Task<string> RequeueAsync(Download download)
         {
+            if (!download.AwaitsImportation())
+            {
+                throw new InvalidOperationException($"Trying to requeue an import job for download {download.Id} with status {download.Status}: Status should be Completed or ImportPending");
+            }
+
             var existingActive = await jobRepository.GetActiveByDownloadIdAsync(download.Id);
             if (existingActive != null)
             {

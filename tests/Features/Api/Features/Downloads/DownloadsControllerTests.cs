@@ -253,6 +253,67 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
 
         [Fact]
         [Trait("Method", "RetryBlockedImport")]
+        [Trait("Scenario", "RetryBlockedImportRecoversAStrandedImportPending")]
+        public async Task RetryBlockedImport_StrandedImportPending_IsRecovered()
+        {
+            // Before this endpoint queued anything it still cleared the block and set
+            // ImportPending, so callers of the old version are left with downloads no job will
+            // ever pick up. Those are worse off than blocked ones: AutomaticSearchService and
+            // DownloadDuplicateGuard both treat ImportPending as an active download and skip the
+            // book, while neither treats ImportBlocked that way. Refusing them would strand every
+            // existing victim permanently.
+            await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-stranded")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-1))
+                .WithDownloadClientConfiguration(_client)
+                .WithStatus(DownloadStatus.ImportPending)
+                .Build());
+
+            Assert.Null(await _downloadProcessingJobRepository.GetActiveByDownloadIdAsync("d-stranded"));
+
+            var controller = MockUtils.CreateDownloadsController(_provider);
+            var ok = Assert.IsType<OkObjectResult>(await controller.RetryBlockedImport("d-stranded"));
+
+            var jobId = ok.Value!.GetType().GetProperty("jobId")?.GetValue(ok.Value)?.ToString();
+            Assert.False(string.IsNullOrWhiteSpace(jobId));
+
+            var queued = await _downloadProcessingJobRepository.GetActiveByDownloadIdAsync("d-stranded");
+            Assert.NotNull(queued);
+            Assert.Equal(ProcessingJobStatus.Pending, queued!.Status);
+        }
+
+        [Fact]
+        [Trait("Method", "RetryBlockedImport")]
+        [Trait("Scenario", "RetryBlockedImportLeavesAnInFlightImportAlone")]
+        public async Task RetryBlockedImport_ImportPendingWithAnActiveJob_ReturnsThatJobAndAddsNone()
+        {
+            // The control on the widened gate. An import that is genuinely in flight has an active
+            // job, and must not be disturbed: the retry answers with that job and queues nothing.
+            // Without this, accepting ImportPending would mean starting a second import of
+            // everything mid-import as well.
+            var download = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-inflight")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-1))
+                .WithDownloadClientConfiguration(_client)
+                .WithStatus(DownloadStatus.ImportPending)
+                .Build());
+
+            await _downloadProcessingJobRepository.AddAsync(new DownloadProcessingJobBuilder()
+                .WithId("job-inflight")
+                .WithDownload(download)
+                .WithPending(at: DateTime.UtcNow)
+                .Build());
+
+            var controller = MockUtils.CreateDownloadsController(_provider);
+            var ok = Assert.IsType<OkObjectResult>(await controller.RetryBlockedImport("d-inflight"));
+
+            Assert.Equal("job-inflight", ok.Value!.GetType().GetProperty("jobId")?.GetValue(ok.Value)?.ToString());
+            var job = Assert.Single(await _downloadProcessingJobRepository.GetByDownloadIdAsync("d-inflight"));
+            Assert.Equal(ProcessingJobStatus.Pending, job.Status);
+        }
+
+        [Fact]
+        [Trait("Method", "RetryBlockedImport")]
         [Trait("Scenario", "RetryBlockedImportRejectsNonBlockedStatus")]
         public async Task RetryBlockedImport_NonBlocked_ReturnsBadRequest()
         {
