@@ -72,10 +72,10 @@ describe('jobTag', () => {
     expect(jobPhase(deleted)).toBe('stale')
   })
 
-  it('labels a job with its phase, and a canceled one as canceled', () => {
+  it('labels a job with its phase, and a canceled or failed one as such', () => {
     expect(jobTag(job())).toEqual({ tag: 'in-progress', label: 'In progress' })
     expect(jobTag(ended())).toEqual({ tag: 'finished', label: 'Finished' })
-    expect(jobTag(ended({ status: 'failed' }))).toEqual({ tag: 'finished', label: 'Finished' })
+    expect(jobTag(ended({ status: 'failed' }))).toEqual({ tag: 'failed', label: 'Failed' })
     expect(jobTag(ended({ status: 'canceled' }))).toEqual({ tag: 'canceled', label: 'Canceled' })
     // Replaced or its results lost: stale first
     expect(jobTag(ended({ status: 'canceled', stale: true }))).toEqual({

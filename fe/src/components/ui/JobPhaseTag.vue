@@ -15,7 +15,7 @@
   You should have received a copy of the GNU Affero General Public License
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- A job's phase: In progress, Finished (or Canceled) or Stale (or Deleted from the job log) -->
+<!-- A job's phase: In progress, Finished (or Canceled, Failed) or Stale (or Deleted from the job log) -->
 <template>
   <span class="job-phase-tag" :class="`job-phase-tag--${tag.tag}`" data-testid="job-phase">
     {{ tag.label }}
@@ -50,6 +50,10 @@ const tag = computed(() => jobTag(props.job))
 
 .job-phase-tag--finished {
   color: #8ce99a;
+}
+
+.job-phase-tag--failed {
+  color: #fa5252;
 }
 
 .job-phase-tag--canceled {

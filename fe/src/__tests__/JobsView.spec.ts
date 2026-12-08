@@ -135,6 +135,7 @@ describe('JobsView', () => {
         job({ id: 'run' }),
         job({ id: 'done', status: 'done', active: false, cancelable: false }),
         job({ id: 'canceled', status: 'canceled', active: false, cancelable: false }),
+        job({ id: 'failed', status: 'failed', active: false, cancelable: false }),
         job({ id: 'old', status: 'done', active: false, cancelable: false, stale: true }),
       ]
       const { wrapper: w } = await mountView()
@@ -144,8 +145,11 @@ describe('JobsView', () => {
         'In progress',
         'Finished',
         'Canceled',
+        'Failed',
         'Stale',
       ])
+      // Failed stands out (red)
+      expect(tags[3]!.classes()).toContain('job-phase-tag--failed')
       // Canceled stands out (orange)
       expect(tags[2]!.classes()).toContain('job-phase-tag--canceled')
     })
