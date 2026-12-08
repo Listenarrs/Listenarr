@@ -316,6 +316,27 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Deluge
         }
 
         [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task RemoveAsync_PreservesRpcContractForBothConstructionPaths(bool resolveFromDi, bool deleteFiles)
+        {
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            using var scope = _provider.CreateScope();
+            var adapter = resolveFromDi
+                ? scope.ServiceProvider.GetServices<IDownloadClientAdapter>().OfType<DelugeAdapter>().Single()
+                : MockUtils.CreateDelugeAdapter(_provider);
+
+            var removed = await adapter.RemoveAsync(_client, "ABCDEF1234567890", deleteFiles);
+
+            Assert.True(removed);
+            var removal = Assert.Single(mock.RpcCalls, call => call.Method == "core.remove_torrent");
+            Assert.Equal("ABCDEF1234567890", removal.Parameters[0].GetString());
+            Assert.Equal(deleteFiles, removal.Parameters[1].GetBoolean());
+        }
+
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public async Task AddAsync_RollsBackUnlabeledAdditionWithoutDeletingData(bool removalFails)

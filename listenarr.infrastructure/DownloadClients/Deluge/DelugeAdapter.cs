@@ -65,7 +65,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             _rpcClient = new DelugeRpcClient(httpClientFactory, ClientType, logger);
             _connectionTester = new DelugeConnectionTester(_rpcClient, logger);
             _addWorkflow = new DelugeAddWorkflow(_rpcClient, logger);
-            _removalWorkflow = new DelugeRemovalWorkflow(_rpcClient, logger);
+            _removalWorkflow = new DelugeRemovalWorkflow(_rpcClient);
             _queueFetchWorkflow = new DelugeQueueFetchWorkflow(_rpcClient, logger);
             _itemFetchWorkflow = new DelugeItemFetchWorkflow(_rpcClient, logger);
             _importItemResolver = new DelugeImportItemResolver(_rpcClient, logger);

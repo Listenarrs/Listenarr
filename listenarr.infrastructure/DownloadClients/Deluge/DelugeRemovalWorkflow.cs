@@ -9,13 +9,10 @@
  */
 
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Deluge
 {
-    internal sealed class DelugeRemovalWorkflow(
-        DelugeRpcClient rpcClient,
-        ILogger logger)
+    internal sealed class DelugeRemovalWorkflow(DelugeRpcClient rpcClient)
     {
         public async Task<bool> RemoveAsync(
             DownloadClientConfiguration client,
