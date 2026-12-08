@@ -12,7 +12,8 @@ on:
 permissions:
   contents: read
   issues: write
-  pull-requests: read
+  # Applying/removing labels on pull requests needs PR write access.
+  pull-requests: write
 
 # Serialize label reconciliation. GitHub may replace pending runs; the periodic
 # full reconciliation repairs missed events and fork review events.
@@ -28,8 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Never check out or execute the incoming PR head with a write token.
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          # Use the trusted event revision, not the potentially pre-merge
+          # payload base SHA or the untrusted PR head/merge ref.
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

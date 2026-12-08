@@ -72,7 +72,7 @@ export function labelChanges(pr, desired, definitions = new Map()) {
 }
 
 const globalFailure = error => error.fatal || error.rateLimit || [401, 403, 429].includes(error.status)
-const failureDetail = error => error.status ? `HTTP ${error.status}${error.rateLimit ? ` (${error.rateLimit})` : ''}`
+const failureDetail = error => error.status ? `HTTP ${error.status}${error.rateLimit ? ` (${error.rateLimit})` : ''}${error.diagnostic ? ` [${error.diagnostic}]` : ''}`
   : error.fatal ? 'reconciliation time budget exhausted' : 'request or data validation failed'
 
 export async function reconcile(api, number, report = () => {}) {
@@ -183,9 +183,45 @@ export async function reconcile(api, number, report = () => {}) {
   if (failures.length) throw new Error(`Reconciliation encountered ${failures.length} failure(s)`)
 }
 
+// Only emit known API messages and tightly constrained diagnostic headers.
+// Never log the raw response, arbitrary body fields, request body or token.
+async function apiDiagnostic(response) {
+  const fields = []
+  const requestId = response.headers?.get('x-github-request-id')
+  if (requestId && /^[A-Fa-f0-9:]{1,100}$/.test(requestId)) fields.push(`request ID ${requestId}`)
+  const permissions = response.headers?.get('x-accepted-github-permissions')
+  if (permissions && permissions.length <= 500 &&
+      /^[a-z_]+=(?:read|write|admin)(?:[,;] *[a-z_]+=(?:read|write|admin))*$/.test(permissions)) {
+    fields.push(`accepted permissions: ${permissions}`)
+  }
+  try {
+    const { message } = await response.json()
+    if (typeof message === 'string') {
+      if (message === 'Resource not accessible by integration') fields.push('resource not accessible by integration')
+      else if (message === 'Resource not accessible by personal access token') fields.push('resource not accessible by token')
+      else if (message === 'Bad credentials') fields.push('bad credentials')
+      else if (/secondary rate limit/i.test(message)) fields.push('secondary rate limit')
+      else if (/API rate limit exceeded/i.test(message)) fields.push('primary rate limit')
+    }
+  } catch {
+    // A non-JSON or interrupted error body must not mask its HTTP status.
+  }
+  return fields.join('; ')
+}
+
 export function githubApi({ root, token, fetcher = fetch, wait = delay, deadline = Date.now() + 8 * 60_000 }) {
+  let mutated = false
   async function request(method, path, body) {
     for (let attempt = 0; ; attempt++) {
+      // Reconciliation is sequential. Pace every mutation attempt (including
+      // retries and label creation), without delaying reads.
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        if (mutated) {
+          if (Date.now() + 1000 >= deadline) throw Object.assign(new Error('Reconciliation time budget exhausted'), { fatal: true })
+          await wait(1000)
+        }
+        mutated = true
+      }
       const remaining = deadline - Date.now()
       if (remaining <= 0) throw Object.assign(new Error('Reconciliation time budget exhausted'), { fatal: true })
       let error
@@ -203,9 +239,11 @@ export function githubApi({ root, token, fetcher = fetch, wait = delay, deadline
         const exhausted = response.headers?.get('x-ratelimit-remaining') === '0'
         const rateLimit = retryAfter && /^\d+$/.test(retryAfter) ? `retry after ${retryAfter}s`
           : exhausted && reset && /^\d+$/.test(reset) ? `rate limit reset epoch ${reset}` : undefined
+        // Retain HTTP status even if diagnostic extraction fails.
         error = Object.assign(new Error(`GitHub API ${method} failed: ${response.status}`), { status: response.status, rateLimit })
-        // Release the response body/connection before retrying or throwing.
-        await response.body?.cancel()
+        const diagnostic = await apiDiagnostic(response)
+        error.diagnostic = diagnostic
+        if (!rateLimit && /(?:primary|secondary) rate limit/.test(diagnostic)) error.rateLimit = 'rate limit reported by API'
       } catch (cause) {
         error ??= Object.assign(new Error(`GitHub API ${method} transport or response failure`), { cause })
       }
@@ -240,6 +278,8 @@ async function main() {
     await reconcile(api, event.pull_request?.number, line => summary.push(line))
   } finally {
     if (!summary.length) summary.push('Result: aborted before reconciliation.')
+    // Print the same bounded, sanitized operation details in the job log.
+    for (const line of summary) console.log(`Contributor workflow: ${line}`)
     if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary.join('\n\n')}\n`)
   }
 }
