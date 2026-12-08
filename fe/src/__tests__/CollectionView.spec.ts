@@ -1596,7 +1596,7 @@ describe('CollectionView', () => {
 
     await flushPromises()
 
-    expect(mockGetSeriesCatalog).toHaveBeenCalledWith('Mistborn', 'uk', false)
+    expect(mockGetSeriesCatalog).toHaveBeenCalledWith('Mistborn', 'uk', false, undefined)
     expect(mockGetSeriesMonitoringStatus).toHaveBeenCalledWith('Mistborn', 'uk', 'german')
     expect(wrapper.find('.author-hero-meta').text()).toContain('United Kingdom (UK) / German')
 
@@ -1747,5 +1747,113 @@ describe('CollectionView', () => {
     // Shows the Mistborn position (#2 from the membership), not the primary 'Other Series' #5.
     expect(card.text()).toContain('#2')
     expect(card.text()).not.toContain('#5')
+  })
+
+  // "Alchemy": the library's books all name series B0CB7XHPTH, which Audible's search for the
+  // name never returns, so the page resolves the series by that ASIN.
+  async function mountAlchemySeries(books: Array<Record<string, unknown>>) {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/collection/:type/:name', name: 'collection', component: CollectionView },
+      ],
+    })
+    await router.push('/collection/series/Alchemy')
+    await router.isReady().catch(() => {})
+
+    const store = useLibraryStore()
+    store.audiobooks = books.map((book, index) => ({
+      id: index + 1,
+      title: `Alchemy ${index + 1}`,
+      authors: ['Author A'],
+      files: [],
+      ...book,
+    })) as unknown as import('@/types').Audiobook[]
+    store.fetchLibrary = vi.fn(async () => undefined)
+
+    const wrapper = mount(CollectionView, {
+      global: {
+        plugins: [pinia, router],
+        stubs: ['EditAudiobookModal', 'CustomSelect', 'AddLibraryModal'],
+      },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('resolves a series page by the series ASIN its library books agree on', async () => {
+    const wrapper = await mountAlchemySeries([
+      {
+        series: 'Alchemy',
+        seriesMemberships: [{ seriesName: 'Alchemy', seriesNumber: '1', seriesAsin: 'B0CB7XHPTH' }],
+      },
+      {
+        series: 'Other Series',
+        seriesMemberships: [
+          { seriesName: 'Other Series', seriesNumber: '4', seriesAsin: 'B0OTHER001' },
+          { seriesName: 'alchemy', seriesNumber: '2', seriesAsin: 'b0cb7xhpth' },
+        ],
+      },
+      {
+        series: 'Alchemy',
+        seriesMemberships: [{ seriesName: 'Alchemy', seriesNumber: '3' }],
+      },
+    ])
+
+    expect(mockGetSeriesCatalog).toHaveBeenCalledWith('Alchemy', 'us', false, 'B0CB7XHPTH')
+    expect(mockGetSeriesLookup).toHaveBeenCalledWith('Alchemy', 'us', 'B0CB7XHPTH', false)
+
+    await wrapper.find('.author-monitor-btn').trigger('click')
+    await flushPromises()
+
+    expect(mockMonitorSeries).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Alchemy', asin: 'B0CB7XHPTH' }),
+    )
+  })
+
+  it('monitors the series the page shows, before the library series ASIN', async () => {
+    mockGetSeriesCatalog.mockResolvedValue({
+      series: { asin: 'B0ALCHEMY2', name: 'Alchemy' },
+      totalBooks: 0,
+      books: [],
+    })
+
+    const wrapper = await mountAlchemySeries([
+      { seriesMemberships: [{ seriesName: 'Alchemy', seriesAsin: 'B0CB7XHPTH' }] },
+    ])
+
+    await wrapper.find('.author-monitor-btn').trigger('click')
+    await flushPromises()
+
+    expect(mockMonitorSeries).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Alchemy', asin: 'B0ALCHEMY2' }),
+    )
+  })
+
+  it.each([
+    [
+      'disagree',
+      [
+        { seriesMemberships: [{ seriesName: 'Alchemy', seriesAsin: 'B0CB7XHPTH' }] },
+        { seriesMemberships: [{ seriesName: 'Alchemy', seriesAsin: 'B0DBKW5CDM' }] },
+      ],
+    ],
+    [
+      'record none',
+      [
+        { seriesMemberships: [{ seriesName: 'Alchemy', seriesNumber: '1' }] },
+        { series: 'Alchemy' },
+        { seriesMemberships: [{ seriesName: 'Other Series', seriesAsin: 'B0OTHER001' }] },
+      ],
+    ],
+  ])('passes no library series ASIN when the books %s', async (_case, books) => {
+    await mountAlchemySeries(books)
+
+    expect(mockGetSeriesCatalog).toHaveBeenCalledWith('Alchemy', 'us', false, undefined)
+    expect(mockGetSeriesLookup).toHaveBeenCalledWith('Alchemy', 'us', undefined, false)
   })
 })

@@ -167,6 +167,12 @@ namespace Listenarr.Application.Audiobooks.Monitoring
             return fallbackToEnglish ? "english" : string.Empty;
         }
 
+        // A requested series ASIN that isn't one is ignored: syncing by it could only miss on Audible.
+        private static string? NormalizeRequestedSeriesAsin(string? value) =>
+            AudiobookIdentifierNormalizer.TryNormalize(AudiobookExternalIdentifierType.Asin, value, out var normalized, out _)
+                ? normalized
+                : null;
+
         private static string? NormalizeOptionalIdentifier(string? value)
         {
             return string.IsNullOrWhiteSpace(value)

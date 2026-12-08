@@ -1269,6 +1269,21 @@ const libraryCollectionAudiobooks = computed(() =>
   libraryStore.audiobooks.filter((book) => matchesCurrentCollection(book)),
 )
 
+// The series ASIN this page's library books record for the series, when they agree on one.
+// Audible's name search may never return the series ("Alchemy"), but its books know it.
+const librarySeriesAsin = computed<string | undefined>(() => {
+  if (!isSeriesCollection.value) return undefined
+  const target = normalizeCollectionText(name.value)
+  const asins = new Set<string>()
+  for (const book of libraryCollectionAudiobooks.value) {
+    for (const membership of book.seriesMemberships || []) {
+      const asin = membership.seriesAsin?.trim().toUpperCase()
+      if (asin && normalizeCollectionText(membership.seriesName) === target) asins.add(asin)
+    }
+  }
+  return asins.size === 1 ? [...asins][0] : undefined
+})
+
 const remoteCatalogBooks = computed<RemoteCatalogBook[]>(() => {
   if (isAuthorCollection.value) {
     return authorCatalog.value?.books || []
@@ -1790,6 +1805,7 @@ async function loadSeriesCatalog(refresh = false): Promise<SeriesCatalogResponse
       name.value,
       seriesCatalogRegion.value,
       refresh,
+      librarySeriesAsin.value,
     )
     if (requestId !== seriesCatalogRequestId.value) return null
 
@@ -1969,7 +1985,9 @@ async function loadCollectionData(forceLibrary = false, forceAuthorMetadataRefre
     const refreshedCatalog = await loadSeriesCatalog(forceAuthorMetadataRefresh)
     await loadSeriesMonitoringStatus()
     await loadSeriesLookup(
-      refreshedCatalog?.series?.asin || seriesCatalog.value?.series?.asin,
+      librarySeriesAsin.value ||
+        refreshedCatalog?.series?.asin ||
+        seriesCatalog.value?.series?.asin,
       forceAuthorMetadataRefresh,
     )
   } else {
@@ -2077,7 +2095,10 @@ async function refreshSeriesMetadata() {
   try {
     const refreshedCatalog = await loadSeriesCatalog(true)
     const refreshedLookup = await loadSeriesLookup(
-      refreshedCatalog?.series?.asin || seriesCatalog.value?.series?.asin || seriesHeroAsin.value,
+      librarySeriesAsin.value ||
+        refreshedCatalog?.series?.asin ||
+        seriesCatalog.value?.series?.asin ||
+        seriesHeroAsin.value,
       true,
     )
 
@@ -2289,7 +2310,9 @@ async function toggleSeriesMonitoring() {
 
     const response = await apiService.monitorSeries({
       name: name.value,
-      asin: seriesCatalog.value?.series?.asin || seriesLookup.value?.asin,
+      // The series the page shows, so monitoring follows the books the page lists.
+      asin:
+        seriesCatalog.value?.series?.asin || librarySeriesAsin.value || seriesLookup.value?.asin,
       region: seriesCatalogRegion.value,
       language: preferredSeriesMonitoringLanguage.value,
       qualityProfileId: monitoringQualityProfileId.value ?? undefined,

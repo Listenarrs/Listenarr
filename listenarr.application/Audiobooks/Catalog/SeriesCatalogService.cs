@@ -80,6 +80,7 @@ namespace Listenarr.Application.Audiobooks.Catalog
             int limit = 250,
             string? language = null,
             bool forceRefresh = false,
+            string? seriesAsin = null,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -90,7 +91,8 @@ namespace Listenarr.Application.Audiobooks.Catalog
             var normalizedName = name.Trim();
             var normalizedRegion = NormalizeRegion(region);
             var normalizedLanguage = NormalizeLanguage(language);
-            var cachedEntry = await ResolvePersistedCacheAsync(normalizedName, normalizedRegion);
+            var normalizedAsin = string.IsNullOrWhiteSpace(seriesAsin) ? null : seriesAsin.Trim();
+            var cachedEntry = await ResolvePersistedCacheAsync(normalizedName, normalizedRegion, normalizedAsin);
 
             if (!forceRefresh &&
                 cachedEntry?.CatalogBooks != null &&
@@ -105,7 +107,7 @@ namespace Listenarr.Application.Audiobooks.Catalog
                 };
             }
 
-            var series = await ResolveSeriesAsync(normalizedName, normalizedRegion, cachedEntry);
+            var series = await ResolveSeriesAsync(normalizedName, normalizedRegion, normalizedAsin, cachedEntry);
             if (series == null || string.IsNullOrWhiteSpace(series.Asin))
             {
                 return null;
@@ -221,14 +223,34 @@ namespace Listenarr.Application.Audiobooks.Catalog
             return null;
         }
 
+        // A known series ASIN (from the library's books, or a monitored series) names the series:
+        // Audible's name search may never return it ("Alchemy"). When Audible doesn't know the
+        // ASIN there is no catalog: a series found by the name could be another one of that name.
         private async Task<SeriesLookupItem?> ResolveSeriesAsync(
             string normalizedName,
             string region,
+            string? seriesAsin,
             SeriesCacheEntry? cachedEntry)
         {
             if (cachedEntry != null && !string.IsNullOrWhiteSpace(cachedEntry.SeriesAsin))
             {
                 return MapCachedSeries(cachedEntry, normalizedName, region);
+            }
+
+            if (!string.IsNullOrWhiteSpace(seriesAsin))
+            {
+                var seriesByAsin = await _audibleService.GetSeriesByAsinAsync(seriesAsin, region);
+                if (string.IsNullOrWhiteSpace(seriesByAsin?.Asin))
+                {
+                    _logger.LogInformation(
+                        "Audible has no series {SeriesAsin} ({Series}) in region {Region}",
+                        LogRedaction.SanitizeText(seriesAsin),
+                        LogRedaction.SanitizeText(normalizedName),
+                        LogRedaction.SanitizeText(region));
+                    return null;
+                }
+
+                return seriesByAsin;
             }
 
             var series = await _audibleService.LookupSeriesAsync(normalizedName, region);
@@ -256,11 +278,15 @@ namespace Listenarr.Application.Audiobooks.Catalog
             return series;
         }
 
-        private async Task<SeriesCacheEntry?> ResolvePersistedCacheAsync(string normalizedName, string region)
+        private async Task<SeriesCacheEntry?> ResolvePersistedCacheAsync(string normalizedName, string region, string? seriesAsin)
         {
             try
             {
-                return await _audiobookRepository.GetCachedSeriesByNameAsync(normalizedName, region);
+                // Entries are keyed by Audible's series name, so the entry for the name may be a
+                // different Audible series of the same name: a given ASIN is looked up by itself only.
+                return string.IsNullOrWhiteSpace(seriesAsin)
+                    ? await _audiobookRepository.GetCachedSeriesByNameAsync(normalizedName, region)
+                    : await _audiobookRepository.GetCachedSeriesByAsinAsync(seriesAsin, region);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {

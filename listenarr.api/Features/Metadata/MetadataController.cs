@@ -336,7 +336,7 @@ namespace Listenarr.Api.Features.Metadata
             string? asin,
             bool refresh)
         {
-            var result = await _seriesLookupWorkflow.LookupAsync(name, region, asin, refresh);
+            var result = await _seriesLookupWorkflow.LookupAsync(name, region, NormalizeSeriesAsin(asin), refresh);
             return result.Status switch
             {
                 MetadataSeriesLookupStatus.Ok => Ok(result.Response!),
@@ -357,9 +357,10 @@ namespace Listenarr.Api.Features.Metadata
         public Task<ActionResult<SeriesCatalogResponse>> GetSeriesBooks(
             [FromQuery] string name,
             [FromQuery] string region = "us",
-            [FromQuery] int limit = 250)
+            [FromQuery] int limit = 250,
+            [FromQuery] string? asin = null)
         {
-            return GetSeriesBooksCore(name, region, limit, refresh: false);
+            return GetSeriesBooksCore(name, region, limit, asin, refresh: false);
         }
 
         /// <summary>
@@ -370,19 +371,27 @@ namespace Listenarr.Api.Features.Metadata
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public Task<ActionResult<SeriesCatalogResponse>> RefreshSeriesBooks([FromBody] CatalogRefreshRequest? request)
+        public Task<ActionResult<SeriesCatalogResponse>> RefreshSeriesBooks([FromBody] SeriesCatalogRefreshRequest? request)
         {
             return GetSeriesBooksCore(
                 request?.Name ?? string.Empty,
                 request?.Region ?? "us",
                 request?.Limit ?? 250,
+                request?.Asin,
                 refresh: true);
         }
+
+        // A client-supplied series ASIN that isn't one is ignored: it could only miss on Audible.
+        private static string? NormalizeSeriesAsin(string? asin) =>
+            AudiobookIdentifierNormalizer.TryNormalize(AudiobookExternalIdentifierType.Asin, asin, out var normalized, out _)
+                ? normalized
+                : null;
 
         private async Task<ActionResult<SeriesCatalogResponse>> GetSeriesBooksCore(
             string name,
             string region,
             int limit,
+            string? asin,
             bool refresh)
         {
             try
@@ -395,7 +404,8 @@ namespace Listenarr.Api.Features.Metadata
                     region,
                     limit,
                     language: null,
-                    forceRefresh: refresh);
+                    forceRefresh: refresh,
+                    seriesAsin: NormalizeSeriesAsin(asin));
 
                 if (catalog == null || string.IsNullOrWhiteSpace(catalog.Series.Asin))
                 {
