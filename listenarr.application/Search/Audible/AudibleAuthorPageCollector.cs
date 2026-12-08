@@ -31,50 +31,24 @@ namespace Listenarr.Application.Search.Audible
             string logContext)
         {
             var aggregated = new List<AudibleSearchResult>();
-            var pageSize = Math.Min(50, Math.Max(10, candidateLimit));
 
-            for (var page = 1; page <= int.MaxValue; page++)
+            // Resolve the author and fetch the catalogue once; callers filter the full list.
+            try
             {
-                try
-                {
-                    var pageRes = await _audibleService.SearchByAuthorAsync(author, page, pageSize, region, language);
-                    var pageCount = pageRes?.Results?.Count ?? 0;
-                    aggregated.AddRange(pageRes?.Results ?? Enumerable.Empty<AudibleSearchResult>());
-
-                    _logger.LogInformation(
-                        "Audible {Context}: page {Page} returned {PageCount} results (aggregated {AggregatedCount}) for author '{Author}'",
-                        logContext,
-                        page,
-                        pageCount,
-                        aggregated.Count,
-                        author);
-
-                    if (pageRes?.Results == null || pageCount == 0)
-                    {
-                        _logger.LogInformation("Audible {Context}: stopping aggregation - page {Page} returned no results", logContext, page);
-                        break;
-                    }
-
-                    if (pageCount < pageSize)
-                    {
-                        _logger.LogInformation("Audible {Context}: stopping aggregation - page {Page} count {PageCount} < pageSize {PageSize}", logContext, page, pageCount, pageSize);
-                        break;
-                    }
-                }
-                catch (Exception exPage) when (exPage is not OperationCanceledException && exPage is not OutOfMemoryException && exPage is not StackOverflowException)
-                {
-                    _logger.LogDebug(exPage, "Failed fetching audible author page {Page} for author {Author}", page, author);
-                    break;
-                }
+                var catalog = await _audibleService.GetAuthorCatalogAsync(author, region, language);
+                aggregated.AddRange(catalog?.Results ?? Enumerable.Empty<AudibleSearchResult>());
+            }
+            catch (Exception exCatalog) when (exCatalog is not OperationCanceledException && exCatalog is not OutOfMemoryException && exCatalog is not StackOverflowException)
+            {
+                _logger.LogDebug(exCatalog, "Failed fetching audible author catalogue for author {Author}", author);
             }
 
             _logger.LogInformation(
-                "Audible {Context}: finished aggregating pages for '{Author}': aggregated={AggregatedCount}, candidateLimit={CandidateLimit}, pageSize={PageSize}",
+                "Audible {Context}: fetched author catalogue once for '{Author}': aggregated={AggregatedCount}, candidateLimit={CandidateLimit}",
                 logContext,
                 author,
                 aggregated.Count,
-                candidateLimit,
-                pageSize);
+                candidateLimit);
 
             return aggregated;
         }
