@@ -14,6 +14,17 @@ const review = (state, overrides = {}) => ({ id: 1, user: { id: 20, type: 'User'
 const tags = (...list) => list.map(name => ({ name }))
 const parked = pr({ number: 2, state: 'closed', labels: tags('deferred') })
 
+test('production workflow grants label permissions and checks out only the trusted event revision', async () => {
+  const workflow = await readFile(new URL('../../.github/workflows/contributor-workflow.yml', import.meta.url), 'utf8')
+  assert.match(workflow, /\n  contents: read\r?\n/)
+  assert.match(workflow, /\n  issues: write\r?\n/)
+  assert.match(workflow, /\n  pull-requests: write\r?\n/)
+  const refs = [...workflow.matchAll(/^\s+ref: (.+)$/gm)].map(match => match[1].trim())
+  assert.deepEqual(refs, ['${{ github.sha }}'])
+  assert.match(workflow, /persist-credentials: false/)
+  assert.match(workflow, /pull_request_target:/)
+})
+
 test('draft, ready, requested changes, new commits, dismissal and approval', () => {
   assert.deepEqual(desiredLabels(pr(), [], []), ['awaiting-maintainer'])
   assert.deepEqual(desiredLabels(pr({ draft: true }), [], []), ['awaiting-contributor'])
@@ -357,6 +368,60 @@ test('transport and server errors retry at most twice; rate limits never retry',
   await assert.rejects(expired.pages('/labels'), { fatal: true })
 })
 
+test('mutations including retries are paced while reads are not delayed', async () => {
+  const actions = []
+  let posts = 0
+  const api = githubApi({
+    root: 'http://example.test', token: 'test',
+    wait: async ms => actions.push(ms),
+    fetcher: async (url, options) => {
+      actions.push(options.method)
+      if (options.method === 'POST' && ++posts === 1) return new Response('', { status: 503 })
+      return Response.json([])
+    },
+  })
+  await api.request('POST', '/labels', { name: 'deferred' })
+  await api.pages('/labels')
+  await api.request('DELETE', '/issues/1/labels/awaiting-contributor')
+  await api.pages('/labels')
+  assert.deepEqual(actions, ['POST', 250, 1000, 'POST', 'GET', 1000, 'DELETE', 'GET'])
+})
+
+test('API diagnostics are allowlisted, retain status and recognize headerless secondary limits', async () => {
+  const api = githubApi({
+    root: 'http://example.test', token: 'secret-token',
+    fetcher: async () => Response.json({ message: 'Resource not accessible by integration', secret: 'secret-token' }, {
+      status: 403,
+      headers: { 'x-github-request-id': 'ABCD:1234:FFFF', 'x-accepted-github-permissions': 'issues=write; pull_requests=write' },
+    }),
+  })
+  await assert.rejects(api.request('POST', '/issues/1/labels'), error => {
+    assert.equal(error.status, 403)
+    assert.equal(error.diagnostic, 'request ID ABCD:1234:FFFF; accepted permissions: issues=write; pull_requests=write; resource not accessible by integration')
+    assert.ok(!JSON.stringify(error).includes('secret-token'))
+    return true
+  })
+  const malicious = githubApi({
+    root: 'http://example.test', token: 'secret-token',
+    fetcher: async () => Response.json({ message: '::error::secret-token' }, {
+      status: 403,
+      headers: { 'x-github-request-id': 'secret-token', 'x-accepted-github-permissions': '<script>secret-token</script>' },
+    }),
+  })
+  await assert.rejects(malicious.pages('/labels'), { status: 403, diagnostic: '' })
+  let calls = 0
+  const limited = githubApi({
+    root: 'http://example.test', token: 'test',
+    wait: async () => assert.fail('rate limit must not retry'),
+    fetcher: async () => {
+      calls++
+      return Response.json({ message: 'You have exceeded a secondary rate limit.' }, { status: 503 })
+    },
+  })
+  await assert.rejects(limited.pages('/labels'), { status: 503, rateLimit: 'rate limit reported by API' })
+  assert.equal(calls, 1)
+})
+
 test('production CLI reconciles out-of-order submissions over HTTP and is idempotent', async () => {
   const open = pr({ labels: tags('no-release', 'awaiting-contributor') })
   const reviews = [
@@ -366,6 +431,7 @@ test('production CLI reconciles out-of-order submissions over HTTP and is idempo
   const writes = []
   const errors = []
   const root = '/repos/example/repo'
+  let denyWrites = true
   const server = createServer(async (req, res) => {
     try {
       assert.equal(req.headers.authorization, 'Bearer test-token')
@@ -376,6 +442,12 @@ test('production CLI reconciles out-of-order submissions over HTTP and is idempo
       else if (req.method === 'GET' && path === root + '/pulls/1') result = open
       else if (req.method === 'GET' && path === root + '/pulls/1/reviews') result = reviews
       else if (req.method === 'POST' && path === root + '/issues/1/labels') {
+        if (denyWrites) {
+          req.resume()
+          res.writeHead(403, { 'Content-Type': 'application/json', 'x-github-request-id': 'ABCD:1234:FFFF', 'x-accepted-github-permissions': 'pull_requests=write' })
+          res.end(JSON.stringify({ message: 'Resource not accessible by integration', secret: 'test-token' }))
+          return
+        }
         const chunks = []
         for await (const chunk of req) chunks.push(chunk)
         const body = JSON.parse(Buffer.concat(chunks).toString())
@@ -402,11 +474,24 @@ test('production CLI reconciles out-of-order submissions over HTTP and is idempo
       server.listen(0, '127.0.0.1', resolve)
     })
     const event = join(dir, 'event.json')
+    const summary = join(dir, 'summary.md')
     await writeFile(event, JSON.stringify({ pull_request: { number: 1 } }))
     const run = () => promisify(execFile)(process.execPath, [fileURLToPath(new URL('./contributor-workflow.mjs', import.meta.url))], {
       timeout: 15000,
-      env: { ...process.env, GH_TOKEN: 'test-token', GITHUB_EVENT_PATH: event, GITHUB_API_URL: 'http://127.0.0.1:' + server.address().port, GITHUB_REPOSITORY: 'example/repo', GITHUB_STEP_SUMMARY: '' },
+      env: { ...process.env, GH_TOKEN: 'test-token', GITHUB_EVENT_PATH: event, GITHUB_API_URL: 'http://127.0.0.1:' + server.address().port, GITHUB_REPOSITORY: 'example/repo', GITHUB_STEP_SUMMARY: summary },
     })
+    await assert.rejects(run(), error => {
+      assert.match(error.stdout, /PR #1 add managed labels: HTTP 403/)
+      assert.match(error.stdout, /accepted permissions: pull_requests=write/)
+      assert.match(error.stdout, /request ID ABCD:1234:FFFF/)
+      assert.match(error.stdout, /resource not accessible by integration/)
+      assert.ok(!error.stdout.includes('test-token'))
+      return true
+    })
+    assert.match(await readFile(summary, 'utf8'), /PR #1 add managed labels: HTTP 403/)
+    assert.deepEqual(writes, [])
+    assert.deepEqual(open.labels, tags('no-release', 'awaiting-contributor'))
+    denyWrites = false
     await run()
     assert.deepEqual(open.labels, tags('no-release', 'awaiting-maintainer'))
     assert.deepEqual(writes, [['POST', ['awaiting-maintainer']], ['DELETE', 'awaiting-contributor']])
@@ -421,8 +506,18 @@ test('production CLI reconciles out-of-order submissions over HTTP and is idempo
 
 test('production CLI isolates failures across paginated PRs and preserves manual labels', async () => {
   const definitions = tags(...Object.keys(labels).map(n => n === 'deferred' ? 'Deferred' : n === 'awaiting-maintainer' ? 'Awaiting-Maintainer' : n))
-  const pulls = Array.from({ length: 105 }, (_, i) => pr({ number: i + 1, labels: tags('no-release') }))
+  // Keep most of the paginated PRs already reconciled, so this test exercises
+  // real production write pacing without waiting minutes on redundant writes.
+  const pulls = Array.from({ length: 105 }, (_, i) => pr({
+    number: i + 1,
+    user: { id: i + 100, type: 'User', login: 'contributor-' + i },
+    labels: tags('no-release', 'Awaiting-Maintainer'),
+  }))
   const first = pulls[0], failing = pulls[1], last = pulls.at(-1)
+  for (const p of [first, failing, last]) {
+    p.user = pr().user
+    p.labels = tags('no-release')
+  }
   first.labels.push(...tags('Deferred', 'Deferred-Backlog', 'Awaiting-Contributor'))
   failing.labels.push(...tags('Deferred-Backlog', 'Awaiting-Contributor'))
   const closed = pr({ number: 106, state: 'closed', labels: tags('Deferred') })
