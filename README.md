@@ -510,6 +510,8 @@ Bumped versions are persisted via PR to maintain branch protection.
 
 This project exists thanks to all the people who contribute. [Contribute](CONTRIBUTING.md).
 
+Already contributing? Use the [Contributor Dashboard](CONTRIBUTING.md#contributor-dashboard) to track your PRs, requested changes, deferred work, and approved development opportunities.
+
 <a href="https://github.com/Listenarrs/Listenarr/graphs/contributors"><img src="https://opencollective.com/Listenarr/contributors.svg?width=890&button=false" /></a>
 
 ## Backers
