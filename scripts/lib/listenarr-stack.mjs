@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { createServer as createTcpServer } from 'node:net'
 import { execFileSync, spawn } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
+import { fixtureRootRequest } from './e2e-filesystem.mjs'
 
 export const repositoryRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 export const frontendDirectory = join(repositoryRoot, 'fe')
@@ -117,7 +118,7 @@ export async function availablePort() {
   return port
 }
 
-async function seedLibrary(apiUrl, seedFile, rootFolders) {
+async function seedLibrary(apiUrl, seedFile, rootFolders, containerName) {
   const books = JSON.parse(await readFile(seedFile, 'utf8'))
   const tokenResponse = await fetch(`${apiUrl}/api/v1/antiforgery/token`)
   if (!tokenResponse.ok) throw new Error('Could not obtain an antiforgery token for the seed.')
@@ -162,10 +163,14 @@ async function seedLibrary(apiUrl, seedFile, rootFolders) {
   }
 
   for (const rootFolder of rootFolders) {
+    const request = fixtureRootRequest(containerName, rootFolder)
+    // The application intentionally cannot infer the mode of an empty root on
+    // some bind mounts. Seed the observed mode without changing production Auto.
+    console.log(`[E2E seed] ${rootFolder.path}: case sensitivity mode ${request.caseSensitivityMode}`)
     const response = await fetch(`${apiUrl}/api/v1/rootfolders`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ isDefault: false, caseSensitivityMode: 0, ...rootFolder }),
+      body: JSON.stringify(request),
     })
     if (!response.ok) {
       throw new Error(`Could not create root folder '${rootFolder.name}': ${await response.text()}`)
@@ -269,7 +274,7 @@ export async function startListenarrStack({
 
     const settingsResponse = await fetch(`${apiUrl}/api/v1/configuration/settings`)
     if (!settingsResponse.ok) throw new Error('Could not initialize the seed database.')
-    await seedLibrary(apiUrl, seedFile, rootFolders)
+    await seedLibrary(apiUrl, seedFile, rootFolders, containerName)
     await run(['stop', containerName], 'Listenarr container stop for the seed snapshot')
     await cp(configDirectory, seedConfigDirectory, { recursive: true })
     const seedHash = databaseSnapshot(databasePath)

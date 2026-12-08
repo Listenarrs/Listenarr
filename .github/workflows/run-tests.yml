@@ -116,7 +116,7 @@ jobs:
       - name: E2E failure-GIF tests
         run: npm run --silent test:e2e-gif
 
-      - name: E2E shard plan tests
+      - name: E2E shard plan and filesystem tests
         run: npm run --silent test:e2e-plan
 
       - name: E2E import folder manifest tests
