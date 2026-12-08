@@ -31,6 +31,9 @@ jobs:
           # Never check out or execute the incoming PR head with a write token.
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
       # This is a runtime sanity check of trusted code only. The read-only
       # Run Tests workflow tests proposed changes before merge.
       - name: Test trusted reconciliation

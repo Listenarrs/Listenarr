@@ -21,12 +21,21 @@ const eligible = pr => human(pr) && ['canary', 'beta'].includes(pr.base.ref)
 export function desiredLabels(pr, reviews, deferred) {
   if (pr.state !== 'open' || !eligible(pr)) return []
   const latest = new Map()
-  for (const review of [...reviews].sort((a, b) => a.id - b.id)) {
+  for (const review of reviews) {
     if (!review.user || review.user.id === pr.user.id || review.user.type !== 'User') continue
     if (!['OWNER', 'MEMBER', 'COLLABORATOR'].includes(review.author_association)) continue
-    if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) latest.set(review.user.id, review)
+    if (!['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) continue
+    // Pending reviews can be created long before submission, so IDs alone
+    // do not establish the order of decisions. Only submitted reviews count.
+    const submittedAt = Date.parse(review.submitted_at)
+    if (!Number.isFinite(submittedAt)) throw new Error('Decisive review is missing a valid submission timestamp')
+    const previous = latest.get(review.user.id)
+    if (!previous || submittedAt > previous.submittedAt ||
+        (submittedAt === previous.submittedAt && review.id > previous.review.id)) {
+      latest.set(review.user.id, { review, submittedAt })
+    }
   }
-  const blocked = [...latest.values()].some(review => review.state === 'CHANGES_REQUESTED' && review.commit_id === pr.head.sha)
+  const blocked = [...latest.values()].some(({ review }) => review.state === 'CHANGES_REQUESTED' && review.commit_id === pr.head.sha)
   const desired = [pr.draft || blocked ? 'awaiting-contributor' : 'awaiting-maintainer']
   if (!names(pr).has('maintainer-approved') && deferred.some(item => item.user?.id === pr.user.id && item.number !== pr.number)) {
     desired.push('deferred-backlog')
