@@ -12,6 +12,48 @@ Setup guides, FAQ, troubleshooting tips - the more information we have in the do
 - Tutorial videos or blog posts
 
 - Canonical contributor guidance and AI-agent rules: see `.github/AGENTS.md`, `.github/CLAUDE.md` and `.github/RULES.md`
+
+## Contributor Dashboard
+
+Use these GitHub views to manage your contributions. Sign in to GitHub first; the links using `author:@me` automatically filter to your own PRs. Bookmark the views you use most often.
+
+| View | Purpose |
+|---|---|
+| [My Open Pull Requests](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aopen+author%3A%40me) | Track your active submissions, including drafts, against the five-open-PR limit. |
+| [My Action Required](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aopen+author%3A%40me+label%3Aawaiting-contributor) | Drafts and PRs with changes requested on the current head. |
+| [Awaiting Maintainer Review](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aopen+author%3A%40me+label%3Aawaiting-maintainer) | PRs awaiting maintainer attention or a decision. |
+| [My Deferred Backlog](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aclosed+is%3Aunmerged+author%3A%40me+label%3Adeferred+-label%3Asuperseded) | Closed, unmerged work explicitly deferred by a maintainer and not superseded. |
+| [My Failing Checks](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aopen+author%3A%40me+status%3Afailure) | Open PRs with failing status checks; inspect the logs to determine whether the failure is related to your changes. |
+| [My Merged Contributions](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Amerged+author%3A%40me) | Your successfully merged work. |
+| [Ready for Development](https://github.com/Listenarrs/Listenarr/issues?q=is%3Aissue+is%3Aopen+label%3Aready-for-development+no%3Aassignee) | Shared list of approved, unassigned issues. Coordinate on the issue before beginning work. |
+
+### Contributor workflow labels
+
+| Label | Meaning | Managed by |
+|---|---|---|
+| `awaiting-contributor` | Draft or changes requested on the current head by an associated reviewer. | Automation |
+| `awaiting-maintainer` | Ready for maintainer review or a decision. | Automation |
+| `deferred-backlog` | The author has other closed, unmerged deferred work. Informational only. | Automation |
+| `deferred` | Work is postponed but remains actionable. | Maintainers |
+| `superseded` | Work has been replaced by another implementation. | Maintainers |
+| `maintainer-approved` | An explicit exception to deferred backlog priority. | Maintainers |
+| `ready-for-development` | An issue is approved for implementation. | Maintainers |
+
+> [!NOTE]
+> Automated status labels apply to eligible human-authored PRs targeting `canary` or `beta`. They may lag behind GitHub activity and do not replace formal reviews, required CI checks, or merge approval. The hourly reconciliation runs at 17 minutes past the hour (UTC).
+
+### Prioritize existing contributions
+
+Before opening a new PR:
+
+1. Address requested changes and investigate relevant failing checks.
+2. Complete existing drafts and outstanding submissions.
+3. Coordinate with maintainers on deferred work.
+4. Consult approved development opportunities and avoid duplicating active work.
+5. Submit new work within the five-open-PR limit, including drafts.
+
+Contributors should not be penalized solely for maintainer review delays. Deferred work is not necessarily rejected, and `deferred-backlog` does not automatically block merging or close a PR. Maintainers decide priorities and exceptions. See the [contributor expectations discussion](https://github.com/Listenarrs/Listenarr/discussions/1275) and the [development guidance below](#contributing-code) for the full contribution policy.
+
 ## Development
 
 ### Tools Required
