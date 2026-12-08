@@ -70,6 +70,37 @@ export type ListenarrApplicationAudiobooksCommonAudiobookSeriesMembershipDto = {
     sortOrder?: number;
 };
 
+export type ListenarrApplicationDownloadsContractsDownloadClientDefinition = {
+    id?: string | null;
+    displayName?: string | null;
+    protocols?: Array<ListenarrDomainDownloadsDownloadProtocol> | null;
+    defaultPort?: number;
+    selectionOrder?: number;
+    portHelp?: string | null;
+    readonly settingsFields?: Array<ListenarrApplicationDownloadsContractsDownloadClientSettingField> | null;
+};
+
+export type ListenarrApplicationDownloadsContractsDownloadClientSettingField = {
+    key?: string | null;
+    label?: string | null;
+    group?: string | null;
+    type?: string | null;
+    defaultValue?: unknown;
+    location?: string | null;
+    required?: boolean;
+    help?: string | null;
+    placeholder?: string | null;
+    options?: Array<ListenarrApplicationDownloadsContractsDownloadClientSettingOption> | null;
+    allowUnlistedValues?: boolean;
+    trim?: boolean;
+};
+
+export type ListenarrApplicationDownloadsContractsDownloadClientSettingOption = {
+    value?: string | null;
+    label?: string | null;
+    aliases?: Array<string> | null;
+};
+
 export type ListenarrDomainAudiobooksAudiobook = {
     id?: number;
     title?: string | null;
@@ -372,6 +403,8 @@ export type ListenarrDomainDownloadsDownloadClientConfiguration = {
     } | null;
 };
 
+export type ListenarrDomainDownloadsDownloadProtocol = 'Torrent' | 'Usenet' | 'DirectDownload' | 'Unknown';
+
 export type ListenarrDomainDownloadsDownloadStatus = 'Queued' | 'Downloading' | 'Paused' | 'Completed' | 'Failed' | 'Processing' | 'Ready' | 'Moved' | 'ImportBlocked' | 'ImportPending';
 
 export type ListenarrDomainSystemDiagnosticsApiStatus = {
@@ -415,6 +448,15 @@ export type MicrosoftAspNetCoreMvcProblemDetails = {
     detail?: string | null;
     instance?: string | null;
     [key: string]: unknown;
+};
+
+export type ListenarrApplicationDownloadsContractsDownloadClientDefinitionWritable = {
+    id?: string | null;
+    displayName?: string | null;
+    protocols?: Array<ListenarrDomainDownloadsDownloadProtocol> | null;
+    defaultPort?: number;
+    selectionOrder?: number;
+    portHelp?: string | null;
 };
 
 export type ListenarrDomainAudiobooksAudiobookWritable = {
@@ -623,6 +665,37 @@ export type GetDownloadClientGetDownloadClientConfigurationsApiV1DownloadClients
 };
 
 export type GetDownloadClientGetDownloadClientConfigurationsApiV1DownloadClientsResponse = GetDownloadClientGetDownloadClientConfigurationsApiV1DownloadClientsResponses[keyof GetDownloadClientGetDownloadClientConfigurationsApiV1DownloadClientsResponses];
+
+export type GetDownloadClientGetDefinitionsApiV1DownloadClientsDefinitionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/download-clients/definitions';
+};
+
+export type GetDownloadClientGetDefinitionsApiV1DownloadClientsDefinitionsErrors = {
+    /**
+     * Authentication is required.
+     */
+    401: unknown;
+    /**
+     * Request is authenticated but not authorized.
+     */
+    403: unknown;
+    /**
+     * An unexpected server error occurred.
+     */
+    500: unknown;
+};
+
+export type GetDownloadClientGetDefinitionsApiV1DownloadClientsDefinitionsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ListenarrApplicationDownloadsContractsDownloadClientDefinition>;
+};
+
+export type GetDownloadClientGetDefinitionsApiV1DownloadClientsDefinitionsResponse = GetDownloadClientGetDefinitionsApiV1DownloadClientsDefinitionsResponses[keyof GetDownloadClientGetDefinitionsApiV1DownloadClientsDefinitionsResponses];
 
 export type GetDownloadsGetDownloadsApiV1DownloadsData = {
     body?: never;

@@ -1,5 +1,6 @@
 import { expect, type Page, type Request } from '@playwright/test'
 import type {
+  GetDownloadClientGetDefinitionsApiV1DownloadClientsDefinitionsResponses,
   GetDownloadsGetDownloadsApiV1DownloadsResponses,
   GetFileSystemCheckVolumeApiV1FilesystemCheckVolumeResponses,
   GetFileSystemValidatePathApiV1FilesystemValidateResponses,
@@ -700,5 +701,34 @@ export class ApiStubs {
   /** The settings page's own data: the defaults already answer bootstrap, account, and every list with []. */
   stubSettingsPage(settings = settingsFixture()) {
     return this.stubSettings(settings)
+  }
+
+  stubDownloadClientDefinitions(
+    definitions: GetDownloadClientGetDefinitionsApiV1DownloadClientsDefinitionsResponses[200],
+  ) {
+    return this.stubJson(
+      'GET',
+      '**/api/v1/download-clients/definitions',
+      definitions,
+      'getClientDefinitions',
+    )
+  }
+
+  stubDownloadClientSave() {
+    return this.stubJson(
+      'POST',
+      '**/api/v1/download-clients',
+      { id: 'future-1' },
+      'saveDownloadClient',
+    )
+  }
+
+  stubDownloadClientTest() {
+    return this.stubJson(
+      'POST',
+      '**/api/v1/download-clients/test',
+      { success: true, message: 'Connected' },
+      'testDownloadClient',
+    )
   }
 }

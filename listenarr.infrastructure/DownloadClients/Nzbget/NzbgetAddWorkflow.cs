@@ -50,18 +50,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             try
             {
                 logger.LogInformation("Calling NZBGet append via XML-RPC for '{Title}'", LogRedaction.SanitizeText(submission.Title));
-                var appendResult = await xmlRpcClient.CallAsync(client, "append",
-                    nzbFileName,
-                    nzbContentBase64,
-                    category ?? string.Empty,
-                    priority,
-                    false,
-                    false,
-                    string.Empty,
-                    0,
-                    "SCORE",
-                    ppParams
-                );
+                var appendResult = await xmlRpcClient.CallAsync(new NzbgetXmlRpcRequest
+                {
+                    Client = client,
+                    MethodName = "append",
+                    Parameters = [nzbFileName, nzbContentBase64, category ?? string.Empty, priority,
+                        false, false, string.Empty, 0, "SCORE", ppParams]
+                }, ct);
 
                 var queueId = int.Parse(appendResult.Element("i4")?.Value ?? appendResult.Element("int")?.Value ?? "0");
 

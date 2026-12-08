@@ -242,7 +242,7 @@ export interface ApiConfiguration {
 export interface DownloadClientConfiguration {
   id: string
   name: string
-  type: 'qbittorrent' | 'transmission' | 'deluge' | 'sabnzbd' | 'nzbget'
+  type: string
   host: string
   port: number
   username: string
@@ -1302,4 +1302,29 @@ export interface RenameResult {
   conflict: boolean
   error?: string
   renamedFiles: FileRenameResultItem[]
+}
+
+export interface DownloadClientSettingField {
+  key: string
+  label: string
+  group: string
+  type: 'text' | 'password' | 'boolean' | 'select'
+  defaultValue: string | boolean | null
+  location: 'settings' | 'configuration'
+  required: boolean
+  help: string
+  placeholder: string
+  options: { value: string; label: string; aliases?: string[] | null }[] | null
+  allowUnlistedValues?: boolean
+  trim?: boolean
+}
+
+export interface DownloadClientDefinition {
+  id: string
+  displayName: string
+  protocols: string[]
+  defaultPort: number
+  selectionOrder: number
+  portHelp: string
+  settingsFields: DownloadClientSettingField[]
 }

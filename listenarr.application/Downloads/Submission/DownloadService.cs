@@ -38,7 +38,8 @@ namespace Listenarr.Application.Downloads.Submission
         DownloadCachedTorrentStore cachedTorrentStore,
         IDownloadSubmissionPreparer submissionPreparer,
         DirectDownloadWorkflow directDownloadWorkflow,
-        DownloadRemovalWorkflow downloadRemovalWorkflow) : IDownloadService
+        DownloadRemovalWorkflow downloadRemovalWorkflow,
+        IDownloadClientCatalog catalog) : IDownloadService
     {
         // Cache expiration constants
         private const int QueueCacheExpirationSeconds = 10;
@@ -252,7 +253,7 @@ namespace Listenarr.Application.Downloads.Submission
             var downloadToUpdate = await downloadRepository.FindAsync(downloadId);
             if (downloadToUpdate != null)
             {
-                DownloadClientMetadataUpdater.ApplyClientSpecificId(downloadToUpdate, downloadClient, submissionResult.ExternalId);
+                DownloadClientMetadataUpdater.ApplyClientSpecificId(downloadToUpdate, downloadClient, submissionResult.ExternalId, catalog);
                 await UpdateAsync(downloadToUpdate);
                 logger.LogInformation("Updated download {DownloadId} with client-specific ID: {ClientId}", downloadId, submissionResult.ExternalId);
             }

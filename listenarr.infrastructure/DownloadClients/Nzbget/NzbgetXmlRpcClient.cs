@@ -9,7 +9,6 @@
  */
 
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Xml.Linq;
 
@@ -64,7 +63,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             var content = new StringContent(xmlContent, Encoding.UTF8, "text/xml");
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, baseUrl) { Content = content };
-            var authHeader = BuildAuthHeader(client);
+            var authHeader = NzbgetAuthentication.BuildAuthHeader(client);
             if (authHeader != null)
             {
                 httpRequest.Headers.Authorization = authHeader;
@@ -129,17 +128,6 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
                 ),
                 _ => new XElement("string", value.ToString() ?? string.Empty)
             };
-        }
-
-        private static AuthenticationHeaderValue? BuildAuthHeader(DownloadClientConfiguration client)
-        {
-            if (string.IsNullOrWhiteSpace(client.Username))
-            {
-                return null;
-            }
-
-            var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{client.Username}:{client.Password}"));
-            return new AuthenticationHeaderValue("Basic", credentials);
         }
     }
 }

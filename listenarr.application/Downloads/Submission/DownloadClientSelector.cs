@@ -22,49 +22,17 @@ namespace Listenarr.Application.Downloads.Submission
 {
     public class DownloadClientSelector(
         IConfigurationService configurationService,
+        IDownloadClientCatalog catalog,
         ILogger<DownloadClientSelector> logger)
     {
         public async Task<string?> GetAppropriateDownloadClientAsync(bool isTorrent)
         {
-            var downloadClients = await configurationService.GetDownloadClientConfigurationsAsync();
-            var enabledClients = downloadClients.Where(c => c.IsEnabled).ToList();
-
-            logger.LogInformation("Looking for {ClientType} client. Found {Count} enabled download clients: {Clients}",
-                isTorrent ? "torrent" : "NZB",
-                enabledClients.Count,
-                string.Join(", ", enabledClients.Select(c => $"{c.Name} ({c.Type})")));
-
-            if (isTorrent)
-            {
-                var client = enabledClients.FirstOrDefault(c => c.Type.Equals("qbittorrent", StringComparison.OrdinalIgnoreCase))
-                          ?? enabledClients.FirstOrDefault(c => c.Type.Equals("transmission", StringComparison.OrdinalIgnoreCase))
-                          ?? enabledClients.FirstOrDefault(c => c.Type.Equals("deluge", StringComparison.OrdinalIgnoreCase));
-
-                if (client != null)
-                {
-                    logger.LogInformation("Selected torrent client: {ClientName} ({ClientType})", client.Name, client.Type);
-                }
-                else
-                {
-                    logger.LogWarning("No torrent client (qBittorrent, Transmission, or Deluge) found among enabled clients");
-                }
-
-                return client?.Id;
-            }
-
-            var nzbClient = enabledClients.FirstOrDefault(c => c.Type.Equals("sabnzbd", StringComparison.OrdinalIgnoreCase))
-                         ?? enabledClients.FirstOrDefault(c => c.Type.Equals("nzbget", StringComparison.OrdinalIgnoreCase));
-
-            if (nzbClient != null)
-            {
-                logger.LogInformation("Selected NZB client: {ClientName} ({ClientType})", nzbClient.Name, nzbClient.Type);
-            }
-            else
-            {
-                logger.LogWarning("No NZB client (SABnzbd or NZBGet) found among enabled clients");
-            }
-
-            return nzbClient?.Id;
+            var clients = await configurationService.GetDownloadClientConfigurationsAsync();
+            var protocol = isTorrent ? DownloadProtocol.Torrent : DownloadProtocol.Usenet;
+            var selected = catalog.Select(clients, protocol);
+            logger.LogInformation("Selected {Protocol} client: {ClientName} ({ClientType})",
+                protocol, selected?.Name, selected?.Type);
+            return selected?.Id;
         }
     }
 }

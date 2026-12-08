@@ -192,6 +192,7 @@ public static class ApiResponseRedactor
             config.UseSSL,
             config.IsEnabled,
             config.RemoveCompletedDownloads,
+            config.DownloadPath,
             Settings = config.Settings,
             config.CreatedAt
         };
@@ -210,6 +211,7 @@ public static class ApiResponseRedactor
             config.UseSSL,
             config.IsEnabled,
             config.RemoveCompletedDownloads,
+            config.DownloadPath,
             Settings = config.Settings,
             config.CreatedAt
         };
