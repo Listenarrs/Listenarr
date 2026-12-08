@@ -1,5 +1,6 @@
 import { readFile, appendFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 
 export const labels = {
   'deferred': ['D4C5F9', 'Closed or postponed work that remains outstanding'],
@@ -12,14 +13,17 @@ export const labels = {
 }
 
 const managed = ['awaiting-contributor', 'awaiting-maintainer', 'deferred-backlog']
-const names = item => new Set(item.labels.map(label => label.name))
+const reviewLabels = managed.slice(0, 2)
+const normalizeLabel = name => name.toLowerCase()
+const labelMap = list => new Map(list.map(label => [normalizeLabel(label.name), label.name]))
+const names = item => labelMap(item.labels)
 const human = item => item.user?.type === 'User' && !item.user.login.endsWith('[bot]')
 const eligible = pr => human(pr) && ['canary', 'beta'].includes(pr.base.ref)
 
 // A review on an older commit is not a demand to repeat changes already pushed.
 // Comments do not override a decisive review; dismissal does.
-export function desiredLabels(pr, reviews, deferred) {
-  if (pr.state !== 'open' || !eligible(pr)) return []
+function desiredReviewLabel(pr, reviews) {
+  if (pr.draft) return 'awaiting-contributor'
   const latest = new Map()
   for (const review of reviews) {
     if (!review.user || review.user.id === pr.user.id || review.user.type !== 'User') continue
@@ -36,75 +40,184 @@ export function desiredLabels(pr, reviews, deferred) {
     }
   }
   const blocked = [...latest.values()].some(({ review }) => review.state === 'CHANGES_REQUESTED' && review.commit_id === pr.head.sha)
-  const desired = [pr.draft || blocked ? 'awaiting-contributor' : 'awaiting-maintainer']
-  if (!names(pr).has('maintainer-approved') && deferred.some(item => item.user?.id === pr.user.id && item.number !== pr.number)) {
-    desired.push('deferred-backlog')
-  }
+  return blocked ? 'awaiting-contributor' : 'awaiting-maintainer'
+}
+
+function desiredBacklog(pr, deferred) {
+  return !names(pr).has('maintainer-approved') && deferred.some(item => item.user?.id === pr.user.id && item.number !== pr.number)
+}
+
+export function desiredLabels(pr, reviews, deferred) {
+  if (pr.state !== 'open' || !eligible(pr)) return []
+  return combineLabels(pr, reviews === undefined && !pr.draft ? undefined : desiredReviewLabel(pr, reviews), deferred)
+}
+
+function combineLabels(pr, reviewLabel, deferred) {
+  const current = names(pr)
+  // Unknown input is not an empty list. Preserve the affected derived state.
+  const desired = reviewLabel === undefined ? reviewLabels.filter(label => current.has(label)) : [reviewLabel]
+  if (deferred === undefined ? current.has('deferred-backlog') : desiredBacklog(pr, deferred)) desired.push('deferred-backlog')
   return desired
 }
 
-export function labelChanges(pr, desired) {
+export function labelChanges(pr, desired, definitions = new Map()) {
   const current = names(pr)
-  // An explicitly deferred PR stops being parked when reopened; never remove
-  // a maintainer's classification from a closed, unmerged PR.
-  const remove = managed.filter(label => current.has(label) && !desired.includes(label))
-  if (pr.state === 'open' && current.has('deferred') && eligible(pr)) remove.push('deferred')
-  return { add: desired.filter(label => !current.has(label)), remove }
+  const wanted = new Set(desired.map(normalizeLabel))
+  // Only automation-owned labels can be changed. In particular, reopening
+  // never deletes a maintainer's deferred classification.
+  return {
+    add: managed.filter(label => wanted.has(label) && !current.has(label)).map(label => definitions.get(label) ?? label),
+    remove: managed.filter(label => current.has(label) && !wanted.has(label)).map(label => current.get(label)),
+  }
 }
+
+const globalFailure = error => error.fatal || error.rateLimit || [401, 403, 429].includes(error.status)
+const failureDetail = error => error.status ? `HTTP ${error.status}${error.rateLimit ? ` (${error.rateLimit})` : ''}`
+  : error.fatal ? 'reconciliation time budget exhausted' : 'request or data validation failed'
 
 export async function reconcile(api, number, report = () => {}) {
-  const existing = new Set((await api.pages('/labels')).map(label => label.name))
-  for (const [name, [color, description]] of Object.entries(labels)) {
-    if (!existing.has(name)) {
-      try { await api.request('POST', '/labels', { name, color, description }) }
-      catch (error) {
-        // A human may have created the label after the initial list.
-        if (error.status !== 422 || !(await api.pages('/labels')).some(label => label.name === name)) throw error
+  const failures = []
+  let backlogComplete = false
+  let inspected = 0, updated = 0, unchanged = 0
+  let aborted = false
+  let phase = 'List repository labels'
+  const record = (context, error) => {
+    failures.push(`${context}: ${failureDetail(error)}`)
+    if (globalFailure(error)) throw error
+  }
+  const attempt = async (context, action) => {
+    try { return await action() }
+    catch (error) { record(context, error); return undefined }
+  }
+  try {
+    let existing = labelMap(await api.pages('/labels'))
+    for (const [name, [color, description]] of Object.entries(labels)) {
+      if (!existing.has(name)) {
+        phase = `Ensure repository label ${name}`
+        try {
+          await api.request('POST', '/labels', { name, color, description })
+          existing.set(name, name)
+        } catch (error) {
+          // Concurrent label creation is harmless, including different casing.
+          if (globalFailure(error) || error.status !== 422) throw error
+          existing = labelMap(await api.pages('/labels'))
+          if (!existing.has(name)) throw error
+        }
       }
     }
-  }
-  const deferred = (await api.pages('/issues?state=closed&labels=deferred')).filter(item =>
-    item.pull_request && !item.pull_request.merged_at && !names(item).has('superseded') && human(item))
-  const parked = []
-  for (const item of deferred) {
-    // Confirm merge status from the authoritative PR endpoint, not an issue projection.
-    const pr = await api.request('GET', `/pulls/${item.number}`)
-    if (pr.state === 'closed' && !pr.merged_at && eligible(pr) && names(pr).has('deferred') && !names(pr).has('superseded')) parked.push(pr)
-  }
-  const targets = new Set(number ? [number] : (await api.pages('/pulls?state=open')).map(pr => pr.number))
-  if (!number) {
-    // Repair missed closure events too, without scanning all historical PRs.
-    for (const label of managed) {
-      for (const item of await api.pages(`/issues?state=closed&labels=${label}`)) {
-        if (item.pull_request) targets.add(item.number)
+    const issuePath = label => `/issues?state=closed&labels=${encodeURIComponent(existing.get(label) ?? label)}`
+    const parked = []
+    phase = 'Discover deferred backlog'
+    const deferred = await attempt('List deferred PRs', () => api.pages(issuePath('deferred')))
+    let discoveredAllDeferred = deferred !== undefined
+    for (const item of deferred ?? []) {
+      if (!item.pull_request) continue
+      // Confirm current classification on the authoritative PR endpoint.
+      const pr = await attempt(`PR #${item.number} deferred lookup`, async () => {
+        const candidate = await api.request('GET', `/pulls/${item.number}`)
+        return candidate.state === 'closed' && !candidate.merged_at && eligible(candidate) &&
+          names(candidate).has('deferred') && !names(candidate).has('superseded') ? candidate : null
+      })
+      if (pr === undefined) discoveredAllDeferred = false
+      else if (pr) parked.push(pr)
+    }
+    backlogComplete = discoveredAllDeferred
+    phase = 'List open PRs'
+    const targets = new Set(number ? [number] : (await api.pages('/pulls?state=open')).map(pr => pr.number))
+    if (!number) {
+      // Repair missed closure events too, without scanning all historical PRs.
+      for (const label of managed) {
+        phase = `Discover closed PRs with ${label}`
+        const items = await attempt(`List closed PRs with ${label}`, () => api.pages(issuePath(label)))
+        for (const item of items ?? []) if (item.pull_request) targets.add(item.number)
       }
     }
-  }
-  for (const n of targets) {
-    const pr = await api.request('GET', `/pulls/${n}`)
-    const reviews = eligible(pr) && pr.state === 'open' && !pr.draft ? await api.pages(`/pulls/${n}/reviews`) : []
-    const desired = desiredLabels(pr, reviews, parked)
-    const changes = labelChanges(pr, desired)
-    // Only mutate managed labels; never replace the entire label set.
-    if (changes.add.length) await api.request('POST', `/issues/${n}/labels`, { labels: changes.add })
-    for (const label of changes.remove) {
-      try { await api.request('DELETE', `/issues/${n}/labels/${encodeURIComponent(label)}`) }
-      catch (error) { if (error.status !== 404) throw error }
+    for (const n of targets) {
+      inspected++
+      phase = `PR #${n} reconciliation`
+      const failureCount = failures.length
+      let changed = false
+      let operation = 'read PR'
+      try {
+        const pr = await api.request('GET', `/pulls/${n}`)
+        let desired = []
+        if (eligible(pr) && pr.state === 'open') {
+          operation = 'review lookup'
+          const reviewLabel = await attempt(`PR #${n} review lookup`, async () =>
+            desiredReviewLabel(pr, pr.draft ? [] : await api.pages(`/pulls/${n}/reviews`)))
+          operation = 'calculate managed labels'
+          desired = combineLabels(pr, reviewLabel, backlogComplete ? parked : undefined)
+        }
+        const changes = labelChanges(pr, desired, existing)
+        // Only mutate managed labels; never replace the entire label set.
+        if (changes.add.length) {
+          operation = 'add managed labels'
+          await api.request('POST', `/issues/${n}/labels`, { labels: changes.add })
+          changed = true
+        }
+        for (const label of changes.remove) {
+          operation = 'remove managed label'
+          try { await api.request('DELETE', `/issues/${n}/labels/${encodeURIComponent(label)}`); changed = true }
+          catch (error) { if (globalFailure(error) || error.status !== 404) throw error }
+        }
+        if (backlogComplete && desired.includes('deferred-backlog')) report(`PR #${n}: deferred work ${parked.filter(item => item.user.id === pr.user.id).map(item => `#${item.number}`).join(', ')} (informational)`)
+      } catch (error) {
+        // Do not double-record a fatal review lookup already recorded above.
+        if (globalFailure(error) && operation === 'review lookup') throw error
+        record(`PR #${n} ${operation}`, error)
+      } finally {
+        if (changed) updated++
+        else if (failures.length === failureCount) unchanged++
+      }
     }
-    if (desired.includes('deferred-backlog')) report(`PR #${n}: deferred work ${parked.filter(item => item.user.id === pr.user.id).map(item => `#${item.number}`).join(', ')} (informational)`)
+  } catch (error) {
+    aborted = true
+    report(`Reconciliation aborted during ${phase}: ${failureDetail(error)}`)
+    throw error
+  } finally {
+    report(`PRs inspected: ${inspected}; updated: ${updated}; unchanged without errors: ${unchanged}.`)
+    report(`Deferred backlog: ${backlogComplete ? 'complete' : 'incomplete'}.`)
+    for (const failure of failures) report(failure)
+    report(`Result: ${aborted ? 'aborted' : failures.length ? 'failed with partial progress' : 'successful'}.`)
   }
+  if (failures.length) throw new Error(`Reconciliation encountered ${failures.length} failure(s)`)
 }
 
-export function githubApi({ root, token, fetcher = fetch }) {
+export function githubApi({ root, token, fetcher = fetch, wait = delay, deadline = Date.now() + 8 * 60_000 }) {
   async function request(method, path, body) {
-    const response = await fetcher(`${root}${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      redirect: 'error',
-    })
-    if (!response.ok) throw Object.assign(new Error(`GitHub API ${method} failed: ${response.status}`), { status: response.status })
-    return response.status === 204 ? undefined : response.json()
+    for (let attempt = 0; ; attempt++) {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) throw Object.assign(new Error('Reconciliation time budget exhausted'), { fatal: true })
+      let error
+      try {
+        const response = await fetcher(`${root}${path}`, {
+          method,
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+          body: body === undefined ? undefined : JSON.stringify(body),
+          redirect: 'error',
+          signal: AbortSignal.timeout(Math.min(10_000, remaining)),
+        })
+        if (response.ok) return response.status === 204 ? undefined : await response.json()
+        const retryAfter = response.headers?.get('retry-after')
+        const reset = response.headers?.get('x-ratelimit-reset')
+        const exhausted = response.headers?.get('x-ratelimit-remaining') === '0'
+        const rateLimit = retryAfter && /^\d+$/.test(retryAfter) ? `retry after ${retryAfter}s`
+          : exhausted && reset && /^\d+$/.test(reset) ? `rate limit reset epoch ${reset}` : undefined
+        error = Object.assign(new Error(`GitHub API ${method} failed: ${response.status}`), { status: response.status, rateLimit })
+        // Release the response body/connection before retrying or throwing.
+        await response.body?.cancel()
+      } catch (cause) {
+        error ??= Object.assign(new Error(`GitHub API ${method} transport or response failure`), { cause })
+      }
+      // Label adds/deletes are set operations; creating a label is protected
+      // by duplicate detection above. Retry only transient failures, never
+      // auth/rate-limit responses. A later sweep handles those safely.
+      const transient = !error.rateLimit && (!error.status || error.status >= 500)
+      if (!transient || attempt >= 2) throw error
+      const pause = 250 * 2 ** attempt
+      if (Date.now() + pause >= deadline) throw Object.assign(new Error('Reconciliation time budget exhausted'), { fatal: true })
+      await wait(pause)
+    }
   }
   async function pages(path) {
     const results = []
@@ -119,13 +232,16 @@ export function githubApi({ root, token, fetcher = fetch }) {
 }
 
 async function main() {
-  const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'))
-  const api = githubApi({ root: `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}`, token: process.env.GH_TOKEN })
   const summary = []
-  // A deferred-label change on a closed PR is reflected across that author's
-  // other open work on the next full sweep. Do not infer deferral from closure.
-  await reconcile(api, event.pull_request?.number, line => summary.push(line))
-  if (summary.length && process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary.join('\n\n')}\n`)
+  try {
+    const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'))
+    const api = githubApi({ root: `${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}`, token: process.env.GH_TOKEN })
+    // Deferred-label changes on closed PRs propagate on the next full sweep.
+    await reconcile(api, event.pull_request?.number, line => summary.push(line))
+  } finally {
+    if (!summary.length) summary.push('Result: aborted before reconciliation.')
+    if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary.join('\n\n')}\n`)
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main()
