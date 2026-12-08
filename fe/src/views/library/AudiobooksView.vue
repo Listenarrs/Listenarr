@@ -146,9 +146,13 @@
           <PhWrench />
           Repair Selected ({{ selectedCount }})
         </button>
-        <button v-if="selectedCount > 0" class="toolbar-btn delete-btn" @click="confirmBulkDelete">
+        <button
+          v-if="selectedShownCount > 0"
+          class="toolbar-btn delete-btn"
+          @click="confirmBulkDelete"
+        >
           <PhTrash />
-          Delete Selected ({{ selectedCount }})
+          Delete Selected ({{ selectedShownCount }})
         </button>
       </div>
       <div class="toolbar-right">
@@ -2381,6 +2385,8 @@ async function executeDelete() {
 // hold books not shown; Delete Selected deletes only the selected books shown
 const selectedShownIds = () =>
   Array.from(libraryStore.selectedIds).filter((id) => shownBookIds.value.has(id))
+// The Delete Selected button shows this count and is hidden when it is zero
+const selectedShownCount = computed(() => selectedShownIds().length)
 
 async function confirmBulkDelete() {
   const counted = selectedShownIds()
