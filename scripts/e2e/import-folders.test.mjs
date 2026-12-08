@@ -70,7 +70,7 @@ test('writeImportFolders copies each fixture to its book folder, one folder per 
   })
 })
 
-test('writeImportFolders leaves its folder readable by other users, as a mkdtemp folder is not', async () => {
+test('writeImportFolders leaves its folder readable by other users, as a mkdtemp folder is not', { skip: process.platform === 'win32' }, async () => {
   // The folder becomes the container's /e2e (copied with fs.cp, which keeps its mode); mkdtemp makes 0700.
   const output = await mkdtemp(join(tmpdir(), 'import-folders-mode-'))
   try {

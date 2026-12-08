@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { imageTags, stackCount, stackPlan } from './e2e-plan.mjs'
 
@@ -56,17 +57,17 @@ test('stackPlan builds independent names, shards and coverage directories', () =
   assert.deepEqual(
     plan.stacks.map((stack) => stack.backendCoverageDirectory),
     [
-      '/fe/test-results/e2e-coverage-backend/raw/0',
-      '/fe/test-results/e2e-coverage-backend/raw/1',
-      '/fe/test-results/e2e-coverage-backend/raw/2',
+      join('/fe/test-results', 'e2e-coverage-backend', 'raw', '0'),
+      join('/fe/test-results', 'e2e-coverage-backend', 'raw', '1'),
+      join('/fe/test-results', 'e2e-coverage-backend', 'raw', '2'),
     ],
   )
   assert.deepEqual(
     plan.stacks.map((stack) => stack.frontendCoverageDirectory),
     [
-      '/fe/test-results/e2e-coverage/frontend/0',
-      '/fe/test-results/e2e-coverage/frontend/1',
-      '/fe/test-results/e2e-coverage/frontend/2',
+      join('/fe/test-results', 'e2e-coverage', 'frontend', '0'),
+      join('/fe/test-results', 'e2e-coverage', 'frontend', '1'),
+      join('/fe/test-results', 'e2e-coverage', 'frontend', '2'),
     ],
   )
 })
