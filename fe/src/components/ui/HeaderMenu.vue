@@ -512,5 +512,16 @@ function iconComponent(icon?: string): Component | null {
   .nav-btn {
     padding: 0.35rem;
   }
+
+  /* Under the header, across the screen: under its button, a 320px menu would leave the screen
+     on a narrow phone (the cog is not at the right edge) */
+  .notification-dropdown {
+    position: fixed;
+    top: calc(var(--app-banner-height, 0px) + var(--top-nav-height, 60px));
+    left: 0.5rem;
+    right: 0.5rem;
+    min-width: 0;
+    max-width: none;
+  }
 }
 </style>
