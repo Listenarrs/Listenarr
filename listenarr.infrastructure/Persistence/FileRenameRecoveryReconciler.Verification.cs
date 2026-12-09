@@ -250,9 +250,10 @@ public sealed partial class FileRenameRecoveryReconciler
             .OrderBy(item => item.Path, semantics.Comparer)
             .First();
         audiobook.FilePath = primary.Path;
-        if (primary.File.Size > 0)
+        var totalSize = resolvedFiles.Sum(item => item.File.Size ?? 0L);
+        if (totalSize > 0)
         {
-            audiobook.FileSize = primary.File.Size;
+            audiobook.FileSize = totalSize;
         }
 
         return PathNormalizationOutcome.Success;

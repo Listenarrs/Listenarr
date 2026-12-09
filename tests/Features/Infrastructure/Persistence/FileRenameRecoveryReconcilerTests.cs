@@ -97,6 +97,50 @@ public sealed class FileRenameRecoveryReconcilerTests : BaseTests
     }
 
     [Fact]
+    public async Task ReconcileAsync_RepairedMultiFileAudiobook_StoresTotalSizeOfAllFiles()
+    {
+        var scenario = await CreateScenarioAsync("multi-file-total-size");
+        var sourceDirectory = Path.GetDirectoryName(scenario.Source)!;
+        var second = Path.Join(sourceDirectory, "Source 2.m4b");
+        await File.WriteAllTextAsync(second, "a much longer chapter");
+        var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var audiobook = await db.Audiobooks
+                .Include(candidate => candidate.Files)
+                .SingleAsync(candidate => candidate.Id == scenario.AudiobookId);
+            Assert.Single(audiobook.Files!).Size = 5;
+            var secondFile = AudiobookFile.CreateUnresolved(second);
+            secondFile.Size = 21;
+            audiobook.Files!.Add(secondFile);
+            audiobook.FileSize = 26;
+            await db.SaveChangesAsync();
+        }
+
+        var mover = _provider.GetRequiredService<FileMover>();
+        Assert.True(await mover.MoveFilePreservingPhysicalIdentityAsync(
+            scenario.Source,
+            scenario.Destination,
+            scenario.SourceIdentity,
+            scenario.OperationId,
+            scenario.AudiobookId,
+            scenario.FileId));
+
+        await _provider.GetRequiredService<IFileRenameRecoveryReconciler>()
+            .ReconcileAsync();
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var repaired = await verifyDb.Audiobooks
+            .AsNoTracking()
+            .Include(candidate => candidate.Files)
+            .SingleAsync(candidate => candidate.Id == scenario.AudiobookId);
+        Assert.Equal(Path.GetFullPath(scenario.Destination), repaired.FilePath);
+        // The audiobook's size must cover every file of the book, not only the
+        // primary (first in path order) file the repair picks for FilePath.
+        Assert.Equal(26, repaired.FileSize);
+    }
+
+    [Fact]
     public async Task ReconcileAsync_LegacyCompletedFilesystemRename_StillRepairsOwnerMetadata()
     {
         var scenario = await CreateScenarioAsync("legacy-completed-before-metadata");
