@@ -112,7 +112,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     "UnmatchedScanComplete",
                     new
                     {
-                        jobUUIDs = unmatchedScanJob.Snapshot().JobUUIDsExternal,
+                        jobExternalIds = unmatchedScanJob.Snapshot().JobExternalIds,
                         count = 0,
                         error = UnmatchedScanPublicError.FromInternal(scanException.Message),
                         errorReason = UnmatchedScanFailure.ReasonOf(scanException)
@@ -176,7 +176,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 "UnmatchedScanComplete",
                 new
                 {
-                    jobUUIDs = job.Snapshot().JobUUIDsExternal,
+                    jobExternalIds = job.Snapshot().JobExternalIds,
                     count = outcome.Results.Count,
                     warningCount = outcome.Warnings.Count
                 },

@@ -22,7 +22,7 @@ import { useScanNotificationsStore } from '@/stores/scanNotifications'
 import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
 
 type ScanTask = {
-  jobUUID: string
+  jobExternalId: string
   rootFolderId: number
   folderName: string | null
   folderPath?: string | null
@@ -66,7 +66,7 @@ import { useJobsStore } from '@/stores/jobs'
 
 function scanTask(overrides: Partial<ScanTask> = {}): ScanTask {
   return {
-    jobUUID: 'a',
+    jobExternalId: 'a',
     rootFolderId: 7,
     folderName: 'Audiobooks A',
     status: 'running',
@@ -146,10 +146,10 @@ describe('jobs store', () => {
     })
 
     it('lists every scan of the session, newest first', () => {
-      libraryImport.scanTask = scanTask({ jobUUID: 'c', rootFolderId: 9, folderName: 'C' })
+      libraryImport.scanTask = scanTask({ jobExternalId: 'c', rootFolderId: 9, folderName: 'C' })
       libraryImport.scanHistory = [
-        scanTask({ jobUUID: 'b', status: 'done', itemCount: 2 }),
-        scanTask({ jobUUID: 'a', status: 'canceled' }),
+        scanTask({ jobExternalId: 'b', status: 'done', itemCount: 2 }),
+        scanTask({ jobExternalId: 'a', status: 'canceled' }),
       ]
 
       expect(useJobsStore().jobs.map((job) => job.id)).toEqual([
@@ -162,7 +162,7 @@ describe('jobs store', () => {
     describe('a scan deleted from the job log', () => {
       it('is stale, leads nowhere, and is kept for the scan history only', () => {
         libraryImport.scanTask = scanTask({
-          jobUUID: 'del',
+          jobExternalId: 'del',
           status: 'done',
           itemCount: 2,
           deleted: true,
@@ -184,8 +184,10 @@ describe('jobs store', () => {
       })
 
       it('keeps the older scans of its folder stale', () => {
-        libraryImport.scanTask = scanTask({ jobUUID: 'new', status: 'done', deleted: true })
-        libraryImport.scanHistory = [scanTask({ jobUUID: 'old', status: 'done', itemCount: 1 })]
+        libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'done', deleted: true })
+        libraryImport.scanHistory = [
+          scanTask({ jobExternalId: 'old', status: 'done', itemCount: 1 }),
+        ]
 
         const [older] = useJobsStore().jobs
 
@@ -194,10 +196,10 @@ describe('jobs store', () => {
     })
 
     it('clears the stale jobs only', () => {
-      libraryImport.scanTask = scanTask({ jobUUID: 'new', status: 'done', itemCount: 1 })
+      libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'done', itemCount: 1 })
       libraryImport.scanHistory = [
-        scanTask({ jobUUID: 'old', status: 'done', itemCount: 2 }),
-        scanTask({ jobUUID: 'other', rootFolderId: 9, status: 'done', itemCount: 0 }),
+        scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2 }),
+        scanTask({ jobExternalId: 'other', rootFolderId: 9, status: 'done', itemCount: 0 }),
       ]
       libraryImport.deleteScans.mockReset()
 
@@ -207,8 +209,8 @@ describe('jobs store', () => {
     })
 
     it('lists the scans apart, for the Library Import scan history', () => {
-      libraryImport.scanTask = scanTask({ jobUUID: 'c', rootFolderId: 9, folderName: 'C' })
-      libraryImport.scanHistory = [scanTask({ jobUUID: 'b', status: 'done', itemCount: 2 })]
+      libraryImport.scanTask = scanTask({ jobExternalId: 'c', rootFolderId: 9, folderName: 'C' })
+      libraryImport.scanHistory = [scanTask({ jobExternalId: 'b', status: 'done', itemCount: 2 })]
 
       const store = useJobsStore()
 
@@ -222,8 +224,8 @@ describe('jobs store', () => {
     })
 
     it('makes an older scan of a folder stale as soon as a newer one starts there', () => {
-      libraryImport.scanTask = scanTask({ jobUUID: 'new', status: 'starting' })
-      libraryImport.scanHistory = [scanTask({ jobUUID: 'old', status: 'done', itemCount: 2 })]
+      libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'starting' })
+      libraryImport.scanHistory = [scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2 })]
 
       const [newer, older] = useJobsStore().jobs
 
@@ -260,8 +262,8 @@ describe('jobs store', () => {
     })
 
     it("keeps each folder's latest scan current", () => {
-      libraryImport.scanTask = scanTask({ jobUUID: 'b', rootFolderId: 9, folderName: 'B' })
-      libraryImport.scanHistory = [scanTask({ jobUUID: 'a', status: 'done', itemCount: 1 })]
+      libraryImport.scanTask = scanTask({ jobExternalId: 'b', rootFolderId: 9, folderName: 'B' })
+      libraryImport.scanHistory = [scanTask({ jobExternalId: 'a', status: 'done', itemCount: 1 })]
 
       const older = useJobsStore().jobs[1]
 
@@ -401,7 +403,7 @@ describe('jobs store', () => {
     const deleteId = deletes.beginSingle(42, 'Dune')
     deletes.completeSingle(deleteId)
     libraryImport.scanTask = scanTask({ status: 'done', itemCount: 1 })
-    libraryImport.scanHistory = [scanTask({ jobUUID: 'old', status: 'canceled' })]
+    libraryImport.scanHistory = [scanTask({ jobExternalId: 'old', status: 'canceled' })]
     const store = useJobsStore()
 
     store.dismiss('library-import-scan-old')
@@ -458,7 +460,7 @@ describe('jobs store', () => {
     it('names the root dir a Library Import scan scans', () => {
       libraryImport.scanTask = scanTask({ folderPath: '/media/audiobooks' })
       libraryImport.scanHistory = [
-        scanTask({ jobUUID: 'old', status: 'done', folderPath: undefined }),
+        scanTask({ jobExternalId: 'old', status: 'done', folderPath: undefined }),
       ]
 
       const [current, saved] = useJobsStore().jobs

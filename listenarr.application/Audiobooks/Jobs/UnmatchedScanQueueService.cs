@@ -80,11 +80,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         // EXTERNAL: made by the client (the browser), not by the server. Never take one for Id, nor
         // trust it as a server identity: any client can send any UUID. Only the answers and events
-        // sent to clients name the job by them (as "jobUUID" / "jobUUIDs"); the server keys its jobs by
-        // Id. The UUIDs of the starts that led to this job (a start joining a running scan adds its
+        // sent to clients name the job by them (jobExternalId / jobExternalIds, the same names in the
+        // JSON and the front end); the server keys its jobs by Id. The UUIDs of the starts that led to this job (a start joining a running scan adds its
         // own); changed under the job's lock
         [JsonIgnore]
-        public List<Guid> JobUUIDsExternal { get; } = new();
+        public List<Guid> JobExternalIds { get; } = new();
 
         // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
         private readonly CancellationTokenSource _cancellation = new();
@@ -110,7 +110,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     ExpiresAt,
                     Results,
                     Warnings,
-                    JobUUIDsExternal.ToArray());
+                    JobExternalIds.ToArray());
             }
         }
     }
@@ -126,19 +126,19 @@ namespace Listenarr.Application.Audiobooks.Jobs
         DateTime? ExpiresAt,
         IReadOnlyList<UnmatchedFileResult>? Results,
         IReadOnlyList<string> Warnings,
-        IReadOnlyList<Guid> JobUUIDsExternal);
+        IReadOnlyList<Guid> JobExternalIds);
 
     public interface IUnmatchedScanQueueService
     {
-        // jobUUIDExternal: EXTERNAL, made by the client, not by the server (see
-        // UnmatchedScanJob.JobUUIDsExternal): the UUID the page made for the job and knows it by (the
+        // jobExternalId: EXTERNAL, made by the client, not by the server (see
+        // UnmatchedScanJob.JobExternalIds): the UUID the page made for the job and knows it by (the
         // job's Id stays on the server), the start's idempotency key. Known for the same folder: that job, never a second run; known
-        // for another folder: UnmatchedScanJobUUIDExternalConflictException. A start joining a running scan
+        // for another folder: UnmatchedScanJobExternalIdConflictException. A start joining a running scan
         // of the folder adds its UUID to that job.
-        Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobUUIDExternal);
+        Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId);
         bool TryGetJob(Guid id, out UnmatchedScanJob? job);
         // By one of the job's UUIDs (or, inside the server, its id)
-        bool TryFindJob(Guid idOrJobUUIDExternal, out UnmatchedScanJob? unmatchedScanJob);
+        bool TryFindJob(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         void UpdateJob(
             Guid id,
             string status,
@@ -149,22 +149,22 @@ namespace Listenarr.Application.Audiobooks.Jobs
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
         // Cancels a queued or running job (status Canceled), found by one of its UUIDs (or, inside
         // the server, its id); a finished one is left as it is
-        bool TryCancel(Guid idOrJobUUIDExternal, out UnmatchedScanJob? unmatchedScanJob);
+        bool TryCancel(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         ChannelReader<UnmatchedScanJob> Reader { get; }
     }
 
-    // A job UUID already used for another root folder
-    public sealed class UnmatchedScanJobUUIDExternalConflictException(Guid jobUUIDExternal)
-        : InvalidOperationException($"The job UUID {jobUUIDExternal} is already used for another folder.")
+    // A job external id already used for another root folder
+    public sealed class UnmatchedScanJobExternalIdConflictException(Guid jobExternalId)
+        : InvalidOperationException($"The job external id {jobExternalId} is already used for another folder.")
     {
-        public Guid JobUUIDExternal { get; } = jobUUIDExternal;
+        public Guid JobExternalId { get; } = jobExternalId;
     }
 
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         private readonly object _enqueueGate = new();
-        private readonly ConcurrentDictionary<Guid, Guid> _jobIdByJobUUIDExternal = new();
+        private readonly ConcurrentDictionary<Guid, Guid> _jobIdByJobExternalId = new();
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         private readonly ILogger<UnmatchedScanQueueService> _logger;
@@ -198,34 +198,34 @@ namespace Listenarr.Application.Audiobooks.Jobs
             }
         }
 
-        // Removes a job, and the job UUIDs that led to it
+        // Removes a job, and the job external ids that led to it
         private void Forget(UnmatchedScanJob unmatchedScanJob)
         {
             _jobs.TryRemove(KeyValuePair.Create(unmatchedScanJob.Id, unmatchedScanJob));
-            Guid[] jobUUIDsExternal;
-            lock (unmatchedScanJob) jobUUIDsExternal = unmatchedScanJob.JobUUIDsExternal.ToArray();
-            foreach (var jobUUIDExternal in jobUUIDsExternal)
-                _jobIdByJobUUIDExternal.TryRemove(KeyValuePair.Create(jobUUIDExternal, unmatchedScanJob.Id));
+            Guid[] jobExternalIds;
+            lock (unmatchedScanJob) jobExternalIds = unmatchedScanJob.JobExternalIds.ToArray();
+            foreach (var jobExternalId in jobExternalIds)
+                _jobIdByJobExternalId.TryRemove(KeyValuePair.Create(jobExternalId, unmatchedScanJob.Id));
         }
 
-        private void Remember(UnmatchedScanJob unmatchedScanJob, Guid jobUUIDExternal)
+        private void Remember(UnmatchedScanJob unmatchedScanJob, Guid jobExternalId)
         {
-            lock (unmatchedScanJob) unmatchedScanJob.JobUUIDsExternal.Add(jobUUIDExternal);
-            _jobIdByJobUUIDExternal[jobUUIDExternal] = unmatchedScanJob.Id;
+            lock (unmatchedScanJob) unmatchedScanJob.JobExternalIds.Add(jobExternalId);
+            _jobIdByJobExternalId[jobExternalId] = unmatchedScanJob.Id;
         }
 
-        private bool TryResolve(Guid idOrJobUUIDExternal, out UnmatchedScanJob? unmatchedScanJob)
+        private bool TryResolve(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob)
         {
-            if (_jobs.TryGetValue(idOrJobUUIDExternal, out unmatchedScanJob)) return true;
+            if (_jobs.TryGetValue(idOrJobExternalId, out unmatchedScanJob)) return true;
             unmatchedScanJob = null;
-            return _jobIdByJobUUIDExternal.TryGetValue(idOrJobUUIDExternal, out var unmatchedScanJobId)
+            return _jobIdByJobExternalId.TryGetValue(idOrJobExternalId, out var unmatchedScanJobId)
                 && _jobs.TryGetValue(unmatchedScanJobId, out unmatchedScanJob);
         }
 
-        public async Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobUUIDExternal)
+        public async Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId)
         {
-            if (jobUUIDExternal == Guid.Empty)
-                throw new ArgumentException("A job UUID cannot be empty.", nameof(jobUUIDExternal));
+            if (jobExternalId == Guid.Empty)
+                throw new ArgumentException("A job external id cannot be empty.", nameof(jobExternalId));
             PurgeExpired();
             var rootSemantics = await ResolvePathSemanticsAsync(rootFolderPath);
             UnmatchedScanJob newUnmatchedScanJob;
@@ -234,9 +234,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
             lock (_enqueueGate)
             {
                 // The same start sent again (a retry after a reload): the job it already led to
-                if (_jobIdByJobUUIDExternal.TryGetValue(jobUUIDExternal, out var knownUnmatchedScanJobId)
+                if (_jobIdByJobExternalId.TryGetValue(jobExternalId, out var knownUnmatchedScanJobId)
                     && _jobs.TryGetValue(knownUnmatchedScanJobId, out var knownUnmatchedScanJob))
-                    return SameFolderJob(knownUnmatchedScanJob, jobUUIDExternal, rootFolderPath, rootSemantics);
+                    return SameFolderJob(knownUnmatchedScanJob, jobExternalId, rootFolderPath, rootSemantics);
 
                 // Dedupe: if a queued/processing job exists for the same path, return it
                 var runningUnmatchedScanJob = _jobs.Values.FirstOrDefault(candidateJob =>
@@ -246,13 +246,13 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (runningUnmatchedScanJob != null)
                 {
                     // This start joins it: its page knows it by its own UUID
-                    Remember(runningUnmatchedScanJob, jobUUIDExternal);
+                    Remember(runningUnmatchedScanJob, jobExternalId);
                     _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", runningUnmatchedScanJob.Id, rootFolderPath);
                     return runningUnmatchedScanJob.Id;
                 }
 
                 newUnmatchedScanJob = new UnmatchedScanJob { RootFolderPath = rootFolderPath };
-                Remember(newUnmatchedScanJob, jobUUIDExternal);
+                Remember(newUnmatchedScanJob, jobExternalId);
                 _jobs[newUnmatchedScanJob.Id] = newUnmatchedScanJob;
             }
             _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", newUnmatchedScanJob.Id, rootFolderPath);
@@ -262,12 +262,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         private static Guid SameFolderJob(
             UnmatchedScanJob unmatchedScanJob,
-            Guid jobUUIDExternal,
+            Guid jobExternalId,
             string rootFolderPath,
             FileSystemPathSemantics? rootSemantics)
         {
             if (!AreEquivalentPaths(unmatchedScanJob.RootFolderPath, rootFolderPath, rootSemantics))
-                throw new UnmatchedScanJobUUIDExternalConflictException(jobUUIDExternal);
+                throw new UnmatchedScanJobExternalIdConflictException(jobExternalId);
             return unmatchedScanJob.Id;
         }
 
@@ -277,10 +277,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
             return _jobs.TryGetValue(id, out job);
         }
 
-        public bool TryFindJob(Guid idOrJobUUIDExternal, out UnmatchedScanJob? unmatchedScanJob)
+        public bool TryFindJob(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob)
         {
             PurgeExpired();
-            return TryResolve(idOrJobUUIDExternal, out unmatchedScanJob);
+            return TryResolve(idOrJobExternalId, out unmatchedScanJob);
         }
 
         public void UpdateJob(
@@ -317,9 +317,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
             if (replacedUnmatchedScanJob != null) Forget(replacedUnmatchedScanJob);
         }
 
-        public bool TryCancel(Guid idOrJobUUIDExternal, out UnmatchedScanJob? unmatchedScanJob)
+        public bool TryCancel(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob)
         {
-            if (!TryResolve(idOrJobUUIDExternal, out unmatchedScanJob) || unmatchedScanJob == null) return false;
+            if (!TryResolve(idOrJobExternalId, out unmatchedScanJob) || unmatchedScanJob == null) return false;
             lock (unmatchedScanJob)
             {
                 if (unmatchedScanJob.Status is not ("Queued" or "Processing")) return true;

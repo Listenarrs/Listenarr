@@ -53,7 +53,7 @@ const task = (
   rootFolderId: number,
   status: LibraryImportScanTask['status'] = 'running',
 ): LibraryImportScanTask => ({
-  jobUUID: `job-${rootFolderId}`,
+  jobExternalId: `job-${rootFolderId}`,
   rootFolderId,
   folderName: `Folder ${rootFolderId}`,
   folderPath: `/srv/${rootFolderId}`,
@@ -230,12 +230,12 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     const section = () => wrapper.get('.scan-section')
     expect(section().attributes('data-scan-id')).toBeUndefined()
 
-    store.scanTask = { ...task(2), jobUUID: 'scan-a' }
+    store.scanTask = { ...task(2), jobExternalId: 'scan-a' }
     await flushPromises()
     expect(section().attributes('data-scan-id')).toBe('scan-a')
     expect(section().attributes('data-scan-status')).toBe('running')
 
-    store.scanTask = { ...task(2, 'done'), jobUUID: 'scan-a' }
+    store.scanTask = { ...task(2, 'done'), jobExternalId: 'scan-a' }
     await flushPromises()
     expect(section().attributes('data-scan-status')).toBe('done')
   })
@@ -572,9 +572,9 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       const { wrapper, store } = mountView()
       await flushPromises()
       store.scanHistory = [
-        { ...task(2, 'failed'), jobUUID: 'scan-old', errorReason: 'folder-changed' },
+        { ...task(2, 'failed'), jobExternalId: 'scan-old', errorReason: 'folder-changed' },
       ]
-      store.scanTask = { ...task(3, 'done'), jobUUID: 'scan-new' }
+      store.scanTask = { ...task(3, 'done'), jobExternalId: 'scan-new' }
       await flushPromises()
 
       expect(wrapper.get('[data-testid="scan-error"]').text()).toContain(
@@ -607,11 +607,11 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       'Show scan history (10 last)',
     )
 
-    store.scanTask = { ...task(2), jobUUID: 'scan-a' }
+    store.scanTask = { ...task(2), jobExternalId: 'scan-a' }
     await flushPromises()
     expect(wrapper.find('[data-testid="scan-task"]').exists()).toBe(false)
 
-    store.scanHistory = [{ ...task(3, 'done'), jobUUID: 'scan-old' }]
+    store.scanHistory = [{ ...task(3, 'done'), jobExternalId: 'scan-old' }]
     await wrapper.get('[data-testid="scan-history-toggle"]').trigger('click')
     const lines = wrapper.findAll('[data-testid="scan-history-item"]')
     expect(lines).toHaveLength(2)
@@ -623,7 +623,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     routeQuery.value = {}
     const { wrapper, store } = mountView()
     await flushPromises()
-    store.scanTask = { ...task(3), jobUUID: 'scan-a' }
+    store.scanTask = { ...task(3), jobExternalId: 'scan-a' }
     await wrapper.get('[data-testid="scan-history-toggle"]').trigger('click')
     const line = () => wrapper.findAll('[data-testid="scan-history-item"]')
     const phase = (n: number) => line()[n]!.get('[data-testid="job-phase"]').text()
@@ -635,13 +635,13 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       query: { rootFolder: '3' },
     })
 
-    store.scanTask = { ...task(3, 'done'), jobUUID: 'scan-a' }
+    store.scanTask = { ...task(3, 'done'), jobExternalId: 'scan-a' }
     await flushPromises()
     expect(phase(0)).toBe('Finished')
 
     // A newer scan of the same folder: the older one goes stale and loses its link
     store.scanHistory = [store.scanTask]
-    store.scanTask = { ...task(3), jobUUID: 'scan-b' }
+    store.scanTask = { ...task(3), jobExternalId: 'scan-b' }
     await flushPromises()
     expect(phase(0)).toBe('In progress')
     expect(phase(1)).toBe('Stale')
@@ -652,7 +652,11 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     routeQuery.value = {}
     const { wrapper, store } = mountView()
     await flushPromises()
-    store.scanTask = { ...task(2, 'failed'), jobUUID: 'scan-failed', errorReason: 'folder-changed' }
+    store.scanTask = {
+      ...task(2, 'failed'),
+      jobExternalId: 'scan-failed',
+      errorReason: 'folder-changed',
+    }
     await flushPromises()
     expect(wrapper.find('[data-testid="scan-error"]').exists()).toBe(true)
 

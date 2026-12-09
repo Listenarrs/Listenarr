@@ -998,33 +998,38 @@ class ApiService {
     return this.request<{ message?: string }>(`/rootfolders/${id}${qs}`, { method: 'DELETE' })
   }
 
-  // jobUUID: made by the page and saved first, it names the job for good (status, results, cancel,
+  // jobExternalId: made by the page and saved first, it names the job for good (status, results, cancel,
   // its end event); the server's own id never leaves the server. Sending the same start again
   // never runs the scan twice; a folder already being scanned adds the UUID to that scan.
-  async scanUnmatchedFiles(rootFolderId: number, jobUUID: string): Promise<{ jobUUID: string }> {
-    return this.request<{ jobUUID: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
+  async scanUnmatchedFiles(
+    rootFolderId: number,
+    jobExternalId: string,
+  ): Promise<{ jobExternalId: string }> {
+    return this.request<{ jobExternalId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
       method: 'POST',
-      body: JSON.stringify({ jobUUID }),
+      body: JSON.stringify({ jobExternalId }),
     })
   }
 
-  async getUnmatchedResults(jobUUID: string): Promise<UnmatchedFilesResponse> {
-    return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobUUID}`)
+  async getUnmatchedResults(jobExternalId: string): Promise<UnmatchedFilesResponse> {
+    return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobExternalId}`)
   }
 
   // The status of an unmatched scan job, without its results (404 once the server no longer has it,
   // or before its start arrived)
   async getUnmatchedScanStatus(
-    jobUUID: string,
-  ): Promise<{ jobUUID: string; status: string; expiresAt?: string | null }> {
-    return this.request<{ jobUUID: string; status: string; expiresAt?: string | null }>(
-      `/rootfolders/unmatched-jobs/${jobUUID}`,
+    jobExternalId: string,
+  ): Promise<{ jobExternalId: string; status: string; expiresAt?: string | null }> {
+    return this.request<{ jobExternalId: string; status: string; expiresAt?: string | null }>(
+      `/rootfolders/unmatched-jobs/${jobExternalId}`,
     )
   }
 
-  async cancelUnmatchedScan(jobUUID: string): Promise<{ jobUUID: string; status: string }> {
-    return this.request<{ jobUUID: string; status: string }>(
-      `/rootfolders/unmatched-jobs/${jobUUID}/cancel`,
+  async cancelUnmatchedScan(
+    jobExternalId: string,
+  ): Promise<{ jobExternalId: string; status: string }> {
+    return this.request<{ jobExternalId: string; status: string }>(
+      `/rootfolders/unmatched-jobs/${jobExternalId}/cancel`,
       { method: 'POST' },
     )
   }

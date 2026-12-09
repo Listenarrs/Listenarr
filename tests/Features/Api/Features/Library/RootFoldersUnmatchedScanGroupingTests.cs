@@ -134,10 +134,10 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
             await controller.ScanUnmatched(rootFolder.Id, new UnmatchedScanStartRequest(Guid.NewGuid())));
         // The job is known by the UUID its start gave it
         var jobId = Guid.Parse(JsonSerializer.SerializeToElement(enqueued.Value)
-            .GetProperty("jobUUID")
+            .GetProperty("jobExternalId")
             .GetString()!);
         Assert.True(queue.Reader.TryRead(out var job));
-        Assert.Contains(jobId, job.JobUUIDsExternal);
+        Assert.Contains(jobId, job.JobExternalIds);
 
         return new ScanPipeline(controller, queue, processor, jobId, job, clientProxy);
     }

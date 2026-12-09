@@ -29,7 +29,7 @@
     <!-- data-scan-*: the current scan, for tests to follow it -->
     <section
       class="scan-section"
-      :data-scan-id="store.scanTask?.jobUUID"
+      :data-scan-id="store.scanTask?.jobExternalId"
       :data-scan-status="store.scanTask?.status"
     >
       <div class="scan-controls">

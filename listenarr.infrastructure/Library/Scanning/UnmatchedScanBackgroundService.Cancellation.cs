@@ -72,7 +72,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
             {
                 await hubContext.Clients.All.SendAsync(
                     "UnmatchedScanComplete",
-                    new { jobUUIDs = unmatchedScanJob.Snapshot().JobUUIDsExternal, count = 0, canceled = true },
+                    new { jobExternalIds = unmatchedScanJob.Snapshot().JobExternalIds, count = 0, canceled = true },
                     stoppingToken);
             }
             catch (Exception notificationException) when (

@@ -21,47 +21,48 @@ using Microsoft.AspNetCore.Mvc;
 namespace Listenarr.Api.Features.Library;
 
 /// <summary>
-/// Starts an unmatched scan. JobUUIDExternal ("jobUUID" on the wire): EXTERNAL, made by the client, not by the
-/// server, so never the job's Id nor a trusted identity (see UnmatchedScanJob.JobUUIDsExternal). The UUID the
-/// browser makes for the job, saves before sending the request and knows the job by (status, results,
-/// cancel, the completion event); the job's own Id stays on the server. Required: it is the start's
-/// idempotency key, so sending the same start again returns the same job instead of a second scan.
+/// Starts an unmatched scan. JobExternalId: EXTERNAL, made by the client, not by the server, so never the
+/// job's Id nor a trusted identity (see UnmatchedScanJob.JobExternalIds); the same name in the JSON and the
+/// front end. The UUID the browser makes for the job, saves before sending the request and knows the
+/// job by (status, results, cancel, the completion event); the job's own Id stays on the server.
+/// Required: it is the start's idempotency key, so sending the same start again returns the same job
+/// instead of a second scan.
 /// </summary>
 public sealed record UnmatchedScanStartRequest(
-    [property: JsonPropertyName("jobUUID")] Guid? JobUUIDExternal);
+    [property: JsonPropertyName("jobExternalId")] Guid? JobExternalId);
 
 public partial class RootFoldersController
 {
-    private async Task<IActionResult> EnqueueUnmatchedScanAsync(string rootFolderPath, Guid jobUUIDExternal)
+    private async Task<IActionResult> EnqueueUnmatchedScanAsync(string rootFolderPath, Guid jobExternalId)
     {
         try
         {
-            await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobUUIDExternal);
-            return Ok(new { jobUUID = jobUUIDExternal.ToString() });
+            await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobExternalId);
+            return Ok(new { jobExternalId = jobExternalId.ToString() });
         }
-        catch (UnmatchedScanJobUUIDExternalConflictException)
+        catch (UnmatchedScanJobExternalIdConflictException)
         {
             return Conflict(new
             {
-                message = "This job UUID is already used for another root folder.",
-                code = "unmatched_scan_job_uuid_conflict"
+                message = "This job external id is already used for another root folder.",
+                code = "unmatched_scan_job_external_id_conflict"
             });
         }
     }
 
     /// <summary>
-    /// Returns the status and results of an unmatched scan job, found by its job UUID.
+    /// Returns the status and results of an unmatched scan job, found by its job external id.
     /// </summary>
-    [HttpGet("unmatched-results/{jobUUIDExternal}")]
-    public IActionResult GetUnmatchedResults(Guid jobUUIDExternal)
+    [HttpGet("unmatched-results/{jobExternalId}")]
+    public IActionResult GetUnmatchedResults(Guid jobExternalId)
     {
-        if (!_unmatchedQueue.TryFindJob(jobUUIDExternal, out var unmatchedScanJob) || unmatchedScanJob == null)
+        if (!_unmatchedQueue.TryFindJob(jobExternalId, out var unmatchedScanJob) || unmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
         var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
         return Ok(new
         {
-            jobUUID = jobUUIDExternal.ToString(),
+            jobExternalId = jobExternalId.ToString(),
             status = unmatchedScanJobSnapshot.Status,
             error = UnmatchedScanPublicError.FromInternal(unmatchedScanJobSnapshot.Error),
             errorReason = unmatchedScanJobSnapshot.Status == "Failed"
@@ -76,37 +77,37 @@ public partial class RootFoldersController
     }
 
     /// <summary>
-    /// Returns the status of an unmatched scan job, found by its job UUID, without its results:
+    /// Returns the status of an unmatched scan job, found by its job external id, without its results:
     /// whether the server still has it (404 after a restart, once it expired, or before its start
     /// arrived).
     /// </summary>
-    [HttpGet("unmatched-jobs/{jobUUIDExternal}")]
-    public IActionResult GetUnmatchedJob(Guid jobUUIDExternal)
+    [HttpGet("unmatched-jobs/{jobExternalId}")]
+    public IActionResult GetUnmatchedJob(Guid jobExternalId)
     {
-        if (!_unmatchedQueue.TryFindJob(jobUUIDExternal, out var unmatchedScanJob) || unmatchedScanJob == null)
+        if (!_unmatchedQueue.TryFindJob(jobExternalId, out var unmatchedScanJob) || unmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
         var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
         return Ok(new
         {
-            jobUUID = jobUUIDExternal.ToString(),
+            jobExternalId = jobExternalId.ToString(),
             status = unmatchedScanJobSnapshot.Status,
             expiresAt = unmatchedScanJobSnapshot.ExpiresAt
         });
     }
 
     /// <summary>
-    /// Cancels a queued or running unmatched scan job, found by its job UUID. A queued job is
+    /// Cancels a queued or running unmatched scan job, found by its job external id. A queued job is
     /// skipped; a running one stops at its next checkpoint. A job that already finished keeps its
     /// status.
     /// </summary>
-    [HttpPost("unmatched-jobs/{jobUUIDExternal}/cancel")]
-    public IActionResult CancelUnmatchedScan(Guid jobUUIDExternal)
+    [HttpPost("unmatched-jobs/{jobExternalId}/cancel")]
+    public IActionResult CancelUnmatchedScan(Guid jobExternalId)
     {
-        if (!_unmatchedQueue.TryCancel(jobUUIDExternal, out var canceledUnmatchedScanJob) || canceledUnmatchedScanJob == null)
+        if (!_unmatchedQueue.TryCancel(jobExternalId, out var canceledUnmatchedScanJob) || canceledUnmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
         var canceledUnmatchedScanJobSnapshot = canceledUnmatchedScanJob.Snapshot();
-        return Ok(new { jobUUID = jobUUIDExternal.ToString(), status = canceledUnmatchedScanJobSnapshot.Status });
+        return Ok(new { jobExternalId = jobExternalId.ToString(), status = canceledUnmatchedScanJobSnapshot.Status });
     }
 }
