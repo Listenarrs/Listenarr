@@ -25,6 +25,7 @@ const updateAudiobook = vi.fn()
 const advancedSearch = vi.fn()
 const scanUnmatchedFiles = vi.fn()
 const getUnmatchedResults = vi.fn()
+const getUnmatchedScanStatus = vi.fn()
 const cancelUnmatchedScan = vi.fn()
 const getSavedUnmatchedFiles = vi.fn()
 const getAudibleMetadata = vi.fn()
@@ -43,6 +44,7 @@ vi.mock('@/services/api', () => ({
     getApplicationSettings,
     scanUnmatchedFiles,
     getUnmatchedResults,
+    getUnmatchedScanStatus,
     cancelUnmatchedScan,
     getSavedUnmatchedFiles,
   },
@@ -78,6 +80,8 @@ describe('library import store', () => {
     getApplicationSettings.mockResolvedValue({ defaultSearchRegion: 'fr' })
     getAudibleMetadata.mockResolvedValue({})
     cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
+    getUnmatchedScanStatus.mockReset()
+    getUnmatchedScanStatus.mockResolvedValue({ status: 'Completed' })
     localStorage.clear()
     sessionStorage.clear()
     // A scan still running when a test ends must not keep polling into the next one
@@ -659,12 +663,14 @@ describe('library import store', () => {
           JSON.stringify(savedTask('done')),
         )
         const store = await newStore()
-        getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
+        getUnmatchedScanStatus.mockResolvedValue({ jobId: 'job-1', status: 'Completed' })
 
         store.restoreScanTask()
 
         expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 3 })
-        await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalledWith('job-1'))
+        await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-1'))
+        // Asking whether the results still exist does not download them
+        expect(getUnmatchedResults).not.toHaveBeenCalled()
         await new Promise((resolve) => setTimeout(resolve, 0))
         expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 3 })
       })
@@ -677,7 +683,7 @@ describe('library import store', () => {
             JSON.stringify(savedTask(status)),
           )
           const store = await newStore()
-          getUnmatchedResults.mockRejectedValue(
+          getUnmatchedScanStatus.mockRejectedValue(
             Object.assign(new Error('Not found'), { status: 404 }),
           )
 
@@ -703,9 +709,9 @@ describe('library import store', () => {
           JSON.stringify([ended('job-lost', 1), ended('job-kept', 2), ended('job-older', 1)]),
         )
         const store = await newStore()
-        getUnmatchedResults.mockImplementation((jobId: string) =>
+        getUnmatchedScanStatus.mockImplementation((jobId: string) =>
           jobId === 'job-kept'
-            ? Promise.resolve(completed(jobId))
+            ? Promise.resolve({ jobId, status: 'Completed' })
             : Promise.reject(Object.assign(new Error('Not found'), { status: 404 })),
         )
 
@@ -715,7 +721,7 @@ describe('library import store', () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
         expect(store.scanHistory[1]?.resultsGone).toBeFalsy()
         // Already replaced by a newer scan of its folder: stale anyway, not asked about
-        expect(getUnmatchedResults).not.toHaveBeenCalledWith('job-older')
+        expect(getUnmatchedScanStatus).not.toHaveBeenCalledWith('job-older')
         expect(
           JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanHistory') ?? '[]')[0],
         ).toMatchObject({ resultsGone: true })
@@ -727,11 +733,11 @@ describe('library import store', () => {
           JSON.stringify(savedTask('done')),
         )
         const store = await newStore()
-        getUnmatchedResults.mockRejectedValue(new Error('Network error'))
+        getUnmatchedScanStatus.mockRejectedValue(new Error('Network error'))
 
         store.restoreScanTask()
 
-        await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalledWith('job-1'))
+        await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-1'))
         await new Promise((resolve) => setTimeout(resolve, 0))
         expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 3 })
       })
@@ -746,8 +752,9 @@ describe('library import store', () => {
         const oldJobCheck = new Promise<never>((_, reject) => {
           forgetOldJob = () => reject(Object.assign(new Error('Not found'), { status: 404 }))
         })
+        getUnmatchedScanStatus.mockImplementation(() => oldJobCheck)
         getUnmatchedResults.mockImplementation((jobId: string) =>
-          jobId === 'job-1' ? oldJobCheck : Promise.resolve(completed(jobId, '/srv/2/B.mp3')),
+          Promise.resolve(completed(jobId, '/srv/2/B.mp3')),
         )
         scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-2' })
         store.restoreScanTask()
