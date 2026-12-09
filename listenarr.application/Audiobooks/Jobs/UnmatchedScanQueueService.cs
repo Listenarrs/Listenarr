@@ -211,7 +211,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 }
                 if (status == "Completed")
                 {
+                    // The folder's results are now this scan's: the page can no longer show the
+                    // previous ones, so their job is dropped (asking about it gives a 404)
+                    var hadPrevious = _lastJobByPath.TryGetValue(job.RootFolderPath, out var previous);
                     _lastJobByPath[job.RootFolderPath] = id;
+                    if (hadPrevious && previous != id) _jobs.TryRemove(previous, out _);
                 }
             }
         }

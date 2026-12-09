@@ -20,7 +20,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 {
-    // Jobs live in memory: an ended job is kept one hour
+    // Jobs live in memory: an ended job is kept one hour, and a folder keeps only the results of its
+    // latest completed scan, the only ones the page can show
     [Trait("Area", "Jobs")]
     [Trait("Name", "UnmatchedScanQueueRetentionTests")]
     [Trait("Category", "Application")]
@@ -58,6 +59,38 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.True(queue.TryGetJob(jobId, out _));
             Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out _));
+        }
+
+        [Fact]
+        public async Task UpdateJob_ANewerScanOfTheFolderCompletes_TheOlderJobIsDropped()
+        {
+            var queue = CreateQueue();
+            var older = await CompletedJobAsync(queue, RootFolderPath);
+            var otherFolder = await CompletedJobAsync(queue, "/library/other");
+
+            var newer = await CompletedJobAsync(queue, RootFolderPath);
+
+            Assert.False(queue.TryGetJob(older, out _));
+            Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out var last));
+            Assert.Equal(newer, last!.Id);
+            Assert.True(queue.TryGetJob(otherFolder, out _));
+        }
+
+        [Theory]
+        [InlineData("Failed")]
+        [InlineData("Canceled")]
+        public async Task UpdateJob_ANewerScanThatDoesNotComplete_KeepsTheFolderResults(string ending)
+        {
+            var queue = CreateQueue();
+            var older = await CompletedJobAsync(queue, RootFolderPath);
+            var newer = await queue.EnqueueAsync(RootFolderPath);
+
+            if (ending == "Canceled") queue.TryCancel(newer, out _);
+            else queue.UpdateJob(newer, "Failed", error: "boom");
+
+            Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out var last));
+            Assert.Equal(older, last!.Id);
+            Assert.NotEmpty(last.Results!);
         }
 
         private static async Task<Guid> CompletedJobAsync(UnmatchedScanQueueService queue, string path)
