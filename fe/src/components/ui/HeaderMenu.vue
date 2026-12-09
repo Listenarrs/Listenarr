@@ -88,6 +88,7 @@
                 v-if="menuItem.dismissible ?? !menuItem.active"
                 class="dismiss-btn"
                 title="Dismiss"
+                :aria-label="`Dismiss ${menuItem.title}`"
                 @click.stop="emit('dismiss', menuItem.id)"
               >
                 <PhX />
