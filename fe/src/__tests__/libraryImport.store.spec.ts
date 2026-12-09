@@ -775,20 +775,6 @@ describe('library import store', () => {
         await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
         expect(store.scanTask?.error).toContain('no longer knows this scan')
       })
-
-      it('forgets a dismissed scan', async () => {
-        sessionStorage.setItem(
-          'listenarr.libraryImport.scanTask',
-          JSON.stringify(savedTask('done')),
-        )
-        const store = await newStore()
-        store.restoreScanTask()
-
-        store.dismissScanTask()
-
-        expect(store.scanTask).toBeNull()
-        expect(sessionStorage.getItem('listenarr.libraryImport.scanTask')).toBeNull()
-      })
     })
 
     describe("a folder's latest scan", () => {

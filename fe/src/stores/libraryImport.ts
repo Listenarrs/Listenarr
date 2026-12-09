@@ -448,17 +448,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       await initFromRootFolder(task.rootFolderId)
   }
 
-  // Forgets a finished scan
-  function dismissScanTask() {
-    if (scanTaskActive.value) return
-    scanTask.value = null
-    try {
-      sessionStorage.removeItem(SCAN_TASK_SESSION_KEY)
-    } catch {
-      /* non-fatal */
-    }
-  }
-
   // Deletes one scan from the job log (the current one once it ended, or an earlier one): it
   // stays in the scan history, stale
   function dismissScan(id: string) {
@@ -1099,7 +1088,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     initFromRootFolder,
     triggerScan,
     cancelScan,
-    dismissScanTask,
     dismissScan,
     deleteScans,
     latestScanOf,
