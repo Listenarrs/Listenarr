@@ -75,7 +75,8 @@ export interface LibraryImportScanTask {
   // When the server removes a finished scan's job (from the delay it gave, on the browser's clock)
   resultsExpireAt?: string | null
   // Canceled before its start was answered: the server may still create it, so the cancel is sent
-  // once the answer comes, or after a reload when it never came
+  // once the answer comes, or at the next restore of the scans (a reload, Library Import or Jobs
+  // opened) when no answer came
   cancelPending?: boolean
   // Deleted from the job log (the Jobs page): it stays in the scan history, stale, while the
   // history can show it
@@ -641,8 +642,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     checkScanResults()
   }
 
-  // A scan canceled before its start was answered, then reloaded: the cancel is sent now (a 404
-  // when the start never reached the server)
+  // A scan canceled before its start was answered, the answer not come (a reload, the network): the
+  // cancel is sent now (a 404 when the start never reached the server)
   function _sendPendingCancels() {
     for (const task of [scanTask.value, ...scanHistory.value]) {
       if (!task?.cancelPending || !task.jobId) continue
