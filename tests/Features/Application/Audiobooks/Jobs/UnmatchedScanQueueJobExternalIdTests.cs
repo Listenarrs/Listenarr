@@ -124,12 +124,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                             TaskScheduler.Default));
                 });
             var queue = new UnmatchedScanQueueService(NullLogger<UnmatchedScanQueueService>.Instance, resolver.Object);
-            var runningJobId = await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid());
+            // An absolute path on this host: only then does a start resolve the folder's semantics
+            var rootFolderPath = FileUtils.GetAbsolutePath("canceled-meanwhile-root");
+            var runningJobId = await queue.EnqueueAsync(rootFolderPath, Guid.NewGuid());
             queue.UpdateJob(runningJobId, "Processing");
             Assert.True(queue.TryGetJob(runningJobId, out var runningJob));
 
             // The new start is past its expiry check, about to look for a running scan of the folder
-            var start = Task.Run(() => queue.EnqueueAsync(RootFolderPath, Guid.NewGuid()));
+            var start = Task.Run(() => queue.EnqueueAsync(rootFolderPath, Guid.NewGuid()));
             await startArrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
             using var cancelHeld = new ManualResetEventSlim();
             using var cancelReleased = new ManualResetEventSlim();
