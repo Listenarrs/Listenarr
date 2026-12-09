@@ -60,13 +60,22 @@ export interface JobGroup {
   jobs: JobEntry[]
 }
 
-// The jobs of each phase, in phase order and in their own order within it; no empty group
+// The jobs of each phase, in phase order and newest first within it; no empty group
 export function groupJobsByPhase(jobs: JobEntry[]): JobGroup[] {
   return JOB_PHASES.map(({ phase, label }) => ({
     phase,
     label,
-    jobs: jobs.filter((job) => jobPhase(job) === phase),
+    jobs: jobs.filter((job) => jobPhase(job) === phase).sort(newestFirst),
   })).filter((group) => group.jobs.length > 0)
+}
+
+// Newest first, whatever the kind of job; a job without a start (a running move) is the latest.
+// Jobs started at the same time keep their order.
+function newestFirst(left: JobEntry, right: JobEntry): number {
+  const start = (job: JobEntry) =>
+    job.startedAt ? new Date(job.startedAt).getTime() : Number.POSITIVE_INFINITY
+  const difference = start(right) - start(left)
+  return Number.isNaN(difference) ? 0 : difference
 }
 
 // A job in the cog. A running job shows a spinner, or its progress bar when it knows a
