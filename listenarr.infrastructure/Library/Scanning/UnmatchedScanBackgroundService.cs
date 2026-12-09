@@ -40,9 +40,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 {
                     if (job.CancellationToken.IsCancellationRequested)
                     {
-                        // Canceled while it waited in the queue
+                        // Canceled while it waited in the queue: its pages learn it ended, as for a
+                        // job canceled while it ran
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
                         logger.LogInformation("Skipping canceled unmatched scan job {JobId}", job.Id);
+                        await PublishCanceledAsync(job, stoppingToken);
                         continue;
                     }
 

@@ -369,7 +369,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var queue = new UnmatchedScanQueueService(
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
-            var jobId = await queue.EnqueueAsync(FileUtils.GetAbsolutePath("cancel-scan-root"));
+            var jobExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync(FileUtils.GetAbsolutePath("cancel-scan-root"), jobExternalId);
             var controller = new RootFoldersController(
                 new FakeService(),
                 queue,
@@ -377,11 +378,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new AudiobookRepository(db),
                 new LocalFileSystem());
 
-            var result = controller.CancelUnmatchedScan(jobId);
+            var result = controller.CancelUnmatchedScan(jobExternalId);
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
             Assert.Contains("\"status\":\"Canceled\"", JsonSerializer.Serialize(ok.Value), StringComparison.Ordinal);
-            var status = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedResults(jobId));
+            var status = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedResults(jobExternalId));
             Assert.Contains("\"status\":\"Canceled\"", JsonSerializer.Serialize(status.Value), StringComparison.Ordinal);
         }
 
@@ -571,6 +572,23 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Equal(
                 "unmatched_scan_job_external_id_conflict",
                 JsonSerializer.SerializeToElement(conflict.Value).GetProperty("code").GetString());
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_TooManyStartsJoinedTheRunningScan_IsTooManyRequests()
+        {
+            var requested = Guid.NewGuid();
+            var (controller, queue, folder) = ScanController();
+            queue.Setup(service => service.EnqueueAsync(folder.Path, requested))
+                .ThrowsAsync(new UnmatchedScanTooManyStartsException());
+
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(requested));
+
+            var tooMany = Assert.IsType<Microsoft.AspNetCore.Mvc.ObjectResult>(result);
+            Assert.Equal(Microsoft.AspNetCore.Http.StatusCodes.Status429TooManyRequests, tooMany.StatusCode);
+            Assert.Equal(
+                "unmatched_scan_too_many_starts",
+                JsonSerializer.SerializeToElement(tooMany.Value).GetProperty("code").GetString());
         }
 
         private (RootFoldersController Controller, Mock<IUnmatchedScanQueueService> Queue, RootFolder Folder) ScanController()

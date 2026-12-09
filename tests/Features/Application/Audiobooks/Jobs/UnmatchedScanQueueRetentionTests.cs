@@ -128,7 +128,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var older = await CompletedJobAsync(queue, RootFolderPath);
             var newer = await queue.EnqueueAsync(RootFolderPath);
 
-            if (ending == "Canceled") queue.TryCancel(newer, out _);
+            if (ending == "Canceled") queue.TryCancelById(newer, out _);
             else queue.UpdateJob(newer, "Failed", error: "boom");
 
             Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out var last));
