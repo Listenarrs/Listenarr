@@ -452,4 +452,21 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(replaceScanModal(page)).toContainText('Incoming')
     await expect(replaceScanModal(page)).toContainText('start a new one of Archive')
   })
+
+  test('the Jobs and notification menus stay on screen on a narrow phone', async ({ page, api }) => {
+    await api.stubAccount(signedIn)
+    await page.setViewportSize({ width: 360, height: 740 })
+    await openLibraryImport(page, api)
+
+    for (const [testId, name] of [['jobs-menu', 'Jobs'], ['notifications-menu', 'Notifications']]) {
+      const menu = page.getByTestId(testId)
+      const button = menu.getByRole('button', { name, exact: true })
+      await button.click()
+      const box = await menu.locator('.notification-dropdown').boundingBox()
+      expect(box, `${name} menu`).not.toBeNull()
+      expect(box!.x, `${name} menu's left edge`).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width, `${name} menu's right edge`).toBeLessThanOrEqual(360)
+      await button.click()
+    }
+  })
 })
