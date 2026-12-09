@@ -492,6 +492,56 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(wrapper.text()).toContain('No scan results yet')
     })
 
+    it('says the results of the folder’s last scan are no longer available, instead of no results yet', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      store.scanTask = { ...task(2, 'done'), resultsGone: true }
+      await flushPromises()
+
+      const gone = wrapper.get('[data-testid="results-gone"]')
+      expect(gone.text()).toContain('Results no longer available')
+      expect(gone.text()).toContain('Scan again to see them.')
+      expect(wrapper.text()).not.toContain('No scan results yet')
+      expect(wrapper.text()).not.toContain('All files are in your library')
+
+      await wrapper.get('select.folder-select').setValue(3)
+      await flushPromises()
+      expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
+    })
+
+    it('keeps the rows already shown when their results are no longer on the server', async () => {
+      routeQuery.value = {}
+      ;(apiService as unknown as Record<string, unknown>).getSavedUnmatchedFiles = vi
+        .fn()
+        .mockResolvedValue({
+          items: [
+            {
+              fullPath: '/srv/2/Book.mp3',
+              sourceFiles: ['/srv/2/Book.mp3'],
+              bookFolder: '/srv/2',
+              relativePath: 'Book',
+              title: 'Book',
+              author: null,
+              series: null,
+              asin: null,
+              format: 'MP3',
+              fileCount: 1,
+            },
+          ],
+          lastScannedAt: '2026-10-21T10:42:00Z',
+        })
+      const { wrapper, store } = mountView({ realInit: true })
+      await flushPromises()
+      expect(store.itemList).toHaveLength(1)
+
+      store.scanTask = { ...task(2, 'done'), resultsGone: true }
+      await flushPromises()
+
+      expect(store.itemList).toHaveLength(1)
+      expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
+    })
+
     it('shows the error of an older failed scan kept in the history', async () => {
       routeQuery.value = {}
       const { wrapper, store } = mountView()
