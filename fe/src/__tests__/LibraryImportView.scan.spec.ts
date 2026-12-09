@@ -40,6 +40,7 @@ vi.mock('vue-router', async () => {
 })
 
 import LibraryImportView from '@/views/library/LibraryImportView.vue'
+import RootFolderFormModal from '@/components/settings/RootFolderFormModal.vue'
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import { libraryImportScanJobEntryId, useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
@@ -71,13 +72,14 @@ const folder = (id: number, isDefault = false) =>
 function mountView({
   realInit = false,
   keepPinia,
-}: { realInit?: boolean; keepPinia?: Pinia } = {}) {
+  settingsLoad = Promise.resolve(),
+}: { realInit?: boolean; keepPinia?: Pinia; settingsLoad?: Promise<void> } = {}) {
   const pinia = keepPinia ?? createPinia()
   setActivePinia(pinia)
   const rootFolders = useRootFoldersStore()
   rootFolders.folders = [folder(2, true), folder(3)]
   const config = useConfigurationStore()
-  config.loadApplicationSettings = vi.fn().mockResolvedValue(undefined)
+  config.loadApplicationSettings = vi.fn(() => settingsLoad)
   useFilesystemReadinessStore().readiness = {
     filesystemReady: true,
   } as unknown as SystemReadiness
@@ -694,6 +696,46 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
 
     expect(sameStore.initFromRootFolder).not.toHaveBeenCalled()
     expect((wrapper.get('select.folder-select').element as HTMLSelectElement).value).toBe('3')
+  })
+
+  // The address names the folder shown, so a link to the folder shown before works
+  it('names in the address a folder added from the page, which it then shows', async () => {
+    routeQuery.value = { rootFolder: '2' }
+    const { wrapper, store } = mountView()
+    await flushPromises()
+    const rootFolders = useRootFoldersStore()
+    rootFolders.load = vi.fn(async () => {
+      rootFolders.folders = [folder(2, true), folder(3), folder(5)]
+    })
+    routerReplace.mockClear()
+    const chooseAnotherFolder = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('Choose another folder'))!
+    await chooseAnotherFolder.trigger('click')
+
+    wrapper.findComponent(RootFolderFormModal).vm.$emit('saved', folder(5))
+    await flushPromises()
+
+    expect(store.rootFolderId).toBe(5)
+    expect(routerReplace).toHaveBeenLastCalledWith({ query: { rootFolder: '5' } })
+  })
+
+  // Left while it was still opening: it no longer shows a folder nor touches the address, which
+  // belongs to the next page by then
+  it('does nothing more once the page is left while it was still opening', async () => {
+    routeQuery.value = {}
+    let settingsLoaded!: () => void
+    const { wrapper, store } = mountView({
+      settingsLoad: new Promise<void>((resolve) => (settingsLoaded = resolve)),
+    })
+    await flushPromises()
+
+    wrapper.unmount()
+    settingsLoaded()
+    await flushPromises()
+
+    expect(store.initFromRootFolder).not.toHaveBeenCalled()
+    expect(routerReplace).not.toHaveBeenCalled()
   })
 
   it('opens the default folder without scanning when nothing is requested', async () => {

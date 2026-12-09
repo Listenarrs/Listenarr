@@ -117,6 +117,7 @@
       <button
         class="btn btn-primary"
         :disabled="
+          scanFailed ||
           store.selectedCount === 0 ||
           store.isProcessing ||
           store.findMatchSearching ||
@@ -148,6 +149,9 @@ import type { RootFolder } from '@/types'
 const props = defineProps<{
   folders: RootFolder[]
   sourceFolder?: RootFolder
+  // The folder shown has a failed latest scan: its failure panel hides the rows, whose books can't
+  // be imported unseen
+  scanFailed?: boolean
 }>()
 
 const store = useLibraryImportStore()
@@ -208,6 +212,8 @@ const qualityProfileMissing = computed(
 )
 
 const importDisabledReason = computed(() => {
+  if (props.scanFailed)
+    return 'The last scan of this folder failed: scan it again to import its books'
   if (!filesystemReadinessStore.filesystemReady) {
     return 'Available after library filesystem initialization completes'
   }
