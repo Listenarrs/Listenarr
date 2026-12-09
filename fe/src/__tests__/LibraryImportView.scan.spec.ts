@@ -510,6 +510,19 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
     })
 
+    it('keeps saying all files are in the library after a scan that found nothing, once the server forgot it', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      store.scanTask = { ...task(2, 'done'), itemCount: 0 }
+      await flushPromises()
+
+      expect(store.scanStatus).toBe('idle')
+      expect(wrapper.text()).toContain('All files are in your library')
+      expect(wrapper.text()).not.toContain('No scan results yet')
+      expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
+    })
+
     it('keeps the rows already shown when their results are no longer on the server', async () => {
       routeQuery.value = {}
       ;(apiService as unknown as Record<string, unknown>).getSavedUnmatchedFiles = vi

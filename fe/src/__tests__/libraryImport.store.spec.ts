@@ -1060,6 +1060,24 @@ describe('library import store', () => {
           expect(store.scanHistory[1]?.resultsGone).toBeFalsy()
         })
 
+        it('never watches a scan that found nothing: it has no results to lose', async () => {
+          saveHistory([
+            ended('job-empty', 1, 'done', {
+              itemCount: 0,
+              resultsExpireAt: new Date(Date.now() - 1_000).toISOString(),
+            }),
+          ])
+          const store = await newStore()
+
+          store.restoreScanTask()
+          reconnect()
+          scanEnds('job-elsewhere')
+          await settle()
+
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+          expect(store.scanHistory[0]?.resultsGone).toBeFalsy()
+        })
+
         it('never asks about a failed or canceled scan', async () => {
           saveHistory([ended('job-failed', 1, 'failed'), ended('job-canceled', 2, 'canceled')])
           const store = await newStore()
