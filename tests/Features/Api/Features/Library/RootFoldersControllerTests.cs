@@ -586,6 +586,49 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Contains("2026-01-02T03:06:07", json, StringComparison.Ordinal);
         }
 
+        // The page marks a scan's results gone when they expire, without asking: the server gives
+        // the delay, so a browser clock that is off does not matter
+        [Theory]
+        [InlineData("results")]
+        [InlineData("status")]
+        public void UnmatchedJobAnswers_GiveTheSecondsBeforeTheJobIsRemoved(string endpoint)
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob
+                {
+                    Id = Guid.NewGuid(),
+                    RootFolderPath = "/library",
+                    Status = "Processing"
+                }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+            JsonElement Answer()
+            {
+                var result = endpoint == "results"
+                    ? controller.GetUnmatchedResults(queue.LastJob.Id)
+                    : controller.GetUnmatchedJob(queue.LastJob.Id);
+                return JsonSerializer.SerializeToElement(
+                    Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
+            }
+
+            Assert.Equal(JsonValueKind.Null, Answer().GetProperty("expiresInSeconds").ValueKind);
+
+            queue.LastJob.Status = "Completed";
+            queue.LastJob.CompletedAt = DateTime.UtcNow.AddMinutes(-10);
+            var seconds = Answer().GetProperty("expiresInSeconds").GetInt32();
+            Assert.InRange(seconds, 50 * 60 - 5, 50 * 60);
+
+            queue.LastJob.CompletedAt = DateTime.UtcNow.AddHours(-2);
+            Assert.Equal(0, Answer().GetProperty("expiresInSeconds").GetInt32());
+        }
+
         [Fact]
         public void GetUnmatchedResults_RedactsInternalFailureDetails()
         {

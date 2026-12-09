@@ -63,6 +63,7 @@ public partial class RootFoldersController
                 : null,
             enqueuedAt = job.EnqueuedAt,
             completedAt = job.CompletedAt,
+            expiresInSeconds = ExpiresInSeconds(job),
             warnings = job.Warnings,
             items = job.Results ?? new List<UnmatchedFileResult>()
         });
@@ -78,8 +79,15 @@ public partial class RootFoldersController
         if (!_unmatchedQueue.TryGetJob(jobId, out var job) || job == null)
             return NotFound(new { message = "Scan job not found" });
 
-        return Ok(new { jobId = job.Id.ToString(), status = job.Status });
+        return Ok(new { jobId = job.Id.ToString(), status = job.Status, expiresInSeconds = ExpiresInSeconds(job) });
     }
+
+    // Seconds before the server removes an ended job (null while it runs): a delay rather than a
+    // date, so the browser's clock does not matter
+    private static int? ExpiresInSeconds(UnmatchedScanJob job) =>
+        job.ExpiresAt is { } expiresAt
+            ? (int)Math.Max(0, Math.Ceiling((expiresAt - DateTime.UtcNow).TotalSeconds))
+            : null;
 
     /// <summary>
     /// Cancels a queued or running unmatched scan job. A queued job is skipped; a running one

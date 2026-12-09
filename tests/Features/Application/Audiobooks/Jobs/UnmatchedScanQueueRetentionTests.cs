@@ -62,6 +62,34 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Fact]
+        public async Task ExpiresAt_IsAnHourAfterTheJobEnded_AndNoneWhileItRuns()
+        {
+            var queue = CreateQueue();
+            var jobId = await queue.EnqueueAsync(RootFolderPath);
+            Assert.True(queue.TryGetJob(jobId, out var job));
+            Assert.Null(job!.ExpiresAt);
+            queue.UpdateJob(jobId, "Processing");
+            Assert.Null(job.ExpiresAt);
+
+            queue.UpdateJob(jobId, "Failed", error: "boom");
+
+            Assert.Equal(job.CompletedAt!.Value + TimeSpan.FromHours(1), job.ExpiresAt);
+        }
+
+        [Theory]
+        [InlineData(59, true)]
+        [InlineData(61, false)]
+        public async Task TryGetJob_KeepsAJobUntilItsExpiresAt(int minutesAgo, bool kept)
+        {
+            var queue = CreateQueue();
+            var jobId = await CompletedJobAsync(queue, RootFolderPath);
+            var job = EndedAgo(queue, jobId, TimeSpan.FromMinutes(minutesAgo));
+
+            Assert.Equal(kept, job.ExpiresAt > DateTime.UtcNow);
+            Assert.Equal(kept, queue.TryGetJob(jobId, out _));
+        }
+
+        [Fact]
         public async Task UpdateJob_ANewerScanOfTheFolderCompletes_TheOlderJobIsDropped()
         {
             var queue = CreateQueue();
@@ -103,10 +131,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             return jobId;
         }
 
-        private static void EndedAgo(UnmatchedScanQueueService queue, Guid jobId, TimeSpan age)
+        private static UnmatchedScanJob EndedAgo(UnmatchedScanQueueService queue, Guid jobId, TimeSpan age)
         {
             Assert.True(queue.TryGetJob(jobId, out var job));
             job!.CompletedAt = DateTime.UtcNow - age;
+            return job;
         }
 
         private static UnmatchedScanQueueService CreateQueue() =>

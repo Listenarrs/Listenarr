@@ -67,6 +67,15 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public List<UnmatchedFileResult>? Results { get; set; }
         public List<string> Warnings { get; set; } = new();
 
+        // How long an ended job stays: the page shows its results until then
+        public static readonly TimeSpan RetainedFor = TimeSpan.FromHours(1);
+
+        // When the server removes this job; none while it is queued or running
+        [JsonIgnore]
+        public DateTime? ExpiresAt => Status is "Completed" or "Failed" or "Canceled"
+            ? (CompletedAt ?? EnqueuedAt) + RetainedFor
+            : null;
+
         // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
         private readonly CancellationTokenSource _cancellation = new();
 
@@ -105,8 +114,6 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
-        private static readonly TimeSpan JobTtl = TimeSpan.FromHours(1);
-
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
@@ -127,12 +134,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // stay in memory for good once nobody scans again
         private void PurgeExpired()
         {
-            var cutoff = DateTime.UtcNow - JobTtl;
+            var now = DateTime.UtcNow;
             foreach (var (id, job) in _jobs)
             {
-                if (job.Status is not ("Completed" or "Failed" or "Canceled")) continue;
-                var timestamp = job.CompletedAt ?? job.EnqueuedAt;
-                if (timestamp >= cutoff) continue;
+                if (job.ExpiresAt is not { } expiresAt || expiresAt > now) continue;
 
                 _jobs.TryRemove(id, out _);
                 _lastJobByPath.TryRemove(KeyValuePair.Create(job.RootFolderPath, id));
