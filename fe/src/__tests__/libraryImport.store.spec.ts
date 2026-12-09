@@ -1261,6 +1261,30 @@ describe('library import store', () => {
           expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
         })
 
+        it('stops listening, and leaves no timer, once the store is disposed', async () => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+          })
+          saveHistory([
+            ended('job-a', 1, 'done', {
+              resultsExpireAt: new Date(Date.now() + 60_000).toISOString(),
+            }),
+          ])
+          const removeListener = vi.spyOn(document, 'removeEventListener')
+          const store = await newStore()
+          store.restoreScanTask()
+          await vi.advanceTimersByTimeAsync(0)
+          expect(vi.getTimerCount()).toBe(1)
+
+          store.$dispose()
+
+          expect(
+            signalR.connected.size + signalR.disconnected.size + signalR.scanComplete.size,
+          ).toBe(0)
+          expect(removeListener).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
+          expect(vi.getTimerCount()).toBe(0)
+        })
+
         it('listens once, however often the scans are restored', async () => {
           const store = await newStore()
 
