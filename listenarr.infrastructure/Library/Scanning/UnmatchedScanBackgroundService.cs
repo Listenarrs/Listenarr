@@ -69,11 +69,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     }
                     catch (OperationCanceledException ex)
                     {
-                        await HandleJobFailureAsync(job.Id, ex, stoppingToken);
+                        await HandleJobFailureAsync(job, ex, stoppingToken);
                     }
                     catch (Exception ex) when (WorkerExceptionClassifier.IsNonFatal(ex))
                     {
-                        await HandleJobFailureAsync(job.Id, ex, stoppingToken);
+                        await HandleJobFailureAsync(job, ex, stoppingToken);
                     }
                 }
             }
@@ -83,10 +83,12 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
         }
 
-        private async Task HandleJobFailureAsync(Guid jobId, Exception ex, CancellationToken stoppingToken)
+        // Decided from the worker's own job (still read when the queue no longer has it), and after
+        // the Failed write: a cancel landing before it keeps the job Canceled, and drops the write
+        private async Task HandleJobFailureAsync(UnmatchedScanJob job, Exception ex, CancellationToken stoppingToken)
         {
-            if (TryGetTerminalJobStatus(jobId, out var terminalStatus)
-                && string.Equals(terminalStatus, "Completed", StringComparison.Ordinal))
+            var jobId = job.Id;
+            if (string.Equals(job.Status, "Completed", StringComparison.Ordinal))
             {
                 // The processor commits results before publishing its SignalR notification.
                 // A post-completion notification failure must never downgrade a successful scan.
@@ -98,37 +100,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 return;
             }
 
-            if (await ReportCanceledFailureAsync(terminalStatus, jobId, ex, stoppingToken)) return;
+            if (job.Status is not ("Failed" or "Canceled")) RecordFailure(jobId, ex, stoppingToken);
+            if (await ReportCanceledFailureAsync(job.Status, jobId, ex, stoppingToken)) return;
 
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
             logger.LogError(ex, "Unmatched scan job {JobId} failed", jobId);
-            if (!string.Equals(terminalStatus, "Failed", StringComparison.Ordinal))
-            {
-                try
-                {
-                    queue.UpdateJob(
-                        jobId,
-                        "Failed",
-                        error: ex.Message,
-                        errorReason: UnmatchedScanFailure.ReasonOf(ex));
-                }
-                catch (OperationCanceledException statusException) when (
-                    !stoppingToken.IsCancellationRequested)
-                {
-                    logger.LogWarning(
-                        statusException,
-                        "Unmatched scan job {JobId} failed, but its failed status update was canceled internally",
-                        jobId);
-                }
-                catch (Exception statusException) when (
-                    WorkerExceptionClassifier.IsNonFatal(statusException))
-                {
-                    logger.LogWarning(
-                        statusException,
-                        "Unmatched scan job {JobId} failed, but its failed status could not be recorded",
-                        jobId);
-                }
-            }
 
             try
             {
@@ -158,31 +134,6 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     notificationException,
                     "Unmatched scan job {JobId} failed, but its completion notification could not be published",
                     jobId);
-            }
-        }
-
-        private bool TryGetTerminalJobStatus(Guid jobId, out string? terminalStatus)
-        {
-            terminalStatus = null;
-            try
-            {
-                if (!queue.TryGetJob(jobId, out var current)
-                    || current?.Status is not ("Completed" or "Failed" or "Canceled"))
-                {
-                    return false;
-                }
-
-                terminalStatus = current.Status;
-                return true;
-            }
-            catch (Exception statusException) when (
-                WorkerExceptionClassifier.IsNonFatal(statusException))
-            {
-                logger.LogWarning(
-                    statusException,
-                    "Could not inspect terminal state for unmatched scan job {JobId}",
-                    jobId);
-                return false;
             }
         }
 

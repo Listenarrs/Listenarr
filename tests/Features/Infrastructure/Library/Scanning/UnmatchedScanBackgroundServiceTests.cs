@@ -157,6 +157,73 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         }
     }
 
+    // The worker decides from its own job, after recording the failure: a cancel can land between
+    // its check and its write (which the cancel then drops), and a canceled job still running an
+    // hour later is removed from the queue
+    [Theory]
+    [InlineData("canceled before the failure is written")]
+    [InlineData("removed from the queue meanwhile")]
+    public async Task ExecuteAsync_JobCanceledAroundItsFailure_IsReportedCanceled(string when)
+    {
+        var first = new UnmatchedScanJob { RootFolderPath = "/library/first", Status = "Processing" };
+        var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
+        var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
+        await channel.Writer.WriteAsync(first);
+        await channel.Writer.WriteAsync(second);
+        var queue = CreateQueue(channel, first);
+        if (when == "removed from the queue meanwhile")
+        {
+            UnmatchedScanJob? gone = null;
+            queue.Setup(candidate => candidate.TryGetJob(first.Id, out gone)).Returns(false);
+        }
+        else
+        {
+            // The cancel lands first: the queue keeps Canceled and drops the Failed write
+            queue.Setup(candidate => candidate.UpdateJob(
+                    first.Id,
+                    "Failed",
+                    null,
+                    It.IsAny<string?>(),
+                    It.IsAny<List<string>?>(),
+                    It.IsAny<string?>()))
+                .Callback(() => first.Status = "Canceled");
+        }
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        var secondProcessed = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.IsAny<UnmatchedScanJob>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<UnmatchedScanJob, CancellationToken>((job, _) =>
+            {
+                if (job.Id == first.Id)
+                {
+                    if (when == "removed from the queue meanwhile") first.Status = "Canceled";
+                    return Task.FromException(new IOException("/library/first: input/output error"));
+                }
+
+                secondProcessed.TrySetResult();
+                return Task.CompletedTask;
+            });
+        var notifications = new List<string>();
+        var hub = CreateHubContext(notificationFailure: null, notifications);
+        var service = CreateService(queue, processor, hub);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.True(notification.GetProperty("canceled").GetBoolean());
+            Assert.False(notification.TryGetProperty("errorReason", out _));
+            Assert.Equal("Canceled", first.Status);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task ExecuteAsync_InternalCancellation_ContinuesWithLaterJobs()
     {
