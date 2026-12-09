@@ -99,24 +99,28 @@ export const useJobsStore = defineStore('jobs', () => {
   // One job per scan of the session, newest first. Only the latest scan of each folder is current:
   // the older ones are stale as soon as a newer one starts there.
   const libraryImportJobs = computed<JobEntry[]>(() => {
-    const tasks = [
+    const sessionScanTasks = [
       ...(libraryImportStore.scanTask ? [libraryImportStore.scanTask] : []),
       ...libraryImportStore.scanHistory,
     ]
     const latestByFolder = new Map<number, string>()
-    for (const task of tasks)
-      if (!latestByFolder.has(task.rootFolderId)) latestByFolder.set(task.rootFolderId, task.id)
-    return tasks.map((task) =>
-      libraryImportJob(task, latestByFolder.get(task.rootFolderId) !== task.id),
+    for (const sessionScanTask of sessionScanTasks)
+      if (!latestByFolder.has(sessionScanTask.rootFolderId))
+        latestByFolder.set(sessionScanTask.rootFolderId, sessionScanTask.id)
+    return sessionScanTasks.map((sessionScanTask) =>
+      libraryImportJob(
+        sessionScanTask,
+        latestByFolder.get(sessionScanTask.rootFolderId) !== sessionScanTask.id,
+      ),
     )
   })
 
-  function libraryImportJob(task: LibraryImportScanTask, replaced: boolean): JobEntry {
-    const deleted = !!task.deleted
-    const stale = replaced || !!task.resultsGone || deleted
-    const folder = task.folderName || 'root folder'
-    const active = task.status === 'starting' || task.status === 'running'
-    const startedAt = new Date(task.startedAt).toLocaleTimeString([], {
+  function libraryImportJob(scanTask: LibraryImportScanTask, isReplaced: boolean): JobEntry {
+    const deleted = !!scanTask.deleted
+    const stale = isReplaced || !!scanTask.resultsGone || deleted
+    const folder = scanTask.folderName || 'root folder'
+    const active = scanTask.status === 'starting' || scanTask.status === 'running'
+    const startedAt = new Date(scanTask.startedAt).toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
     })
@@ -127,19 +131,21 @@ export const useJobsStore = defineStore('jobs', () => {
           message: `Library Import · started at ${startedAt}`,
           icon: 'ph ph-folder-open',
         }
-      : task.status === 'done'
+      : scanTask.status === 'done'
         ? {
             status: 'done' as const,
             title: `Scan of ${folder} finished`,
             message:
-              task.itemCount === 1 ? '1 unmatched book' : `${task.itemCount ?? 0} unmatched books`,
+              scanTask.itemCount === 1
+                ? '1 unmatched book'
+                : `${scanTask.itemCount ?? 0} unmatched books`,
             icon: 'ph ph-check-circle',
           }
-        : task.status === 'failed'
+        : scanTask.status === 'failed'
           ? {
               status: 'failed' as const,
               title: `Scan of ${folder} failed`,
-              message: task.error || 'The scan did not complete',
+              message: scanTask.error || 'The scan did not complete',
               icon: 'ph ph-warning',
             }
           : {
@@ -150,31 +156,31 @@ export const useJobsStore = defineStore('jobs', () => {
             }
     const folderPage: RouteLocationRaw = {
       name: 'library-import',
-      query: { rootFolder: String(task.rootFolderId) },
+      query: { rootFolder: String(scanTask.rootFolderId) },
     }
     const noResults =
-      task.status === 'failed'
+      scanTask.status === 'failed'
         ? 'This scan has no results: it failed'
-        : task.status === 'canceled'
+        : scanTask.status === 'canceled'
           ? 'This scan has no results: it was canceled'
           : undefined
     // A failed or canceled scan had no results to lose: it says why it has none
     const disabledReason = deleted
       ? DELETED_REASON
-      : replaced
+      : isReplaced
         ? STALE_SCAN_REASON
-        : (noResults ?? (task.resultsGone ? RESULTS_GONE_REASON : undefined))
+        : (noResults ?? (scanTask.resultsGone ? RESULTS_GONE_REASON : undefined))
     return {
-      id: task.id,
+      id: scanTask.id,
       kind: 'library-import-scan',
       ...shown,
-      description: `Scan root dir: ${task.folderPath || task.folderName || 'unknown'}`,
+      description: `Scan root dir: ${scanTask.folderPath || scanTask.folderName || 'unknown'}`,
       active,
-      startedAt: task.startedAt,
-      finishedAt: task.finishedAt ?? undefined,
+      startedAt: scanTask.startedAt,
+      finishedAt: scanTask.finishedAt ?? undefined,
       cancelable: active,
       stale,
-      resultsLost: !!task.resultsGone,
+      resultsLost: !!scanTask.resultsGone,
       deleted,
       to: stale ? undefined : folderPage,
       action: {
@@ -187,21 +193,21 @@ export const useJobsStore = defineStore('jobs', () => {
 
   // A move is tracked while it runs only: its store drops it once it ends
   const moveJobs = computed<JobEntry[]>(() =>
-    moveJobsStore.trackedJobs.map((job) => {
-      const title = bookTitle(job.audiobookId)
-      const target = job.target ? ` to ${job.target}` : ''
+    moveJobsStore.trackedJobs.map((moveJob) => {
+      const title = bookTitle(moveJob.audiobookId)
+      const target = moveJob.target ? ` to ${moveJob.target}` : ''
       return {
-        id: `move-${job.jobId}`,
+        id: `move-${moveJob.jobId}`,
         kind: 'move',
         title: title ? `Moving ${title}` : 'Moving audiobook',
         description: `Move ${title || 'audiobook'}${target}`,
-        message: `${job.phase || 'Preparing move'}${target}`,
-        status: job.status === 'Queued' ? 'queued' : 'running',
+        message: `${moveJob.phase || 'Preparing move'}${target}`,
+        status: moveJob.status === 'Queued' ? 'queued' : 'running',
         active: true,
-        progress: job.progress,
+        progress: moveJob.progress,
         cancelable: false,
         stale: false,
-        to: bookPage(job.audiobookId),
+        to: bookPage(moveJob.audiobookId),
         icon: 'ph ph-folder-open',
       }
     }),
@@ -209,11 +215,11 @@ export const useJobsStore = defineStore('jobs', () => {
 
   const folderScanJobs = computed<JobEntry[]>(() =>
     scanNotificationsStore.jobs
-      .filter((job) => job.visible && !job.dismissed)
+      .filter((folderScanJob) => folderScanJob.visible && !folderScanJob.dismissed)
       .sort((left, right) => right.timestamp.localeCompare(left.timestamp))
-      .map((job) => {
-        const status = job.status.toLowerCase()
-        const subject = bookTitle(job.audiobookId) || 'audiobook folder'
+      .map((folderScanJob) => {
+        const status = folderScanJob.status.toLowerCase()
+        const subject = bookTitle(folderScanJob.audiobookId) || 'audiobook folder'
         const shown =
           status === 'queued'
             ? {
@@ -232,32 +238,32 @@ export const useJobsStore = defineStore('jobs', () => {
                     status: 'done' as const,
                     title: `Scan complete: ${subject}`,
                     message:
-                      job.found != null
-                        ? `${job.found} file${job.found === 1 ? '' : 's'} found${job.created != null ? ` · ${job.created} added` : ''}`
+                      folderScanJob.found != null
+                        ? `${folderScanJob.found} file${folderScanJob.found === 1 ? '' : 's'} found${folderScanJob.created != null ? ` · ${folderScanJob.created} added` : ''}`
                         : 'Folder scan completed',
                   }
                 : status === 'superseded'
                   ? {
                       status: 'canceled' as const,
                       title: `Scan stopped: ${subject}`,
-                      message: job.error || 'The folder scan did not complete',
+                      message: folderScanJob.error || 'The folder scan did not complete',
                     }
                   : {
                       status: 'failed' as const,
                       title: `Scan failed: ${subject}`,
-                      message: job.error || 'The folder scan did not complete',
+                      message: folderScanJob.error || 'The folder scan did not complete',
                     }
         return {
-          id: `scan-${job.jobId}`,
+          id: `scan-${folderScanJob.jobId}`,
           kind: 'folder-scan' as const,
           ...shown,
           description: `Scan book folder: ${subject}`,
           active: shown.status === 'queued' || shown.status === 'running',
-          startedAt: job.timestamp,
-          finishedAt: job.finishedAt,
+          startedAt: folderScanJob.timestamp,
+          finishedAt: folderScanJob.finishedAt,
           cancelable: false,
           stale: false,
-          to: bookPage(job.audiobookId),
+          to: bookPage(folderScanJob.audiobookId),
           icon: 'ph ph-folder-open',
         }
       }),
@@ -265,52 +271,52 @@ export const useJobsStore = defineStore('jobs', () => {
 
   const deleteJobs = computed<JobEntry[]>(() =>
     deleteOperationsStore.operations
-      .filter((operation) => !operation.dismissed)
-      .map((operation) => {
-        const active = operation.status === 'deleting'
-        const isBulk = operation.kind === 'bulk'
+      .filter((deleteOperation) => !deleteOperation.dismissed)
+      .map((deleteOperation) => {
+        const active = deleteOperation.status === 'deleting'
+        const isBulk = deleteOperation.kind === 'bulk'
         const title = active
           ? isBulk
-            ? operation.title
-            : `Deleting ${operation.title}`
-          : operation.status === 'completed'
+            ? deleteOperation.title
+            : `Deleting ${deleteOperation.title}`
+          : deleteOperation.status === 'completed'
             ? isBulk
-              ? `Deleted ${operation.deleted} audiobook${operation.deleted === 1 ? '' : 's'}`
-              : `Deleted ${operation.title}`
+              ? `Deleted ${deleteOperation.deleted} audiobook${deleteOperation.deleted === 1 ? '' : 's'}`
+              : `Deleted ${deleteOperation.title}`
             : isBulk
-              ? `Delete incomplete: ${operation.deleted}/${operation.total} audiobooks`
-              : `Delete failed: ${operation.title}`
+              ? `Delete incomplete: ${deleteOperation.deleted}/${deleteOperation.total} audiobooks`
+              : `Delete failed: ${deleteOperation.title}`
         const message = isBulk
           ? active
-            ? operation.currentTitle
-              ? `${operation.processed}/${operation.total} · ${operation.currentTitle}`
-              : `${operation.processed}/${operation.total}`
-            : operation.status === 'completed'
-              ? `${operation.deleted}/${operation.total} deleted`
-              : `${operation.deleted}/${operation.total} deleted · ${operation.failed} failed${operation.error ? ` · ${operation.error}` : ''}`
+            ? deleteOperation.currentTitle
+              ? `${deleteOperation.processed}/${deleteOperation.total} · ${deleteOperation.currentTitle}`
+              : `${deleteOperation.processed}/${deleteOperation.total}`
+            : deleteOperation.status === 'completed'
+              ? `${deleteOperation.deleted}/${deleteOperation.total} deleted`
+              : `${deleteOperation.deleted}/${deleteOperation.total} deleted · ${deleteOperation.failed} failed${deleteOperation.error ? ` · ${deleteOperation.error}` : ''}`
           : active
             ? 'Removing audiobook from library'
-            : operation.status === 'completed'
+            : deleteOperation.status === 'completed'
               ? 'Removed from library'
-              : operation.error || 'Could not remove audiobook from library'
+              : deleteOperation.error || 'Could not remove audiobook from library'
         return {
-          id: operation.id,
+          id: deleteOperation.id,
           kind: 'delete' as const,
           title,
           description: isBulk
-            ? `Delete ${operation.total} audiobook${operation.total === 1 ? '' : 's'}`
-            : `Delete ${operation.title}`,
+            ? `Delete ${deleteOperation.total} audiobook${deleteOperation.total === 1 ? '' : 's'}`
+            : `Delete ${deleteOperation.title}`,
           message,
           status: active
             ? ('running' as const)
-            : operation.status === 'completed'
+            : deleteOperation.status === 'completed'
               ? ('done' as const)
               : ('failed' as const),
           active,
           // A single delete has no meaningful percentage
-          progress: active && isBulk ? operation.progress : undefined,
-          startedAt: operation.startedAt,
-          finishedAt: operation.finishedAt,
+          progress: active && isBulk ? deleteOperation.progress : undefined,
+          startedAt: deleteOperation.startedAt,
+          finishedAt: deleteOperation.finishedAt,
           cancelable: false,
           stale: false,
           icon: 'ph ph-file-remove',
@@ -320,32 +326,32 @@ export const useJobsStore = defineStore('jobs', () => {
 
   // The job log: the scans deleted from it stay for the Library Import scan history only
   const jobs = computed<JobEntry[]>(() => [
-    ...libraryImportJobs.value.filter((job) => !job.deleted),
+    ...libraryImportJobs.value.filter((jobEntry) => !jobEntry.deleted),
     ...moveJobs.value,
     ...folderScanJobs.value,
     ...deleteJobs.value,
   ])
 
-  const hasActiveJobs = computed(() => jobs.value.some((job) => job.active))
+  const hasActiveJobs = computed(() => jobs.value.some((jobEntry) => jobEntry.active))
 
   // ─── Job notifications (the header's cog) ─────────────────────────────────
   // The job log's jobs, less those dismissed from the notifications. A job is dismissed as it was
   // then: a running job dismissed goes on in the background and shows again when it ends.
 
-  function notificationKey(job: JobEntry): string {
-    return `${job.id}:${job.active ? 'active' : job.status}`
+  function notificationKey(jobEntry: JobEntry): string {
+    return `${jobEntry.id}:${jobEntry.active ? 'active' : jobEntry.status}`
   }
 
   const hiddenNotificationKeys = ref<string[]>(loadHiddenNotificationKeys())
 
   const notificationJobs = computed(() => {
     const hidden = new Set(hiddenNotificationKeys.value)
-    return jobs.value.filter((job) => !hidden.has(notificationKey(job)))
+    return jobs.value.filter((jobEntry) => !hidden.has(notificationKey(jobEntry)))
   })
 
-  function dismissNotification(id: string) {
-    const job = jobs.value.find((candidate) => candidate.id === id)
-    if (job) hideNotifications([notificationKey(job)])
+  function dismissNotification(jobId: string) {
+    const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
+    if (jobEntry) hideNotifications([notificationKey(jobEntry)])
   }
 
   function clearNotifications() {
@@ -354,13 +360,13 @@ export const useJobsStore = defineStore('jobs', () => {
 
   function hideNotifications(keys: string[]) {
     // Only the keys of the jobs still in the log are kept: the others can't come back
-    const inLog = new Set(jobs.value.map((job) => `${job.id}:`))
-    const next = [...new Set([...hiddenNotificationKeys.value, ...keys])].filter((key) =>
-      inLog.has(key.slice(0, key.lastIndexOf(':') + 1)),
+    const inLog = new Set(jobs.value.map((jobEntry) => `${jobEntry.id}:`))
+    const keptHiddenKeys = [...new Set([...hiddenNotificationKeys.value, ...keys])].filter(
+      (hiddenKey) => inLog.has(hiddenKey.slice(0, hiddenKey.lastIndexOf(':') + 1)),
     )
-    hiddenNotificationKeys.value = next
+    hiddenNotificationKeys.value = keptHiddenKeys
     try {
-      sessionStorage.setItem(HIDDEN_NOTIFICATIONS_SESSION_KEY, JSON.stringify(next))
+      sessionStorage.setItem(HIDDEN_NOTIFICATIONS_SESSION_KEY, JSON.stringify(keptHiddenKeys))
     } catch {
       /* non-fatal */
     }
@@ -368,8 +374,12 @@ export const useJobsStore = defineStore('jobs', () => {
 
   function loadHiddenNotificationKeys(): string[] {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(HIDDEN_NOTIFICATIONS_SESSION_KEY) ?? '[]')
-      return Array.isArray(saved) ? saved.filter((key) => typeof key === 'string') : []
+      const savedHiddenKeys = JSON.parse(
+        sessionStorage.getItem(HIDDEN_NOTIFICATIONS_SESSION_KEY) ?? '[]',
+      )
+      return Array.isArray(savedHiddenKeys)
+        ? savedHiddenKeys.filter((hiddenKey) => typeof hiddenKey === 'string')
+        : []
     } catch {
       return []
     }
@@ -377,19 +387,23 @@ export const useJobsStore = defineStore('jobs', () => {
 
   // ─── Job log (the Jobs page) ──────────────────────────────────────────────
 
-  function dismiss(id: string) {
-    const job = jobs.value.find((candidate) => candidate.id === id)
-    if (job?.kind === 'library-import-scan') libraryImportStore.dismissScan(id)
-    else if (job?.kind === 'folder-scan') scanNotificationsStore.dismiss(id.slice('scan-'.length))
-    else if (job?.kind === 'delete') deleteOperationsStore.dismiss(id)
+  function dismiss(jobId: string) {
+    const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
+    if (jobEntry?.kind === 'library-import-scan') libraryImportStore.dismissScan(jobId)
+    else if (jobEntry?.kind === 'folder-scan')
+      scanNotificationsStore.dismiss(jobId.slice('scan-'.length))
+    else if (jobEntry?.kind === 'delete') deleteOperationsStore.dismiss(jobId)
   }
 
   // The stale jobs are removed from the job log (a Library Import scan stays in its scan history)
   function clearStale() {
-    const stale = jobs.value.filter((job) => job.stale)
-    const scans = stale.filter((job) => job.kind === 'library-import-scan').map((job) => job.id)
-    if (scans.length > 0) libraryImportStore.deleteScans(scans)
-    for (const job of stale) if (job.kind !== 'library-import-scan') dismiss(job.id)
+    const staleJobEntries = jobs.value.filter((jobEntry) => jobEntry.stale)
+    const staleScanIds = staleJobEntries
+      .filter((jobEntry) => jobEntry.kind === 'library-import-scan')
+      .map((jobEntry) => jobEntry.id)
+    if (staleScanIds.length > 0) libraryImportStore.deleteScans(staleScanIds)
+    for (const jobEntry of staleJobEntries)
+      if (jobEntry.kind !== 'library-import-scan') dismiss(jobEntry.id)
   }
 
   // The jobs that ended are removed from the job log (a Library Import scan stays in its scan
@@ -400,9 +414,10 @@ export const useJobsStore = defineStore('jobs', () => {
     deleteOperationsStore.clearFinished()
   }
 
-  async function cancel(id: string) {
-    const job = jobs.value.find((candidate) => candidate.id === id)
-    if (job?.kind === 'library-import-scan' && job.cancelable) await libraryImportStore.cancelScan()
+  async function cancel(jobId: string) {
+    const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
+    if (jobEntry?.kind === 'library-import-scan' && jobEntry.cancelable)
+      await libraryImportStore.cancelScan()
   }
 
   // Asks the server which Library Import scans still have their results (see the Library Import store)

@@ -33,14 +33,14 @@ const POLL_INTERVAL_MS = 2500
 // following the job (the job itself goes on: canceling it is a separate call).
 export function followUnmatchedScanJob(
   jobId: string,
-  onEnd: (outcome: UnmatchedScanJobOutcome) => void,
+  onEnd: (scanOutcome: UnmatchedScanJobOutcome) => void,
 ): () => void {
   let stopped = false
   let checking = false
   let checkAgain = false
 
-  const offSignalR = signalRService.onUnmatchedScanComplete((payload) => {
-    if (payload.jobId === jobId) void check()
+  const offSignalR = signalRService.onUnmatchedScanComplete((scanCompletion) => {
+    if (scanCompletion.jobId === jobId) void check()
   })
   let pollTimer: ReturnType<typeof setInterval> | null = null
   function startPolling() {
@@ -65,9 +65,9 @@ export function followUnmatchedScanJob(
     stopPolling()
   }
 
-  function end(outcome: UnmatchedScanJobOutcome) {
+  function end(scanOutcome: UnmatchedScanJobOutcome) {
     stop()
-    onEnd(outcome)
+    onEnd(scanOutcome)
   }
 
   async function check(): Promise<void> {
@@ -79,21 +79,22 @@ export function followUnmatchedScanJob(
     }
     checking = true
     try {
-      const response = await apiService.getUnmatchedResults(jobId)
+      const unmatchedResults = await apiService.getUnmatchedResults(jobId)
       if (stopped) return
-      if (response.status === 'Completed') end({ kind: 'completed', response })
-      else if (response.status === 'Failed')
+      if (unmatchedResults.status === 'Completed')
+        end({ kind: 'completed', response: unmatchedResults })
+      else if (unmatchedResults.status === 'Failed')
         end({
           kind: 'failed',
-          error: response.error ?? 'Scan failed',
-          reason: response.errorReason ?? 'scan-failed',
+          error: unmatchedResults.error ?? 'Scan failed',
+          reason: unmatchedResults.errorReason ?? 'scan-failed',
         })
-      else if (response.status === 'Canceled') end({ kind: 'canceled' })
+      else if (unmatchedResults.status === 'Canceled') end({ kind: 'canceled' })
       // Still running, and SignalR is there: its end event will tell
       else if (signalRService.isConnected) stopPolling()
-    } catch (e) {
+    } catch (statusError) {
       if (stopped) return
-      if ((e as { status?: number })?.status === HTTP_NOT_FOUND) {
+      if ((statusError as { status?: number })?.status === HTTP_NOT_FOUND) {
         end({
           kind: 'failed',
           error: 'The server no longer knows this scan (it may have restarted). Scan again.',

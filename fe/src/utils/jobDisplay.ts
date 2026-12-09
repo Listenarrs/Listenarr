@@ -29,14 +29,14 @@ export const JOB_PHASES: ReadonlyArray<{ phase: JobPhase; label: string }> = [
   { phase: 'stale', label: 'Stale' },
 ]
 
-export function jobPhase(job: JobEntry): JobPhase {
-  if (job.active || job.status === 'queued') return 'in-progress'
+export function jobPhase(jobEntry: JobEntry): JobPhase {
+  if (jobEntry.active || jobEntry.status === 'queued') return 'in-progress'
   // Replaced by a newer job on the same target, or its results lost on the server
-  return job.stale ? 'stale' : 'finished'
+  return jobEntry.stale ? 'stale' : 'finished'
 }
 
-export function jobPhaseLabel(job: JobEntry): string {
-  const phase = jobPhase(job)
+export function jobPhaseLabel(jobEntry: JobEntry): string {
+  const phase = jobPhase(jobEntry)
   return JOB_PHASES.find((candidate) => candidate.phase === phase)!.label
 }
 
@@ -44,14 +44,15 @@ export type JobTag = JobPhase | 'canceled' | 'failed' | 'deleted'
 
 // The tag a job shows: its phase, except a canceled or failed job, which says so (it stays in the finished
 // group). A stale job is stale whatever its outcome.
-export function jobTag(job: JobEntry): { tag: JobTag; label: string } {
+export function jobTag(jobEntry: JobEntry): { tag: JobTag; label: string } {
   // Deleted from the job log: what the Library Import scan history still shows
-  if (job.deleted) return { tag: 'deleted', label: 'Deleted' }
-  const phase = jobPhase(job)
-  if (phase === 'finished' && job.status === 'canceled')
+  if (jobEntry.deleted) return { tag: 'deleted', label: 'Deleted' }
+  const phase = jobPhase(jobEntry)
+  if (phase === 'finished' && jobEntry.status === 'canceled')
     return { tag: 'canceled', label: 'Canceled' }
-  if (phase === 'finished' && job.status === 'failed') return { tag: 'failed', label: 'Failed' }
-  return { tag: phase, label: jobPhaseLabel(job) }
+  if (phase === 'finished' && jobEntry.status === 'failed')
+    return { tag: 'failed', label: 'Failed' }
+  return { tag: phase, label: jobPhaseLabel(jobEntry) }
 }
 
 export interface JobGroup {
@@ -65,15 +66,15 @@ export function groupJobsByPhase(jobs: JobEntry[]): JobGroup[] {
   return JOB_PHASES.map(({ phase, label }) => ({
     phase,
     label,
-    jobs: jobs.filter((job) => jobPhase(job) === phase).sort(newestFirst),
+    jobs: jobs.filter((jobEntry) => jobPhase(jobEntry) === phase).sort(newestFirst),
   })).filter((group) => group.jobs.length > 0)
 }
 
 // Newest first, whatever the kind of job; a job without a start (a running move) is the latest.
 // Jobs started at the same time keep their order.
 function newestFirst(left: JobEntry, right: JobEntry): number {
-  const start = (job: JobEntry) =>
-    job.startedAt ? new Date(job.startedAt).getTime() : Number.POSITIVE_INFINITY
+  const start = (jobEntry: JobEntry) =>
+    jobEntry.startedAt ? new Date(jobEntry.startedAt).getTime() : Number.POSITIVE_INFINITY
   const difference = start(right) - start(left)
   return Number.isNaN(difference) ? 0 : difference
 }
@@ -82,23 +83,24 @@ function newestFirst(left: JobEntry, right: JobEntry): number {
 // percentage, and can be dismissed: it goes on, and is notified again when it ends. A job whose
 // results the server lost (a restart) is listed but not counted as unread; one replaced while the
 // user works counts like any other change.
-export function toMenuItem(job: JobEntry): HeaderMenuItem {
+export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
   return {
-    id: job.id,
-    title: job.title,
-    message: job.message,
-    icon: job.icon,
-    timestamp: job.startedAt,
-    active: job.active,
+    id: jobEntry.id,
+    title: jobEntry.title,
+    message: jobEntry.message,
+    icon: jobEntry.icon,
+    timestamp: jobEntry.startedAt,
+    active: jobEntry.active,
     dismissible: true,
-    spinner: job.active && job.progress == null,
-    progress: job.progress,
-    showProgressPercentage: job.progress != null,
-    to: job.to,
-    testId: job.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
-    countsAsUnread: !job.resultsLost,
+    spinner: jobEntry.active && jobEntry.progress == null,
+    progress: jobEntry.progress,
+    showProgressPercentage: jobEntry.progress != null,
+    to: jobEntry.to,
+    testId:
+      jobEntry.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
+    countsAsUnread: !jobEntry.resultsLost,
     // Going stale is news too: a scan replaced while the user works counts again
-    readKey: `${job.id}\n${job.title}${job.stale ? '\nstale' : ''}`,
+    readKey: `${jobEntry.id}\n${jobEntry.title}${jobEntry.stale ? '\nstale' : ''}`,
   }
 }
 
@@ -113,13 +115,17 @@ export function toMenuSections(jobs: JobEntry[]): HeaderMenuSection[] {
 const MS_PER_SECOND = 1000
 const SECONDS_PER_MINUTE = 60
 const MINUTES_PER_HOUR = 60
-const twoDigits = (value: number) => String(value).padStart(2, '0')
+const twoDigits = (amount: number) => String(amount).padStart(2, '0')
 
 // How long the job took, or has been running (against now): "45s", "2m 05s", "1h 02m"
-export function jobDuration(job: JobEntry, now: number): string | null {
-  if (!job.startedAt) return null
-  const start = new Date(job.startedAt).getTime()
-  const end = job.finishedAt ? new Date(job.finishedAt).getTime() : job.active ? now : NaN
+export function jobDuration(jobEntry: JobEntry, now: number): string | null {
+  if (!jobEntry.startedAt) return null
+  const start = new Date(jobEntry.startedAt).getTime()
+  const end = jobEntry.finishedAt
+    ? new Date(jobEntry.finishedAt).getTime()
+    : jobEntry.active
+      ? now
+      : NaN
   if (Number.isNaN(start) || Number.isNaN(end)) return null
   const seconds = Math.max(0, Math.round((end - start) / MS_PER_SECOND))
   if (seconds < SECONDS_PER_MINUTE) return `${seconds}s`
