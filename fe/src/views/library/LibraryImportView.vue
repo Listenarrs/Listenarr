@@ -516,6 +516,8 @@ function showFolderInAddress(folderId: number) {
 
 onBeforeUnmount(() => {
   stopResize()
+  // Leaving the page with the question open: Cancel
+  answerReplaceScan(false)
 })
 
 async function onFolderChange() {
@@ -565,6 +567,8 @@ const replacePrompt = ref<{
 function askReplaceScan(folderId: number): Promise<boolean> {
   const task = store.scanTask
   if (!task) return Promise.resolve(true)
+  // A question still open is answered Cancel: the new one replaces it
+  answerReplaceScan(false)
   return new Promise((resolve) => {
     replacePrompt.value = { task, folderId, resolve }
   })

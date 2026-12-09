@@ -244,13 +244,42 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       return { wrapper, store }
     }
 
+    // A question that is never answered leaves the scan request waiting for good
+    const settles = (promise: Promise<unknown>) =>
+      Promise.race([
+        promise.then(() => true),
+        new Promise((resolve) => setTimeout(() => resolve(false), 50)),
+      ])
+
+    it('answers Cancel to a question another one replaces', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      store.scanTask = task(2)
+      await flushPromises()
+      const first = (wrapper.vm as unknown as { startScan: () => Promise<void> }).startScan()
+      await flushPromises()
+      expect(modal(wrapper).exists()).toBe(true)
+
+      // A link asks to scan another folder while the question is open
+      routeState.route!.query = { rootFolder: '3', scan: '1' }
+      await flushPromises()
+
+      expect(await settles(first)).toBe(true)
+      expect(store.triggerScan).not.toHaveBeenCalled()
+      expect(modal(wrapper).exists()).toBe(true)
+    })
+
     it('answers Cancel itself when the page is left with the dialog open', async () => {
       const { wrapper, store } = await clickScanWhileFolder2Scans(3)
       expect(modal(wrapper).exists()).toBe(true)
 
+      const pending = (wrapper.vm as unknown as { startScan: () => Promise<void> }).startScan()
+      await flushPromises()
       wrapper.unmount()
       await flushPromises()
 
+      expect(await settles(pending)).toBe(true)
       expect(store.cancelScan).not.toHaveBeenCalled()
       expect(store.triggerScan).not.toHaveBeenCalled()
     })
