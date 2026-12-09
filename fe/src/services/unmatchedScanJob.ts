@@ -32,7 +32,7 @@ const POLL_INTERVAL_MS = 2500
 // once (a server restart lost the job: 404). The outcome is reported once. Returns a function that stops
 // following the job (the job itself goes on: canceling it is a separate call).
 export function followUnmatchedScanJob(
-  jobId: string,
+  jobUUID: string,
   onEnd: (scanOutcome: UnmatchedScanJobOutcome) => void,
 ): () => void {
   let stopped = false
@@ -40,7 +40,7 @@ export function followUnmatchedScanJob(
   let checkAgain = false
 
   const offSignalR = signalRService.onUnmatchedScanComplete((scanCompletionPayload) => {
-    if (scanCompletionPayload.jobId === jobId) void check()
+    if (scanCompletionPayload.jobUUIDs.includes(jobUUID)) void check()
   })
   let pollTimer: ReturnType<typeof setInterval> | null = null
   function startPolling() {
@@ -79,7 +79,7 @@ export function followUnmatchedScanJob(
     }
     checking = true
     try {
-      const unmatchedResults = await apiService.getUnmatchedResults(jobId)
+      const unmatchedResults = await apiService.getUnmatchedResults(jobUUID)
       if (stopped) return
       if (unmatchedResults.status === 'Completed')
         end({ kind: 'completed', response: unmatchedResults })

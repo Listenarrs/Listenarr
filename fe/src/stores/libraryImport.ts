@@ -60,13 +60,11 @@ import type {
 // A scan of one root folder, from its start to its end. Kept for the browser session, so the page
 // shows it again after a reload, finished or not.
 export interface LibraryImportScanTask {
-  // Tells the scans of the session apart, independently of their server job
-  id: string
-  // The server's id of the job, once its answer came
-  jobId: string | null
-  // Made by the page and saved before the start is sent: finds the job (status, cancel) while its
-  // id is unknown (the answer lost, a reload). Never used once the id is known.
-  fallbackUUID?: string | null
+  // The UUID the page makes for the job when the scan starts and knows it by for good (start,
+  // status, results, cancel, its end event); the server's own id never leaves the server. Saved
+  // before the start is sent, so a reload or a lost answer still finds the job. Also the scan's key
+  // in the session's lists.
+  jobUUID: string
   rootFolderId: number
   // The folder's name (or path) when the scan started, so it can be named on any page
   folderName: string | null
@@ -107,22 +105,6 @@ const START_RESEND_WINDOW_MS = 10 * 60_000
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
 // A starting scan the server could not be asked about (the network) is asked about again after this
 const START_RETRY_MS = 5_000
-
-let scanTaskSequence = 0
-function newScanTaskId(): string {
-  scanTaskSequence += 1
-  return `library-import-scan-${Date.now()}-${scanTaskSequence}`
-}
-
-// A scan saved before scans had an id gets one from its start
-function withId(
-  savedScanTask: Omit<LibraryImportScanTask, 'id'> & { id?: string },
-): LibraryImportScanTask {
-  return {
-    ...savedScanTask,
-    id: savedScanTask.id || `library-import-scan-${savedScanTask.startedAt}`,
-  }
-}
 
 export interface ImportMatchAssessment extends MatchAssessment {
   scanTitle?: string
@@ -409,12 +391,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _showFolder(id)
     if (scanTask.value) _archiveTask(scanTask.value)
     const folder = useRootFoldersStore().folders.find((rootFolder) => rootFolder.id === id)
-    // A fallback UUID is made here and saved before the request: a reload while it is on its way
+    // The job UUID is made here and saved before the request: a reload while it is on its way
     // still finds the scan (the server never runs the same start twice)
     _setTask({
-      id: newScanTaskId(),
-      jobId: null,
-      fallbackUUID: randomUuid(),
+      jobUUID: randomUuid(),
       rootFolderId: id,
       folderName: folder ? folder.name || folder.path : null,
       folderPath: folder ? folder.path : null,
@@ -429,22 +409,16 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     await _sendStart(scanSequence, scanTask.value!)
   }
 
-  // Asks the server to start the task's scan, with its fallback UUID, then follows the job the
-  // server answers. It may be another scan of the folder, already running: that one is followed.
+  // Asks the server to start the task's scan under its job UUID, then follows it. If the folder is
+  // already being scanned, the server adds the UUID to that scan, which is then the one followed.
   async function _sendStart(scanSequence: number, startingScanTask: LibraryImportScanTask) {
-    startingTask = startingScanTask.id
-    let jobId: string
+    startingTask = startingScanTask.jobUUID
     try {
-      jobId = (
-        await apiService.scanUnmatchedFiles(
-          startingScanTask.rootFolderId,
-          _fallbackOf(startingScanTask),
-        )
-      ).jobId
+      await apiService.scanUnmatchedFiles(startingScanTask.rootFolderId, startingScanTask.jobUUID)
     } catch (startError) {
       // Refused: nothing was created, nothing to cancel
       if (scanSequence !== currentScanSequence && !_noAnswer(startError))
-        _updateScan(startingScanTask.id, { cancelPending: false })
+        _updateScan(startingScanTask.jobUUID, { cancelPending: false })
       if (scanSequence === currentScanSequence) {
         if (_noAnswer(startError)) {
           // The request may still have reached the server: it stays starting, asked about soon
@@ -456,47 +430,48 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       }
       return
     } finally {
-      if (startingTask === startingScanTask.id) startingTask = null
+      if (startingTask === startingScanTask.jobUUID) startingTask = null
     }
     if (scanSequence !== currentScanSequence) {
       // Canceled while the start was on its way: the server may have created it since
-      void apiService.cancelUnmatchedScan(jobId).catch(() => undefined)
-      _updateScan(startingScanTask.id, { jobId, cancelPending: false })
+      void apiService.cancelUnmatchedScan(startingScanTask.jobUUID).catch(() => undefined)
+      _updateScan(startingScanTask.jobUUID, { cancelPending: false })
       return
     }
-    _setTask({ ...scanTask.value!, jobId, status: 'running' })
-    _followScan(scanSequence, jobId)
+    _setTask({ ...scanTask.value!, status: 'running' })
+    _followScan(scanSequence, startingScanTask.jobUUID)
   }
 
   // The task whose start request is on its way (not to be sent again meanwhile)
   let startingTask: string | null = null
 
   // A starting scan the server may or may not have received (a reload, or a start that got no
-  // answer). Known: follow it. Unknown: send it again under the same id, unless it started too long
+  // answer). Known: follow it. Unknown: send it again under the same UUID, unless it started too long
   // ago to still mean it. The server unreachable: it stays starting, asked again in a few seconds.
   async function _resumeStart(startingScanTask: LibraryImportScanTask) {
     const scanSequence = currentScanSequence
-    startingTask = startingScanTask.id
-    let received: string | null = null
+    startingTask = startingScanTask.jobUUID
+    let received = false
     try {
-      received = (await apiService.getUnmatchedScanStatus(_fallbackOf(startingScanTask)!)).jobId
+      await apiService.getUnmatchedScanStatus(startingScanTask.jobUUID)
+      received = true
     } catch (statusError) {
       if ((statusError as { status?: number })?.status !== HTTP_NOT_FOUND) {
         logger.debug('[libraryImport] Failed to check a starting scan:', statusError)
-        if (startingTask === startingScanTask.id) startingTask = null
+        if (startingTask === startingScanTask.jobUUID) startingTask = null
         // Only a question: asked again whatever the error
         _retryStartLater(startingScanTask)
         return
       }
     }
     if (scanSequence !== currentScanSequence) {
-      if (startingTask === startingScanTask.id) startingTask = null
+      if (startingTask === startingScanTask.jobUUID) startingTask = null
       return
     }
     if (received) {
       startingTask = null
-      _setTask({ ...scanTask.value!, jobId: received, status: 'running' })
-      _followScan(scanSequence, received)
+      _setTask({ ...scanTask.value!, status: 'running' })
+      _followScan(scanSequence, startingScanTask.jobUUID)
     } else if (Date.now() - Date.parse(startingScanTask.startedAt) > START_RESEND_WINDOW_MS) {
       startingTask = null
       _endTask('failed', null, 'start-interrupted')
@@ -529,9 +504,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       startRetryTimer = null
       const currentScanTask = scanTask.value
       if (
-        currentScanTask?.id === startingScanTask.id &&
+        currentScanTask?.jobUUID === startingScanTask.jobUUID &&
         currentScanTask.status === 'starting' &&
-        startingTask !== startingScanTask.id
+        startingTask !== startingScanTask.jobUUID
       )
         void _resumeStart(currentScanTask)
     }, START_RETRY_MS)
@@ -562,15 +537,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     stopFollowingScan?.()
     stopFollowingScan = null
     _endTask('canceled')
-    // Its start not answered yet: canceled by its fallback UUID at once, and once the answer comes
+    // Its start not answered yet: canceled at once, and again once the answer comes
     if (canceledScanTask.status === 'starting')
-      _updateScan(canceledScanTask.id, { cancelPending: true })
-    const jobIdOrFallbackUUID = canceledScanTask.jobId ?? _fallbackOf(canceledScanTask)
-    if (
-      jobIdOrFallbackUUID &&
-      (await _endedBeforeCancel(scanSequence, canceledScanTask.id, jobIdOrFallbackUUID))
-    )
-      return
+      _updateScan(canceledScanTask.jobUUID, { cancelPending: true })
+    if (await _endedBeforeCancel(scanSequence, canceledScanTask.jobUUID)) return
     // A new scan started while the cancel was on its way: the page is that scan's now
     if (scanSequence !== currentScanSequence) return
     // The folder shows its previous results again
@@ -580,19 +550,13 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
 
   // Asks the server to cancel the job; true when it had already ended, the task then ending as
   // the server says (no answer: it stays canceled)
-  async function _endedBeforeCancel(
-    scanSequence: number,
-    taskId: string,
-    jobIdOrFallbackUUID: string,
-  ): Promise<boolean> {
+  async function _endedBeforeCancel(scanSequence: number, jobUUID: string): Promise<boolean> {
     try {
-      const cancelAnswer = await apiService.cancelUnmatchedScan(jobIdOrFallbackUUID)
-      // Found, by its id or its fallback UUID: the job's id is known, nothing left to cancel
-      if (cancelAnswer.jobId)
-        _updateScan(taskId, { jobId: cancelAnswer.jobId, cancelPending: false })
-      const { status, jobId } = cancelAnswer
+      const { status } = await apiService.cancelUnmatchedScan(jobUUID)
+      // The server had the job (a 404 throws: its start not arrived yet): nothing left to cancel
+      _updateScan(jobUUID, { cancelPending: false })
       if (status !== 'Completed' && status !== 'Failed') return false
-      const unmatchedResults = await apiService.getUnmatchedResults(jobId ?? jobIdOrFallbackUUID)
+      const unmatchedResults = await apiService.getUnmatchedResults(jobUUID)
       // Another scan started meanwhile: this one stays as the page left it
       if (scanSequence !== currentScanSequence) return false
       if (unmatchedResults.status === 'Completed') _applyScanResults(unmatchedResults)
@@ -611,38 +575,38 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
 
   // Deletes one scan from the job log (the current one once it ended, or an earlier one): it
   // stays in the scan history, stale
-  function dismissScan(scanTaskId: string) {
-    deleteScans([scanTaskId])
+  function dismissScan(jobUUID: string) {
+    deleteScans([jobUUID])
   }
 
   // Deletes the scans that ended from the job log; a running one stays
   function clearFinishedScans() {
     deleteScans([
-      ...(scanTask.value ? [scanTask.value.id] : []),
-      ...scanHistory.value.map((historyScanTask) => historyScanTask.id),
+      ...(scanTask.value ? [scanTask.value.jobUUID] : []),
+      ...scanHistory.value.map((historyScanTask) => historyScanTask.jobUUID),
     ])
   }
 
   // Deletes these scans from the job log, a running one excepted: they stay in the scan history
   // while it can show them
-  function deleteScans(ids: string[]) {
-    const toDelete = new Set(ids)
+  function deleteScans(jobUUIDs: string[]) {
+    const toDelete = new Set(jobUUIDs)
     const currentScanTask = scanTask.value
     if (
       currentScanTask &&
-      toDelete.has(currentScanTask.id) &&
+      toDelete.has(currentScanTask.jobUUID) &&
       !scanTaskActive.value &&
       !currentScanTask.deleted
     )
       _setTask({ ...currentScanTask, deleted: true })
     if (
       scanHistory.value.some(
-        (historyScanTask) => toDelete.has(historyScanTask.id) && !historyScanTask.deleted,
+        (historyScanTask) => toDelete.has(historyScanTask.jobUUID) && !historyScanTask.deleted,
       )
     )
       _saveHistory(
         scanHistory.value.map((historyScanTask) =>
-          toDelete.has(historyScanTask.id)
+          toDelete.has(historyScanTask.jobUUID)
             ? { ...historyScanTask, deleted: true }
             : historyScanTask,
         ),
@@ -679,8 +643,16 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _armExpiryTimer()
   }
 
+  // A scan saved without a job UUID can't be followed nor told apart: dropped
   function _isSavedScan(savedValue: unknown): savedValue is LibraryImportScanTask {
-    return typeof savedValue === 'object' && savedValue !== null && 'rootFolderId' in savedValue
+    return (
+      typeof savedValue === 'object' &&
+      savedValue !== null &&
+      'rootFolderId' in savedValue &&
+      'jobUUID' in savedValue &&
+      typeof savedValue.jobUUID === 'string' &&
+      savedValue.jobUUID !== ''
+    )
   }
 
   function _restoreHistory() {
@@ -689,10 +661,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       const savedHistory = JSON.parse(sessionStorage.getItem(SCAN_HISTORY_SESSION_KEY) ?? '[]')
       // Broken entries (another version, a hand edit) are dropped, not the whole history
       if (Array.isArray(savedHistory))
-        scanHistory.value = savedHistory
-          .filter(_isSavedScan)
-          .map(withId)
-          .slice(0, SCAN_HISTORY_KEPT)
+        scanHistory.value = savedHistory.filter(_isSavedScan).slice(0, SCAN_HISTORY_KEPT)
     } catch {
       /* non-fatal */
     }
@@ -708,22 +677,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // cancel is sent now (a 404 when the start never reached the server)
   function _sendPendingCancels() {
     for (const sessionScanTask of [scanTask.value, ...scanHistory.value]) {
-      // By its id when known, else by its fallback UUID
-      const jobIdOrFallbackUUID =
-        sessionScanTask?.jobId ?? (sessionScanTask ? _fallbackOf(sessionScanTask) : null)
-      if (!sessionScanTask?.cancelPending || !jobIdOrFallbackUUID) continue
-      void apiService.cancelUnmatchedScan(jobIdOrFallbackUUID).catch(() => undefined)
-      _updateScan(sessionScanTask.id, { cancelPending: false })
+      if (!sessionScanTask?.cancelPending) continue
+      void apiService.cancelUnmatchedScan(sessionScanTask.jobUUID).catch(() => undefined)
+      _updateScan(sessionScanTask.jobUUID, { cancelPending: false })
     }
-  }
-
-  // The UUID that finds a task's job while its id is unknown. A scan saved by an earlier version
-  // has none: the id it picked itself was its job id and serves as its UUID.
-  function _fallbackOf(scanTaskToFind: LibraryImportScanTask): string | undefined {
-    return (
-      scanTaskToFind.fallbackUUID ??
-      (scanTaskToFind.status === 'starting' ? (scanTaskToFind.jobId ?? undefined) : undefined)
-    )
   }
 
   function _restoreCurrentScan() {
@@ -735,25 +692,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       savedScanTask = null
     }
     if (!_isSavedScan(savedScanTask)) return
-    const jobId = savedScanTask.jobId
-    if (!jobId && !savedScanTask.fallbackUUID) {
-      // Saved by an older page that had neither the id nor a UUID: reloaded before the id came,
-      // the scan can't be followed, say so
-      if (savedScanTask.status === 'starting')
-        _setTask({
-          ...withId(savedScanTask),
-          status: 'failed',
-          error: null,
-          errorReason: 'start-interrupted',
-          finishedAt: new Date().toISOString(),
-        })
-      return
-    }
-    const restoredScanTask = withId(savedScanTask)
     const scanSequence = ++currentScanSequence
-    scanTask.value = restoredScanTask
+    scanTask.value = savedScanTask
     // A starting scan is resumed by checkScanResults, called next
-    if (restoredScanTask.status === 'running' && jobId) _followScan(scanSequence, jobId)
+    if (savedScanTask.status === 'running') _followScan(scanSequence, savedScanTask.jobUUID)
   }
 
   // The scans whose results the page offers, and so watches: the latest finished scan of each
@@ -770,12 +712,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if (seen.has(sessionScanTask.rootFolderId)) continue
       seen.add(sessionScanTask.rootFolderId)
       const hasResults = sessionScanTask.status === 'done' && sessionScanTask.itemCount !== 0
-      if (
-        hasResults &&
-        sessionScanTask.jobId &&
-        !sessionScanTask.resultsGone &&
-        !sessionScanTask.deleted
-      )
+      if (hasResults && !sessionScanTask.resultsGone && !sessionScanTask.deleted)
         watched.push(sessionScanTask)
     }
     return watched
@@ -802,23 +739,18 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     checkedSinceLoad = true
     for (const watchedScanTask of _watchedScans())
       if (firstCheck || !watchedScanTask.resultsExpireAt)
-        void _checkResultsOf(watchedScanTask.id, watchedScanTask.jobId!)
+        void _checkResultsOf(watchedScanTask.jobUUID)
     _armExpiryTimer()
   }
 
   // What the page can't predict (a server restart, another tab's scan) may have removed results
   function _askAboutWatchedScans() {
-    for (const watchedScanTask of _watchedScans())
-      void _checkResultsOf(watchedScanTask.id, watchedScanTask.jobId!)
+    for (const watchedScanTask of _watchedScans()) void _checkResultsOf(watchedScanTask.jobUUID)
   }
 
   function _resumeStartingScan() {
     const currentScanTask = scanTask.value
-    if (
-      currentScanTask?.status === 'starting' &&
-      _fallbackOf(currentScanTask) &&
-      startingTask !== currentScanTask.id
-    )
+    if (currentScanTask?.status === 'starting' && startingTask !== currentScanTask.jobUUID)
       void _resumeStart(currentScanTask)
   }
 
@@ -840,9 +772,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       _resumeStartingScan()
       _askAboutWatchedScans()
     })
-    const scanEnded = signalRService.onUnmatchedScanComplete(({ jobId }) => {
+    const scanEnded = signalRService.onUnmatchedScanComplete(({ jobUUIDs }) => {
       const isSessionJob = [scanTask.value, ...scanHistory.value].some(
-        (sessionScanTask) => sessionScanTask?.jobId === jobId,
+        (sessionScanTask) => !!sessionScanTask && jobUUIDs.includes(sessionScanTask.jobUUID),
       )
       if (!isSessionJob) _askAboutWatchedScans()
     })
@@ -870,17 +802,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
 
   const checkingResults = new Set<string>()
 
-  async function _checkResultsOf(taskId: string, jobId: string) {
-    if (checkingResults.has(taskId)) return
-    checkingResults.add(taskId)
+  async function _checkResultsOf(jobUUID: string) {
+    if (checkingResults.has(jobUUID)) return
+    checkingResults.add(jobUUID)
     try {
-      const { expiresAt } = await apiService.getUnmatchedScanStatus(jobId)
-      if (expiresAt) _updateScan(taskId, { resultsExpireAt: expiresAt })
+      const { expiresAt } = await apiService.getUnmatchedScanStatus(jobUUID)
+      if (expiresAt) _updateScan(jobUUID, { resultsExpireAt: expiresAt })
     } catch (statusError) {
       if ((statusError as { status?: number })?.status === HTTP_NOT_FOUND)
-        _updateScan(taskId, { resultsGone: true })
+        _updateScan(jobUUID, { resultsGone: true })
     } finally {
-      checkingResults.delete(taskId)
+      checkingResults.delete(jobUUID)
     }
   }
 
@@ -888,7 +820,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     const now = Date.now()
     for (const watchedScanTask of _watchedScans())
       if (watchedScanTask.resultsExpireAt && Date.parse(watchedScanTask.resultsExpireAt) <= now)
-        _updateScan(watchedScanTask.id, { resultsGone: true })
+        _updateScan(watchedScanTask.jobUUID, { resultsGone: true })
   }
 
   // One timer, for the next expiry among the watched scans; set again whenever the scans change
@@ -914,21 +846,21 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     )
   }
 
-  function _updateScan(taskId: string, patch: Partial<LibraryImportScanTask>) {
-    if (scanTask.value?.id === taskId) {
+  function _updateScan(jobUUID: string, patch: Partial<LibraryImportScanTask>) {
+    if (scanTask.value?.jobUUID === jobUUID) {
       _setTask({ ...scanTask.value, ...patch })
       return
     }
-    if (scanHistory.value.some((historyScanTask) => historyScanTask.id === taskId))
+    if (scanHistory.value.some((historyScanTask) => historyScanTask.jobUUID === jobUUID))
       _saveHistory(
         scanHistory.value.map((historyScanTask) =>
-          historyScanTask.id === taskId ? { ...historyScanTask, ...patch } : historyScanTask,
+          historyScanTask.jobUUID === jobUUID ? { ...historyScanTask, ...patch } : historyScanTask,
         ),
       )
   }
 
-  function _followScan(scanSequence: number, jobId: string) {
-    stopFollowingScan = followUnmatchedScanJob(jobId, (scanOutcome) => {
+  function _followScan(scanSequence: number, jobUUID: string) {
+    stopFollowingScan = followUnmatchedScanJob(jobUUID, (scanOutcome) => {
       if (scanSequence !== currentScanSequence) return
       stopFollowingScan = null
       if (scanOutcome.kind === 'completed') _applyScanResults(scanOutcome.response)
