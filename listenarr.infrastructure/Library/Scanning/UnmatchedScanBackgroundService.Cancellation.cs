@@ -27,7 +27,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
             Exception scanException,
             CancellationToken stoppingToken)
         {
-            if (!string.Equals(unmatchedScanJob.Status, "Canceled", StringComparison.Ordinal)) return false;
+            if (!string.Equals(unmatchedScanJob.Snapshot().Status, "Canceled", StringComparison.Ordinal)) return false;
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
             logger.LogInformation(
                 scanException,
