@@ -823,6 +823,25 @@ describe('library import store', () => {
       expect(getUnmatchedResults).not.toHaveBeenCalled()
     })
 
+    it('keeps the cancel pending when the one sent once the start is answered gets no answer', async () => {
+      const store = await newStore()
+      const start = deferred<{ jobExternalId: string }>()
+      scanUnmatchedFiles.mockReturnValue(start.promise)
+      cancelUnmatchedScan
+        .mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }))
+        .mockRejectedValueOnce(new Error('Network error'))
+
+      const scan = store.triggerScan(1)
+      await store.cancelScan()
+      start.resolve({ jobExternalId: 'job-1' })
+      await scan
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2)
+      // Sent again at the next check (page load, reconnection)
+      expect(store.scanTask).toMatchObject({ status: 'canceled', cancelPending: true })
+    })
+
     it('does not start a second scan of the folder already being scanned', async () => {
       const store = await newStore()
       nextJobExternalIds('job-1')
@@ -1007,25 +1026,40 @@ describe('library import store', () => {
         })
       })
 
-      it('sends after a reload the pending cancel of a scan', async () => {
-        sessionStorage.setItem(
-          'listenarr.libraryImport.scanTask',
-          JSON.stringify({
-            ...savedTask('canceled'),
-            jobExternalId: 'uuid-picked',
-            cancelPending: true,
-          }),
-        )
-        const store = await newStore()
+      // Cleared once the server answered: canceled, or a 404 (the start never reached it). With no
+      // answer (the network), it stays pending and is sent again at the next check
+      it.each([
+        ['canceled', () => Promise.resolve({ status: 'Canceled' }), false],
+        [
+          'unknown there',
+          () => Promise.reject(Object.assign(new Error('Not found'), { status: 404 })),
+          false,
+        ],
+        ['not reached', () => Promise.reject(new Error('Network error')), true],
+      ])(
+        'sends after a reload the pending cancel of a scan, and keeps it pending unless answered (%s)',
+        async (_, cancelAnswer, stillPending) => {
+          sessionStorage.setItem(
+            'listenarr.libraryImport.scanTask',
+            JSON.stringify({
+              ...savedTask('canceled'),
+              jobExternalId: 'uuid-picked',
+              cancelPending: true,
+            }),
+          )
+          cancelUnmatchedScan.mockImplementation(cancelAnswer)
+          const store = await newStore()
 
-        store.restoreScanTask()
+          store.restoreScanTask()
 
-        await vi.waitFor(() =>
-          expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('uuid-picked'),
-        )
-        await vi.waitFor(() => expect(store.scanTask?.cancelPending).toBeFalsy())
-        expect(store.scanTask?.status).toBe('canceled')
-      })
+          await vi.waitFor(() =>
+            expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('uuid-picked'),
+          )
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          expect(!!store.scanTask?.cancelPending).toBe(stillPending)
+          expect(store.scanTask?.status).toBe('canceled')
+        },
+      )
 
       it('keeps the readable scans of a saved history that holds broken entries', async () => {
         sessionStorage.setItem(
@@ -1790,6 +1824,34 @@ describe('library import store', () => {
 
         expect(store.scanTask).toBeNull()
         expect(getUnmatchedResults).not.toHaveBeenCalled()
+      })
+
+      // A broken entry (a hand edit, another version) would be asked about, or sent again, forever
+      it.each([
+        ['an unreadable start time', { startedAt: 'not a date' }],
+        ['an unknown status', { status: 'paused' }],
+        ['a folder that is not a number', { rootFolderId: '1' }],
+      ])('drops a saved scan with %s', async (_, broken) => {
+        sessionStorage.setItem(
+          'listenarr.libraryImport.scanTask',
+          JSON.stringify({
+            jobExternalId: 'job-1',
+            rootFolderId: 1,
+            status: 'starting',
+            startedAt: new Date().toISOString(),
+            finishedAt: null,
+            error: null,
+            itemCount: null,
+            ...broken,
+          }),
+        )
+        const store = await newStore()
+
+        store.restoreScanTask()
+
+        expect(store.scanTask).toBeNull()
+        expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+        expect(scanUnmatchedFiles).not.toHaveBeenCalled()
       })
     })
 
