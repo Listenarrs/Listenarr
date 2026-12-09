@@ -116,6 +116,7 @@
 
 <script setup lang="ts" generic="T">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { logger } from '@/utils/logger'
 
 export interface DataGridColumn {
   key: string
@@ -151,14 +152,21 @@ const props = defineProps<{
   classPrefix: string
   rowClass?: (row: T) => unknown
   rowAttrs?: (row: T) => Record<string, string | undefined>
-  // Render only the rows in view (fixed-height rows), on desktop
+  // Render only the rows in view (fixed-height rows), on desktop. Rows only, not sections: every
+  // entry is taken for a row of rowHeight
   virtual?: { rowHeight: number; buffer?: number }
+  // v-memo keys of a row. Rows only, not sections: the memoized list renders no headings
   rowMemo?: (row: T) => unknown[]
   // Below this width the columns stop shrinking and the grid scrolls sideways (desktop)
   minWidth?: string
 }>()
 
 defineSlots<Record<`cell-${string}`, (props: { row: T }) => unknown>>()
+
+if (props.sections && (props.virtual || props.rowMemo))
+  logger.warn(
+    'DataGrid: virtual and rowMemo work with rows only; with sections they are not applied as expected',
+  )
 
 type Entry =
   | { kind: 'section'; key: string; id: string; label: string; count: number }
