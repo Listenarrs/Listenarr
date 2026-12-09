@@ -245,13 +245,15 @@ const filterText = ref('')
 
 // The clock running jobs' durations count against: ticks every second while a job runs
 const now = ref(Date.now())
+// Running jobs' durations count in seconds
+const CLOCK_TICK_MS = 1000
 let clock: ReturnType<typeof setInterval> | null = null
 watch(
   () => jobsStore.jobs.some((job) => job.active),
   (anyActive) => {
     if (anyActive && !clock) {
       now.value = Date.now()
-      clock = setInterval(() => (now.value = Date.now()), 1000)
+      clock = setInterval(() => (now.value = Date.now()), CLOCK_TICK_MS)
     } else if (!anyActive && clock) {
       clearInterval(clock)
       clock = null

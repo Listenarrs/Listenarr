@@ -68,7 +68,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public List<string> Warnings { get; set; } = new();
 
         // How long an ended job stays: the page shows its results until then
-        public static readonly TimeSpan RetainedFor = TimeSpan.FromHours(1);
+        private const int RetentionHours = 1;
+        public static readonly TimeSpan RetainedFor = TimeSpan.FromHours(RetentionHours);
 
         // When the server removes this job; none while it is queued or running, nor until it has its
         // end time (a job is finalised end time first, but a reader without its lock may see either)

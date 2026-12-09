@@ -20,6 +20,12 @@ import { ref, computed, onScopeDispose } from 'vue'
 import { apiService } from '@/services/api'
 import { getApiValidationError } from '@/services/apiErrors'
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
+import {
+  HTTP_BAD_GATEWAY,
+  HTTP_GATEWAY_TIMEOUT,
+  HTTP_NOT_FOUND,
+  HTTP_REQUEST_TIMEOUT,
+} from '@/services/httpStatus'
 import { signalRService } from '@/services/signalr'
 import { logger } from '@/utils/logger'
 import { randomUuid } from '@/utils/uuid'
@@ -464,7 +470,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     try {
       received = (await apiService.getUnmatchedScanStatus(_fallbackOf(task)!)).jobId
     } catch (e) {
-      if ((e as { status?: number })?.status !== 404) {
+      if ((e as { status?: number })?.status !== HTTP_NOT_FOUND) {
         logger.debug('[libraryImport] Failed to check a starting scan:', e)
         if (startingTask === task.id) startingTask = null
         // Only a question: asked again whatever the error
@@ -493,7 +499,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // and other statuses are the server's own refusal.
   function _noAnswer(e: unknown): boolean {
     const status = (e as { status?: unknown })?.status
-    return typeof status !== 'number' || status === 502 || status === 504 || status === 408
+    return (
+      typeof status !== 'number' ||
+      status === HTTP_BAD_GATEWAY ||
+      status === HTTP_GATEWAY_TIMEOUT ||
+      status === HTTP_REQUEST_TIMEOUT
+    )
   }
 
   // A starting scan the server could not be asked about: asked again in a few seconds while it is
@@ -802,7 +813,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       const { expiresAt } = await apiService.getUnmatchedScanStatus(jobId)
       if (expiresAt) _updateScan(taskId, { resultsExpireAt: expiresAt })
     } catch (e) {
-      if ((e as { status?: number })?.status === 404) _updateScan(taskId, { resultsGone: true })
+      if ((e as { status?: number })?.status === HTTP_NOT_FOUND)
+        _updateScan(taskId, { resultsGone: true })
     } finally {
       checkingResults.delete(taskId)
     }

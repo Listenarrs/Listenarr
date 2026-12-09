@@ -46,7 +46,7 @@
       :rows="filteredQueue"
       :row-key="(item: QueueItem) => item.id"
       class-prefix="queue"
-      :virtual="{ rowHeight: 37 }"
+      :virtual="{ rowHeight: QUEUE_ROW_HEIGHT_PX }"
       :row-memo="
         (item: QueueItem) => [
           item.id,
@@ -168,6 +168,9 @@ import ListPage from '@/components/ui/list-page/ListPage.vue'
 import DataGrid, { type DataGridColumn } from '@/components/ui/list-page/DataGrid.vue'
 import GridStatusBadge from '@/components/ui/list-page/GridStatusBadge.vue'
 import RemoveFromQueueModal from '@/components/domain/activity/RemoveFromQueueModal.vue'
+
+// The height of a queue row on desktop, which virtual scrolling relies on
+const QUEUE_ROW_HEIGHT_PX = 37
 
 // Title and status on the first line of the mobile card, progress and the remove button below
 const columns: DataGridColumn[] = [
