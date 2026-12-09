@@ -85,10 +85,10 @@
             :value="item.progress"
             :downloaded="item.downloaded"
             :total="item.size"
-            :showPercentage="item.downloadClientType === 'move'"
+            :showPercentage="false"
             variant="activity"
             height="small"
-            :animating="item.status === 'downloading' || item.status === 'moving'"
+            :animating="item.status === 'downloading'"
           />
         </div>
       </template>
@@ -549,7 +549,6 @@ const formatStatus = (status: string): string => {
     completed: 'Completed',
     failed: 'Failed',
     processing: 'Processing',
-    moving: 'Moving',
     importpending: 'Importing',
     importblocked: 'Import Blocked',
     imported: 'Imported',
