@@ -70,10 +70,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // How long an ended job stays: the page shows its results until then
         public static readonly TimeSpan RetainedFor = TimeSpan.FromHours(1);
 
-        // When the server removes this job; none while it is queued or running
+        // When the server removes this job; none while it is queued or running, nor until it has its
+        // end time (a job is finalised end time first, but a reader without its lock may see either)
         [JsonIgnore]
-        public DateTime? ExpiresAt => Status is "Completed" or "Failed" or "Canceled"
-            ? (CompletedAt ?? EnqueuedAt) + RetainedFor
+        public DateTime? ExpiresAt => Status is "Completed" or "Failed" or "Canceled" && CompletedAt is { } completedAt
+            ? completedAt + RetainedFor
             : null;
 
         // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
@@ -137,7 +138,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
             var now = DateTime.UtcNow;
             foreach (var (id, job) in _jobs)
             {
-                if (job.ExpiresAt is not { } expiresAt || expiresAt > now) continue;
+                // Under the job's lock: never while UpdateJob or TryCancel is finalising it
+                lock (job)
+                {
+                    if (job.ExpiresAt is not { } expiresAt || expiresAt > now) continue;
+                }
 
                 _jobs.TryRemove(id, out _);
                 _lastJobByPath.TryRemove(KeyValuePair.Create(job.RootFolderPath, id));
@@ -205,15 +210,13 @@ namespace Listenarr.Application.Audiobooks.Jobs
             {
                 // A canceled job stays canceled: its late progress, results or failure are dropped
                 if (job.Status == "Canceled") return;
+                // The end time first, then the status: an ended job only expires once it has one
+                if (status is "Completed" or "Failed") job.CompletedAt = DateTime.UtcNow;
                 job.Status = status;
                 job.Error = error;
                 job.ErrorReason = errorReason;
                 if (results != null) job.Results = results;
                 if (warnings != null) job.Warnings = warnings;
-                if (status is "Completed" or "Failed")
-                {
-                    job.CompletedAt = DateTime.UtcNow;
-                }
                 if (status == "Completed")
                 {
                     // The folder's results are now this scan's: the page can no longer show the
@@ -231,8 +234,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
             lock (job)
             {
                 if (job.Status is not ("Queued" or "Processing")) return true;
-                job.Status = "Canceled";
                 job.CompletedAt = DateTime.UtcNow;
+                job.Status = "Canceled";
                 job.RequestCancellation();
             }
             _logger.LogInformation("Canceled unmatched scan job {JobId}", id);

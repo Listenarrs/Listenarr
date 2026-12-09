@@ -76,6 +76,21 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(job.CompletedAt!.Value + TimeSpan.FromHours(1), job.ExpiresAt);
         }
 
+        // A job is finalised under its lock: status first, then its end time. A purge reading it in
+        // between must not take its enqueue time for its end and remove a scan that just completed
+        [Fact]
+        public async Task ExpiresAt_NoneUntilTheJobHasItsEndTime_EvenForAJobEnqueuedLongAgo()
+        {
+            var queue = CreateQueue();
+            var jobId = await queue.EnqueueAsync(RootFolderPath);
+            Assert.True(queue.TryGetJob(jobId, out var job));
+            job!.EnqueuedAt = DateTime.UtcNow.AddHours(-2);
+            job.Status = "Completed";
+
+            Assert.Null(job.ExpiresAt);
+            Assert.True(queue.TryGetJob(jobId, out _));
+        }
+
         [Theory]
         [InlineData(59, true)]
         [InlineData(61, false)]
