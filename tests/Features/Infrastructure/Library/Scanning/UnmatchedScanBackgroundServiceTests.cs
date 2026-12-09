@@ -373,7 +373,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             new Mock<IFileSystemSemanticsResolver>().Object);
         var canceledJobId = await queue.EnqueueAsync("/library/canceled");
         var nextJobId = await queue.EnqueueAsync("/library/next");
-        queue.TryCancel(canceledJobId, out _);
+        queue.TryCancelById(canceledJobId, out _);
         var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
         var nextProcessed = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -385,7 +385,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 nextProcessed.TrySetResult();
                 return Task.CompletedTask;
             });
-        var service = CreateService(queue, processor, CreateHubContext(notificationFailure: null));
+        var notifications = new List<string>();
+        var service = CreateService(queue, processor, CreateHubContext(notificationFailure: null, notifications));
 
         await service.StartAsync(CancellationToken.None);
         try
@@ -396,6 +397,12 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 It.IsAny<CancellationToken>()), Times.Never);
             Assert.True(queue.TryGetJob(canceledJobId, out var canceledJob));
             Assert.Equal("Canceled", canceledJob!.Status);
+            // Its pages (another tab that joined it) learn it ended, as for a running job
+            var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.Equal(
+                [canceledJob.Snapshot().JobExternalIds.Single().ToString()],
+                notification.GetProperty("jobExternalIds").EnumerateArray().Select(externalId => externalId.GetString()));
+            Assert.True(notification.GetProperty("canceled").GetBoolean());
         }
         finally
         {
@@ -439,7 +446,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         try
         {
             await runningStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            queue.TryCancel(runningJobId, out _);
+            queue.TryCancelById(runningJobId, out _);
             await nextProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.True(queue.TryGetJob(runningJobId, out var canceledJob));

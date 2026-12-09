@@ -33,7 +33,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var queue = CreateQueue();
             var jobId = await queue.EnqueueAsync(RootFolderPath);
 
-            var found = queue.TryCancel(jobId, out var job);
+            var found = queue.TryCancelById(jobId, out var job);
 
             Assert.True(found);
             Assert.NotNull(job);
@@ -49,7 +49,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var jobId = await queue.EnqueueAsync(RootFolderPath);
             queue.UpdateJob(jobId, "Processing");
 
-            queue.TryCancel(jobId, out _);
+            queue.TryCancelById(jobId, out _);
             queue.UpdateJob(jobId, "Completed", new List<UnmatchedFileResult> { new() { FullPath = "/library/import/book.m4b" } });
 
             Assert.True(queue.TryGetJob(jobId, out var job));
@@ -65,7 +65,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var jobId = await queue.EnqueueAsync(RootFolderPath);
             queue.UpdateJob(jobId, "Completed", new List<UnmatchedFileResult>());
 
-            var found = queue.TryCancel(jobId, out var job);
+            var found = queue.TryCancelById(jobId, out var job);
 
             Assert.True(found);
             Assert.Equal("Completed", job!.Status);
@@ -87,7 +87,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         {
             var queue = CreateQueue();
             var canceledJobId = await queue.EnqueueAsync(RootFolderPath);
-            queue.TryCancel(canceledJobId, out _);
+            queue.TryCancelById(canceledJobId, out _);
 
             var nextJobId = await queue.EnqueueAsync(RootFolderPath);
 

@@ -30,7 +30,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         private const string RootFolderPath = "/library/import";
 
         [Fact]
-        public async Task EnqueueAsync_AJobExternalId_TheJobHasItsOwnIdAndIsFoundByEither()
+        public async Task EnqueueAsync_AJobExternalId_TheJobHasItsOwnId_FoundAndCanceledByTheExternalIdOnly()
         {
             var queue = CreateQueue();
             var jobExternalId = Guid.NewGuid();
@@ -38,11 +38,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var jobId = await queue.EnqueueAsync(RootFolderPath, jobExternalId);
 
             Assert.NotEqual(jobExternalId, jobId);
-            Assert.True(queue.TryFindJob(jobExternalId, out var byUUID));
-            Assert.Equal(jobId, byUUID!.Id);
-            Assert.True(queue.TryFindJob(jobId, out var byId));
-            Assert.Same(byUUID, byId);
-            // The results are asked by the job's id only
+            Assert.True(queue.TryFindJob(jobExternalId, out var byExternalId));
+            Assert.Equal(jobId, byExternalId!.Id);
+            // The server's id never leaves it: what clients send never finds a job by it
+            Assert.False(queue.TryFindJob(jobId, out _));
+            Assert.False(queue.TryCancel(jobId, out _));
             Assert.False(queue.TryGetJob(jobExternalId, out _));
             Assert.True(queue.Reader.TryRead(out var queued));
             Assert.Equal(jobId, queued.Id);
@@ -142,7 +142,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                     {
                         cancelHeld.Set();
                         cancelReleased.Wait(TimeSpan.FromSeconds(30));
-                        Assert.True(queue.TryCancel(runningJobId, out _));
+                        Assert.True(queue.TryCancelById(runningJobId, out _));
                     }
                 },
                 CancellationToken.None,
@@ -161,6 +161,26 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         private const int StartReachesTheJobMilliseconds = 300;
+
+        // Each start joining a running scan adds its external id: at most 10 per job, so a client
+        // sending starts in a loop can't grow it; the same start sent again still finds its job
+        [Fact]
+        public async Task EnqueueAsync_TheEleventhStartJoiningARunningScan_IsRefused()
+        {
+            var queue = CreateQueue();
+            var firstJobExternalId = Guid.NewGuid();
+            var runningJobId = await queue.EnqueueAsync(RootFolderPath, firstJobExternalId);
+            queue.UpdateJob(runningJobId, "Processing");
+            for (var joiningStart = 1; joiningStart < 10; joiningStart++)
+                Assert.Equal(runningJobId, await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid()));
+
+            await Assert.ThrowsAsync<UnmatchedScanTooManyStartsException>(
+                () => queue.EnqueueAsync(RootFolderPath, Guid.NewGuid()));
+
+            Assert.True(queue.TryGetJob(runningJobId, out var runningJob));
+            Assert.Equal(10, runningJob!.Snapshot().JobExternalIds.Count);
+            Assert.Equal(runningJobId, await queue.EnqueueAsync(RootFolderPath, firstJobExternalId));
+        }
 
         [Fact]
         public async Task EnqueueAsync_TheEmptyUUID_IsRefused()
@@ -212,7 +232,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         {
             for (var round = 0; round < 20; round++)
             {
-                const int starts = 16;
+                // As many as one job takes
+                const int starts = UnmatchedScanQueueService.MaxJobExternalIds;
                 var arrived = 0;
                 var together = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var resolver = new Mock<IFileSystemSemanticsResolver>();

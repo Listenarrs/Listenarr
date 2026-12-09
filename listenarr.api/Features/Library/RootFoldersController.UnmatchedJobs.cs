@@ -48,6 +48,14 @@ public partial class RootFoldersController
                 code = "unmatched_scan_job_external_id_conflict"
             });
         }
+        catch (UnmatchedScanTooManyStartsException)
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, new
+            {
+                message = "Too many starts joined the scan of this root folder.",
+                code = "unmatched_scan_too_many_starts"
+            });
+        }
     }
 
     /// <summary>

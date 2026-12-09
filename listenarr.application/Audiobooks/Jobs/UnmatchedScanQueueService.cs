@@ -141,8 +141,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // of the folder adds its UUID to that job.
         Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId);
         bool TryGetJob(Guid id, out UnmatchedScanJob? job);
-        // By one of the job's UUIDs (or, inside the server, its id)
-        bool TryFindJob(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob);
+        // By one of the job's external ids only: what a client sends never finds a job by its Id
+        bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         void UpdateJob(
             Guid id,
             string status,
@@ -151,9 +151,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
             List<string>? warnings = null,
             string? errorReason = null);
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
-        // Cancels a queued or running job (status Canceled), found by one of its UUIDs (or, inside
-        // the server, its id); a finished one is left as it is
-        bool TryCancel(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob);
+        // Cancels a queued or running job (status Canceled), found by one of its external ids only;
+        // a finished one is left as it is
+        bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         ChannelReader<UnmatchedScanJob> Reader { get; }
     }
 
@@ -164,8 +164,16 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public Guid JobExternalId { get; } = jobExternalId;
     }
 
+    // A start that would join a running scan already joined by MaxJobExternalIds starts: refused, so
+    // a client sending starts in a loop can't grow the job (its ids, its end event) without bound
+    public sealed class UnmatchedScanTooManyStartsException()
+        : InvalidOperationException("Too many starts joined this scan.");
+
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
+        // Starts a job takes (its own, and those joining it while it runs); see UnmatchedScanTooManyStartsException
+        internal const int MaxJobExternalIds = 10;
+
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         private readonly object _enqueueGate = new();
         private readonly ConcurrentDictionary<Guid, Guid> _jobIdByJobExternalId = new();
@@ -218,11 +226,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
             _jobIdByJobExternalId[jobExternalId] = unmatchedScanJob.Id;
         }
 
-        private bool TryResolve(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob)
+        private bool TryResolve(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob)
         {
-            if (_jobs.TryGetValue(idOrJobExternalId, out unmatchedScanJob)) return true;
             unmatchedScanJob = null;
-            return _jobIdByJobExternalId.TryGetValue(idOrJobExternalId, out var unmatchedScanJobId)
+            return _jobIdByJobExternalId.TryGetValue(jobExternalId, out var unmatchedScanJobId)
                 && _jobs.TryGetValue(unmatchedScanJobId, out unmatchedScanJob);
         }
 
@@ -250,6 +257,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     lock (candidateJob)
                     {
                         if (candidateJob.Status is not ("Queued" or "Processing")) continue;
+                        if (candidateJob.JobExternalIds.Count >= MaxJobExternalIds)
+                            throw new UnmatchedScanTooManyStartsException();
                         // This start joins it: its page knows it by its own external id
                         Remember(candidateJob, jobExternalId);
                     }
@@ -283,10 +292,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
             return _jobs.TryGetValue(id, out job);
         }
 
-        public bool TryFindJob(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob)
+        public bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob)
         {
             PurgeExpired();
-            return TryResolve(idOrJobExternalId, out unmatchedScanJob);
+            return TryResolve(jobExternalId, out unmatchedScanJob);
         }
 
         public void UpdateJob(
@@ -323,9 +332,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
             if (replacedUnmatchedScanJob != null) Forget(replacedUnmatchedScanJob);
         }
 
-        public bool TryCancel(Guid idOrJobExternalId, out UnmatchedScanJob? unmatchedScanJob)
+        public bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob)
         {
-            if (!TryResolve(idOrJobExternalId, out unmatchedScanJob) || unmatchedScanJob == null) return false;
+            if (!TryResolve(jobExternalId, out unmatchedScanJob) || unmatchedScanJob == null) return false;
             lock (unmatchedScanJob)
             {
                 if (unmatchedScanJob.Status is not ("Queued" or "Processing")) return true;
