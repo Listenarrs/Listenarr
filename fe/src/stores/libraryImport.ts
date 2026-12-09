@@ -20,6 +20,7 @@ import { ref, computed } from 'vue'
 import { apiService } from '@/services/api'
 import { getApiValidationError } from '@/services/apiErrors'
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
+import { signalRService } from '@/services/signalr'
 import { logger } from '@/utils/logger'
 import { randomUuid } from '@/utils/uuid'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
@@ -53,7 +54,7 @@ import type {
 // A scan of one root folder, from its start to its end. Kept for the browser session, so the page
 // shows it again after a reload, finished or not.
 export interface LibraryImportScanTask {
-  // Tells the scans of the session apart (the job id comes later, from the server)
+  // Tells the scans of the session apart, independently of their server job
   id: string
   jobId: string | null
   rootFolderId: number
@@ -68,8 +69,11 @@ export interface LibraryImportScanTask {
   // Why it failed (see utils/libraryImportScanFailure); a scan saved before reasons were kept has none
   errorReason?: string | null
   itemCount: number | null
-  // The server no longer has this scan (it restarted, or the job expired): its results are gone
+  // The server no longer has this scan (it restarted, the job expired, or a newer scan of the
+  // folder replaced it): its results are gone
   resultsGone?: boolean
+  // When the server removes a finished scan's job (from the delay it gave, on the browser's clock)
+  resultsExpireAt?: string | null
   // Deleted from the job log (the Jobs page): it stays in the scan history, stale, while the
   // history can show it
   deleted?: boolean
@@ -569,6 +573,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     } catch {
       /* non-fatal */
     }
+    _armExpiryTimer()
   }
 
   function _restoreHistory() {
@@ -619,48 +624,131 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     if (task.status === 'running') _followScan(scan, jobId)
   }
 
-  // A scan that ended keeps its place in the session, but the server may no longer have it (it
-  // restarted, or the job expired): its results are gone, so it is marked, and the Jobs page no
-  // longer leads to them. Only the latest scan of each folder is asked about: the older ones are
-  // stale already.
+  // The scans whose results the page offers, and so watches: the latest finished scan of each
+  // folder while the server is thought to have its results. A failed or canceled scan has none to
+  // lose; an older, deleted or gone one is stale and can't change any more: never asked about.
+  function _watchedScans(): LibraryImportScanTask[] {
+    const seen = new Set<number>()
+    const watched: LibraryImportScanTask[] = []
+    for (const task of [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]) {
+      if (seen.has(task.rootFolderId)) continue
+      seen.add(task.rootFolderId)
+      if (task.status === 'done' && task.jobId && !task.resultsGone && !task.deleted)
+        watched.push(task)
+    }
+    return watched
+  }
+
+  // The server keeps a scan's results until they expire, it restarts, or a newer scan of the folder
+  // completes (in another tab). The expiry comes with the server's answers and passes without
+  // asking; a scan whose expiry is unknown (saved before the page knew it) is asked about once.
+  // Called when the scans are restored: app start, Library Import, Jobs.
   function checkScanResults() {
+    _listenToServer()
+    _resumeStartingScan()
+    _expireDueScans()
+    for (const task of _watchedScans())
+      if (!task.resultsExpireAt) void _checkResultsOf(task.id, task.jobId!)
+    _armExpiryTimer()
+  }
+
+  // What the page can't predict (a server restart, another tab's scan) may have removed results
+  function _askAboutWatchedScans() {
+    for (const task of _watchedScans()) void _checkResultsOf(task.id, task.jobId!)
+  }
+
+  function _resumeStartingScan() {
     const current = scanTask.value
     if (current?.status === 'starting' && current.jobId && startingTask !== current.id)
       void _resumeStart(current)
-    const seen = new Set<number>()
-    const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
-    for (const task of tasks) {
-      if (seen.has(task.rootFolderId)) continue
-      seen.add(task.rootFolderId)
-      const active = task.status === 'starting' || task.status === 'running'
-      if (active || !task.jobId || task.resultsGone || checkingResults.has(task.id)) continue
-      void _checkResultsOf(task.id, task.jobId)
-    }
+  }
+
+  // Set up once for the app: a SignalR reconnection (the server may have restarted), a scan this
+  // session doesn't know ending (another tab's), and the tab shown again (its timers were held back)
+  let listening = false
+  let connectionLost = false
+  function _listenToServer() {
+    if (listening) return
+    listening = true
+    signalRService.onDisconnected(() => {
+      connectionLost = true
+    })
+    signalRService.onConnected(() => {
+      // The first connection is no news; one after a loss may follow a restart
+      if (!connectionLost) return
+      connectionLost = false
+      _resumeStartingScan()
+      _askAboutWatchedScans()
+    })
+    signalRService.onUnmatchedScanComplete(({ jobId }) => {
+      const known = [scanTask.value, ...scanHistory.value].some((task) => task?.jobId === jobId)
+      if (!known) _askAboutWatchedScans()
+    })
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) _expireDueScans()
+      })
   }
 
   const checkingResults = new Set<string>()
 
   async function _checkResultsOf(taskId: string, jobId: string) {
+    if (checkingResults.has(taskId)) return
     checkingResults.add(taskId)
     try {
-      await apiService.getUnmatchedScanStatus(jobId)
+      const { expiresInSeconds } = await apiService.getUnmatchedScanStatus(jobId)
+      const resultsExpireAt = _expiryFrom(expiresInSeconds)
+      if (resultsExpireAt) _updateScan(taskId, { resultsExpireAt })
     } catch (e) {
-      if ((e as { status?: number })?.status === 404) _markResultsGone(taskId)
+      if ((e as { status?: number })?.status === 404) _updateScan(taskId, { resultsGone: true })
     } finally {
       checkingResults.delete(taskId)
     }
   }
 
-  function _markResultsGone(taskId: string) {
+  // When the server removes a job, from the delay it gives: the browser's clock is the one used
+  function _expiryFrom(expiresInSeconds: number | null | undefined): string | null {
+    return typeof expiresInSeconds === 'number'
+      ? new Date(Date.now() + expiresInSeconds * 1000).toISOString()
+      : null
+  }
+
+  function _expireDueScans() {
+    const now = Date.now()
+    for (const task of _watchedScans())
+      if (task.resultsExpireAt && Date.parse(task.resultsExpireAt) <= now)
+        _updateScan(task.id, { resultsGone: true })
+  }
+
+  // One timer, for the next expiry among the watched scans; set again whenever the scans change
+  let expiryTimer: ReturnType<typeof setTimeout> | null = null
+  function _armExpiryTimer() {
+    if (expiryTimer) clearTimeout(expiryTimer)
+    expiryTimer = null
+    const next = Math.min(
+      ..._watchedScans().map((task) =>
+        task.resultsExpireAt ? Date.parse(task.resultsExpireAt) : Infinity,
+      ),
+    )
+    if (!Number.isFinite(next)) return
+    expiryTimer = setTimeout(
+      () => {
+        expiryTimer = null
+        _expireDueScans()
+        _armExpiryTimer()
+      },
+      Math.max(0, next - Date.now()),
+    )
+  }
+
+  function _updateScan(taskId: string, patch: Partial<LibraryImportScanTask>) {
     if (scanTask.value?.id === taskId) {
-      _setTask({ ...scanTask.value, resultsGone: true })
+      _setTask({ ...scanTask.value, ...patch })
       return
     }
     if (scanHistory.value.some((task) => task.id === taskId))
       _saveHistory(
-        scanHistory.value.map((task) =>
-          task.id === taskId ? { ...task, resultsGone: true } : task,
-        ),
+        scanHistory.value.map((task) => (task.id === taskId ? { ...task, ...patch } : task)),
       )
   }
 
@@ -682,6 +770,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       status: 'done',
       finishedAt,
       itemCount: response.items.length,
+      resultsExpireAt: _expiryFrom(response.expiresInSeconds),
     })
     if (rootFolderId.value !== task.rootFolderId) return
     // A load of this folder still pending would bring back older results
@@ -715,6 +804,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     } catch {
       /* non-fatal */
     }
+    _armExpiryTimer()
   }
 
   // The rows of these results, keeping the matches already made (in the rows shown, or saved)
