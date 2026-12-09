@@ -1114,6 +1114,31 @@ describe('App.vue activity badge', () => {
       }
     })
 
+    it('counts a scan already read again when a newer scan of its folder replaces it', async () => {
+      sessionStorage.clear()
+      const finished = scanTask({
+        status: 'done',
+        itemCount: 2,
+        finishedAt: '2026-08-08T10:42:00Z',
+      })
+      const { wrapper: w } = await mountApp(finished, { open: false })
+      await w.find(JOBS_BUTTON).trigger('click')
+      await w.find(JOBS_BUTTON).trigger('click')
+      expect(w.find('[data-testid="jobs-menu"] .notification-badge').exists()).toBe(false)
+
+      const store = libraryImportMock.store!
+      try {
+        store.scanHistory = [finished]
+        store.scanTask = scanTask({ id: 'scan-b', startedAt: '2026-08-08T10:50:00Z' })
+        await w.vm.$nextTick()
+
+        // The new scan, and the older one now stale
+        expect(w.find('[data-testid="jobs-menu"] .notification-badge').text()).toBe('2')
+      } finally {
+        store.scanHistory = []
+      }
+    })
+
     it('spins the cog while a job runs', async () => {
       const { wrapper: w } = await mountApp(scanTask(), { open: false })
       expect(w.find('[data-testid="jobs-menu"] .header-menu-icon').classes()).toContain('ph-spin')
