@@ -78,7 +78,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
     public interface IUnmatchedScanQueueService
     {
-        Task<Guid> EnqueueAsync(string rootFolderPath);
+        // requestedJobId: the id the browser picked and saved before asking, so a reload finds the
+        // scan again. Known for the same folder: that job, never a second run; known for another
+        // folder: UnmatchedScanJobIdConflictException.
+        Task<Guid> EnqueueAsync(string rootFolderPath, Guid? requestedJobId = null);
         bool TryGetJob(Guid id, out UnmatchedScanJob? job);
         void UpdateJob(
             Guid id,
@@ -91,6 +94,13 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // Cancels a queued or running job (status Canceled); a finished one is left as it is
         bool TryCancel(Guid id, out UnmatchedScanJob? job);
         ChannelReader<UnmatchedScanJob> Reader { get; }
+    }
+
+    // A scan job id already used for another root folder
+    public sealed class UnmatchedScanJobIdConflictException(Guid jobId)
+        : InvalidOperationException($"The scan job id {jobId} is already used for another folder.")
+    {
+        public Guid JobId { get; } = jobId;
     }
 
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
@@ -128,11 +138,17 @@ namespace Listenarr.Application.Audiobooks.Jobs
             }
         }
 
-        public async Task<Guid> EnqueueAsync(string rootFolderPath)
+        public async Task<Guid> EnqueueAsync(string rootFolderPath, Guid? requestedJobId = null)
         {
+            if (requestedJobId == Guid.Empty)
+                throw new ArgumentException("A scan job id cannot be empty.", nameof(requestedJobId));
             PurgeExpired();
-            // Dedupe: if a queued/processing job exists for the same path, return it
             var rootSemantics = await ResolvePathSemanticsAsync(rootFolderPath);
+            // The same start sent again (a retry after a reload): the job it already created
+            if (requestedJobId is { } requested && _jobs.TryGetValue(requested, out var known))
+                return SameFolderJob(known, rootFolderPath, rootSemantics);
+
+            // Dedupe: if a queued/processing job exists for the same path, return it
             var existing = _jobs.Values.FirstOrDefault(j =>
                 AreEquivalentPaths(j.RootFolderPath, rootFolderPath, rootSemantics) &&
                 (j.Status == "Queued" || j.Status == "Processing"));
@@ -143,10 +159,24 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 return existing.Id;
             }
 
-            var job = new UnmatchedScanJob { RootFolderPath = rootFolderPath };
-            _jobs[job.Id] = job;
+            var job = new UnmatchedScanJob { Id = requestedJobId ?? Guid.NewGuid(), RootFolderPath = rootFolderPath };
+            if (!_jobs.TryAdd(job.Id, job))
+            {
+                // An identical start arriving at the same time created it first
+                return SameFolderJob(_jobs[job.Id], rootFolderPath, rootSemantics);
+            }
             _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", job.Id, rootFolderPath);
             await _channel.Writer.WriteAsync(job);
+            return job.Id;
+        }
+
+        private static Guid SameFolderJob(
+            UnmatchedScanJob job,
+            string rootFolderPath,
+            FileSystemPathSemantics? rootSemantics)
+        {
+            if (!AreEquivalentPaths(job.RootFolderPath, rootFolderPath, rootSemantics))
+                throw new UnmatchedScanJobIdConflictException(job.Id);
             return job.Id;
         }
 
