@@ -151,6 +151,41 @@ describe('following an unmatched scan job', () => {
     )
   })
 
+  it('polls after an error while SignalR is connected, until the server answers', async () => {
+    signalR.isConnected = true
+    const onEnd = vi.fn()
+    followUnmatchedScanJob('job-1', onEnd)
+    await settle()
+    getUnmatchedResults.mockRejectedValueOnce(
+      Object.assign(new Error('Bad gateway'), { status: 502 }),
+    )
+
+    // Its end event arrives, but asking for the results fails: no other event will come
+    for (const handler of [...signalR.scanComplete]) handler({ jobId: 'job-1' })
+    await settle()
+    expect(onEnd).not.toHaveBeenCalled()
+    getUnmatchedResults.mockResolvedValue(completed)
+    await vi.advanceTimersByTimeAsync(2_500)
+
+    expect(onEnd).toHaveBeenCalledExactlyOnceWith({ kind: 'completed', response: completed })
+  })
+
+  it('stops polling once the server answers again while SignalR is connected', async () => {
+    signalR.isConnected = true
+    followUnmatchedScanJob('job-1', vi.fn())
+    await settle()
+    getUnmatchedResults.mockRejectedValueOnce(new Error('Network error'))
+    for (const handler of [...signalR.scanComplete]) handler({ jobId: 'job-other' })
+    for (const handler of [...signalR.connected]) handler()
+    await settle()
+
+    await vi.advanceTimersByTimeAsync(2_500)
+    const calls = getUnmatchedResults.mock.calls.length
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(getUnmatchedResults).toHaveBeenCalledTimes(calls)
+  })
+
   it('leaves no listener and no timer behind once stopped', async () => {
     const stop = followUnmatchedScanJob('job-1', vi.fn())
     await settle()
