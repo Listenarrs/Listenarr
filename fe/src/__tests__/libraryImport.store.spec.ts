@@ -688,6 +688,20 @@ describe('library import store', () => {
         itemCount: status === 'done' ? 3 : null,
       })
 
+      it('says a scan was interrupted when the page was reloaded before the server gave its id', async () => {
+        sessionStorage.setItem(
+          'listenarr.libraryImport.scanTask',
+          JSON.stringify({ ...savedTask('starting'), jobId: null, finishedAt: null }),
+        )
+        const store = await newStore()
+
+        store.restoreScanTask()
+
+        expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'start-interrupted' })
+        expect(store.scanTask?.finishedAt).toBeTruthy()
+        expect(getUnmatchedResults).not.toHaveBeenCalled()
+      })
+
       it('follows a scan that was running, and shows how it ended', async () => {
         sessionStorage.setItem(
           'listenarr.libraryImport.scanTask',

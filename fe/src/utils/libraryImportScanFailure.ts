@@ -23,7 +23,8 @@ export interface ScanFailureDescription {
 }
 
 // The server's reasons (UnmatchedScanFailureReason), and the page's own: a scan that could not
-// start, or that the server no longer knows (their description is the error the page got)
+// start or that the server no longer knows (described by the error the page got), and one a reload
+// interrupted before the server gave it an id
 const FAILURES: Record<string, ScanFailureDescription> = {
   'folder-inaccessible': {
     reason: 'Folder not accessible',
@@ -50,6 +51,12 @@ export function describeScanFailure(
 ): ScanFailureDescription {
   if (task.errorReason === 'start-failed')
     return { reason: 'Scan could not start', description: task.error ?? 'The request failed.' }
+  if (task.errorReason === 'start-interrupted')
+    return {
+      reason: 'Scan interrupted',
+      description:
+        'The page was reloaded before the server confirmed the scan, so its progress could not be followed. Scan again to see the results.',
+    }
   if (task.errorReason === 'scan-lost')
     return {
       reason: 'Scan lost',
