@@ -17,6 +17,7 @@
  */
 import { apiService } from '@/services/api'
 import { signalRService } from '@/services/signalr'
+import { HTTP_NOT_FOUND } from '@/services/httpStatus'
 import type { UnmatchedFilesResponse } from '@/types'
 
 export type UnmatchedScanJobOutcome =
@@ -92,7 +93,7 @@ export function followUnmatchedScanJob(
       else if (signalRService.isConnected) stopPolling()
     } catch (e) {
       if (stopped) return
-      if ((e as { status?: number })?.status === 404) {
+      if ((e as { status?: number })?.status === HTTP_NOT_FOUND) {
         end({
           kind: 'failed',
           error: 'The server no longer knows this scan (it may have restarted). Scan again.',

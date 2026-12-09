@@ -110,17 +110,22 @@ export function toMenuSections(jobs: JobEntry[]): HeaderMenuSection[] {
   }))
 }
 
+const MS_PER_SECOND = 1000
+const SECONDS_PER_MINUTE = 60
+const MINUTES_PER_HOUR = 60
+const twoDigits = (value: number) => String(value).padStart(2, '0')
+
 // How long the job took, or has been running (against now): "45s", "2m 05s", "1h 02m"
 export function jobDuration(job: JobEntry, now: number): string | null {
   if (!job.startedAt) return null
   const start = new Date(job.startedAt).getTime()
   const end = job.finishedAt ? new Date(job.finishedAt).getTime() : job.active ? now : NaN
   if (Number.isNaN(start) || Number.isNaN(end)) return null
-  const seconds = Math.max(0, Math.round((end - start) / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
+  const seconds = Math.max(0, Math.round((end - start) / MS_PER_SECOND))
+  if (seconds < SECONDS_PER_MINUTE) return `${seconds}s`
+  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE)
+  if (minutes < MINUTES_PER_HOUR) return `${minutes}m ${twoDigits(seconds % SECONDS_PER_MINUTE)}s`
+  return `${Math.floor(minutes / MINUTES_PER_HOUR)}h ${twoDigits(minutes % MINUTES_PER_HOUR)}m`
 }
 
 // A job's start or end: the time today, else the date and time

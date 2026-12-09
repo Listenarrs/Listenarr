@@ -195,7 +195,11 @@ const MOBILE_BREAKPOINT = 768
 const container = ref<HTMLElement | null>(null)
 const isMobile = ref(false)
 const isVirtual = computed(() => !!props.virtual && !isMobile.value)
-const range = ref({ start: 0, end: 30 })
+// Before the first measure: enough rows to fill a screen
+const INITIAL_RENDERED_ROWS = 30
+// Rows rendered beyond each edge of the view, unless the caller says otherwise
+const DEFAULT_BUFFER_ROWS = 5
+const range = ref({ start: 0, end: INITIAL_RENDERED_ROWS })
 
 const shownEntries = computed(() =>
   isVirtual.value ? entries.value.slice(range.value.start, range.value.end) : entries.value,
@@ -221,7 +225,7 @@ function updateVisibleRange() {
   }
   if (!container.value) return
   const rowHeight = props.virtual!.rowHeight
-  const buffer = props.virtual!.buffer ?? 5
+  const buffer = props.virtual!.buffer ?? DEFAULT_BUFFER_ROWS
   const first = Math.floor(container.value.scrollTop / rowHeight)
   const inView = Math.ceil(container.value.clientHeight / rowHeight)
   range.value = {
