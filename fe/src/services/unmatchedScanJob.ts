@@ -26,8 +26,9 @@ export type UnmatchedScanJobOutcome =
 
 const POLL_INTERVAL_MS = 2500
 
-// Follows one unmatched scan job until it ends: its SignalR event asks for its status at once, and
-// polling covers a missed event. The outcome is reported once. Returns a function that stops
+// Follows one unmatched scan job until it ends: its SignalR event asks for its status at once. An
+// event is only missed while SignalR is disconnected: polling runs then, and a reconnection asks at
+// once (a server restart lost the job: 404). The outcome is reported once. Returns a function that stops
 // following the job (the job itself goes on: canceling it is a separate call).
 export function followUnmatchedScanJob(
   jobId: string,
@@ -40,12 +41,27 @@ export function followUnmatchedScanJob(
   const offSignalR = signalRService.onUnmatchedScanComplete((payload) => {
     if (payload.jobId === jobId) void check()
   })
-  const pollTimer = setInterval(() => void check(), POLL_INTERVAL_MS)
+  let pollTimer: ReturnType<typeof setInterval> | null = null
+  function startPolling() {
+    if (!pollTimer && !stopped) pollTimer = setInterval(() => void check(), POLL_INTERVAL_MS)
+  }
+  function stopPolling() {
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = null
+  }
+  const offConnected = signalRService.onConnected(() => {
+    stopPolling()
+    void check()
+  })
+  const offDisconnected = signalRService.onDisconnected(startPolling)
+  if (!signalRService.isConnected) startPolling()
 
   function stop() {
     stopped = true
     offSignalR()
-    clearInterval(pollTimer)
+    offConnected()
+    offDisconnected()
+    stopPolling()
   }
 
   function end(outcome: UnmatchedScanJobOutcome) {
