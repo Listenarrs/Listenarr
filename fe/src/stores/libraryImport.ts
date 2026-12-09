@@ -74,6 +74,9 @@ export interface LibraryImportScanTask {
   resultsGone?: boolean
   // When the server removes a finished scan's job (from the delay it gave, on the browser's clock)
   resultsExpireAt?: string | null
+  // Canceled before its start was answered: the server may still create it, so the cancel is sent
+  // once the answer comes, or after a reload when it never came
+  cancelPending?: boolean
   // Deleted from the job log (the Jobs page): it stays in the scan history, stale, while the
   // history can show it
   deleted?: boolean
@@ -415,6 +418,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     try {
       jobId = (await apiService.scanUnmatchedFiles(task.rootFolderId, task.jobId!)).jobId
     } catch (e) {
+      // Refused: nothing was created, nothing to cancel
+      if (scan !== currentScan && !_noAnswer(e)) _updateScan(task.id, { cancelPending: false })
       if (scan === currentScan) {
         if (_noAnswer(e)) {
           // The request may still have reached the server: it stays starting, asked about soon
@@ -431,6 +436,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     if (scan !== currentScan) {
       // Canceled while the start was on its way: the server may have created it since
       void apiService.cancelUnmatchedScan(jobId).catch(() => undefined)
+      _updateScan(task.id, { cancelPending: false })
       return
     }
     _setTask({ ...scanTask.value!, jobId, status: 'running' })
@@ -520,6 +526,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     stopFollowingScan?.()
     stopFollowingScan = null
     _endTask('canceled')
+    if (task.status === 'starting') _updateScan(task.id, { cancelPending: true })
     if (task.jobId && (await _endedBeforeCancel(scan, task.jobId))) return
     // A new scan started while the cancel was on its way: the page is that scan's now
     if (scan !== currentScan) return
@@ -621,7 +628,18 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   function restoreScanTask() {
     _restoreHistory()
     _restoreCurrentScan()
+    _sendPendingCancels()
     checkScanResults()
+  }
+
+  // A scan canceled before its start was answered, then reloaded: the cancel is sent now (a 404
+  // when the start never reached the server)
+  function _sendPendingCancels() {
+    for (const task of [scanTask.value, ...scanHistory.value]) {
+      if (!task?.cancelPending || !task.jobId) continue
+      void apiService.cancelUnmatchedScan(task.jobId).catch(() => undefined)
+      _updateScan(task.id, { cancelPending: false })
+    }
   }
 
   function _restoreCurrentScan() {

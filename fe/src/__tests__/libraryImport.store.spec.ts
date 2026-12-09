@@ -761,6 +761,25 @@ describe('library import store', () => {
       expect(getUnmatchedResults).not.toHaveBeenCalled()
     })
 
+    it('keeps a cancel pending for a scan canceled before its start was answered, until it is sent', async () => {
+      const store = await newStore()
+      const start = deferred<{ jobId: string }>()
+      scanUnmatchedFiles.mockReturnValue(start.promise)
+
+      const scan = store.triggerScan(1)
+      await store.cancelScan()
+      expect(store.scanTask).toMatchObject({ status: 'canceled', cancelPending: true })
+      expect(
+        JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? '{}'),
+      ).toMatchObject({ cancelPending: true })
+
+      start.resolve({ jobId: 'job-1' })
+      await scan
+
+      expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-1')
+      expect(store.scanTask?.cancelPending).toBeFalsy()
+    })
+
     it('does not start a second scan of the folder already being scanned', async () => {
       const store = await newStore()
       scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
@@ -945,6 +964,20 @@ describe('library import store', () => {
           expect(store.scanTask?.status).toBe('canceled')
           expect(getUnmatchedResults).not.toHaveBeenCalled()
         })
+      })
+
+      it('sends after a reload the cancel of a scan canceled before its start was answered', async () => {
+        sessionStorage.setItem(
+          'listenarr.libraryImport.scanTask',
+          JSON.stringify({ ...savedTask('canceled'), jobId: 'job-picked', cancelPending: true }),
+        )
+        const store = await newStore()
+
+        store.restoreScanTask()
+
+        await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-picked'))
+        await vi.waitFor(() => expect(store.scanTask?.cancelPending).toBeFalsy())
+        expect(store.scanTask?.status).toBe('canceled')
       })
 
       it('follows a scan that was running, and shows how it ended', async () => {
