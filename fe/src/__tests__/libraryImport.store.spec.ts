@@ -641,26 +641,45 @@ describe('library import store', () => {
       })
     })
 
-    describe('the job id is picked by the page', () => {
+    describe('a fallback UUID, made by the page, finds the job while its id is unknown', () => {
       const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
-      it('saves it before asking the server to start the scan', async () => {
+      it('is saved before the start is sent, and the job id is the one the server answers', async () => {
         const store = await newStore()
-        let savedWhenSent: { jobId?: string; status?: string } | null = null
-        scanUnmatchedFiles.mockImplementation((_folderId: number, jobId: string) => {
+        let savedWhenSent: {
+          jobId?: string | null
+          fallbackUUID?: string
+          status?: string
+        } | null = null
+        scanUnmatchedFiles.mockImplementation(() => {
           savedWhenSent = JSON.parse(
             sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null',
           )
-          return Promise.resolve({ jobId })
+          return Promise.resolve({ jobId: 'job-server' })
         })
         getUnmatchedResults.mockImplementation((jobId: string) => Promise.resolve(running(jobId)))
 
         await store.triggerScan(1)
 
         const sent = scanUnmatchedFiles.mock.calls[0]![1] as string
-        expect(scanUnmatchedFiles).toHaveBeenCalledWith(1, expect.stringMatching(UUID))
-        expect(savedWhenSent).toMatchObject({ jobId: sent, status: 'starting' })
-        expect(store.scanTask).toMatchObject({ jobId: sent, status: 'running' })
+        expect(sent).toMatch(UUID)
+        expect(savedWhenSent).toMatchObject({ jobId: null, fallbackUUID: sent, status: 'starting' })
+        expect(store.scanTask).toMatchObject({
+          jobId: 'job-server',
+          fallbackUUID: sent,
+          status: 'running',
+        })
+      })
+
+      it('is no longer used once the job id is known: Cancel Scan uses the id', async () => {
+        const store = await newStore()
+        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-server' })
+        getUnmatchedResults.mockResolvedValue(running('job-server'))
+        await store.triggerScan(1)
+
+        await store.cancelScan()
+
+        expect(cancelUnmatchedScan.mock.calls).toEqual([['job-server']])
       })
 
       describe('a start that gets no answer at all (the network)', () => {
@@ -674,19 +693,20 @@ describe('library import store', () => {
         it('stays starting, and is followed once the server says it got it', async () => {
           const store = await newStore()
           scanUnmatchedFiles.mockRejectedValueOnce(networkError())
-          getUnmatchedScanStatus.mockResolvedValue({ status: 'Processing' })
+          getUnmatchedScanStatus.mockResolvedValue({ jobId: 'job-server', status: 'Processing' })
           getUnmatchedResults.mockImplementation((jobId: string) =>
             Promise.resolve(completed(jobId, '/srv/1/A.mp3')),
           )
 
           await store.triggerScan(1)
-          expect(store.scanTask?.status).toBe('starting')
-          const jobId = store.scanTask!.jobId!
+          expect(store.scanTask).toMatchObject({ jobId: null, status: 'starting' })
+          const fallbackUUID = store.scanTask!.fallbackUUID!
 
           await vi.advanceTimersByTimeAsync(5_000)
 
-          expect(getUnmatchedScanStatus).toHaveBeenCalledWith(jobId)
-          expect(store.scanTask).toMatchObject({ jobId, status: 'done' })
+          expect(getUnmatchedScanStatus).toHaveBeenCalledWith(fallbackUUID)
+          expect(getUnmatchedResults).toHaveBeenCalledWith('job-server')
+          expect(store.scanTask).toMatchObject({ jobId: 'job-server', status: 'done' })
           expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
         })
 
@@ -698,14 +718,14 @@ describe('library import store', () => {
           )
 
           await store.triggerScan(1)
-          const jobId = store.scanTask!.jobId!
-          scanUnmatchedFiles.mockResolvedValue({ jobId })
-          getUnmatchedResults.mockResolvedValue(running(jobId))
+          const fallbackUUID = store.scanTask!.fallbackUUID!
+          scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-server' })
+          getUnmatchedResults.mockResolvedValue(running('job-server'))
           await vi.advanceTimersByTimeAsync(5_000)
 
           expect(scanUnmatchedFiles).toHaveBeenCalledTimes(2)
-          expect(scanUnmatchedFiles).toHaveBeenLastCalledWith(1, jobId)
-          expect(store.scanTask).toMatchObject({ jobId, status: 'running' })
+          expect(scanUnmatchedFiles).toHaveBeenLastCalledWith(1, fallbackUUID)
+          expect(store.scanTask).toMatchObject({ jobId: 'job-server', status: 'running' })
         })
 
         it('keeps asking while the network fails, and stops once the scan is canceled', async () => {
@@ -731,7 +751,7 @@ describe('library import store', () => {
             scanUnmatchedFiles.mockRejectedValueOnce(
               Object.assign(new Error('Gateway'), { status }),
             )
-            getUnmatchedScanStatus.mockResolvedValue({ status: 'Processing' })
+            getUnmatchedScanStatus.mockResolvedValue({ jobId: 'job-server', status: 'Processing' })
             getUnmatchedResults.mockImplementation((jobId: string) =>
               Promise.resolve(running(jobId)),
             )
@@ -749,7 +769,7 @@ describe('library import store', () => {
           scanUnmatchedFiles.mockRejectedValueOnce(networkError())
           getUnmatchedScanStatus
             .mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 503 }))
-            .mockResolvedValue({ status: 'Processing' })
+            .mockResolvedValue({ jobId: 'job-server', status: 'Processing' })
           getUnmatchedResults.mockImplementation((jobId: string) => Promise.resolve(running(jobId)))
 
           await store.triggerScan(1)
@@ -794,18 +814,37 @@ describe('library import store', () => {
 
       const scan = store.triggerScan(1)
       await store.cancelScan()
+      const fallbackUUID = store.scanTask!.fallbackUUID!
       start.resolve({ jobId: 'job-1' })
       await scan
 
-      expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-1')
+      // At once by the fallback UUID (the id is not known yet), then by the id once it comes
+      expect(cancelUnmatchedScan.mock.calls).toEqual([[fallbackUUID], ['job-1']])
       expect(store.scanTask?.status).toBe('canceled')
       expect(getUnmatchedResults).not.toHaveBeenCalled()
+    })
+
+    it('takes the job id from a cancel by fallback UUID the server answered, and needs no other', async () => {
+      const store = await newStore()
+      const start = deferred<{ jobId: string }>()
+      scanUnmatchedFiles.mockReturnValue(start.promise)
+      cancelUnmatchedScan.mockResolvedValue({ jobId: 'job-1', status: 'Canceled' })
+
+      void store.triggerScan(1)
+      await store.cancelScan()
+
+      expect(store.scanTask).toMatchObject({ jobId: 'job-1', status: 'canceled' })
+      expect(store.scanTask?.cancelPending).toBeFalsy()
     })
 
     it('keeps a cancel pending for a scan canceled before its start was answered, until it is sent', async () => {
       const store = await newStore()
       const start = deferred<{ jobId: string }>()
       scanUnmatchedFiles.mockReturnValue(start.promise)
+      // The start has not reached the server yet: its fallback UUID is unknown there
+      cancelUnmatchedScan.mockRejectedValueOnce(
+        Object.assign(new Error('Not found'), { status: 404 }),
+      )
 
       const scan = store.triggerScan(1)
       await store.cancelScan()
@@ -920,7 +959,8 @@ describe('library import store', () => {
       describe('a scan reloaded while it was starting', () => {
         const starting = (startedAt: string) => ({
           ...savedTask('starting'),
-          jobId: 'job-picked',
+          jobId: null,
+          fallbackUUID: 'uuid-picked',
           startedAt,
           finishedAt: null,
         })
@@ -937,7 +977,10 @@ describe('library import store', () => {
           store.restoreScanTask()
 
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-          expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-picked')
+          // Asked by its fallback UUID; followed by the id the server answers
+          expect(getUnmatchedScanStatus).toHaveBeenCalledWith('uuid-picked')
+          expect(getUnmatchedResults).toHaveBeenCalledWith('job-picked')
+          expect(store.scanTask?.jobId).toBe('job-picked')
           expect(scanUnmatchedFiles).not.toHaveBeenCalled()
         })
 
@@ -951,7 +994,8 @@ describe('library import store', () => {
           store.restoreScanTask()
 
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-          expect(scanUnmatchedFiles).toHaveBeenCalledExactlyOnceWith(1, 'job-picked')
+          expect(scanUnmatchedFiles).toHaveBeenCalledExactlyOnceWith(1, 'uuid-picked')
+          expect(store.scanTask?.jobId).toBe('job-picked')
         })
 
         it('is interrupted when the server never got it and it started over 10 minutes ago', async () => {
@@ -985,6 +1029,24 @@ describe('library import store', () => {
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
         })
 
+        it('resumes a scan saved by the previous version, whose id was its UUID', async () => {
+          save({
+            ...starting(new Date().toISOString()),
+            jobId: 'uuid-old',
+            fallbackUUID: undefined,
+          })
+          const store = await newStore()
+          getUnmatchedScanStatus.mockRejectedValue(notFound())
+          scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-new' })
+          getUnmatchedResults.mockResolvedValue(running('job-new'))
+
+          store.restoreScanTask()
+
+          await vi.waitFor(() => expect(store.scanTask?.jobId).toBe('job-new'))
+          expect(getUnmatchedScanStatus).toHaveBeenCalledWith('uuid-old')
+          expect(scanUnmatchedFiles).toHaveBeenCalledExactlyOnceWith(1, 'uuid-old')
+        })
+
         it('is canceled on the server when canceled while it is sent again', async () => {
           save(starting(new Date().toISOString()))
           const store = await newStore()
@@ -998,25 +1060,31 @@ describe('library import store', () => {
           start.resolve({ jobId: 'job-picked' })
 
           await vi.waitFor(() =>
-            expect(
-              cancelUnmatchedScan.mock.calls.filter(([id]) => id === 'job-picked'),
-            ).toHaveLength(2),
+            expect(cancelUnmatchedScan.mock.calls).toEqual([['uuid-picked'], ['job-picked']]),
           )
           expect(store.scanTask?.status).toBe('canceled')
           expect(getUnmatchedResults).not.toHaveBeenCalled()
         })
       })
 
-      it('sends after a reload the cancel of a scan canceled before its start was answered', async () => {
+      it.each([
+        ['its id, when known', 'job-picked', 'job-picked'],
+        ['its fallback UUID, when its id is not', null, 'uuid-picked'],
+      ])('sends after a reload the pending cancel of a scan by %s', async (_, jobId, sentTo) => {
         sessionStorage.setItem(
           'listenarr.libraryImport.scanTask',
-          JSON.stringify({ ...savedTask('canceled'), jobId: 'job-picked', cancelPending: true }),
+          JSON.stringify({
+            ...savedTask('canceled'),
+            jobId,
+            fallbackUUID: 'uuid-picked',
+            cancelPending: true,
+          }),
         )
         const store = await newStore()
 
         store.restoreScanTask()
 
-        await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-picked'))
+        await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith(sentTo))
         await vi.waitFor(() => expect(store.scanTask?.cancelPending).toBeFalsy())
         expect(store.scanTask?.status).toBe('canceled')
       })
