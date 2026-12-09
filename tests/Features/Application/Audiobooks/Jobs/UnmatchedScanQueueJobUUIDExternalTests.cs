@@ -23,27 +23,27 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
     // The page makes each job's UUID and knows the job only by it; the server's own id stays inside.
     // Sending the same start twice never runs it twice
     [Trait("Area", "Jobs")]
-    [Trait("Name", "UnmatchedScanQueueJobUUIDTests")]
+    [Trait("Name", "UnmatchedScanQueueJobUUIDExternalTests")]
     [Trait("Category", "Application")]
-    public sealed class UnmatchedScanQueueJobUUIDTests : BaseTests
+    public sealed class UnmatchedScanQueueJobUUIDExternalTests : BaseTests
     {
         private const string RootFolderPath = "/library/import";
 
         [Fact]
-        public async Task EnqueueAsync_AJobUUID_TheJobHasItsOwnIdAndIsFoundByEither()
+        public async Task EnqueueAsync_AJobUUIDExternal_TheJobHasItsOwnIdAndIsFoundByEither()
         {
             var queue = CreateQueue();
-            var jobUUID = Guid.NewGuid();
+            var jobUUIDExternal = Guid.NewGuid();
 
-            var jobId = await queue.EnqueueAsync(RootFolderPath, jobUUID);
+            var jobId = await queue.EnqueueAsync(RootFolderPath, jobUUIDExternal);
 
-            Assert.NotEqual(jobUUID, jobId);
-            Assert.True(queue.TryFindJob(jobUUID, out var byUUID));
+            Assert.NotEqual(jobUUIDExternal, jobId);
+            Assert.True(queue.TryFindJob(jobUUIDExternal, out var byUUID));
             Assert.Equal(jobId, byUUID!.Id);
             Assert.True(queue.TryFindJob(jobId, out var byId));
             Assert.Same(byUUID, byId);
             // The results are asked by the job's id only
-            Assert.False(queue.TryGetJob(jobUUID, out _));
+            Assert.False(queue.TryGetJob(jobUUIDExternal, out _));
             Assert.True(queue.Reader.TryRead(out var queued));
             Assert.Equal(jobId, queued.Id);
         }
@@ -55,11 +55,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         public async Task EnqueueAsync_SameUUIDAndFolderAgain_ReturnsTheSameJobWithoutRunningItTwice(string status)
         {
             var queue = CreateQueue();
-            var jobUUID = Guid.NewGuid();
-            var jobId = await queue.EnqueueAsync(RootFolderPath, jobUUID);
+            var jobUUIDExternal = Guid.NewGuid();
+            var jobId = await queue.EnqueueAsync(RootFolderPath, jobUUIDExternal);
             if (status != "Queued") queue.UpdateJob(jobId, status, new List<UnmatchedFileResult>());
 
-            var again = await queue.EnqueueAsync(RootFolderPath, jobUUID);
+            var again = await queue.EnqueueAsync(RootFolderPath, jobUUIDExternal);
 
             Assert.Equal(jobId, again);
             Assert.Equal(1, QueuedCount(queue));
@@ -69,11 +69,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         public async Task EnqueueAsync_KnownUUIDForAnotherFolder_IsAConflict()
         {
             var queue = CreateQueue();
-            var jobUUID = Guid.NewGuid();
-            var jobId = await queue.EnqueueAsync(RootFolderPath, jobUUID);
+            var jobUUIDExternal = Guid.NewGuid();
+            var jobId = await queue.EnqueueAsync(RootFolderPath, jobUUIDExternal);
 
-            await Assert.ThrowsAsync<UnmatchedScanJobUUIDConflictException>(
-                () => queue.EnqueueAsync("/library/other", jobUUID));
+            await Assert.ThrowsAsync<UnmatchedScanJobUUIDExternalConflictException>(
+                () => queue.EnqueueAsync("/library/other", jobUUIDExternal));
 
             Assert.Equal(RootFolderPath, queue.TryGetJob(jobId, out var job) ? job!.RootFolderPath : null);
             Assert.Equal(1, QueuedCount(queue));
@@ -85,15 +85,15 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var queue = CreateQueue();
             var running = await queue.EnqueueAsync(RootFolderPath);
             queue.UpdateJob(running, "Processing");
-            var jobUUID = Guid.NewGuid();
+            var jobUUIDExternal = Guid.NewGuid();
 
-            var jobId = await queue.EnqueueAsync(RootFolderPath, jobUUID);
+            var jobId = await queue.EnqueueAsync(RootFolderPath, jobUUIDExternal);
 
             Assert.Equal(running, jobId);
             Assert.Equal(1, QueuedCount(queue));
-            Assert.True(queue.TryFindJob(jobUUID, out var found));
+            Assert.True(queue.TryFindJob(jobUUIDExternal, out var found));
             Assert.Equal(running, found!.Id);
-            Assert.True(queue.TryCancel(jobUUID, out var canceled));
+            Assert.True(queue.TryCancel(jobUUIDExternal, out var canceled));
             Assert.Equal(running, canceled!.Id);
             Assert.Equal("Canceled", canceled.Status);
         }
@@ -111,10 +111,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         public async Task EnqueueAsync_IdenticalStartsAtOnce_CreateOneJob()
         {
             var queue = CreateQueue();
-            var jobUUID = Guid.NewGuid();
+            var jobUUIDExternal = Guid.NewGuid();
 
             var ids = await Task.WhenAll(Enumerable.Range(0, 32)
-                .Select(_ => Task.Run(() => queue.EnqueueAsync(RootFolderPath, jobUUID))));
+                .Select(_ => Task.Run(() => queue.EnqueueAsync(RootFolderPath, jobUUIDExternal))));
 
             Assert.Single(ids.Distinct());
             Assert.Equal(1, QueuedCount(queue));
