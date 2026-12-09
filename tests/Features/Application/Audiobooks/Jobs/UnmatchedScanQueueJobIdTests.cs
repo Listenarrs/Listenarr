@@ -124,6 +124,43 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(1, QueuedCount(queue));
         }
 
+        // Two tabs, or a resend, starting one folder at the same moment under different ids: the
+        // check for a running scan and the creation of the job are one step, so one job runs
+        [Fact]
+        public async Task EnqueueAsync_StartsOfOneFolderUnderDifferentIdsAtOnce_CreateOneJob()
+        {
+            for (var round = 0; round < 20; round++)
+            {
+                const int starts = 16;
+                var arrived = 0;
+                var together = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var resolver = new Mock<IFileSystemSemanticsResolver>();
+                // Every start waits for the others, then all go on at once
+                resolver
+                    .Setup(candidate => candidate.ResolveAsync(
+                        It.IsAny<string>(),
+                        It.IsAny<FileSystemCaseSensitivityMode>(),
+                        It.IsAny<CancellationToken>()))
+                    .Returns(() =>
+                    {
+                        if (Interlocked.Increment(ref arrived) == starts) together.TrySetResult();
+                        return new ValueTask<FileSystemSemanticsResolution>(
+                            together.Task.ContinueWith<FileSystemSemanticsResolution>(
+                                _ => throw new IOException("no semantics in this test"),
+                                TaskScheduler.Default));
+                    });
+                var queue = new UnmatchedScanQueueService(
+                    NullLogger<UnmatchedScanQueueService>.Instance,
+                    resolver.Object);
+
+                var ids = await Task.WhenAll(Enumerable.Range(0, starts)
+                    .Select(_ => Task.Run(() => queue.EnqueueAsync(RootFolderPath, Guid.NewGuid()))));
+
+                Assert.Single(ids.Distinct());
+                Assert.Equal(1, QueuedCount(queue));
+            }
+        }
+
         private static int QueuedCount(UnmatchedScanQueueService queue)
         {
             var count = 0;

@@ -147,6 +147,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
+        private readonly object _enqueueGate = new();
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         private readonly ILogger<UnmatchedScanQueueService> _logger;
@@ -186,26 +187,28 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 throw new ArgumentException("A scan job id cannot be empty.", nameof(requestedJobId));
             PurgeExpired();
             var rootSemantics = await ResolvePathSemanticsAsync(rootFolderPath);
-            // The same start sent again (a retry after a reload): the job it already created
-            if (requestedJobId is { } requested && _jobs.TryGetValue(requested, out var known))
-                return SameFolderJob(known, rootFolderPath, rootSemantics);
-
-            // Dedupe: if a queued/processing job exists for the same path, return it
-            var existing = _jobs.Values.FirstOrDefault(j =>
-                AreEquivalentPaths(j.RootFolderPath, rootFolderPath, rootSemantics) &&
-                (j.Status == "Queued" || j.Status == "Processing"));
-
-            if (existing != null)
+            UnmatchedScanJob job;
+            // One start at a time from the check to the new job: two starts of one folder at the
+            // same moment (two tabs, a resend) under different ids would otherwise both run
+            lock (_enqueueGate)
             {
-                _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", existing.Id, rootFolderPath);
-                return existing.Id;
-            }
+                // The same start sent again (a retry after a reload): the job it already created
+                if (requestedJobId is { } requested && _jobs.TryGetValue(requested, out var known))
+                    return SameFolderJob(known, rootFolderPath, rootSemantics);
 
-            var job = new UnmatchedScanJob { Id = requestedJobId ?? Guid.NewGuid(), RootFolderPath = rootFolderPath };
-            if (!_jobs.TryAdd(job.Id, job))
-            {
-                // An identical start arriving at the same time created it first
-                return SameFolderJob(_jobs[job.Id], rootFolderPath, rootSemantics);
+                // Dedupe: if a queued/processing job exists for the same path, return it
+                var existing = _jobs.Values.FirstOrDefault(j =>
+                    AreEquivalentPaths(j.RootFolderPath, rootFolderPath, rootSemantics) &&
+                    (j.Status == "Queued" || j.Status == "Processing"));
+
+                if (existing != null)
+                {
+                    _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", existing.Id, rootFolderPath);
+                    return existing.Id;
+                }
+
+                job = new UnmatchedScanJob { Id = requestedJobId ?? Guid.NewGuid(), RootFolderPath = rootFolderPath };
+                _jobs[job.Id] = job;
             }
             _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", job.Id, rootFolderPath);
             await _channel.Writer.WriteAsync(job);
