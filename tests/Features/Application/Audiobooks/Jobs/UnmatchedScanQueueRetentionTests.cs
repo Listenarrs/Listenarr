@@ -30,17 +30,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         private const string RootFolderPath = "/library/import";
 
         [Fact]
-        public async Task TryGetJob_AJobThatEndedOverAnHourAgo_IsRemovedWithoutWaitingForANewScan()
-        {
-            var queue = CreateQueue();
-            var jobId = await CompletedJobAsync(queue, RootFolderPath);
-            EndedAgo(queue, jobId, TimeSpan.FromHours(2));
-
-            Assert.False(queue.TryGetJob(jobId, out _));
-            Assert.False(queue.TryGetLastJobForPath(RootFolderPath, out _));
-        }
-
-        [Fact]
         public async Task TryGetLastJobForPath_AJobThatEndedOverAnHourAgo_IsRemoved()
         {
             var queue = CreateQueue();
@@ -48,17 +37,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             EndedAgo(queue, jobId, TimeSpan.FromHours(2));
 
             Assert.False(queue.TryGetLastJobForPath(RootFolderPath, out _));
-        }
-
-        [Fact]
-        public async Task TryGetJob_AJobThatEndedLessThanAnHourAgo_IsKept()
-        {
-            var queue = CreateQueue();
-            var jobId = await CompletedJobAsync(queue, RootFolderPath);
-            EndedAgo(queue, jobId, TimeSpan.FromMinutes(30));
-
-            Assert.True(queue.TryGetJob(jobId, out _));
-            Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out _));
         }
 
         [Fact]
@@ -116,7 +94,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Theory]
         [InlineData(59, true)]
         [InlineData(61, false)]
-        public async Task TryGetJob_KeepsAJobUntilItsExpiresAt(int minutesAgo, bool kept)
+        public async Task TryGetJob_KeepsAJobUntilItsExpiresAt_WithoutWaitingForANewScan(int minutesAgo, bool kept)
         {
             var queue = CreateQueue();
             var jobId = await CompletedJobAsync(queue, RootFolderPath);

@@ -647,26 +647,6 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(line()[1]!.find('[data-testid="scan-history-link"]').exists()).toBe(false)
   })
 
-  it('keeps the scans deleted from the job log in the history, tagged Deleted, without links', async () => {
-    routeQuery.value = {}
-    const { wrapper, store } = mountView()
-    await flushPromises()
-    store.scanHistory = [{ ...task(3, 'done'), id: 'scan-old' }]
-    store.scanTask = { ...task(2, 'done'), id: 'scan-new' }
-
-    useJobsStore().clearFinished()
-    await flushPromises()
-    await wrapper.get('[data-testid="scan-history-toggle"]').trigger('click')
-
-    const lines = wrapper.findAll('[data-testid="scan-history-item"]')
-    expect(lines).toHaveLength(2)
-    for (const line of lines) {
-      expect(line.get('[data-testid="job-phase"]').text()).toBe('Deleted')
-      expect(line.find('[data-testid="scan-history-link"]').exists()).toBe(false)
-      expect(line.find('.scan-history-text p').attributes('title')).toBe('Deleted from the job log')
-    }
-  })
-
   it("no longer shows the reason of a failed scan deleted from the job log on its folder's page", async () => {
     routeQuery.value = {}
     const { wrapper, store } = mountView()

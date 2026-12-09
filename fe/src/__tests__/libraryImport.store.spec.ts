@@ -807,23 +807,6 @@ describe('library import store', () => {
       })
     })
 
-    it('cancels a scan canceled before the server gave it an id, once the id arrives', async () => {
-      const store = await newStore()
-      const start = deferred<{ jobId: string }>()
-      scanUnmatchedFiles.mockReturnValue(start.promise)
-
-      const scan = store.triggerScan(1)
-      await store.cancelScan()
-      const fallbackUUID = store.scanTask!.fallbackUUID!
-      start.resolve({ jobId: 'job-1' })
-      await scan
-
-      // At once by the fallback UUID (the id is not known yet), then by the id once it comes
-      expect(cancelUnmatchedScan.mock.calls).toEqual([[fallbackUUID], ['job-1']])
-      expect(store.scanTask?.status).toBe('canceled')
-      expect(getUnmatchedResults).not.toHaveBeenCalled()
-    })
-
     it('takes the job id from a cancel by fallback UUID the server answered, and needs no other', async () => {
       const store = await newStore()
       const start = deferred<{ jobId: string }>()
@@ -853,11 +836,15 @@ describe('library import store', () => {
         JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? '{}'),
       ).toMatchObject({ cancelPending: true })
 
+      const fallbackUUID = store.scanTask!.fallbackUUID!
       start.resolve({ jobId: 'job-1' })
       await scan
 
-      expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-1')
+      // At once by its fallback UUID (its id not known yet), then by its id once it comes
+      expect(cancelUnmatchedScan.mock.calls).toEqual([[fallbackUUID], ['job-1']])
       expect(store.scanTask?.cancelPending).toBeFalsy()
+      expect(store.scanTask?.status).toBe('canceled')
+      expect(getUnmatchedResults).not.toHaveBeenCalled()
     })
 
     it('does not start a second scan of the folder already being scanned', async () => {
@@ -885,13 +872,18 @@ describe('library import store', () => {
       expect(store.itemList).toEqual([])
     })
 
-    it('reports a failed scan with its reason', async () => {
+    // A failure without a reason (an older server) is reported as scan-failed
+    it.each([
+      ['folder-changed', 'folder-changed'],
+      [undefined, 'scan-failed'],
+    ])('reports a failed scan with its reason (%s)', async (errorReason, reported) => {
       const store = await newStore()
       scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
       getUnmatchedResults.mockResolvedValue({
         jobId: 'job-1',
         status: 'Failed',
         error: 'The root folder is unavailable.',
+        errorReason,
         items: [],
       })
 
@@ -901,6 +893,7 @@ describe('library import store', () => {
         expect(store.scanTask).toMatchObject({
           status: 'failed',
           error: 'The root folder is unavailable.',
+          errorReason: reported,
         }),
       )
       expect(store.scanStatus).toBe('idle')
@@ -1120,24 +1113,6 @@ describe('library import store', () => {
         ).toMatchObject({ status: 'done' })
       })
 
-      it('shows a finished scan the server still knows as it ended', async () => {
-        sessionStorage.setItem(
-          'listenarr.libraryImport.scanTask',
-          JSON.stringify(savedTask('done')),
-        )
-        const store = await newStore()
-        getUnmatchedScanStatus.mockResolvedValue({ jobId: 'job-1', status: 'Completed' })
-
-        store.restoreScanTask()
-
-        expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 3 })
-        await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-1'))
-        // Asking whether the results still exist does not download them
-        expect(getUnmatchedResults).not.toHaveBeenCalled()
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 3 })
-      })
-
       it.each(['done'])(
         'keeps a %s scan the server no longer knows, marked as having lost its results',
         async (status) => {
@@ -1159,36 +1134,6 @@ describe('library import store', () => {
           ).toMatchObject({ resultsGone: true })
         },
       )
-
-      it('checks the latest scan of each folder in the history, and marks those the server lost', async () => {
-        const ended = (id: string, rootFolderId: number) => ({
-          ...savedTask('done'),
-          id,
-          jobId: id,
-          rootFolderId,
-        })
-        sessionStorage.setItem(
-          'listenarr.libraryImport.scanHistory',
-          JSON.stringify([ended('job-lost', 1), ended('job-kept', 2), ended('job-older', 1)]),
-        )
-        const store = await newStore()
-        getUnmatchedScanStatus.mockImplementation((jobId: string) =>
-          jobId === 'job-kept'
-            ? Promise.resolve({ jobId, status: 'Completed' })
-            : Promise.reject(Object.assign(new Error('Not found'), { status: 404 })),
-        )
-
-        store.restoreScanTask()
-
-        await vi.waitFor(() => expect(store.scanHistory[0]?.resultsGone).toBe(true))
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        expect(store.scanHistory[1]?.resultsGone).toBeFalsy()
-        // Already replaced by a newer scan of its folder: stale anyway, not asked about
-        expect(getUnmatchedScanStatus).not.toHaveBeenCalledWith('job-older')
-        expect(
-          JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanHistory') ?? '[]')[0],
-        ).toMatchObject({ resultsGone: true })
-      })
 
       describe('kept in step with the server', () => {
         const notFound = () => Object.assign(new Error('Not found'), { status: 404 })
@@ -1318,6 +1263,10 @@ describe('library import store', () => {
           await settle()
 
           expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-a')
+          // Asking whether the results still exist does not download them
+          expect(getUnmatchedResults).not.toHaveBeenCalled()
+          expect(store.scanHistory[0]).toMatchObject({ status: 'done', itemCount: 3 })
+          expect(store.scanHistory[0]?.resultsGone).toBeFalsy()
           expect(Date.parse(store.scanHistory[0]!.resultsExpireAt!) - Date.now()).toBeGreaterThan(
             590_000,
           )
@@ -1328,6 +1277,7 @@ describe('library import store', () => {
           saveHistory([
             ended('job-a', 1, 'done', { resultsExpireAt: later }),
             ended('job-b', 2, 'done', { resultsExpireAt: later }),
+            ended('job-older', 1, 'done', { resultsExpireAt: later }),
           ])
           const store = await newStore()
           getUnmatchedScanStatus.mockImplementation((jobId: string) =>
@@ -1343,7 +1293,12 @@ describe('library import store', () => {
           await settle()
 
           expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(2)
+          // Already replaced by a newer scan of its folder: stale anyway, not asked about
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalledWith('job-older')
           expect(store.scanHistory[1]?.resultsGone).toBeFalsy()
+          expect(
+            JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanHistory') ?? '[]')[0],
+          ).toMatchObject({ resultsGone: true })
         })
 
         it('restores the saved scans before its first check, wherever it is called from first (Jobs opened directly)', async () => {
@@ -1582,28 +1537,11 @@ describe('library import store', () => {
 
         await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
         expect(store.scanTask?.error).toContain('no longer knows this scan')
+        expect(store.scanTask?.errorReason).toBe('scan-lost')
       })
     })
 
     describe("a folder's latest scan", () => {
-      it('keeps why a scan failed', async () => {
-        const store = await newStore()
-        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
-        getUnmatchedResults.mockResolvedValue({
-          jobId: 'job-1',
-          status: 'Failed',
-          error: 'The unmatched scan failed. Review the server logs for details.',
-          errorReason: 'folder-changed',
-          items: [],
-        })
-
-        await store.triggerScan(1)
-
-        await vi.waitFor(() =>
-          expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'folder-changed' }),
-        )
-      })
-
       it('says a scan could not start, with the reason the request gave', async () => {
         const store = await newStore()
         scanUnmatchedFiles.mockRejectedValue(
@@ -1655,18 +1593,6 @@ describe('library import store', () => {
           errorReason: 'start-failed',
           error: 'Database is busy',
         })
-      })
-
-      it('says a scan the server no longer knows was lost', async () => {
-        const store = await newStore()
-        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
-        getUnmatchedResults.mockRejectedValue({ status: 404 })
-
-        await store.triggerScan(1)
-
-        await vi.waitFor(() =>
-          expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'scan-lost' }),
-        )
       })
 
       it('gives the latest scan of each folder, whichever folder is shown', async () => {
@@ -1826,16 +1752,6 @@ describe('library import store', () => {
 
         expect(store.scanHistory.map((task) => task.deleted)).toEqual([true, true])
         expect(store.scanTask).toMatchObject({ rootFolderId: 2, status: 'running' })
-        expect(store.scanTask?.deleted).toBeFalsy()
-      })
-
-      it('marks the scans it is given deleted, and only those', async () => {
-        const store = await scanTwice()
-        const [older] = store.scanHistory
-
-        store.deleteScans([older!.id])
-
-        expect(store.scanHistory[0]?.deleted).toBe(true)
         expect(store.scanTask?.deleted).toBeFalsy()
       })
 

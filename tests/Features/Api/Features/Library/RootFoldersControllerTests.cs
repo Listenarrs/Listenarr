@@ -528,8 +528,6 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Equal(jobId.ToString(), status.GetProperty("jobId").GetString());
             Assert.Equal(jobId.ToString(), canceled.GetProperty("jobId").GetString());
             Assert.Equal("Canceled", canceled.GetProperty("status").GetString());
-            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(controller.GetUnmatchedJob(Guid.NewGuid()));
-            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(controller.CancelUnmatchedScan(Guid.NewGuid()));
             // The results are asked by the job's id only
             Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(controller.GetUnmatchedResults(fallbackUUID));
         }

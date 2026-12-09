@@ -158,6 +158,16 @@ describe('toMenuItem', () => {
   })
 })
 
+describe('toMenuItem read key', () => {
+  // The menu counts an item again when its read key changes: a scan read, then replaced by a newer
+  // scan of its folder, is news again; its message (its progress, its time) is not
+  it('changes when the job turns stale, not when only its message does', () => {
+    const current = toMenuItem(ended())
+    expect(toMenuItem(ended({ stale: true })).readKey).not.toBe(current.readKey)
+    expect(toMenuItem(ended({ finishedAt: '2026-08-08T11:00:00Z' })).readKey).toBe(current.readKey)
+  })
+})
+
 describe('toMenuSections', () => {
   it('turns the jobs into one menu section per phase', () => {
     const sections = toMenuSections([
