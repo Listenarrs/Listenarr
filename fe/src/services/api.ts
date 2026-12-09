@@ -998,12 +998,16 @@ class ApiService {
     return this.request<{ message?: string }>(`/rootfolders/${id}${qs}`, { method: 'DELETE' })
   }
 
-  // jobId: the id the page picked and saved first, so a reload finds the scan again; the answer
-  // may name another job (the folder was already being scanned)
-  async scanUnmatchedFiles(rootFolderId: number, jobId?: string): Promise<{ jobId: string }> {
+  // fallbackUUID: made by the page and saved first, so a lost answer or a reload still finds the
+  // job (status, cancel accept it). The answer gives the job's id, maybe another scan of the folder
+  // already running.
+  async scanUnmatchedFiles(
+    rootFolderId: number,
+    fallbackUUID?: string,
+  ): Promise<{ jobId: string }> {
     return this.request<{ jobId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
       method: 'POST',
-      ...(jobId ? { body: JSON.stringify({ jobId }) } : {}),
+      ...(fallbackUUID ? { body: JSON.stringify({ fallbackUUID }) } : {}),
     })
   }
 
@@ -1011,18 +1015,20 @@ class ApiService {
     return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobId}`)
   }
 
-  // The status of an unmatched scan job, without its results (404 once the server no longer has it)
+  // The status of an unmatched scan job, without its results (404 once the server no longer has it),
+  // found by its id or a fallback UUID (see scanUnmatchedFiles); the answer gives its id
   async getUnmatchedScanStatus(
-    jobId: string,
+    idOrFallbackUUID: string,
   ): Promise<{ jobId: string; status: string; expiresInSeconds?: number | null }> {
     return this.request<{ jobId: string; status: string; expiresInSeconds?: number | null }>(
-      `/rootfolders/unmatched-jobs/${jobId}`,
+      `/rootfolders/unmatched-jobs/${idOrFallbackUUID}`,
     )
   }
 
-  async cancelUnmatchedScan(jobId: string): Promise<{ jobId: string; status: string }> {
+  // Found by its id or a fallback UUID; the answer gives its id
+  async cancelUnmatchedScan(idOrFallbackUUID: string): Promise<{ jobId: string; status: string }> {
     return this.request<{ jobId: string; status: string }>(
-      `/rootfolders/unmatched-jobs/${jobId}/cancel`,
+      `/rootfolders/unmatched-jobs/${idOrFallbackUUID}/cancel`,
       { method: 'POST' },
     )
   }
