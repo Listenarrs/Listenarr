@@ -466,21 +466,27 @@ onMounted(async () => {
     return
   }
 
+  // Back on the page: the folder it showed when it was left (the one picked last, or being
+  // matched), as it was
+  const shownFolderId = store.rootFolderId
+  if (
+    !requestedFolder &&
+    shownFolderId !== null &&
+    rootFoldersStore.folders.some((f) => f.id === shownFolderId)
+  ) {
+    selectedFolderId.value = shownFolderId
+    return
+  }
+
   const task = store.scanTask
   if (
     !requestedFolder &&
     task &&
     rootFoldersStore.folders.some((f) => f.id === task.rootFolderId)
   ) {
-    // Back on the page: show the folder of the latest scan
+    // No folder shown yet (after a reload): the folder of the session's latest scan
     selectedFolderId.value = task.rootFolderId
-    if (store.rootFolderId !== task.rootFolderId) await store.initFromRootFolder(task.rootFolderId)
-    return
-  }
-
-  if (store.isProcessing && store.rootFolderId !== null) {
-    // Back on the page while Start Matching runs: show its folder rather than another one
-    selectedFolderId.value = store.rootFolderId
+    await store.initFromRootFolder(task.rootFolderId)
     return
   }
 

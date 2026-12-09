@@ -404,7 +404,23 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(store.triggerScan).toHaveBeenCalledWith(3)
   })
 
-  it("shows the latest scan's folder when coming back to the page", async () => {
+  it("shows the folder picked last when coming back to the page, not the latest scan's", async () => {
+    routeQuery.value = {}
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const leftStore = useLibraryImportStore()
+    // Folder 3 scanned, then folder 2 picked in the list before leaving
+    leftStore.scanTask = task(3, 'done')
+    leftStore.rootFolderId = 2
+    const { wrapper, store } = mountView({ keepPinia: pinia })
+    await flushPromises()
+
+    expect(store.initFromRootFolder).not.toHaveBeenCalled()
+    expect(store.rootFolderId).toBe(2)
+    expect((wrapper.get('select.folder-select').element as HTMLSelectElement).value).toBe('2')
+  })
+
+  it("shows the latest scan's folder when the page shows no folder yet", async () => {
     routeQuery.value = {}
     const pinia = createPinia()
     setActivePinia(pinia)
