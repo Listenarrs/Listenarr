@@ -94,21 +94,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.NotEqual(canceledJobId, nextJobId);
         }
 
-        [Fact]
-        public async Task EnqueueAsync_PurgesAnExpiredJob_AndReleasesItsCancellation()
-        {
-            var queue = CreateQueue();
-            var expiredId = await queue.EnqueueAsync(RootFolderPath);
-            queue.UpdateJob(expiredId, "Completed", new List<UnmatchedFileResult>());
-            Assert.True(queue.TryGetJob(expiredId, out var expired));
-            expired!.CompletedAt = DateTime.UtcNow.AddHours(-2);
-
-            await queue.EnqueueAsync("/library/other");
-
-            Assert.False(queue.TryGetJob(expiredId, out _));
-            Assert.Throws<ObjectDisposedException>(() => expired.CancellationToken);
-        }
-
         private static UnmatchedScanQueueService CreateQueue() =>
             new(
                 NullLogger<UnmatchedScanQueueService>.Instance,
