@@ -407,23 +407,19 @@ export const useJobsStore = defineStore('jobs', () => {
     else if (jobEntry?.kind === 'delete') deleteOperationsStore.dismiss(jobId)
   }
 
-  // The stale jobs are removed from the job log (a Library Import scan stays in its scan history)
-  function clearStale() {
-    const staleJobEntries = jobs.value.filter((jobEntry) => jobEntry.stale)
-    const staleScanIds = staleJobEntries
+  // These jobs are removed from the job log, the running ones excepted (a Library Import scan stays
+  // in its scan history): the Jobs page clears the jobs it shows
+  function clearJobs(jobEntryIds: string[]) {
+    const toClear = new Set(jobEntryIds)
+    const endedJobEntries = jobs.value.filter(
+      (jobEntry) => toClear.has(jobEntry.id) && !jobEntry.active,
+    )
+    const endedScanIds = endedJobEntries
       .filter((jobEntry) => jobEntry.kind === 'library-import-scan')
       .map((jobEntry) => jobExternalIdOfEntry(jobEntry.id))
-    if (staleScanIds.length > 0) libraryImportStore.deleteScans(staleScanIds)
-    for (const jobEntry of staleJobEntries)
+    if (endedScanIds.length > 0) libraryImportStore.deleteScans(endedScanIds)
+    for (const jobEntry of endedJobEntries)
       if (jobEntry.kind !== 'library-import-scan') dismiss(jobEntry.id)
-  }
-
-  // The jobs that ended are removed from the job log (a Library Import scan stays in its scan
-  // history); the running ones stay
-  function clearFinished() {
-    libraryImportStore.clearFinishedScans()
-    scanNotificationsStore.clearFinished()
-    deleteOperationsStore.clearFinished()
   }
 
   async function cancel(jobId: string) {
@@ -441,11 +437,10 @@ export const useJobsStore = defineStore('jobs', () => {
     checkScanResults,
     jobs,
     libraryImportJobs,
-    clearStale,
     notificationJobs,
     hasActiveJobs,
     dismiss,
-    clearFinished,
+    clearJobs,
     cancel,
     dismissNotification,
     clearNotifications,

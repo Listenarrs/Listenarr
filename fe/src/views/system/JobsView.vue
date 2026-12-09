@@ -27,20 +27,25 @@
     filter-label="Filter jobs"
   >
     <template #actions>
+      <!-- Both clear the jobs shown (the filter's): a hidden job stays -->
       <button
         class="btn btn-secondary"
         data-testid="jobs-clear-stale"
-        :disabled="!hasStaleJobs"
-        @click="jobsStore.clearStale()"
+        :disabled="visibleStaleJobIds.length === 0"
+        :title="CLEAR_STALE_LABEL"
+        :aria-label="CLEAR_STALE_LABEL"
+        @click="jobsStore.clearJobs(visibleStaleJobIds)"
       >
         <PhBroom /> Clear stale
       </button>
-      <!-- Every job that ended; a running one stays -->
+      <!-- Every job shown that ended; a running one stays -->
       <button
         class="btn btn-secondary"
         data-testid="jobs-clear"
-        :disabled="!hasFinishedJobs"
-        @click="jobsStore.clearFinished()"
+        :disabled="visibleEndedJobIds.length === 0"
+        :title="CLEAR_ALL_LABEL"
+        :aria-label="CLEAR_ALL_LABEL"
+        @click="jobsStore.clearJobs(visibleEndedJobIds)"
       >
         <PhBroom /> Clear all
       </button>
@@ -293,8 +298,15 @@ const filteredJobs = computed(() => {
 
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
 
-const hasFinishedJobs = computed(() => jobsStore.jobs.some((jobEntry) => !jobEntry.active))
-const hasStaleJobs = computed(() => jobsStore.jobs.some((jobEntry) => jobEntry.stale))
+const CLEAR_ALL_LABEL = 'Clear all visible jobs'
+const CLEAR_STALE_LABEL = 'Clear all visible stale jobs'
+
+const visibleEndedJobIds = computed(() =>
+  filteredJobs.value.filter((jobEntry) => !jobEntry.active).map((jobEntry) => jobEntry.id),
+)
+const visibleStaleJobIds = computed(() =>
+  filteredJobs.value.filter((jobEntry) => jobEntry.stale).map((jobEntry) => jobEntry.id),
+)
 
 const STATUS_LABELS: Record<JobStatus, string> = {
   queued: 'Queued',

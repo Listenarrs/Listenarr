@@ -202,8 +202,9 @@ describe('jobs store', () => {
         scanTask({ jobExternalId: 'other', rootFolderId: 9, status: 'done', itemCount: 0 }),
       ]
       libraryImport.deleteScans.mockReset()
+      const store = useJobsStore()
 
-      useJobsStore().clearStale()
+      store.clearJobs(store.jobs.filter((job) => job.stale).map((job) => job.id))
 
       expect(libraryImport.deleteScans).toHaveBeenCalledWith(['old'])
     })
@@ -417,17 +418,26 @@ describe('jobs store', () => {
     ])
   })
 
-  it('clears the jobs that ended and keeps the running ones', () => {
+  // The Jobs page clears the jobs it shows: those that ended go, a running one and the others stay
+  it('clears the given jobs that ended, and keeps the running ones and the others', () => {
     const scans = useScanNotificationsStore()
     scans.registerManualScan('done', 42)
     scans.applyUpdate({ jobId: 'done', status: 'Completed' })
+    scans.registerManualScan('other', 42)
+    scans.applyUpdate({ jobId: 'other', status: 'Completed' })
     scans.registerManualScan('running', 42)
+    libraryImport.scanTask = scanTask({ jobExternalId: 'ended', status: 'done', itemCount: 1 })
+    libraryImport.deleteScans.mockReset()
     const store = useJobsStore()
 
-    store.clearFinished()
+    store.clearJobs(['scan-done', 'scan-running', 'library-import-scan-ended'])
 
-    expect(libraryImport.clearFinishedScans).toHaveBeenCalled()
-    expect(store.jobs.map((job) => job.id)).toEqual(['scan-running'])
+    expect(libraryImport.deleteScans).toHaveBeenCalledWith(['ended'])
+    expect(store.jobs.map((job) => job.id)).toEqual([
+      'library-import-scan-ended',
+      'scan-running',
+      'scan-other',
+    ])
   })
 
   it('has the Library Import store check which scans still have their results', () => {
