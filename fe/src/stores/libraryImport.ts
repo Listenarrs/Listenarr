@@ -564,7 +564,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   async function _checkResultsOf(taskId: string, jobId: string) {
     checkingResults.add(taskId)
     try {
-      await apiService.getUnmatchedResults(jobId)
+      await apiService.getUnmatchedScanStatus(jobId)
     } catch (e) {
       if ((e as { status?: number })?.status === 404) _markResultsGone(taskId)
     } finally {

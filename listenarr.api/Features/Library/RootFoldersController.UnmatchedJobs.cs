@@ -46,6 +46,19 @@ public partial class RootFoldersController
     }
 
     /// <summary>
+    /// Returns the status of an unmatched scan job, without its results: whether the server still
+    /// has it (404 after a restart or once it expired).
+    /// </summary>
+    [HttpGet("unmatched-jobs/{jobId}")]
+    public IActionResult GetUnmatchedJob(Guid jobId)
+    {
+        if (!_unmatchedQueue.TryGetJob(jobId, out var job) || job == null)
+            return NotFound(new { message = "Scan job not found" });
+
+        return Ok(new { jobId = job.Id.ToString(), status = job.Status });
+    }
+
+    /// <summary>
     /// Cancels a queued or running unmatched scan job. A queued job is skipped; a running one
     /// stops at its next checkpoint. A job that already finished keeps its status.
     /// </summary>

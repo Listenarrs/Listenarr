@@ -556,6 +556,38 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.DoesNotContain("worker secret", json, StringComparison.OrdinalIgnoreCase);
         }
 
+        [Fact]
+        public void GetUnmatchedJob_GivesTheStatusWithoutTheResults()
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob
+                {
+                    Id = Guid.NewGuid(),
+                    RootFolderPath = "/library",
+                    Status = "Completed",
+                    Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }]
+                }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var found = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
+                controller.GetUnmatchedJob(queue.LastJob.Id));
+            var payload = JsonSerializer.SerializeToElement(found.Value);
+            Assert.Equal(queue.LastJob.Id.ToString(), payload.GetProperty("jobId").GetString());
+            Assert.Equal("Completed", payload.GetProperty("status").GetString());
+            Assert.False(payload.TryGetProperty("items", out _));
+
+            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(
+                controller.GetUnmatchedJob(Guid.NewGuid()));
+        }
+
         [Theory]
         [InlineData("Failed", "folder-changed", "folder-changed")]
         // A failure recorded without a reason is still a failure the page can explain
