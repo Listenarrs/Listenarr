@@ -163,6 +163,19 @@ describe('LibraryImportView when the address changes while it is open', () => {
     expect(store.initFromRootFolder).toHaveBeenCalledTimes(loads)
   })
 
+  it('drops a scan request that names no folder from the address', async () => {
+    routeQuery.value = { rootFolder: '2' }
+    const { store } = mountView()
+    await flushPromises()
+    routerReplace.mockClear()
+
+    navigate({ scan: '1' })
+    await flushPromises()
+
+    expect(routerReplace).toHaveBeenCalledWith({ query: { scan: undefined } })
+    expect(store.triggerScan).not.toHaveBeenCalled()
+  })
+
   it('does nothing while leaving the page', async () => {
     routeQuery.value = { rootFolder: '2' }
     const { store } = mountView()

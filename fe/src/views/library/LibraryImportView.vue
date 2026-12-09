@@ -507,8 +507,13 @@ function readAddressRequest() {
 // showFolderInAddress), so a request for it changes nothing.
 watch(
   () => [route.name, route.query.rootFolder, route.query.scan] as const,
-  async ([name, rootFolder]) => {
-    if (!folderListReady.value || name !== 'library-import' || rootFolder === undefined) return
+  async ([name, rootFolder, scan]) => {
+    if (!folderListReady.value || name !== 'library-import') return
+    // A scan asked for no folder: nothing to scan, taken out of the address
+    if (rootFolder === undefined) {
+      if (scan === '1') void router.replace({ query: { ...route.query, scan: undefined } })
+      return
+    }
     const { requestedFolder, missing, scanRequested } = readAddressRequest()
     requestedFolderMissing.value = missing
     if (!requestedFolder) return
