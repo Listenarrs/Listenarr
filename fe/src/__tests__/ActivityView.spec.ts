@@ -909,18 +909,17 @@ describe('ActivityView on the shared list-page components', () => {
   })
 
   describe('remove', () => {
-    it('asks first, with the download and what removing does', async () => {
+    // The dialog's wording is RemoveFromQueueModal's (its own tests): here, that it opens on the
+    // row's download
+    it('asks first, about the download of its row', async () => {
       const w = await mountActivity({ queue: [queueItem(1)] })
 
       await rows(w)[0]!.get('button[title="Remove from Queue"]').trigger('click')
 
       const text = modal()!.textContent!
-      expect(text).toContain('Remove from Queue')
-      expect(text).toContain('Are you sure you want to remove this download?')
       expect(text).toContain('Item 1')
       expect(text).toContain('qBittorrent')
       expect(text).toContain('42.0% complete')
-      expect(text).toContain('This will remove the download from your download client.')
     })
 
     it('does nothing when canceled', async () => {
@@ -967,10 +966,6 @@ describe('ActivityView on the shared list-page components', () => {
       const w = await mountActivity()
       await rows(w)[0]!.get('button[title="Remove from Queue"]').trigger('click')
 
-      const text = modal()!.textContent!
-      expect(text).toContain("This download was not found in the selected download client's queue.")
-      expect(text).toContain('Removing it here will only delete the Listenarr record')
-
       modalButton('Remove from Listenarr').click()
       await flushPromises()
       expect(api.cancelDownload).toHaveBeenCalledWith('d-1')
@@ -983,7 +978,6 @@ describe('ActivityView on the shared list-page components', () => {
       })
       api.cancelDownload.mockResolvedValue(true)
       await rows(w)[0]!.get('button[title="Remove from Queue"]').trigger('click')
-      expect(modal()!.textContent).toContain('Are you sure you want to remove this download?')
 
       modalButton('Remove').click()
       await flushPromises()

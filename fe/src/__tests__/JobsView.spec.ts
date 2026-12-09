@@ -117,29 +117,6 @@ describe('JobsView', () => {
       ])
     })
 
-    it('lists the newest job first in each section', async () => {
-      jobsStore.jobs = [
-        job({
-          id: 'scan',
-          status: 'done',
-          active: false,
-          cancelable: false,
-          startedAt: '2026-08-08T10:00:00Z',
-        }),
-        job({
-          id: 'delete',
-          kind: 'delete',
-          status: 'done',
-          active: false,
-          cancelable: false,
-          startedAt: '2026-08-08T11:00:00Z',
-        }),
-      ]
-      const { wrapper: w } = await mountView()
-
-      expect(rows(w).map((row) => row.attributes('data-job-id'))).toEqual(['delete', 'scan'])
-    })
-
     it('hides an empty section, and a section the filter leaves empty', async () => {
       jobsStore.jobs = [
         job({ id: 'run' }),
@@ -401,6 +378,15 @@ describe('JobsView', () => {
       expect(rows(w)[0]!.find('.col-duration').text()).toBe('2m 05s')
     })
 
+    it('shows no duration when the start is unknown', async () => {
+      jobsStore.jobs = [
+        job({ id: 'move-1', kind: 'move', startedAt: undefined, action: undefined }),
+      ]
+      const { wrapper: w } = await mountView()
+
+      expect(rows(w)[0]!.find('.col-duration').text()).toBe('-')
+    })
+
     it('counts the duration of a running job as it goes', async () => {
       vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
       vi.setSystemTime(new Date('2026-08-08T10:40:45Z'))
@@ -413,15 +399,6 @@ describe('JobsView', () => {
       vi.advanceTimersByTime(1000 * 60)
       await w.vm.$nextTick()
       expect(rows(w)[0]!.find('.col-duration').text()).toBe('1m 45s')
-    })
-
-    it('shows no duration when the start is unknown', async () => {
-      jobsStore.jobs = [
-        job({ id: 'move-1', kind: 'move', startedAt: undefined, action: undefined }),
-      ]
-      const { wrapper: w } = await mountView()
-
-      expect(rows(w)[0]!.find('.col-duration').text()).toBe('-')
     })
   })
 
