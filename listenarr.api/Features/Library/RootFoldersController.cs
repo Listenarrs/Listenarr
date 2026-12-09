@@ -398,13 +398,13 @@ namespace Listenarr.Api.Features.Library
         /// <summary>
         /// Enqueues a background scan of a root folder to find audio files not in the library.
         /// Returns a jobId; subscribe to the realtime "UnmatchedScanComplete" event for completion notification.
-        /// The optional body carries the job id the browser picked (see <see cref="UnmatchedScanStartRequest"/>).
+        /// The optional body carries the browser's fallback UUID (see <see cref="UnmatchedScanStartRequest"/>).
         /// </summary>
         [HttpPost("{id}/scan-unmatched")]
         public async Task<IActionResult> ScanUnmatched(int id, [FromBody] UnmatchedScanStartRequest? request = null)
         {
-            if (request?.JobId == Guid.Empty)
-                return BadRequest(new { message = "The scan job id cannot be empty.", code = "unmatched_scan_job_id_invalid" });
+            if (request?.FallbackUUID == Guid.Empty)
+                return BadRequest(new { message = "The fallback UUID cannot be empty.", code = "unmatched_scan_job_id_invalid" });
             _filesystemMutationGate.EnsureReady();
 
             var folder = await _service.GetByIdAsync(id);
@@ -421,7 +421,7 @@ namespace Listenarr.Api.Features.Library
                 });
             }
 
-            return await EnqueueUnmatchedScanAsync(folder.Path, request?.JobId);
+            return await EnqueueUnmatchedScanAsync(folder.Path, request?.FallbackUUID);
         }
 
         /// <summary>

@@ -38,8 +38,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Reader =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
-            public Task<Guid> EnqueueAsync(string rootFolderPath, Guid? requestedJobId = null) =>
-                Task.FromResult(requestedJobId ?? Guid.NewGuid());
+            public Task<Guid> EnqueueAsync(string rootFolderPath, Guid? fallbackUUID = null) =>
+                Task.FromResult(Guid.NewGuid());
             public bool TryGetJob(Guid id, out UnmatchedScanJob? job)
             {
                 job = LastJob;
@@ -59,7 +59,10 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 job = LastJob;
                 return job != null && string.Equals(job.RootFolderPath, rootFolderPath, StringComparison.Ordinal);
             }
-            public bool TryCancel(Guid id, out UnmatchedScanJob? job) => TryGetJob(id, out job);
+            public bool TryFindJob(Guid idOrFallbackUUID, out UnmatchedScanJob? job) =>
+                TryGetJob(idOrFallbackUUID, out job);
+            public bool TryCancel(Guid idOrFallbackUUID, out UnmatchedScanJob? job) =>
+                TryGetJob(idOrFallbackUUID, out job);
         }
 
         private static readonly IUnmatchedScanQueueService _fakeQueue = new FakeUnmatchedQueue();
@@ -485,17 +488,50 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
-        public async Task ScanUnmatched_TheBrowsersJobId_RunsUnderIt()
+        public async Task ScanUnmatched_TheBrowsersFallbackUUID_IsKeptAndTheServersIdAnswered()
         {
-            var requested = Guid.NewGuid();
+            var fallbackUUID = Guid.NewGuid();
+            var serverId = Guid.NewGuid();
             var (controller, queue, folder) = ScanController();
-            queue.Setup(service => service.EnqueueAsync(folder.Path, requested)).ReturnsAsync(requested);
+            queue.Setup(service => service.EnqueueAsync(folder.Path, fallbackUUID)).ReturnsAsync(serverId);
 
-            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(requested));
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(fallbackUUID));
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
-            Assert.Equal(requested.ToString(), JsonSerializer.SerializeToElement(ok.Value).GetProperty("jobId").GetString());
+            Assert.Equal(serverId.ToString(), JsonSerializer.SerializeToElement(ok.Value).GetProperty("jobId").GetString());
             queue.VerifyAll();
+        }
+
+        // The page that lost the answer (the job's id) asks about its job, or cancels it, by the
+        // fallback UUID it saved: the answer gives the job's own id
+        [Fact]
+        public async Task UnmatchedJobStatusAndCancel_ByTheFallbackUUID_AnswerTheServersId()
+        {
+            using var db = CreateDb();
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var fallbackUUID = Guid.NewGuid();
+            var jobId = await queue.EnqueueAsync(FileUtils.GetAbsolutePath("fallback-scan-root"), fallbackUUID);
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var status = JsonSerializer.SerializeToElement(
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedJob(fallbackUUID)).Value);
+            var canceled = JsonSerializer.SerializeToElement(
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.CancelUnmatchedScan(fallbackUUID)).Value);
+
+            Assert.Equal(jobId.ToString(), status.GetProperty("jobId").GetString());
+            Assert.Equal(jobId.ToString(), canceled.GetProperty("jobId").GetString());
+            Assert.Equal("Canceled", canceled.GetProperty("status").GetString());
+            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(controller.GetUnmatchedJob(Guid.NewGuid()));
+            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(controller.CancelUnmatchedScan(Guid.NewGuid()));
+            // The results are asked by the job's id only
+            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(controller.GetUnmatchedResults(fallbackUUID));
         }
 
         [Fact]
@@ -515,7 +551,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var requested = Guid.NewGuid();
             var (controller, queue, folder) = ScanController();
             queue.Setup(service => service.EnqueueAsync(folder.Path, requested))
-                .ThrowsAsync(new UnmatchedScanJobIdConflictException(requested));
+                .ThrowsAsync(new UnmatchedScanFallbackUUIDConflictException(requested));
 
             var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(requested));
 

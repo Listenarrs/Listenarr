@@ -77,6 +77,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
             ? completedAt + RetainedFor
             : null;
 
+        // The fallback UUIDs of the starts that led to this job (pages that lost the answer find it
+        // by them); changed under the job's lock
+        internal List<Guid> FallbackUUIDs { get; } = new();
+
         // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
         private readonly CancellationTokenSource _cancellation = new();
 
@@ -119,11 +123,15 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
     public interface IUnmatchedScanQueueService
     {
-        // requestedJobId: the id the browser picked and saved before asking, so a reload finds the
-        // scan again. Known for the same folder: that job, never a second run; known for another
-        // folder: UnmatchedScanJobIdConflictException.
-        Task<Guid> EnqueueAsync(string rootFolderPath, Guid? requestedJobId = null);
+        // The job's id is always the server's. fallbackUUID: a UUID the page made and saved before
+        // asking, to find the job when the answer (its id) never came. Known for the same folder:
+        // that job, never a second run; known for another folder:
+        // UnmatchedScanFallbackUUIDConflictException. A start joining a running scan of the folder
+        // adds its UUID to that job.
+        Task<Guid> EnqueueAsync(string rootFolderPath, Guid? fallbackUUID = null);
         bool TryGetJob(Guid id, out UnmatchedScanJob? job);
+        // By the job's id, or one of its fallback UUIDs
+        bool TryFindJob(Guid idOrFallbackUUID, out UnmatchedScanJob? job);
         void UpdateJob(
             Guid id,
             string status,
@@ -132,22 +140,24 @@ namespace Listenarr.Application.Audiobooks.Jobs
             List<string>? warnings = null,
             string? errorReason = null);
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
-        // Cancels a queued or running job (status Canceled); a finished one is left as it is
-        bool TryCancel(Guid id, out UnmatchedScanJob? job);
+        // Cancels a queued or running job (status Canceled), found by its id or one of its fallback
+        // UUIDs; a finished one is left as it is
+        bool TryCancel(Guid idOrFallbackUUID, out UnmatchedScanJob? job);
         ChannelReader<UnmatchedScanJob> Reader { get; }
     }
 
-    // A scan job id already used for another root folder
-    public sealed class UnmatchedScanJobIdConflictException(Guid jobId)
-        : InvalidOperationException($"The scan job id {jobId} is already used for another folder.")
+    // A fallback UUID already used for another root folder
+    public sealed class UnmatchedScanFallbackUUIDConflictException(Guid fallbackUUID)
+        : InvalidOperationException($"The fallback UUID {fallbackUUID} is already used for another folder.")
     {
-        public Guid JobId { get; } = jobId;
+        public Guid FallbackUUID { get; } = fallbackUUID;
     }
 
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         private readonly object _enqueueGate = new();
+        private readonly ConcurrentDictionary<Guid, Guid> _jobIdByFallbackUUID = new();
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         private readonly ILogger<UnmatchedScanQueueService> _logger;
@@ -176,15 +186,40 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     if (job.ExpiresAt is not { } expiresAt || expiresAt > now) continue;
                 }
 
-                _jobs.TryRemove(id, out _);
+                Forget(job);
                 _lastJobByPath.TryRemove(KeyValuePair.Create(job.RootFolderPath, id));
             }
         }
 
-        public async Task<Guid> EnqueueAsync(string rootFolderPath, Guid? requestedJobId = null)
+        // Removes a job, and the fallback UUIDs that led to it
+        private void Forget(UnmatchedScanJob job)
         {
-            if (requestedJobId == Guid.Empty)
-                throw new ArgumentException("A scan job id cannot be empty.", nameof(requestedJobId));
+            _jobs.TryRemove(KeyValuePair.Create(job.Id, job));
+            Guid[] fallbackUUIDs;
+            lock (job) fallbackUUIDs = job.FallbackUUIDs.ToArray();
+            foreach (var fallbackUUID in fallbackUUIDs)
+                _jobIdByFallbackUUID.TryRemove(KeyValuePair.Create(fallbackUUID, job.Id));
+        }
+
+        private void Remember(UnmatchedScanJob job, Guid? fallbackUUID)
+        {
+            if (fallbackUUID is not { } uuid) return;
+            lock (job) job.FallbackUUIDs.Add(uuid);
+            _jobIdByFallbackUUID[uuid] = job.Id;
+        }
+
+        private bool TryResolve(Guid idOrFallbackUUID, out UnmatchedScanJob? job)
+        {
+            if (_jobs.TryGetValue(idOrFallbackUUID, out job)) return true;
+            job = null;
+            return _jobIdByFallbackUUID.TryGetValue(idOrFallbackUUID, out var jobId)
+                && _jobs.TryGetValue(jobId, out job);
+        }
+
+        public async Task<Guid> EnqueueAsync(string rootFolderPath, Guid? fallbackUUID = null)
+        {
+            if (fallbackUUID == Guid.Empty)
+                throw new ArgumentException("A fallback UUID cannot be empty.", nameof(fallbackUUID));
             PurgeExpired();
             var rootSemantics = await ResolvePathSemanticsAsync(rootFolderPath);
             UnmatchedScanJob job;
@@ -192,9 +227,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
             // same moment (two tabs, a resend) under different ids would otherwise both run
             lock (_enqueueGate)
             {
-                // The same start sent again (a retry after a reload): the job it already created
-                if (requestedJobId is { } requested && _jobs.TryGetValue(requested, out var known))
-                    return SameFolderJob(known, rootFolderPath, rootSemantics);
+                // The same start sent again (a retry after a reload): the job it already led to
+                if (fallbackUUID is { } uuid
+                    && _jobIdByFallbackUUID.TryGetValue(uuid, out var knownId)
+                    && _jobs.TryGetValue(knownId, out var known))
+                    return SameFolderJob(known, uuid, rootFolderPath, rootSemantics);
 
                 // Dedupe: if a queued/processing job exists for the same path, return it
                 var existing = _jobs.Values.FirstOrDefault(j =>
@@ -203,11 +240,14 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
                 if (existing != null)
                 {
+                    // This start joins it: a page that lost the answer finds it by its UUID
+                    Remember(existing, fallbackUUID);
                     _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", existing.Id, rootFolderPath);
                     return existing.Id;
                 }
 
-                job = new UnmatchedScanJob { Id = requestedJobId ?? Guid.NewGuid(), RootFolderPath = rootFolderPath };
+                job = new UnmatchedScanJob { RootFolderPath = rootFolderPath };
+                Remember(job, fallbackUUID);
                 _jobs[job.Id] = job;
             }
             _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", job.Id, rootFolderPath);
@@ -217,11 +257,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         private static Guid SameFolderJob(
             UnmatchedScanJob job,
+            Guid fallbackUUID,
             string rootFolderPath,
             FileSystemPathSemantics? rootSemantics)
         {
             if (!AreEquivalentPaths(job.RootFolderPath, rootFolderPath, rootSemantics))
-                throw new UnmatchedScanJobIdConflictException(job.Id);
+                throw new UnmatchedScanFallbackUUIDConflictException(fallbackUUID);
             return job.Id;
         }
 
@@ -229,6 +270,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
         {
             PurgeExpired();
             return _jobs.TryGetValue(id, out job);
+        }
+
+        public bool TryFindJob(Guid idOrFallbackUUID, out UnmatchedScanJob? job)
+        {
+            PurgeExpired();
+            return TryResolve(idOrFallbackUUID, out job);
         }
 
         public void UpdateJob(
@@ -240,6 +287,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
             string? errorReason = null)
         {
             if (!_jobs.TryGetValue(id, out var job)) return;
+            UnmatchedScanJob? replaced = null;
             lock (job)
             {
                 // A canceled job stays canceled: its late progress, results or failure are dropped
@@ -257,14 +305,16 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     // previous ones, so their job is dropped (asking about it gives a 404)
                     var hadPrevious = _lastJobByPath.TryGetValue(job.RootFolderPath, out var previous);
                     _lastJobByPath[job.RootFolderPath] = id;
-                    if (hadPrevious && previous != id) _jobs.TryRemove(previous, out _);
+                    if (hadPrevious && previous != id) _jobs.TryGetValue(previous, out replaced);
                 }
             }
+            // Outside this job's lock: Forget takes the replaced job's
+            if (replaced != null) Forget(replaced);
         }
 
-        public bool TryCancel(Guid id, out UnmatchedScanJob? job)
+        public bool TryCancel(Guid idOrFallbackUUID, out UnmatchedScanJob? job)
         {
-            if (!_jobs.TryGetValue(id, out job)) return false;
+            if (!TryResolve(idOrFallbackUUID, out job) || job == null) return false;
             lock (job)
             {
                 if (job.Status is not ("Queued" or "Processing")) return true;
@@ -272,7 +322,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 job.Status = "Canceled";
                 job.RequestCancellation();
             }
-            _logger.LogInformation("Canceled unmatched scan job {JobId}", id);
+            _logger.LogInformation("Canceled unmatched scan job {JobId}", job.Id);
             return true;
         }
 
