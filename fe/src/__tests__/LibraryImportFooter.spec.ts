@@ -209,6 +209,58 @@ describe('LibraryImportFooter', () => {
     expect(wrapper.find('[data-testid="move-policy-warning"]').exists()).toBe(false)
   })
 
+  // The failure panel hides the rows: their books can't be imported unseen
+  it('disables Import, saying why, while the folder shown has a failed scan', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryImportStore()
+    useFilesystemReadinessStore().readiness = {
+      isReady: true,
+      status: 'ready',
+      databaseConnected: true,
+      migrationsCurrent: true,
+      errorCode: null,
+      filesystemReady: true,
+      filesystemStatus: 'Ready',
+      filesystemPhase: null,
+      filesystemErrorCode: null,
+      filesystemErrorMessage: null,
+    }
+    store.items = {
+      '/incoming/Book 1.mp3': {
+        id: '/incoming/Book 1.mp3',
+        fullPath: '/incoming/Book 1.mp3',
+        sourceFiles: ['/incoming/Book 1.mp3'],
+        folderPath: '/incoming',
+        relativePath: 'Book 1',
+        folderName: 'Book 1',
+        format: 'MP3',
+        fileCount: 1,
+        selectedMatch: { title: 'Book 1', authors: [] } as unknown as SearchResult,
+        hasSearched: true,
+        isSearching: false,
+        selected: true,
+      },
+    }
+    const wrapper = mount(LibraryImportFooter, {
+      props: {
+        folders: [{ id: 1, path: '/library' }] as unknown as RootFolder[],
+        scanFailed: false,
+      },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+    const importButton = () => wrapper.find('button.btn.btn-primary')
+    expect((importButton().element as HTMLButtonElement).disabled).toBe(false)
+
+    await wrapper.setProps({ scanFailed: true })
+
+    expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
+    expect(importButton().attributes('title')).toBe(
+      'The last scan of this folder failed: scan it again to import its books',
+    )
+  })
+
   it('disables Import while a matching search or a Find Match search is running', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)

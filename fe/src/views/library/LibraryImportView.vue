@@ -296,6 +296,7 @@
       v-if="rootFoldersStore.folders.length > 0"
       :folders="rootFoldersStore.folders"
       :source-folder="selectedSourceFolder"
+      :scan-failed="failedScan !== null"
     />
 
     <!-- Scan asked for while a scan runs: the pending scan, and what Continue does to it -->
@@ -446,9 +447,15 @@ let resizeState: {
 // saved folder name
 const folderListReady = ref(false)
 
+// Set when the page is left, so its opening (which awaits) stops there
+let pageLeft = false
+
 onMounted(async () => {
   if (rootFoldersStore.folders.length === 0) await rootFoldersStore.load()
+  if (pageLeft) return
   await configStore.loadApplicationSettings()
+  // Left while it was opening: the store and the address belong to the next page by then
+  if (pageLeft) return
   loadColumnWidths()
 
   // A folder asked for in the address ("Scan for unmatched files" in Settings > Root Folders, a
@@ -548,6 +555,7 @@ function showFolderInAddress(folderId: number) {
 }
 
 onBeforeUnmount(() => {
+  pageLeft = true
   stopResize()
   // Leaving the page with the question open: Cancel
   answerReplaceScan(false)
@@ -793,6 +801,7 @@ async function refreshRootFolders(newFolder: RootFolder) {
 
   if (newFolder) {
     selectedFolderId.value = newFolder.id
+    showFolderInAddress(newFolder.id)
     await store.initFromRootFolder(newFolder.id)
   }
 }
