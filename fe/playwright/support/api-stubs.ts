@@ -658,7 +658,7 @@ export class ApiStubs {
    * A Library Import scan the test ends itself: the job reports `Processing` until `finish` or `fail`,
    * and the cancel endpoint marks it `Canceled`. Aliases end with the job id, so several scans can run
    * in one test: `startLibraryImportScan-<jobId>`, `getLibraryImportScanResults-<jobId>`,
-   * `cancelLibraryImportScan-<jobId>`.
+   * `cancelLibraryImportScan-<jobId>`, `getLibraryImportScanStatus-<jobId>`.
    */
   async stubLibraryImportScanJob(rootFolderId: number, jobId: string): Promise<LibraryImportScanJob> {
     let reply: Record<string, unknown> = { jobId, status: 'Processing' }
@@ -671,6 +671,11 @@ export class ApiStubs {
     )
     await this.register('GET', `**/api/v1/rootfolders/unmatched-results/${jobId}`, `getLibraryImportScanResults-${jobId}`, () =>
       forgotten ? { statusCode: 404, body: { message: 'Scan job not found' } } : { body: reply },
+    )
+    await this.register('GET', `**/api/v1/rootfolders/unmatched-jobs/${jobId}`, `getLibraryImportScanStatus-${jobId}`, () =>
+      forgotten
+        ? { statusCode: 404, body: { message: 'Scan job not found' } }
+        : { body: { jobId, status: reply.status } },
     )
     await this.register('POST', `**/api/v1/rootfolders/unmatched-jobs/${jobId}/cancel`, `cancelLibraryImportScan-${jobId}`, () => {
       reply = { jobId, status: 'Canceled' }
