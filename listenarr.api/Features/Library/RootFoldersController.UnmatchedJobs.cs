@@ -19,8 +19,31 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Api.Features.Library;
 
+/// <summary>
+/// Starts an unmatched scan. JobId: the id the browser picked and saved before sending the request,
+/// so a reload finds the scan again; sending it again returns the same job instead of a second scan.
+/// </summary>
+public sealed record UnmatchedScanStartRequest(Guid? JobId);
+
 public partial class RootFoldersController
 {
+    private async Task<IActionResult> EnqueueUnmatchedScanAsync(string rootFolderPath, Guid? requestedJobId)
+    {
+        try
+        {
+            var jobId = await _unmatchedQueue.EnqueueAsync(rootFolderPath, requestedJobId);
+            return Ok(new { jobId = jobId.ToString() });
+        }
+        catch (UnmatchedScanJobIdConflictException)
+        {
+            return Conflict(new
+            {
+                message = "This scan job id is already used for another root folder.",
+                code = "unmatched_scan_job_id_conflict"
+            });
+        }
+    }
+
     /// <summary>
     /// Returns the status and results of a previously enqueued unmatched scan job.
     /// </summary>

@@ -38,7 +38,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Reader =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
-            public Task<Guid> EnqueueAsync(string rootFolderPath) => Task.FromResult(Guid.NewGuid());
+            public Task<Guid> EnqueueAsync(string rootFolderPath, Guid? requestedJobId = null) =>
+                Task.FromResult(requestedJobId ?? Guid.NewGuid());
             public bool TryGetJob(Guid id, out UnmatchedScanJob? job)
             {
                 job = LastJob;
@@ -452,7 +453,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             using var db = CreateDb();
             var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
             var expectedJobId = Guid.NewGuid();
-            queue.Setup(service => service.EnqueueAsync(svc.Store[0].Path))
+            queue.Setup(service => service.EnqueueAsync(svc.Store[0].Path, null))
                 .ReturnsAsync(expectedJobId);
             var storageHealthResolver = new Mock<IRootFolderStorageHealthResolver>(MockBehavior.Strict);
             storageHealthResolver
@@ -481,6 +482,75 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Contains(expectedJobId.ToString(), JsonSerializer.Serialize(ok.Value), StringComparison.Ordinal);
             queue.VerifyAll();
             storageHealthResolver.VerifyAll();
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_TheBrowsersJobId_RunsUnderIt()
+        {
+            var requested = Guid.NewGuid();
+            var (controller, queue, folder) = ScanController();
+            queue.Setup(service => service.EnqueueAsync(folder.Path, requested)).ReturnsAsync(requested);
+
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(requested));
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
+            Assert.Equal(requested.ToString(), JsonSerializer.SerializeToElement(ok.Value).GetProperty("jobId").GetString());
+            queue.VerifyAll();
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_TheEmptyJobId_IsABadRequest()
+        {
+            var (controller, queue, folder) = ScanController();
+
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(Guid.Empty));
+
+            Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(result);
+            queue.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_AJobIdUsedForAnotherFolder_IsAConflict()
+        {
+            var requested = Guid.NewGuid();
+            var (controller, queue, folder) = ScanController();
+            queue.Setup(service => service.EnqueueAsync(folder.Path, requested))
+                .ThrowsAsync(new UnmatchedScanJobIdConflictException(requested));
+
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(requested));
+
+            var conflict = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result);
+            Assert.Equal(
+                "unmatched_scan_job_id_conflict",
+                JsonSerializer.SerializeToElement(conflict.Value).GetProperty("code").GetString());
+        }
+
+        private (RootFoldersController Controller, Mock<IUnmatchedScanQueueService> Queue, RootFolder Folder) ScanController()
+        {
+            var svc = new FakeService();
+            var folder = new RootFolder { Id = 12, Name = "Import", Path = FileUtils.GetAbsolutePath("job-id-scan-root") };
+            svc.Store.Add(folder);
+            var db = CreateDb();
+            var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
+            var storageHealthResolver = new Mock<IRootFolderStorageHealthResolver>();
+            storageHealthResolver
+                .Setup(resolver => resolver.ResolveAsync(folder, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new RootFolderStorageObservation(
+                    RootFolderStorageState.Limited,
+                    RootFolderStorageReason.IdentityUnsupported,
+                    "This storage can be read and scanned, but filesystem mutations are disabled.",
+                    CanConfirmCurrentFolder: false,
+                    CanChangePath: true,
+                    CanMutateFilesystem: false,
+                    ConfirmationToken: null));
+            var controller = new RootFoldersController(
+                svc,
+                queue.Object,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem(),
+                storageHealthResolver: storageHealthResolver.Object);
+            return (controller, queue, folder);
         }
 
         [Fact]
