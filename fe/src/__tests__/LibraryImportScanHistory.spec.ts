@@ -177,7 +177,7 @@ describe('LibraryImportScanHistory', () => {
 
     expect(lines(wrapper)[0]!.text()).toContain('Failed: Scan interrupted')
     expect(lines(wrapper)[0]!.get('[data-testid="scan-history-error"]').text()).toContain(
-      'reloaded before the server confirmed the scan',
+      'the server never received it',
     )
   })
 

@@ -591,6 +591,40 @@ describe('library import store', () => {
       })
     })
 
+    describe('the job id is picked by the page', () => {
+      const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+      it('saves it before asking the server to start the scan', async () => {
+        const store = await newStore()
+        let savedWhenSent: { jobId?: string; status?: string } | null = null
+        scanUnmatchedFiles.mockImplementation((_folderId: number, jobId: string) => {
+          savedWhenSent = JSON.parse(
+            sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null',
+          )
+          return Promise.resolve({ jobId })
+        })
+        getUnmatchedResults.mockImplementation((jobId: string) => Promise.resolve(running(jobId)))
+
+        await store.triggerScan(1)
+
+        const sent = scanUnmatchedFiles.mock.calls[0]![1] as string
+        expect(scanUnmatchedFiles).toHaveBeenCalledWith(1, expect.stringMatching(UUID))
+        expect(savedWhenSent).toMatchObject({ jobId: sent, status: 'starting' })
+        expect(store.scanTask).toMatchObject({ jobId: sent, status: 'running' })
+      })
+
+      it('follows the scan the server says it uses instead (the folder was already being scanned)', async () => {
+        const store = await newStore()
+        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-running' })
+        getUnmatchedResults.mockResolvedValue(running('job-running'))
+
+        await store.triggerScan(1)
+
+        expect(store.scanTask?.jobId).toBe('job-running')
+        await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalledWith('job-running'))
+      })
+    })
+
     it('cancels a scan canceled before the server gave it an id, once the id arrives', async () => {
       const store = await newStore()
       const start = deferred<{ jobId: string }>()
@@ -700,6 +734,96 @@ describe('library import store', () => {
         expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'start-interrupted' })
         expect(store.scanTask?.finishedAt).toBeTruthy()
         expect(getUnmatchedResults).not.toHaveBeenCalled()
+      })
+
+      describe('a scan reloaded while it was starting', () => {
+        const starting = (startedAt: string) => ({
+          ...savedTask('starting'),
+          jobId: 'job-picked',
+          startedAt,
+          finishedAt: null,
+        })
+        const save = (task: object) =>
+          sessionStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task))
+        const notFound = () => Object.assign(new Error('Not found'), { status: 404 })
+
+        it('is followed when the server got it', async () => {
+          save(starting(new Date().toISOString()))
+          const store = await newStore()
+          getUnmatchedScanStatus.mockResolvedValue({ jobId: 'job-picked', status: 'Processing' })
+          getUnmatchedResults.mockResolvedValue(completed('job-picked', '/srv/1/A.mp3'))
+
+          store.restoreScanTask()
+
+          await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+          expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-picked')
+          expect(scanUnmatchedFiles).not.toHaveBeenCalled()
+        })
+
+        it('is sent again under the same id when the server never got it', async () => {
+          save(starting(new Date(Date.now() - 60_000).toISOString()))
+          const store = await newStore()
+          getUnmatchedScanStatus.mockRejectedValue(notFound())
+          scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-picked' })
+          getUnmatchedResults.mockResolvedValue(completed('job-picked', '/srv/1/A.mp3'))
+
+          store.restoreScanTask()
+
+          await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+          expect(scanUnmatchedFiles).toHaveBeenCalledExactlyOnceWith(1, 'job-picked')
+        })
+
+        it('is interrupted when the server never got it and it started over 10 minutes ago', async () => {
+          save(starting(new Date(Date.now() - 11 * 60_000).toISOString()))
+          const store = await newStore()
+          getUnmatchedScanStatus.mockRejectedValue(notFound())
+
+          store.restoreScanTask()
+
+          await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
+          expect(store.scanTask).toMatchObject({ errorReason: 'start-interrupted' })
+          expect(scanUnmatchedFiles).not.toHaveBeenCalled()
+        })
+
+        it('stays starting while the server cannot be reached, and is checked again later', async () => {
+          save(starting(new Date().toISOString()))
+          const store = await newStore()
+          getUnmatchedScanStatus.mockRejectedValueOnce(new Error('Network error'))
+
+          store.restoreScanTask()
+
+          await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledOnce())
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          expect(store.scanTask?.status).toBe('starting')
+          expect(scanUnmatchedFiles).not.toHaveBeenCalled()
+
+          getUnmatchedScanStatus.mockResolvedValue({ jobId: 'job-picked', status: 'Completed' })
+          getUnmatchedResults.mockResolvedValue(completed('job-picked', '/srv/1/A.mp3'))
+          store.checkScanResults()
+
+          await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+        })
+
+        it('is canceled on the server when canceled while it is sent again', async () => {
+          save(starting(new Date().toISOString()))
+          const store = await newStore()
+          getUnmatchedScanStatus.mockRejectedValue(notFound())
+          const start = deferred<{ jobId: string }>()
+          scanUnmatchedFiles.mockReturnValue(start.promise)
+
+          store.restoreScanTask()
+          await vi.waitFor(() => expect(scanUnmatchedFiles).toHaveBeenCalled())
+          await store.cancelScan()
+          start.resolve({ jobId: 'job-picked' })
+
+          await vi.waitFor(() =>
+            expect(
+              cancelUnmatchedScan.mock.calls.filter(([id]) => id === 'job-picked'),
+            ).toHaveLength(2),
+          )
+          expect(store.scanTask?.status).toBe('canceled')
+          expect(getUnmatchedResults).not.toHaveBeenCalled()
+        })
       })
 
       it('follows a scan that was running, and shows how it ended', async () => {
