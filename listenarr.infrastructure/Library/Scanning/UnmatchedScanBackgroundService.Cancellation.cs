@@ -21,6 +21,23 @@ namespace Listenarr.Infrastructure.Library.Scanning
 {
     public partial class UnmatchedScanBackgroundService
     {
+        // A job canceled before it failed: the queue keeps Canceled, and so does what is reported
+        private async Task<bool> ReportCanceledFailureAsync(
+            string? terminalStatus,
+            Guid jobId,
+            Exception ex,
+            CancellationToken stoppingToken)
+        {
+            if (!string.Equals(terminalStatus, "Canceled", StringComparison.Ordinal)) return false;
+            metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
+            logger.LogInformation(
+                ex,
+                "Unmatched scan job {JobId} stopped with an error after being canceled",
+                jobId);
+            await PublishCanceledAsync(jobId, stoppingToken);
+            return true;
+        }
+
         private async Task PublishCanceledAsync(Guid jobId, CancellationToken stoppingToken)
         {
             try

@@ -106,6 +106,58 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_CanceledJobThatThenFails_IsReportedCanceled()
+    {
+        var first = new UnmatchedScanJob { RootFolderPath = "/library/first" };
+        var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
+        var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
+        await channel.Writer.WriteAsync(first);
+        await channel.Writer.WriteAsync(second);
+        var queue = CreateQueue(channel, first);
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        var secondProcessed = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.IsAny<UnmatchedScanJob>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<UnmatchedScanJob, CancellationToken>((job, _) =>
+            {
+                if (job.Id == first.Id)
+                {
+                    // The user canceled it, then the filesystem failed before the next checkpoint
+                    first.Status = "Canceled";
+                    return Task.FromException(new IOException("/library/first: input/output error"));
+                }
+
+                secondProcessed.TrySetResult();
+                return Task.CompletedTask;
+            });
+        var notifications = new List<string>();
+        var hub = CreateHubContext(notificationFailure: null, notifications);
+        var service = CreateService(queue, processor, hub);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.True(notification.GetProperty("canceled").GetBoolean());
+            Assert.False(notification.TryGetProperty("errorReason", out _));
+            queue.Verify(candidate => candidate.UpdateJob(
+                first.Id,
+                "Failed",
+                It.IsAny<List<UnmatchedFileResult>?>(),
+                It.IsAny<string?>(),
+                It.IsAny<List<string>?>(),
+                It.IsAny<string?>()), Times.Never);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task ExecuteAsync_InternalCancellation_ContinuesWithLaterJobs()
     {
         var first = new UnmatchedScanJob { RootFolderPath = "/library/first" };

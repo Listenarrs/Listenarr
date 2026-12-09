@@ -98,6 +98,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 return;
             }
 
+            if (await ReportCanceledFailureAsync(terminalStatus, jobId, ex, stoppingToken)) return;
+
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
             logger.LogError(ex, "Unmatched scan job {JobId} failed", jobId);
             if (!string.Equals(terminalStatus, "Failed", StringComparison.Ordinal))
@@ -165,7 +167,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
             try
             {
                 if (!queue.TryGetJob(jobId, out var current)
-                    || current?.Status is not ("Completed" or "Failed"))
+                    || current?.Status is not ("Completed" or "Failed" or "Canceled"))
                 {
                     return false;
                 }
