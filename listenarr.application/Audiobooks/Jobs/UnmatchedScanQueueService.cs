@@ -123,6 +123,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         public ChannelReader<UnmatchedScanJob> Reader => _channel.Reader;
 
+        // Run on every access, not only when a scan starts: otherwise the last scans' results would
+        // stay in memory for good once nobody scans again
         private void PurgeExpired()
         {
             var cutoff = DateTime.UtcNow - JobTtl;
@@ -133,8 +135,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (timestamp >= cutoff) continue;
 
                 _jobs.TryRemove(id, out _);
-                if (_lastJobByPath.TryGetValue(job.RootFolderPath, out var lastId) && lastId == id)
-                    _lastJobByPath.TryRemove(job.RootFolderPath, out _);
+                _lastJobByPath.TryRemove(KeyValuePair.Create(job.RootFolderPath, id));
             }
         }
 
@@ -180,7 +181,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
             return job.Id;
         }
 
-        public bool TryGetJob(Guid id, out UnmatchedScanJob? job) => _jobs.TryGetValue(id, out job);
+        public bool TryGetJob(Guid id, out UnmatchedScanJob? job)
+        {
+            PurgeExpired();
+            return _jobs.TryGetValue(id, out job);
+        }
 
         public void UpdateJob(
             Guid id,
@@ -228,6 +233,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job)
         {
             job = null;
+            PurgeExpired();
             if (!_lastJobByPath.TryGetValue(rootFolderPath, out var jobId)) return false;
             return _jobs.TryGetValue(jobId, out job);
         }
