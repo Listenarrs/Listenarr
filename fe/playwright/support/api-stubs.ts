@@ -228,7 +228,8 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** A Library Import scan stubbed by `stubLibraryImportScanJob`, running until the test ends it. */
 export type LibraryImportScanJob = {
-  finish: (items: LibraryImportUnmatchedFile[]) => void
+  /** Completed with these items; `expiresInSeconds`: how long the server says it keeps the job. */
+  finish: (items: LibraryImportUnmatchedFile[], options?: { expiresInSeconds?: number }) => void
   fail: (error: string, errorReason?: string) => void
   /** The server restarted: it no longer knows the job (its results endpoint answers 404). */
   forget: () => void
@@ -675,15 +676,15 @@ export class ApiStubs {
     await this.register('GET', `**/api/v1/rootfolders/unmatched-jobs/${jobId}`, `getLibraryImportScanStatus-${jobId}`, () =>
       forgotten
         ? { statusCode: 404, body: { message: 'Scan job not found' } }
-        : { body: { jobId, status: reply.status } },
+        : { body: { jobId, status: reply.status, expiresInSeconds: reply.expiresInSeconds ?? null } },
     )
     await this.register('POST', `**/api/v1/rootfolders/unmatched-jobs/${jobId}/cancel`, `cancelLibraryImportScan-${jobId}`, () => {
       reply = { jobId, status: 'Canceled' }
       return { body: { jobId, status: 'Canceled' } }
     })
     return {
-      finish: (items) => {
-        reply = { jobId, status: 'Completed', items }
+      finish: (items, options = {}) => {
+        reply = { jobId, status: 'Completed', items, expiresInSeconds: options.expiresInSeconds ?? 3600 }
       },
       fail: (error, errorReason = 'scan-failed') => {
         reply = { jobId, status: 'Failed', error, errorReason }

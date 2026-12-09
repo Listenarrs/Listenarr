@@ -639,16 +639,22 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     return watched
   }
 
+  let checkedSinceLoad = false
+
   // The server keeps a scan's results until they expire, it restarts, or a newer scan of the folder
   // completes (in another tab). The expiry comes with the server's answers and passes without
-  // asking; a scan whose expiry is unknown (saved before the page knew it) is asked about once.
-  // Called when the scans are restored: app start, Library Import, Jobs.
+  // asking. The first check of a page load asks about every watched scan: the server may have
+  // restarted while the page was closed or reloading, which no reconnection tells. Later checks
+  // ask only about a scan whose expiry is unknown. Called when the scans are restored: app start,
+  // Library Import, Jobs.
   function checkScanResults() {
     _listenToServer()
     _resumeStartingScan()
     _expireDueScans()
+    const firstCheck = !checkedSinceLoad
+    checkedSinceLoad = true
     for (const task of _watchedScans())
-      if (!task.resultsExpireAt) void _checkResultsOf(task.id, task.jobId!)
+      if (firstCheck || !task.resultsExpireAt) void _checkResultsOf(task.id, task.jobId!)
     _armExpiryTimer()
   }
 
