@@ -35,13 +35,13 @@
         <div class="remove-item-info">
           <strong>{{ title }}</strong>
           <div class="item-details">
-            <span v-if="item?.downloadClient">
+            <span v-if="queueItem?.downloadClient">
               <PhDesktop />
-              {{ item.downloadClient }}
+              {{ queueItem.downloadClient }}
             </span>
             <span>
               <PhChartBar />
-              {{ item?.progress.toFixed(1) }}% complete
+              {{ queueItem?.progress.toFixed(1) }}% complete
             </span>
           </div>
         </div>
@@ -91,7 +91,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from '@/components/feedbac
 
 defineProps<{
   visible: boolean
-  item: { downloadClient?: string; progress: number } | null
+  queueItem: { downloadClient?: string; progress: number } | null
   // The title shown for it (the library's title when known)
   title: string
   // Whether its client's queue has it: null while unknown
@@ -100,8 +100,8 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'confirm'): void
-  (e: 'cancel'): void
+  (event: 'confirm'): void
+  (event: 'cancel'): void
 }>()
 </script>
 

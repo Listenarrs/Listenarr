@@ -52,45 +52,56 @@
       :sections="
         jobGroups.map((group) => ({ id: group.phase, label: group.label, rows: group.jobs }))
       "
-      :row-key="(job: JobEntry) => job.id"
+      :row-key="(jobEntry: JobEntry) => jobEntry.id"
       class-prefix="jobs"
       min-width="70rem"
-      :row-class="(job: JobEntry) => [`jobs-row--${job.status}`, { 'jobs-row--stale': job.stale }]"
-      :row-attrs="(job: JobEntry) => ({ 'data-testid': 'job-row', 'data-job-id': job.id })"
+      :row-class="
+        (jobEntry: JobEntry) => [
+          `jobs-row--${jobEntry.status}`,
+          { 'jobs-row--stale': jobEntry.stale },
+        ]
+      "
+      :row-attrs="
+        (jobEntry: JobEntry) => ({ 'data-testid': 'job-row', 'data-job-id': jobEntry.id })
+      "
     >
-      <template #cell-action="{ row: job }">
+      <template #cell-action="{ row: jobEntry }">
         <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
         <span
-          v-if="job.action"
+          v-if="jobEntry.action"
           class="job-action-wrap"
-          :title="job.action.disabledReason ?? job.action.label"
+          :title="jobEntry.action.disabledReason ?? jobEntry.action.label"
         >
           <button
             type="button"
             class="btn btn-secondary btn-sm job-action-btn"
             data-testid="job-action"
-            :disabled="!job.action.to"
-            @click="job.action.to && router.push(job.action.to)"
+            :disabled="!jobEntry.action.to"
+            @click="jobEntry.action.to && router.push(jobEntry.action.to)"
           >
-            <PhArrowSquareOut v-if="job.action.label === 'See job results'" />
+            <PhArrowSquareOut v-if="jobEntry.action.label === 'See job results'" />
             <PhEye v-else />
-            <span>{{ job.action.label }}</span>
+            <span>{{ jobEntry.action.label }}</span>
           </button>
         </span>
       </template>
-      <template #cell-title="{ row: job }">
+      <template #cell-title="{ row: jobEntry }">
         <div class="title-cell">
-          <RouterLink v-if="job.to" :to="job.to" class="title-link" :title="job.title">{{
-            job.title
-          }}</RouterLink>
-          <span v-else class="title-text" :title="job.title">{{ job.title }}</span>
+          <RouterLink
+            v-if="jobEntry.to"
+            :to="jobEntry.to"
+            class="title-link"
+            :title="jobEntry.title"
+            >{{ jobEntry.title }}</RouterLink
+          >
+          <span v-else class="title-text" :title="jobEntry.title">{{ jobEntry.title }}</span>
         </div>
       </template>
-      <template #cell-progress="{ row: job }">
-        <div v-if="job.active" class="progress-cell">
+      <template #cell-progress="{ row: jobEntry }">
+        <div v-if="jobEntry.active" class="progress-cell">
           <ProgressBar
-            v-if="job.progress != null"
-            :value="job.progress"
+            v-if="jobEntry.progress != null"
+            :value="jobEntry.progress"
             variant="activity"
             height="small"
             :show-size="false"
@@ -100,42 +111,42 @@
         </div>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-started="{ row: job }">
-        <span v-if="job.startedAt">{{ formatTime(job.startedAt) }}</span>
+      <template #cell-started="{ row: jobEntry }">
+        <span v-if="jobEntry.startedAt">{{ formatTime(jobEntry.startedAt) }}</span>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-finished="{ row: job }">
-        <span v-if="job.finishedAt">{{ formatTime(job.finishedAt) }}</span>
+      <template #cell-finished="{ row: jobEntry }">
+        <span v-if="jobEntry.finishedAt">{{ formatTime(jobEntry.finishedAt) }}</span>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-duration="{ row: job }">
-        <span v-if="duration(job) !== null">{{ duration(job) }}</span>
+      <template #cell-duration="{ row: jobEntry }">
+        <span v-if="duration(jobEntry) !== null">{{ duration(jobEntry) }}</span>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-phase="{ row: job }">
-        <JobPhaseTag :job="job" />
+      <template #cell-phase="{ row: jobEntry }">
+        <JobPhaseTag :job="jobEntry" />
       </template>
-      <template #cell-status="{ row: job }">
-        <GridStatusBadge :status="job.status" :label="statusLabel(job.status)" />
+      <template #cell-status="{ row: jobEntry }">
+        <GridStatusBadge :status="jobEntry.status" :label="statusLabel(jobEntry.status)" />
       </template>
-      <template #cell-actions="{ row: job }">
+      <template #cell-actions="{ row: jobEntry }">
         <button
-          v-if="job.cancelable"
+          v-if="jobEntry.cancelable"
           class="btn-icon btn-danger-icon"
           title="Cancel"
           aria-label="Cancel"
           data-testid="job-cancel"
-          @click="jobsStore.cancel(job.id)"
+          @click="jobsStore.cancel(jobEntry.id)"
         >
           <PhStop />
         </button>
         <button
-          v-else-if="!job.active"
+          v-else-if="!jobEntry.active"
           class="btn-icon btn-danger-icon"
           title="Dismiss"
           aria-label="Dismiss"
           data-testid="job-dismiss"
-          @click="jobsStore.dismiss(job.id)"
+          @click="jobsStore.dismiss(jobEntry.id)"
         >
           <PhX />
         </button>
@@ -187,7 +198,7 @@ const columns: DataGridColumn[] = [
     label: 'Description',
     width: 'minmax(0, 2fr)',
     block: true,
-    title: (job: JobEntry) => job.description,
+    title: (jobEntry: JobEntry) => jobEntry.description,
     mobile: { column: '1 / -1', row: 2 },
   },
   {
@@ -196,7 +207,7 @@ const columns: DataGridColumn[] = [
     width: 'minmax(0, 2fr)',
     field: 'message',
     block: true,
-    title: (job: JobEntry) => job.message,
+    title: (jobEntry: JobEntry) => jobEntry.message,
     mobile: { column: '1 / -1', row: 6 },
   },
   {
@@ -249,7 +260,7 @@ const now = ref(Date.now())
 const CLOCK_TICK_MS = 1000
 let clock: ReturnType<typeof setInterval> | null = null
 watch(
-  () => jobsStore.jobs.some((job) => job.active),
+  () => jobsStore.jobs.some((jobEntry) => jobEntry.active),
   (anyActive) => {
     if (anyActive && !clock) {
       now.value = Date.now()
@@ -265,25 +276,25 @@ onUnmounted(() => {
   if (clock) clearInterval(clock)
 })
 
-function duration(job: JobEntry): string | null {
-  return jobDuration(job, now.value)
+function duration(jobEntry: JobEntry): string | null {
+  return jobDuration(jobEntry, now.value)
 }
 
 const filteredJobs = computed(() => {
   const needle = filterText.value.trim().toLowerCase()
   if (!needle) return jobsStore.jobs
   return jobsStore.jobs.filter(
-    (job) =>
-      job.title.toLowerCase().includes(needle) ||
-      job.description.toLowerCase().includes(needle) ||
-      job.message.toLowerCase().includes(needle),
+    (jobEntry) =>
+      jobEntry.title.toLowerCase().includes(needle) ||
+      jobEntry.description.toLowerCase().includes(needle) ||
+      jobEntry.message.toLowerCase().includes(needle),
   )
 })
 
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
 
-const hasFinishedJobs = computed(() => jobsStore.jobs.some((job) => !job.active))
-const hasStaleJobs = computed(() => jobsStore.jobs.some((job) => job.stale))
+const hasFinishedJobs = computed(() => jobsStore.jobs.some((jobEntry) => !jobEntry.active))
+const hasStaleJobs = computed(() => jobsStore.jobs.some((jobEntry) => jobEntry.stale))
 
 const STATUS_LABELS: Record<JobStatus, string> = {
   queued: 'Queued',

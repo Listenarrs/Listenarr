@@ -44,71 +44,75 @@
       v-if="filteredQueue.length > 0"
       :columns="columns"
       :rows="filteredQueue"
-      :row-key="(item: QueueItem) => item.id"
+      :row-key="(queueItem: QueueItem) => queueItem.id"
       class-prefix="queue"
       :virtual="{ rowHeight: QUEUE_ROW_HEIGHT_PX }"
       :row-memo="
-        (item: QueueItem) => [
-          item.id,
-          item.status,
-          item.progress,
-          item.eta,
-          item.downloadSpeed,
-          item.downloadClient,
-          item.isStaleSnapshot,
-          item.canRemove,
+        (queueItem: QueueItem) => [
+          queueItem.id,
+          queueItem.status,
+          queueItem.progress,
+          queueItem.eta,
+          queueItem.downloadSpeed,
+          queueItem.downloadClient,
+          queueItem.isStaleSnapshot,
+          queueItem.canRemove,
         ]
       "
     >
-      <template #cell-title="{ row: item }">
+      <template #cell-title="{ row: queueItem }">
         <div class="title-cell">
           <RouterLink
-            v-if="item.audiobookId"
-            :to="`/audiobooks/${item.audiobookId}`"
+            v-if="queueItem.audiobookId"
+            :to="`/audiobooks/${queueItem.audiobookId}`"
             class="title-link"
-            >{{ getDisplayTitle(item) }}</RouterLink
+            >{{ getDisplayTitle(queueItem) }}</RouterLink
           >
-          <span v-else class="title-text">{{ getDisplayTitle(item) }}</span>
+          <span v-else class="title-text">{{ getDisplayTitle(queueItem) }}</span>
         </div>
       </template>
-      <template #cell-quality="{ row: item }">
-        <span v-if="item.quality && item.quality !== '*'" class="quality-tag">{{
-          item.quality
+      <template #cell-quality="{ row: queueItem }">
+        <span v-if="queueItem.quality && queueItem.quality !== '*'" class="quality-tag">{{
+          queueItem.quality
         }}</span>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-language="{ row: item }">
-        <span v-if="item.language" class="language-text">{{ item.language }}</span>
+      <template #cell-language="{ row: queueItem }">
+        <span v-if="queueItem.language" class="language-text">{{ queueItem.language }}</span>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-progress="{ row: item }">
+      <template #cell-progress="{ row: queueItem }">
         <div class="progress-cell">
           <ProgressBar
-            :value="item.progress"
-            :downloaded="item.downloaded"
-            :total="item.size"
+            :value="queueItem.progress"
+            :downloaded="queueItem.downloaded"
+            :total="queueItem.size"
             :showPercentage="false"
             variant="activity"
             height="small"
-            :animating="item.status === 'downloading'"
+            :animating="queueItem.status === 'downloading'"
           />
         </div>
       </template>
-      <template #cell-eta="{ row: item }">
-        <span v-if="item.eta" class="eta-text">{{ formatEta(item.eta) }}</span>
+      <template #cell-eta="{ row: queueItem }">
+        <span v-if="queueItem.eta" class="eta-text">{{ formatEta(queueItem.eta) }}</span>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-status="{ row: item }">
-        <GridStatusBadge :status="item.status" :label="formatStatus(item.status)" />
-        <span v-if="item.isStaleSnapshot" class="stale-badge" :title="getSnapshotStatusTitle(item)">
+      <template #cell-status="{ row: queueItem }">
+        <GridStatusBadge :status="queueItem.status" :label="formatStatus(queueItem.status)" />
+        <span
+          v-if="queueItem.isStaleSnapshot"
+          class="stale-badge"
+          :title="getSnapshotStatusTitle(queueItem)"
+        >
           Cached
         </span>
       </template>
-      <template #cell-actions="{ row: item }">
+      <template #cell-actions="{ row: queueItem }">
         <button
-          v-if="item.canRemove"
+          v-if="queueItem.canRemove"
           class="btn-icon btn-danger-icon"
-          @click="removeFromQueue(item)"
+          @click="removeFromQueue(queueItem)"
           title="Remove from Queue"
         >
           <PhX />
@@ -134,7 +138,7 @@
 
     <RemoveFromQueueModal
       :visible="showRemoveModal"
-      :item="itemToRemove"
+      :queue-item="itemToRemove"
       :title="itemToRemove ? getDisplayTitle(itemToRemove) : ''"
       :client-has-queue-entry="clientHasQueueEntry"
       :removing="removing"

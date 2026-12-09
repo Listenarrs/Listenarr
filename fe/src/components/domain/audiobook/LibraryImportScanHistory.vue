@@ -36,40 +36,44 @@
       </p>
       <ul v-else>
         <li
-          v-for="task in shown"
-          :key="task.id"
+          v-for="historyScanTask in shown"
+          :key="historyScanTask.id"
           class="scan-history-item"
-          :class="`scan-history-item--${task.status}`"
+          :class="`scan-history-item--${historyScanTask.status}`"
           data-testid="scan-history-item"
         >
           <!-- The phase of its job, as the Jobs page shows it -->
-          <JobPhaseTag v-if="jobOf(task)" :job="jobOf(task)!" class="scan-history-phase" />
+          <JobPhaseTag
+            v-if="jobOf(historyScanTask)"
+            :job="jobOf(historyScanTask)!"
+            class="scan-history-phase"
+          />
           <div class="scan-history-text">
             <!-- A scan with something to show leads to its folder, like its job's action;
                  otherwise the line says why it does not -->
-            <p :title="jobOf(task)?.action?.disabledReason">
+            <p :title="jobOf(historyScanTask)?.action?.disabledReason">
               <button
-                v-if="jobOf(task)?.action?.to"
+                v-if="jobOf(historyScanTask)?.action?.to"
                 type="button"
                 class="scan-history-link"
                 data-testid="scan-history-link"
-                @click="router.push(jobOf(task)!.action!.to!)"
+                @click="router.push(jobOf(historyScanTask)!.action!.to!)"
               >
-                <strong>{{ folderName(task) }}</strong>
-                <span class="scan-history-result">{{ resultOf(task) }}</span>
+                <strong>{{ folderName(historyScanTask) }}</strong>
+                <span class="scan-history-result">{{ resultOf(historyScanTask) }}</span>
               </button>
               <template v-else>
-                <strong>{{ folderName(task) }}</strong>
-                <span class="scan-history-result">{{ resultOf(task) }}</span>
+                <strong>{{ folderName(historyScanTask) }}</strong>
+                <span class="scan-history-result">{{ resultOf(historyScanTask) }}</span>
               </template>
-              <span class="scan-history-time">{{ timeOf(task) }}</span>
+              <span class="scan-history-time">{{ timeOf(historyScanTask) }}</span>
             </p>
             <p
-              v-if="task.status === 'failed'"
+              v-if="historyScanTask.status === 'failed'"
               class="scan-history-error"
               data-testid="scan-history-error"
             >
-              {{ describeScanFailure(task).description }}
+              {{ describeScanFailure(historyScanTask).description }}
             </p>
           </div>
         </li>
@@ -90,31 +94,34 @@ import { describeScanFailure } from '@/utils/libraryImportScanFailure'
 const props = defineProps<{
   // Newest first
   scans: LibraryImportScanTask[]
-  folderName: (task: LibraryImportScanTask) => string
+  folderName: (historyScanTask: LibraryImportScanTask) => string
   // The job of each scan (same id), from the jobs store: its phase and where it leads
   jobs: JobEntry[]
 }>()
 
 const router = useRouter()
 
-const jobsById = computed(() => new Map(props.jobs.map((job) => [job.id, job])))
+const jobsById = computed(() => new Map(props.jobs.map((jobEntry) => [jobEntry.id, jobEntry])))
 
-function jobOf(task: LibraryImportScanTask): JobEntry | undefined {
-  return jobsById.value.get(task.id)
+function jobOf(historyScanTask: LibraryImportScanTask): JobEntry | undefined {
+  return jobsById.value.get(historyScanTask.id)
 }
 
 const open = ref(false)
 const shown = computed(() => props.scans.slice(0, SCAN_HISTORY_SHOWN))
 
-function isActive(task: LibraryImportScanTask): boolean {
-  return task.status === 'starting' || task.status === 'running'
+function isActive(historyScanTask: LibraryImportScanTask): boolean {
+  return historyScanTask.status === 'starting' || historyScanTask.status === 'running'
 }
 
-function resultOf(task: LibraryImportScanTask): string {
-  if (isActive(task)) return 'Scanning...'
-  if (task.status === 'done')
-    return task.itemCount === 1 ? '1 unmatched book' : `${task.itemCount ?? 0} unmatched books`
-  if (task.status === 'failed') return `Failed: ${describeScanFailure(task).reason}`
+function resultOf(historyScanTask: LibraryImportScanTask): string {
+  if (isActive(historyScanTask)) return 'Scanning...'
+  if (historyScanTask.status === 'done')
+    return historyScanTask.itemCount === 1
+      ? '1 unmatched book'
+      : `${historyScanTask.itemCount ?? 0} unmatched books`
+  if (historyScanTask.status === 'failed')
+    return `Failed: ${describeScanFailure(historyScanTask).reason}`
   return 'Canceled'
 }
 
@@ -122,10 +129,10 @@ function clock(isoString: string): string {
   return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-function timeOf(task: LibraryImportScanTask): string {
-  return isActive(task) || !task.finishedAt
-    ? `started at ${clock(task.startedAt)}`
-    : `at ${clock(task.finishedAt)}`
+function timeOf(historyScanTask: LibraryImportScanTask): string {
+  return isActive(historyScanTask) || !historyScanTask.finishedAt
+    ? `started at ${clock(historyScanTask.startedAt)}`
+    : `at ${clock(historyScanTask.finishedAt)}`
 }
 </script>
 

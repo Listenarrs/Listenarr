@@ -44,46 +44,51 @@
             {{ section.label }}
           </li>
           <li
-            v-for="item in section.items"
-            :key="item.id"
+            v-for="menuItem in section.items"
+            :key="menuItem.id"
             class="notification-item"
-            :data-testid="item.testId"
-            :data-item-id="item.id"
+            :data-testid="menuItem.testId"
+            :data-item-id="menuItem.id"
           >
             <div class="notif-icon">
-              <PhSpinner v-if="item.spinner" class="ph-spin" />
-              <component :is="iconComponent(item.icon)" v-else-if="iconComponent(item.icon)" />
-              <i v-else :class="item.icon"></i>
+              <PhSpinner v-if="menuItem.spinner" class="ph-spin" />
+              <component
+                :is="iconComponent(menuItem.icon)"
+                v-else-if="iconComponent(menuItem.icon)"
+              />
+              <i v-else :class="menuItem.icon"></i>
             </div>
             <div class="notif-content">
               <!-- An item's title leads back to where it was started -->
               <RouterLink
-                v-if="item.to"
-                :to="item.to"
+                v-if="menuItem.to"
+                :to="menuItem.to"
                 class="notif-title notif-title-link"
                 @click="open = false"
-                >{{ item.title }}</RouterLink
+                >{{ menuItem.title }}</RouterLink
               >
-              <div v-else class="notif-title">{{ item.title }}</div>
-              <div class="notif-message">{{ item.message }}</div>
+              <div v-else class="notif-title">{{ menuItem.title }}</div>
+              <div class="notif-message">{{ menuItem.message }}</div>
               <ProgressBar
-                v-if="item.progress != null"
-                :value="item.progress"
+                v-if="menuItem.progress != null"
+                :value="menuItem.progress"
                 variant="activity"
                 height="small"
-                :show-percentage="item.showProgressPercentage !== false"
+                :show-percentage="menuItem.showProgressPercentage !== false"
                 :show-size="false"
-                :animating="item.active === true && item.indeterminate !== true"
-                :indeterminate="item.indeterminate === true"
+                :animating="menuItem.active === true && menuItem.indeterminate !== true"
+                :indeterminate="menuItem.indeterminate === true"
               />
-              <div v-if="item.timestamp" class="notif-time">{{ formatTime(item.timestamp) }}</div>
+              <div v-if="menuItem.timestamp" class="notif-time">
+                {{ formatTime(menuItem.timestamp) }}
+              </div>
             </div>
             <div class="notif-actions">
               <button
-                v-if="item.dismissible ?? !item.active"
+                v-if="menuItem.dismissible ?? !menuItem.active"
                 class="dismiss-btn"
                 title="Dismiss"
-                @click.stop="emit('dismiss', item.id)"
+                @click.stop="emit('dismiss', menuItem.id)"
               >
                 <PhX />
               </button>
@@ -161,8 +166,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'dismiss', id: string): void
-  (e: 'clear'): void
+  (event: 'dismiss', menuItemId: string): void
+  (event: 'clear'): void
 }>()
 
 const open = ref(false)
@@ -179,7 +184,9 @@ const shownSections = computed(() =>
 )
 
 // Only these are counted and marked read
-const countedItems = computed(() => allItems.value.filter((item) => item.countsAsUnread !== false))
+const countedItems = computed(() =>
+  allItems.value.filter((menuItem) => menuItem.countsAsUnread !== false),
+)
 const rootRef = ref<HTMLElement | null>(null)
 
 useEventListener(document, 'click', (event: MouseEvent) => {
@@ -192,14 +199,16 @@ useEventListener(document, 'click', (event: MouseEvent) => {
 // job that ends) counts again while a progress or message update doesn't.
 const READ_KEYS_KEPT = 200
 
-function readKey(item: HeaderMenuItem): string {
-  return item.readKey ?? `${item.id}\n${item.title}`
+function readKey(menuItem: HeaderMenuItem): string {
+  return menuItem.readKey ?? `${menuItem.id}\n${menuItem.title}`
 }
 
 function loadReadKeys(): string[] {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(props.readStorageKey) ?? '[]')
-    return Array.isArray(saved) ? saved.filter((key) => typeof key === 'string') : []
+    const savedReadKeys = JSON.parse(sessionStorage.getItem(props.readStorageKey) ?? '[]')
+    return Array.isArray(savedReadKeys)
+      ? savedReadKeys.filter((key) => typeof key === 'string')
+      : []
   } catch {
     return []
   }
@@ -209,7 +218,7 @@ const readKeys = ref<string[]>(loadReadKeys())
 
 const unreadCount = computed(() => {
   const read = new Set(readKeys.value)
-  return countedItems.value.filter((item) => !read.has(readKey(item))).length
+  return countedItems.value.filter((menuItem) => !read.has(readKey(menuItem))).length
 })
 
 function markShownItemsRead() {
