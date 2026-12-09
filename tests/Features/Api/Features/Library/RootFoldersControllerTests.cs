@@ -644,16 +644,14 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new AudiobookRepository(db),
                 new LocalFileSystem());
             var job = queue.LastJob;
-            Task<Microsoft.AspNetCore.Mvc.IActionResult> answer;
-            lock (job)
-            {
-                // The queue completes the job under its lock: status first, results next
-                job.CompletedAt = DateTime.UtcNow;
-                job.Status = "Completed";
-                answer = Task.Run(() => controller.GetUnmatchedResults(job.Id));
-                Assert.False(answer.Wait(TimeSpan.FromMilliseconds(200)));
-                job.Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }];
-            }
+            using var update = new HalfDoneUpdate(job, () =>
+                job.Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }]);
+            await update.Started;
+
+            var answer = Task.Run(() => controller.GetUnmatchedResults(job.Id));
+            await Task.Delay(200);
+            Assert.False(answer.IsCompleted);
+            await update.FinishAsync();
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
             var payload = JsonSerializer.SerializeToElement(ok.Value);
