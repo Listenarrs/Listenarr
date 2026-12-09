@@ -103,6 +103,22 @@ describe('DataGrid', () => {
     })
   }
 
+  // Neither is supported with sections: the memo renders rows only (the headings would go), and
+  // virtual scrolling takes every entry for a row of rowHeight
+  it.each([
+    ['virtual', { virtual: { rowHeight: 40 } }],
+    ['rowMemo', { rowMemo: (r: Row) => [r.id] }],
+  ])('warns when %s is given with sections', (_, props) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    mountGrid({ sections: [{ id: 'a', label: 'A', rows: [row(1)] }], ...props })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DataGrid'))
+
+    warn.mockClear()
+    mountGrid({ rows: [row(1)], ...props })
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
   it('names its columns, with the class of each, under its prefix', () => {
     const wrapper = mountGrid({ rows: [] })
 
