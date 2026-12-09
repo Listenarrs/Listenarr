@@ -38,7 +38,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Reader =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
-            public Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobUUID) =>
+            public Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobUUIDExternal) =>
                 Task.FromResult(Guid.NewGuid());
             public bool TryGetJob(Guid id, out UnmatchedScanJob? job)
             {
@@ -59,10 +59,10 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 job = LastJob;
                 return job != null && string.Equals(job.RootFolderPath, rootFolderPath, StringComparison.Ordinal);
             }
-            public bool TryFindJob(Guid idOrJobUUID, out UnmatchedScanJob? job) =>
-                TryGetJob(idOrJobUUID, out job);
-            public bool TryCancel(Guid idOrJobUUID, out UnmatchedScanJob? job) =>
-                TryGetJob(idOrJobUUID, out job);
+            public bool TryFindJob(Guid idOrJobUUIDExternal, out UnmatchedScanJob? job) =>
+                TryGetJob(idOrJobUUIDExternal, out job);
+            public bool TryCancel(Guid idOrJobUUIDExternal, out UnmatchedScanJob? job) =>
+                TryGetJob(idOrJobUUIDExternal, out job);
         }
 
         private static readonly IUnmatchedScanQueueService _fakeQueue = new FakeUnmatchedQueue();
@@ -455,8 +455,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             });
             using var db = CreateDb();
             var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
-            var jobUUID = Guid.NewGuid();
-            queue.Setup(service => service.EnqueueAsync(svc.Store[0].Path, jobUUID))
+            var jobUUIDExternal = Guid.NewGuid();
+            queue.Setup(service => service.EnqueueAsync(svc.Store[0].Path, jobUUIDExternal))
                 .ReturnsAsync(Guid.NewGuid());
             var storageHealthResolver = new Mock<IRootFolderStorageHealthResolver>(MockBehavior.Strict);
             storageHealthResolver
@@ -479,27 +479,27 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new LocalFileSystem(),
                 storageHealthResolver: storageHealthResolver.Object);
 
-            var result = await controller.ScanUnmatched(11, new UnmatchedScanStartRequest(jobUUID));
+            var result = await controller.ScanUnmatched(11, new UnmatchedScanStartRequest(jobUUIDExternal));
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
-            Assert.Contains(jobUUID.ToString(), JsonSerializer.Serialize(ok.Value), StringComparison.Ordinal);
+            Assert.Contains(jobUUIDExternal.ToString(), JsonSerializer.Serialize(ok.Value), StringComparison.Ordinal);
             queue.VerifyAll();
             storageHealthResolver.VerifyAll();
         }
 
         [Fact]
-        public async Task ScanUnmatched_AnswersTheJobUUID_NeverTheServersId()
+        public async Task ScanUnmatched_AnswersTheJobUUIDExternal_NeverTheServersId()
         {
-            var jobUUID = Guid.NewGuid();
+            var jobUUIDExternal = Guid.NewGuid();
             var serverId = Guid.NewGuid();
             var (controller, queue, folder) = ScanController();
-            queue.Setup(service => service.EnqueueAsync(folder.Path, jobUUID)).ReturnsAsync(serverId);
+            queue.Setup(service => service.EnqueueAsync(folder.Path, jobUUIDExternal)).ReturnsAsync(serverId);
 
-            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobUUID));
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobUUIDExternal));
 
             var answer = JsonSerializer.SerializeToElement(
                 Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
-            Assert.Equal(jobUUID.ToString(), answer.GetProperty("jobUUID").GetString());
+            Assert.Equal(jobUUIDExternal.ToString(), answer.GetProperty("jobUUID").GetString());
             Assert.DoesNotContain(serverId.ToString(), answer.GetRawText(), StringComparison.Ordinal);
             queue.VerifyAll();
         }
@@ -507,14 +507,14 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         // The page knows its job by its UUID only: the status, results and cancel answers give that
         // UUID back, never the server's id
         [Fact]
-        public async Task UnmatchedJobAnswers_ByTheJobUUID_GiveTheUUIDNeverTheServersId()
+        public async Task UnmatchedJobAnswers_ByTheJobUUIDExternal_GiveTheUUIDNeverTheServersId()
         {
             using var db = CreateDb();
             var queue = new UnmatchedScanQueueService(
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
-            var jobUUID = Guid.NewGuid();
-            var jobId = await queue.EnqueueAsync(FileUtils.GetAbsolutePath("fallback-scan-root"), jobUUID);
+            var jobUUIDExternal = Guid.NewGuid();
+            var jobId = await queue.EnqueueAsync(FileUtils.GetAbsolutePath("fallback-scan-root"), jobUUIDExternal);
             var controller = new RootFoldersController(
                 new FakeService(),
                 queue,
@@ -523,15 +523,15 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new LocalFileSystem());
 
             var status = JsonSerializer.SerializeToElement(
-                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedJob(jobUUID)).Value);
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedJob(jobUUIDExternal)).Value);
             var results = JsonSerializer.SerializeToElement(
-                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedResults(jobUUID)).Value);
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedResults(jobUUIDExternal)).Value);
             var canceled = JsonSerializer.SerializeToElement(
-                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.CancelUnmatchedScan(jobUUID)).Value);
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.CancelUnmatchedScan(jobUUIDExternal)).Value);
 
             foreach (var answer in new[] { status, results, canceled })
             {
-                Assert.Equal(jobUUID.ToString(), answer.GetProperty("jobUUID").GetString());
+                Assert.Equal(jobUUIDExternal.ToString(), answer.GetProperty("jobUUID").GetString());
                 Assert.DoesNotContain(jobId.ToString(), answer.GetRawText(), StringComparison.Ordinal);
             }
             Assert.Equal("Canceled", canceled.GetProperty("status").GetString());
@@ -542,7 +542,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         [InlineData("no body")]
         [InlineData("no UUID")]
         [InlineData("the empty UUID")]
-        public async Task ScanUnmatched_WithoutAJobUUID_IsABadRequest(string request)
+        public async Task ScanUnmatched_WithoutAJobUUIDExternal_IsABadRequest(string request)
         {
             var (controller, queue, folder) = ScanController();
 
@@ -558,12 +558,12 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
-        public async Task ScanUnmatched_AJobUUIDUsedForAnotherFolder_IsAConflict()
+        public async Task ScanUnmatched_AJobUUIDExternalUsedForAnotherFolder_IsAConflict()
         {
             var requested = Guid.NewGuid();
             var (controller, queue, folder) = ScanController();
             queue.Setup(service => service.EnqueueAsync(folder.Path, requested))
-                .ThrowsAsync(new UnmatchedScanJobUUIDConflictException(requested));
+                .ThrowsAsync(new UnmatchedScanJobUUIDExternalConflictException(requested));
 
             var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(requested));
 

@@ -30,19 +30,19 @@ namespace Listenarr.BackendIntegrationTests;
 public sealed class UnmatchedScanStartTests : BackendIntegrationTests
 {
     [Fact]
-    public async Task ScanUnmatched_WithTheBrowsersJobUUID_RunsOnce_AndIsKnownByThatUUID()
+    public async Task ScanUnmatched_WithTheBrowsersJobUUIDExternal_RunsOnce_AndIsKnownByThatUUID()
     {
         var importRootId = (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
         var path = $"/api/v1/rootfolders/{importRootId}/scan-unmatched";
-        var jobUUID = Guid.NewGuid().ToString();
+        var jobUUIDExternal = Guid.NewGuid().ToString();
 
-        var first = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["jobUUID"] = jobUUID });
-        var again = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["jobUUID"] = jobUUID });
-        var status = await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-jobs/{jobUUID}");
+        var first = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["jobUUID"] = jobUUIDExternal });
+        var again = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["jobUUID"] = jobUUIDExternal });
+        var status = await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-jobs/{jobUUIDExternal}");
 
         foreach (var answer in new[] { first, again, status })
         {
-            Assert.Equal(jobUUID, (string?)answer["jobUUID"]);
+            Assert.Equal(jobUUIDExternal, (string?)answer["jobUUID"]);
             Assert.Null(answer["jobId"]);
         }
     }
@@ -53,18 +53,18 @@ public sealed class UnmatchedScanStartTests : BackendIntegrationTests
     [InlineData("{}")]
     [InlineData("not-a-uuid")]
     [InlineData("00000000-0000-0000-0000-000000000000")]
-    public async Task ScanUnmatched_WithoutAValidJobUUID_IsABadRequest(string? jobUUID)
+    public async Task ScanUnmatched_WithoutAValidJobUUIDExternal_IsABadRequest(string? jobUUIDExternal)
     {
         var importRootId = (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
 
         using var response = await Host.SendAsync(
             HttpMethod.Post,
             $"/api/v1/rootfolders/{importRootId}/scan-unmatched",
-            jobUUID switch
+            jobUUIDExternal switch
             {
                 null => null,
                 "{}" => new JsonObject(),
-                _ => new JsonObject { ["jobUUID"] = jobUUID }
+                _ => new JsonObject { ["jobUUID"] = jobUUIDExternal }
             });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

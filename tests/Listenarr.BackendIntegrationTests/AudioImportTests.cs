@@ -64,11 +64,11 @@ public sealed class AudioImportTests : BackendIntegrationTests
         var libraryRootPath = (string)(await Host.GetRootFolderAsync(BackendIntegrationHost.LibraryRootName))["path"]!;
 
         // Scan the import folder, as the Library Import page does.
-        var jobUUID = (string)(await Host.SendJsonAsync(
+        var jobUUIDExternal = (string)(await Host.SendJsonAsync(
             HttpMethod.Post,
             $"/api/v1/rootfolders/{importRootId}/scan-unmatched",
             new JsonObject { ["jobUUID"] = Guid.NewGuid().ToString() }))["jobUUID"]!;
-        var scan = await WaitForScanAsync(jobUUID);
+        var scan = await WaitForScanAsync(jobUUIDExternal);
         var item = Assert.Single(scan["items"]!.AsArray())!;
         Assert.Equal(Asin, (string?)item["asin"]);
         Assert.Equal(_sourcePath, (string?)item["fullPath"]);
@@ -120,12 +120,12 @@ public sealed class AudioImportTests : BackendIntegrationTests
         Assert.False(File.Exists(_sourcePath), "The source file is still in the import folder.");
     }
 
-    private async Task<JsonNode> WaitForScanAsync(string jobUUID)
+    private async Task<JsonNode> WaitForScanAsync(string jobUUIDExternal)
     {
         var deadline = Stopwatch.StartNew();
         while (true)
         {
-            var scan = await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-results/{jobUUID}");
+            var scan = await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-results/{jobUUIDExternal}");
             var status = (string?)scan["status"];
             Assert.True(status != "Failed", $"The scan failed: {scan["error"]}");
             if (status == "Completed")

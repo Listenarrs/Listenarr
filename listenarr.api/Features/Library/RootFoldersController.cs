@@ -403,7 +403,7 @@ namespace Listenarr.Api.Features.Library
         [HttpPost("{id}/scan-unmatched")]
         public async Task<IActionResult> ScanUnmatched(int id, [FromBody] UnmatchedScanStartRequest? request = null)
         {
-            if (request?.JobUUID is not { } jobUUID || jobUUID == Guid.Empty)
+            if (request?.JobUUIDExternal is not { } jobUUIDExternal || jobUUIDExternal == Guid.Empty)
                 return BadRequest(new { message = "A scan needs a job UUID.", code = "unmatched_scan_job_uuid_invalid" });
             _filesystemMutationGate.EnsureReady();
 
@@ -421,7 +421,7 @@ namespace Listenarr.Api.Features.Library
                 });
             }
 
-            return await EnqueueUnmatchedScanAsync(folder.Path, jobUUID);
+            return await EnqueueUnmatchedScanAsync(folder.Path, jobUUIDExternal);
         }
 
         /// <summary>
