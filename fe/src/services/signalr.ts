@@ -146,6 +146,15 @@ const sanitizeWebSocketUrlForLog = (rawUrl: string): string => {
 type DownloadUpdateCallback = (downloads: Download[]) => void
 type DownloadListCallback = (downloads: Download[]) => void
 type QueueUpdateCallback = (queueSnapshot: QueueSnapshot) => void
+// An unmatched scan ended. jobUUIDs: every UUID its pages named it by (a start joining a running
+// scan adds its own); the server's own id is never sent
+export interface UnmatchedScanCompletePayload {
+  jobUUIDs: string[]
+  count: number
+  error?: string
+  canceled?: boolean
+}
+
 type ScanJobCallback = (job: {
   jobId: string
   audiobookId?: number | null
@@ -237,12 +246,7 @@ class SignalRService {
     (payload?: { created?: number; skipped?: number }) => void
   > = new Set()
   private unmatchedScanCompleteCallbacks: Set<
-    (scanCompletionPayload: {
-      jobId: string
-      count: number
-      error?: string
-      canceled?: boolean
-    }) => void
+    (scanCompletionPayload: UnmatchedScanCompletePayload) => void
   > = new Set()
   private pingInterval: number | null = null
   private visibilityListener: (() => void) | null = null
@@ -529,7 +533,7 @@ class SignalRService {
 
       case 'UnmatchedScanComplete':
         if (args && args[0]) {
-          const payload = args[0] as { jobId: string; count: number; error?: string }
+          const payload = args[0] as UnmatchedScanCompletePayload
           this.unmatchedScanCompleteCallbacks.forEach((cb) => cb(payload))
         }
         break
@@ -844,12 +848,7 @@ class SignalRService {
 
   // Subscribe to unmatched scan completion notifications
   onUnmatchedScanComplete(
-    callback: (scanCompletionPayload: {
-      jobId: string
-      count: number
-      error?: string
-      canceled?: boolean
-    }) => void,
+    callback: (scanCompletionPayload: UnmatchedScanCompletePayload) => void,
   ): () => void {
     this.unmatchedScanCompleteCallbacks.add(callback)
     return () => {

@@ -23,15 +23,14 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
 
 import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
-import type { JobEntry } from '@/stores/jobs'
+import { libraryImportScanJobEntryId, type JobEntry } from '@/stores/jobs'
 
 const scan = (
   n: number,
   status: LibraryImportScanTask['status'] = 'done',
   extra: Partial<LibraryImportScanTask> = {},
 ): LibraryImportScanTask => ({
-  id: `scan-${n}`,
-  jobId: `job-${n}`,
+  jobUUID: `job-${n}`,
   rootFolderId: n,
   folderName: `Folder ${n}`,
   folderPath: `/srv/${n}`,
@@ -64,7 +63,7 @@ function jobOf(task: LibraryImportScanTask, overrides: Partial<JobEntry> = {}): 
           ? 'This scan has no results: it was canceled'
           : undefined)
   return {
-    id: task.id,
+    id: libraryImportScanJobEntryId(task.jobUUID),
     kind: 'library-import-scan',
     title: 'title',
     description: 'description',

@@ -53,18 +53,18 @@ async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.
   await expect(folderSelect(page)).toHaveValue(String(folderId))
 }
 
-async function startScan(page: Page, api: ApiStubs, jobId: string) {
+async function startScan(page: Page, api: ApiStubs, name: string) {
   await page.getByTestId('scan-button').click()
-  await api.wait(`startLibraryImportScan-${jobId}`)
-  // The task is kept for the session once it has its job id: a reload before that has nothing to follow
+  await api.wait(`startLibraryImportScan-${name}`)
+  // The start answered: the scan runs
   await expect
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')?.jobId,
+          JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')?.status,
       ),
     )
-    .toBe(jobId)
+    .toBe('running')
 }
 
 test.describe('Library Import scan tasks (API-stubbed)', () => {

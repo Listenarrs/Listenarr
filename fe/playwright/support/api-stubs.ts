@@ -235,9 +235,20 @@ export type LibraryImportScanJob = {
   forget: () => void
 }
 type ReplySource = ApiReply | ((request: RecordedRequest) => ApiReply)
+/** A reply, or `null` when the request is not this stub's: the stub registered before it answers. */
+type OwnReplySource = (request: RecordedRequest) => ApiReply | null
 type PendingCall = RecordedCall & { settled: boolean }
 
 const anyApiRoute = /\/api\/v1\//
+
+/** The job UUID the page sent to start a Library Import scan. */
+function jobUUIDSent(request: RecordedRequest): string {
+  return (request.body as { jobUUID: string }).jobUUID
+}
+
+function lastPathSegment(request: RecordedRequest): string {
+  return new URL(request.url).pathname.split('/').at(-1) ?? ''
+}
 const waitTimeout = 10_000
 
 function recordRequest(request: Request): RecordedRequest {
@@ -294,7 +305,7 @@ export class ApiStubs {
     method: Method | RegExp | undefined,
     url: string | RegExp,
     alias: string | undefined,
-    reply?: ReplySource,
+    reply?: ReplySource | OwnReplySource,
   ) {
     let calls = alias ? this.recorded.get(alias) : undefined
     if (alias && !calls) {
@@ -310,18 +321,16 @@ export class ApiStubs {
       if (!matches) return route.fallback()
 
       const recorded = recordRequest(request)
+      const ownReply = typeof reply === 'function' ? reply(recorded) : reply
+      if (ownReply === null) return route.fallback()
       const call: PendingCall = { request: recorded, settled: false }
       aliasCalls.push(call)
-      if (reply === undefined) {
+      if (ownReply === undefined) {
         call.settled = true
         return route.fallback()
       }
 
-      const {
-        statusCode = 200,
-        body,
-        delay,
-      } = typeof reply === 'function' ? reply(recorded) : reply
+      const { statusCode = 200, body, delay } = ownReply
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
       call.response = { statusCode, body }
       try {
@@ -636,63 +645,76 @@ export class ApiStubs {
     )
   }
 
-  async stubLibraryImportScan(
-    rootFolderId: number,
-    items: LibraryImportUnmatchedFile[],
-    jobId = 'integration-library-import-scan',
-  ) {
-    await this.stubJson(
+  async stubLibraryImportScan(rootFolderId: number, items: LibraryImportUnmatchedFile[]) {
+    await this.register(
       'POST',
       `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
-      { jobId },
       'startLibraryImportScan',
+      (request) => ({ body: { jobUUID: jobUUIDSent(request) } }),
     )
-    await this.stubJson(
+    await this.register(
       'GET',
-      `**/api/v1/rootfolders/unmatched-results/${jobId}`,
-      { jobId, status: 'Completed', items },
+      '**/api/v1/rootfolders/unmatched-results/*',
       'getLibraryImportScanResults',
+      (request) => ({ body: { jobUUID: lastPathSegment(request), status: 'Completed', items } }),
     )
   }
 
+  /** The job UUIDs a Library Import scan stub has taken, so a later stub never takes them too. */
+  private readonly takenJobUUIDs = new Set<string>()
+
   /**
    * A Library Import scan the test ends itself: the job reports `Processing` until `finish` or `fail`,
-   * and the cancel endpoint marks it `Canceled`. Aliases end with the job id, so several scans can run
-   * in one test: `startLibraryImportScan-<jobId>`, `getLibraryImportScanResults-<jobId>`,
-   * `cancelLibraryImportScan-<jobId>`, `getLibraryImportScanStatus-<jobId>`.
+   * and the cancel endpoint marks it `Canceled`. The page names a scan with a UUID it makes: the stub
+   * takes the first new one sent to start a scan of its folder, and answers for that UUID only.
+   * Aliases end with the stub's name, so several scans can run in one test:
+   * `startLibraryImportScan-<name>`, `getLibraryImportScanResults-<name>`,
+   * `cancelLibraryImportScan-<name>`, `getLibraryImportScanStatus-<name>`.
    */
-  async stubLibraryImportScanJob(rootFolderId: number, jobId: string): Promise<LibraryImportScanJob> {
-    let reply: Record<string, unknown> = { jobId, status: 'Processing' }
+  async stubLibraryImportScanJob(rootFolderId: number, name: string): Promise<LibraryImportScanJob> {
+    let jobUUID: string | null = null
+    let reply: Record<string, unknown> = { status: 'Processing' }
     let forgotten = false
-    await this.stubJson(
+    const notFound = { statusCode: 404, body: { message: 'Scan job not found' } }
+    const isOwn = (request: RecordedRequest) => jobUUID !== null && lastPathSegment(request) === jobUUID
+    await this.register(
       'POST',
       `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
-      { jobId },
-      `startLibraryImportScan-${jobId}`,
+      `startLibraryImportScan-${name}`,
+      (request) => {
+        const sent = jobUUIDSent(request)
+        if (jobUUID === null && !this.takenJobUUIDs.has(sent)) {
+          jobUUID = sent
+          this.takenJobUUIDs.add(sent)
+        }
+        return sent === jobUUID ? { body: { jobUUID } } : null
+      },
     )
-    await this.register('GET', `**/api/v1/rootfolders/unmatched-results/${jobId}`, `getLibraryImportScanResults-${jobId}`, () =>
-      forgotten ? { statusCode: 404, body: { message: 'Scan job not found' } } : { body: reply },
+    await this.register('GET', '**/api/v1/rootfolders/unmatched-results/*', `getLibraryImportScanResults-${name}`, (request) =>
+      !isOwn(request) ? null : forgotten ? notFound : { body: { jobUUID, ...reply } },
     )
-    await this.register('GET', `**/api/v1/rootfolders/unmatched-jobs/${jobId}`, `getLibraryImportScanStatus-${jobId}`, () =>
-      forgotten
-        ? { statusCode: 404, body: { message: 'Scan job not found' } }
-        : { body: { jobId, status: reply.status, expiresAt: reply.expiresAt ?? null } },
+    await this.register('GET', '**/api/v1/rootfolders/unmatched-jobs/*', `getLibraryImportScanStatus-${name}`, (request) =>
+      !isOwn(request)
+        ? null
+        : forgotten
+          ? notFound
+          : { body: { jobUUID, status: reply.status, expiresAt: reply.expiresAt ?? null } },
     )
-    await this.register('POST', `**/api/v1/rootfolders/unmatched-jobs/${jobId}/cancel`, `cancelLibraryImportScan-${jobId}`, () => {
-      reply = { jobId, status: 'Canceled' }
-      return { body: { jobId, status: 'Canceled' } }
+    await this.register('POST', '**/api/v1/rootfolders/unmatched-jobs/*/cancel', `cancelLibraryImportScan-${name}`, (request) => {
+      if (jobUUID === null || !request.url.endsWith(`/${jobUUID}/cancel`)) return null
+      reply = { status: 'Canceled' }
+      return { body: { jobUUID, status: 'Canceled' } }
     })
     return {
       finish: (items, options = {}) => {
         reply = {
-          jobId,
           status: 'Completed',
           items,
           expiresAt: options.expiresAt ?? new Date(Date.now() + 3_600_000).toISOString(),
         }
       },
       fail: (error, errorReason = 'scan-failed') => {
-        reply = { jobId, status: 'Failed', error, errorReason }
+        reply = { status: 'Failed', error, errorReason }
       },
       forget: () => {
         forgotten = true

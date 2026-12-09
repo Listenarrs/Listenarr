@@ -85,8 +85,7 @@ const moveJobsMock = vi.hoisted(() => ({
 }))
 
 type ScanTaskMock = {
-  id: string
-  jobId: string | null
+  jobUUID: string
   rootFolderId: number
   folderName: string | null
   status: 'starting' | 'running' | 'done' | 'failed' | 'canceled'
@@ -119,9 +118,9 @@ vi.mock('@/stores/libraryImport', async () => {
     },
     scanHistory: [] as ScanTaskMock[],
     restoreScanTask: vi.fn(),
-    dismissScan: vi.fn((id: string) => {
-      if (store.scanTask?.id === id && !store.scanTaskActive) store.scanTask = null
-      store.scanHistory = store.scanHistory.filter((task) => task.id !== id)
+    dismissScan: vi.fn((jobUUID: string) => {
+      if (store.scanTask?.jobUUID === jobUUID && !store.scanTaskActive) store.scanTask = null
+      store.scanHistory = store.scanHistory.filter((task) => task.jobUUID !== jobUUID)
     }),
     clearFinishedScans: vi.fn(() => {
       if (!store.scanTaskActive) store.scanTask = null
@@ -893,8 +892,7 @@ describe('App.vue activity badge', () => {
   describe('Library Import scan', () => {
     function scanTask(overrides: Partial<ScanTaskMock> = {}): ScanTaskMock {
       return {
-        id: 'scan-a',
-        jobId: 'unmatched-1',
+        jobUUID: 'scan-a',
         rootFolderId: 7,
         folderName: 'Audiobooks A',
         status: 'running',
@@ -935,7 +933,7 @@ describe('App.vue activity badge', () => {
     }
 
     it('shows a running scan with a spinner, and lets its notification be dismissed', async () => {
-      const { wrapper: w } = await mountApp(scanTask({ status: 'starting', jobId: null }))
+      const { wrapper: w } = await mountApp(scanTask({ status: 'starting' }))
 
       const item = scanItem(w)
       expect(item.exists()).toBe(true)
@@ -1084,14 +1082,14 @@ describe('App.vue activity badge', () => {
       useLibraryImportStore().scanHistory = [
         // Replaced by the running scan of the same folder
         scanTask({
-          id: 'scan-old',
+          jobUUID: 'scan-old',
           status: 'done',
           itemCount: 2,
           finishedAt: '2026-08-08T10:42:00Z',
         }),
         // Another folder: the server lost its results (a restart)
         scanTask({
-          id: 'scan-lost',
+          jobUUID: 'scan-lost',
           rootFolderId: 8,
           status: 'done',
           itemCount: 1,

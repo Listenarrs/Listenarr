@@ -25,6 +25,17 @@ import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperation
 import { useLibraryStore } from '@/stores/library'
 
 export type JobKind = 'library-import-scan' | 'move' | 'folder-scan' | 'delete'
+
+const LIBRARY_IMPORT_SCAN_JOB_PREFIX = 'library-import-scan-'
+
+// The job entry of a Library Import scan, named by the scan's job UUID
+export function libraryImportScanJobEntryId(jobUUID: string): string {
+  return `${LIBRARY_IMPORT_SCAN_JOB_PREFIX}${jobUUID}`
+}
+
+function jobUUIDOfEntry(jobEntryId: string): string {
+  return jobEntryId.slice(LIBRARY_IMPORT_SCAN_JOB_PREFIX.length)
+}
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
 
 // One background job, whatever store it comes from: what the Jobs menu and the Jobs page show
@@ -106,11 +117,11 @@ export const useJobsStore = defineStore('jobs', () => {
     const latestByFolder = new Map<number, string>()
     for (const sessionScanTask of sessionScanTasks)
       if (!latestByFolder.has(sessionScanTask.rootFolderId))
-        latestByFolder.set(sessionScanTask.rootFolderId, sessionScanTask.id)
+        latestByFolder.set(sessionScanTask.rootFolderId, sessionScanTask.jobUUID)
     return sessionScanTasks.map((sessionScanTask) =>
       libraryImportJob(
         sessionScanTask,
-        latestByFolder.get(sessionScanTask.rootFolderId) !== sessionScanTask.id,
+        latestByFolder.get(sessionScanTask.rootFolderId) !== sessionScanTask.jobUUID,
       ),
     )
   })
@@ -171,7 +182,7 @@ export const useJobsStore = defineStore('jobs', () => {
         ? STALE_SCAN_REASON
         : (noResults ?? (scanTask.resultsGone ? RESULTS_GONE_REASON : undefined))
     return {
-      id: scanTask.id,
+      id: libraryImportScanJobEntryId(scanTask.jobUUID),
       kind: 'library-import-scan',
       ...shown,
       description: `Scan root dir: ${scanTask.folderPath || scanTask.folderName || 'unknown'}`,
@@ -389,7 +400,8 @@ export const useJobsStore = defineStore('jobs', () => {
 
   function dismiss(jobId: string) {
     const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
-    if (jobEntry?.kind === 'library-import-scan') libraryImportStore.dismissScan(jobId)
+    if (jobEntry?.kind === 'library-import-scan')
+      libraryImportStore.dismissScan(jobUUIDOfEntry(jobId))
     else if (jobEntry?.kind === 'folder-scan')
       scanNotificationsStore.dismiss(jobId.slice('scan-'.length))
     else if (jobEntry?.kind === 'delete') deleteOperationsStore.dismiss(jobId)
@@ -400,7 +412,7 @@ export const useJobsStore = defineStore('jobs', () => {
     const staleJobEntries = jobs.value.filter((jobEntry) => jobEntry.stale)
     const staleScanIds = staleJobEntries
       .filter((jobEntry) => jobEntry.kind === 'library-import-scan')
-      .map((jobEntry) => jobEntry.id)
+      .map((jobEntry) => jobUUIDOfEntry(jobEntry.id))
     if (staleScanIds.length > 0) libraryImportStore.deleteScans(staleScanIds)
     for (const jobEntry of staleJobEntries)
       if (jobEntry.kind !== 'library-import-scan') dismiss(jobEntry.id)

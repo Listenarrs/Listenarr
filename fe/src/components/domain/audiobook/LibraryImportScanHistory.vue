@@ -37,7 +37,7 @@
       <ul v-else>
         <li
           v-for="historyScanTask in shown"
-          :key="historyScanTask.id"
+          :key="historyScanTask.jobUUID"
           class="scan-history-item"
           :class="`scan-history-item--${historyScanTask.status}`"
           data-testid="scan-history-item"
@@ -87,7 +87,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { PhCaretDown, PhCaretUp } from '@phosphor-icons/vue'
 import { SCAN_HISTORY_SHOWN, type LibraryImportScanTask } from '@/stores/libraryImport'
-import type { JobEntry } from '@/stores/jobs'
+import { libraryImportScanJobEntryId, type JobEntry } from '@/stores/jobs'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 import { describeScanFailure } from '@/utils/libraryImportScanFailure'
 
@@ -95,7 +95,7 @@ const props = defineProps<{
   // Newest first
   scans: LibraryImportScanTask[]
   folderName: (historyScanTask: LibraryImportScanTask) => string
-  // The job of each scan (same id), from the jobs store: its phase and where it leads
+  // The job of each scan (named by its job UUID), from the jobs store: its phase and where it leads
   jobs: JobEntry[]
 }>()
 
@@ -104,7 +104,7 @@ const router = useRouter()
 const jobsById = computed(() => new Map(props.jobs.map((jobEntry) => [jobEntry.id, jobEntry])))
 
 function jobOf(historyScanTask: LibraryImportScanTask): JobEntry | undefined {
-  return jobsById.value.get(historyScanTask.id)
+  return jobsById.value.get(libraryImportScanJobEntryId(historyScanTask.jobUUID))
 }
 
 const open = ref(false)

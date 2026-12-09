@@ -998,37 +998,33 @@ class ApiService {
     return this.request<{ message?: string }>(`/rootfolders/${id}${qs}`, { method: 'DELETE' })
   }
 
-  // fallbackUUID: made by the page and saved first, so a lost answer or a reload still finds the
-  // job (status, cancel accept it). The answer gives the job's id, maybe another scan of the folder
-  // already running.
-  async scanUnmatchedFiles(
-    rootFolderId: number,
-    fallbackUUID?: string,
-  ): Promise<{ jobId: string }> {
-    return this.request<{ jobId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
+  // jobUUID: made by the page and saved first, it names the job for good (status, results, cancel,
+  // its end event); the server's own id never leaves the server. Sending the same start again
+  // never runs the scan twice; a folder already being scanned adds the UUID to that scan.
+  async scanUnmatchedFiles(rootFolderId: number, jobUUID: string): Promise<{ jobUUID: string }> {
+    return this.request<{ jobUUID: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
       method: 'POST',
-      ...(fallbackUUID ? { body: JSON.stringify({ fallbackUUID }) } : {}),
+      body: JSON.stringify({ jobUUID }),
     })
   }
 
-  async getUnmatchedResults(jobId: string): Promise<UnmatchedFilesResponse> {
-    return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobId}`)
+  async getUnmatchedResults(jobUUID: string): Promise<UnmatchedFilesResponse> {
+    return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobUUID}`)
   }
 
-  // The status of an unmatched scan job, without its results (404 once the server no longer has it),
-  // found by its id or a fallback UUID (see scanUnmatchedFiles); the answer gives its id
+  // The status of an unmatched scan job, without its results (404 once the server no longer has it,
+  // or before its start arrived)
   async getUnmatchedScanStatus(
-    idOrFallbackUUID: string,
-  ): Promise<{ jobId: string; status: string; expiresAt?: string | null }> {
-    return this.request<{ jobId: string; status: string; expiresAt?: string | null }>(
-      `/rootfolders/unmatched-jobs/${idOrFallbackUUID}`,
+    jobUUID: string,
+  ): Promise<{ jobUUID: string; status: string; expiresAt?: string | null }> {
+    return this.request<{ jobUUID: string; status: string; expiresAt?: string | null }>(
+      `/rootfolders/unmatched-jobs/${jobUUID}`,
     )
   }
 
-  // Found by its id or a fallback UUID; the answer gives its id
-  async cancelUnmatchedScan(idOrFallbackUUID: string): Promise<{ jobId: string; status: string }> {
-    return this.request<{ jobId: string; status: string }>(
-      `/rootfolders/unmatched-jobs/${idOrFallbackUUID}/cancel`,
+  async cancelUnmatchedScan(jobUUID: string): Promise<{ jobUUID: string; status: string }> {
+    return this.request<{ jobUUID: string; status: string }>(
+      `/rootfolders/unmatched-jobs/${jobUUID}/cancel`,
       { method: 'POST' },
     )
   }

@@ -21,7 +21,7 @@ const getUnmatchedResults = vi.hoisted(() => vi.fn())
 
 const signalR = vi.hoisted(() => ({
   isConnected: false,
-  scanComplete: new Set<(payload: { jobId: string }) => void>(),
+  scanComplete: new Set<(payload: { jobUUIDs: string[] }) => void>(),
   connected: new Set<() => void>(),
   disconnected: new Set<() => void>(),
 }))
@@ -33,7 +33,7 @@ vi.mock('@/services/signalr', () => ({
     get isConnected() {
       return signalR.isConnected
     },
-    onUnmatchedScanComplete: (handler: (payload: { jobId: string }) => void) => {
+    onUnmatchedScanComplete: (handler: (payload: { jobUUIDs: string[] }) => void) => {
       signalR.scanComplete.add(handler)
       return () => signalR.scanComplete.delete(handler)
     },
@@ -50,8 +50,8 @@ vi.mock('@/services/signalr', () => ({
 
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
 
-const running = { jobId: 'job-1', status: 'Processing', items: [] }
-const completed = { jobId: 'job-1', status: 'Completed', items: [] }
+const running = { jobUUID: 'job-1', status: 'Processing', items: [] }
+const completed = { jobUUID: 'job-1', status: 'Completed', items: [] }
 
 function reconnect() {
   signalR.isConnected = true
@@ -128,11 +128,11 @@ describe('following an unmatched scan job', () => {
     await settle()
     getUnmatchedResults.mockResolvedValue(completed)
 
-    for (const handler of [...signalR.scanComplete]) handler({ jobId: 'job-other' })
+    for (const handler of [...signalR.scanComplete]) handler({ jobUUIDs: ['job-other'] })
     await settle()
     expect(onEnd).not.toHaveBeenCalled()
 
-    for (const handler of [...signalR.scanComplete]) handler({ jobId: 'job-1' })
+    for (const handler of [...signalR.scanComplete]) handler({ jobUUIDs: ['job-1'] })
     await settle()
     expect(onEnd).toHaveBeenCalledExactlyOnceWith({ kind: 'completed', response: completed })
   })
@@ -161,7 +161,7 @@ describe('following an unmatched scan job', () => {
     )
 
     // Its end event arrives, but asking for the results fails: no other event will come
-    for (const handler of [...signalR.scanComplete]) handler({ jobId: 'job-1' })
+    for (const handler of [...signalR.scanComplete]) handler({ jobUUIDs: ['job-1'] })
     await settle()
     expect(onEnd).not.toHaveBeenCalled()
     getUnmatchedResults.mockResolvedValue(completed)
@@ -175,7 +175,7 @@ describe('following an unmatched scan job', () => {
     followUnmatchedScanJob('job-1', vi.fn())
     await settle()
     getUnmatchedResults.mockRejectedValueOnce(new Error('Network error'))
-    for (const handler of [...signalR.scanComplete]) handler({ jobId: 'job-other' })
+    for (const handler of [...signalR.scanComplete]) handler({ jobUUIDs: ['job-other'] })
     for (const handler of [...signalR.connected]) handler()
     await settle()
 
