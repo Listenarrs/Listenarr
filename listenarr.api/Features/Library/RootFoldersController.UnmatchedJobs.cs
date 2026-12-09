@@ -21,45 +21,46 @@ using Microsoft.AspNetCore.Mvc;
 namespace Listenarr.Api.Features.Library;
 
 /// <summary>
-/// Starts an unmatched scan. FallbackUUID: a UUID the browser made and saved before sending the
-/// request, to find the job (status, cancel) when the answer, the job's own id, is lost; sending it
-/// again returns the same job instead of a second scan.
+/// Starts an unmatched scan. JobUUID: the UUID the browser makes for the job, saves before sending the
+/// request and knows the job by (status, results, cancel, the completion event); the job's own id
+/// stays on the server. Required: it is the start's idempotency key, so sending the same start again
+/// returns the same job instead of a second scan.
 /// </summary>
 public sealed record UnmatchedScanStartRequest(
-    [property: JsonPropertyName("fallbackUUID")] Guid? FallbackUUID);
+    [property: JsonPropertyName("jobUUID")] Guid? JobUUID);
 
 public partial class RootFoldersController
 {
-    private async Task<IActionResult> EnqueueUnmatchedScanAsync(string rootFolderPath, Guid? fallbackUUID)
+    private async Task<IActionResult> EnqueueUnmatchedScanAsync(string rootFolderPath, Guid jobUUID)
     {
         try
         {
-            var jobId = await _unmatchedQueue.EnqueueAsync(rootFolderPath, fallbackUUID);
-            return Ok(new { jobId = jobId.ToString() });
+            await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobUUID);
+            return Ok(new { jobUUID = jobUUID.ToString() });
         }
-        catch (UnmatchedScanFallbackUUIDConflictException)
+        catch (UnmatchedScanJobUUIDConflictException)
         {
             return Conflict(new
             {
-                message = "This fallback UUID is already used for another root folder.",
-                code = "unmatched_scan_job_id_conflict"
+                message = "This job UUID is already used for another root folder.",
+                code = "unmatched_scan_job_uuid_conflict"
             });
         }
     }
 
     /// <summary>
-    /// Returns the status and results of a previously enqueued unmatched scan job.
+    /// Returns the status and results of an unmatched scan job, found by its job UUID.
     /// </summary>
-    [HttpGet("unmatched-results/{jobId}")]
-    public IActionResult GetUnmatchedResults(Guid jobId)
+    [HttpGet("unmatched-results/{jobUUID}")]
+    public IActionResult GetUnmatchedResults(Guid jobUUID)
     {
-        if (!_unmatchedQueue.TryGetJob(jobId, out var unmatchedScanJob) || unmatchedScanJob == null)
+        if (!_unmatchedQueue.TryFindJob(jobUUID, out var unmatchedScanJob) || unmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
         var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
         return Ok(new
         {
-            jobId = unmatchedScanJobSnapshot.Id.ToString(),
+            jobUUID = jobUUID.ToString(),
             status = unmatchedScanJobSnapshot.Status,
             error = UnmatchedScanPublicError.FromInternal(unmatchedScanJobSnapshot.Error),
             errorReason = unmatchedScanJobSnapshot.Status == "Failed"
@@ -74,32 +75,37 @@ public partial class RootFoldersController
     }
 
     /// <summary>
-    /// Returns the status of an unmatched scan job, without its results: whether the server still
-    /// has it (404 after a restart or once it expired). Found by the job's id, or by a fallback UUID
-    /// of a start that led to it; the answer gives the job's id.
+    /// Returns the status of an unmatched scan job, found by its job UUID, without its results:
+    /// whether the server still has it (404 after a restart, once it expired, or before its start
+    /// arrived).
     /// </summary>
-    [HttpGet("unmatched-jobs/{jobId}")]
-    public IActionResult GetUnmatchedJob(Guid jobId)
+    [HttpGet("unmatched-jobs/{jobUUID}")]
+    public IActionResult GetUnmatchedJob(Guid jobUUID)
     {
-        if (!_unmatchedQueue.TryFindJob(jobId, out var unmatchedScanJob) || unmatchedScanJob == null)
+        if (!_unmatchedQueue.TryFindJob(jobUUID, out var unmatchedScanJob) || unmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
         var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
-        return Ok(new { jobId = unmatchedScanJobSnapshot.Id.ToString(), status = unmatchedScanJobSnapshot.Status, expiresAt = unmatchedScanJobSnapshot.ExpiresAt });
+        return Ok(new
+        {
+            jobUUID = jobUUID.ToString(),
+            status = unmatchedScanJobSnapshot.Status,
+            expiresAt = unmatchedScanJobSnapshot.ExpiresAt
+        });
     }
 
     /// <summary>
-    /// Cancels a queued or running unmatched scan job, found by its id or a fallback UUID of a start
-    /// that led to it (the answer gives the job's id). A queued job is skipped; a running one stops
-    /// at its next checkpoint. A job that already finished keeps its status.
+    /// Cancels a queued or running unmatched scan job, found by its job UUID. A queued job is
+    /// skipped; a running one stops at its next checkpoint. A job that already finished keeps its
+    /// status.
     /// </summary>
-    [HttpPost("unmatched-jobs/{jobId}/cancel")]
-    public IActionResult CancelUnmatchedScan(Guid jobId)
+    [HttpPost("unmatched-jobs/{jobUUID}/cancel")]
+    public IActionResult CancelUnmatchedScan(Guid jobUUID)
     {
-        if (!_unmatchedQueue.TryCancel(jobId, out var canceledUnmatchedScanJob) || canceledUnmatchedScanJob == null)
+        if (!_unmatchedQueue.TryCancel(jobUUID, out var canceledUnmatchedScanJob) || canceledUnmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
         var canceledUnmatchedScanJobSnapshot = canceledUnmatchedScanJob.Snapshot();
-        return Ok(new { jobId = canceledUnmatchedScanJobSnapshot.Id.ToString(), status = canceledUnmatchedScanJobSnapshot.Status });
+        return Ok(new { jobUUID = jobUUID.ToString(), status = canceledUnmatchedScanJobSnapshot.Status });
     }
 }

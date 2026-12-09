@@ -65,7 +65,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         // Canceled while it ran: the queue already holds the Canceled status
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
                         logger.LogInformation("Unmatched scan job {JobId} stopped after being canceled", job.Id);
-                        await PublishCanceledAsync(job.Id, stoppingToken);
+                        await PublishCanceledAsync(job, stoppingToken);
                     }
                     catch (OperationCanceledException ex)
                     {
@@ -101,7 +101,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
 
             if (unmatchedScanJob.Status is not ("Failed" or "Canceled")) RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
-            if (await ReportCanceledFailureAsync(unmatchedScanJob.Status, unmatchedScanJobId, scanException, stoppingToken)) return;
+            if (await ReportCanceledFailureAsync(unmatchedScanJob, scanException, stoppingToken)) return;
 
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
             logger.LogError(scanException, "Unmatched scan job {JobId} failed", unmatchedScanJobId);
@@ -112,7 +112,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     "UnmatchedScanComplete",
                     new
                     {
-                        jobId = unmatchedScanJobId.ToString(),
+                        jobUUIDs = unmatchedScanJob.Snapshot().JobUUIDs,
                         count = 0,
                         error = UnmatchedScanPublicError.FromInternal(scanException.Message),
                         errorReason = UnmatchedScanFailure.ReasonOf(scanException)
@@ -176,7 +176,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 "UnmatchedScanComplete",
                 new
                 {
-                    jobId = job.Id.ToString(),
+                    jobUUIDs = job.Snapshot().JobUUIDs,
                     count = outcome.Results.Count,
                     warningCount = outcome.Warnings.Count
                 },

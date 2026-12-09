@@ -131,12 +131,13 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
             (IUnmatchedScanQueueService)queue);
 
         var enqueued = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
-            await controller.ScanUnmatched(rootFolder.Id));
+            await controller.ScanUnmatched(rootFolder.Id, new UnmatchedScanStartRequest(Guid.NewGuid())));
+        // The job is known by the UUID its start gave it
         var jobId = Guid.Parse(JsonSerializer.SerializeToElement(enqueued.Value)
-            .GetProperty("jobId")
+            .GetProperty("jobUUID")
             .GetString()!);
         Assert.True(queue.Reader.TryRead(out var job));
-        Assert.Equal(jobId, job.Id);
+        Assert.Contains(jobId, job.JobUUIDs);
 
         return new ScanPipeline(controller, queue, processor, jobId, job, clientProxy);
     }

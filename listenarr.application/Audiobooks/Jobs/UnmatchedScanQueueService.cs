@@ -78,9 +78,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
             ? completedAt + RetainedFor
             : null;
 
-        // The fallback UUIDs of the starts that led to this job (pages that lost the answer find it
-        // by them); changed under the job's lock
-        internal List<Guid> FallbackUUIDs { get; } = new();
+        // The job UUIDs of the starts that led to this job: the page knows the job by its own, never
+        // by Id (a start joining a running scan adds its UUID); changed under the job's lock
+        [JsonIgnore]
+        public List<Guid> JobUUIDs { get; } = new();
 
         // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
         private readonly CancellationTokenSource _cancellation = new();
@@ -105,7 +106,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     CompletedAt,
                     ExpiresAt,
                     Results,
-                    Warnings);
+                    Warnings,
+                    JobUUIDs.ToArray());
             }
         }
     }
@@ -120,19 +122,19 @@ namespace Listenarr.Application.Audiobooks.Jobs
         DateTime? CompletedAt,
         DateTime? ExpiresAt,
         IReadOnlyList<UnmatchedFileResult>? Results,
-        IReadOnlyList<string> Warnings);
+        IReadOnlyList<string> Warnings,
+        IReadOnlyList<Guid> JobUUIDs);
 
     public interface IUnmatchedScanQueueService
     {
-        // The job's id is always the server's. fallbackUUID: a UUID the page made and saved before
-        // asking, to find the job when the answer (its id) never came. Known for the same folder:
-        // that job, never a second run; known for another folder:
-        // UnmatchedScanFallbackUUIDConflictException. A start joining a running scan of the folder
-        // adds its UUID to that job.
-        Task<Guid> EnqueueAsync(string rootFolderPath, Guid? fallbackUUID = null);
+        // jobUUID: the UUID the page made for the job and knows it by (its id stays on the server),
+        // the start's idempotency key. Known for the same folder: that job, never a second run; known
+        // for another folder: UnmatchedScanJobUUIDConflictException. A start joining a running scan
+        // of the folder adds its UUID to that job.
+        Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobUUID);
         bool TryGetJob(Guid id, out UnmatchedScanJob? job);
-        // By the job's id, or one of its fallback UUIDs
-        bool TryFindJob(Guid idOrFallbackUUID, out UnmatchedScanJob? unmatchedScanJob);
+        // By one of the job's UUIDs (or, inside the server, its id)
+        bool TryFindJob(Guid idOrJobUUID, out UnmatchedScanJob? unmatchedScanJob);
         void UpdateJob(
             Guid id,
             string status,
@@ -141,24 +143,24 @@ namespace Listenarr.Application.Audiobooks.Jobs
             List<string>? warnings = null,
             string? errorReason = null);
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
-        // Cancels a queued or running job (status Canceled), found by its id or one of its fallback
-        // UUIDs; a finished one is left as it is
-        bool TryCancel(Guid idOrFallbackUUID, out UnmatchedScanJob? unmatchedScanJob);
+        // Cancels a queued or running job (status Canceled), found by one of its UUIDs (or, inside
+        // the server, its id); a finished one is left as it is
+        bool TryCancel(Guid idOrJobUUID, out UnmatchedScanJob? unmatchedScanJob);
         ChannelReader<UnmatchedScanJob> Reader { get; }
     }
 
-    // A fallback UUID already used for another root folder
-    public sealed class UnmatchedScanFallbackUUIDConflictException(Guid fallbackUUID)
-        : InvalidOperationException($"The fallback UUID {fallbackUUID} is already used for another folder.")
+    // A job UUID already used for another root folder
+    public sealed class UnmatchedScanJobUUIDConflictException(Guid jobUUID)
+        : InvalidOperationException($"The job UUID {jobUUID} is already used for another folder.")
     {
-        public Guid FallbackUUID { get; } = fallbackUUID;
+        public Guid JobUUID { get; } = jobUUID;
     }
 
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         private readonly object _enqueueGate = new();
-        private readonly ConcurrentDictionary<Guid, Guid> _jobIdByFallbackUUID = new();
+        private readonly ConcurrentDictionary<Guid, Guid> _jobIdByJobUUID = new();
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         private readonly ILogger<UnmatchedScanQueueService> _logger;
@@ -192,35 +194,34 @@ namespace Listenarr.Application.Audiobooks.Jobs
             }
         }
 
-        // Removes a job, and the fallback UUIDs that led to it
+        // Removes a job, and the job UUIDs that led to it
         private void Forget(UnmatchedScanJob unmatchedScanJob)
         {
             _jobs.TryRemove(KeyValuePair.Create(unmatchedScanJob.Id, unmatchedScanJob));
-            Guid[] fallbackUUIDs;
-            lock (unmatchedScanJob) fallbackUUIDs = unmatchedScanJob.FallbackUUIDs.ToArray();
-            foreach (var fallbackUUID in fallbackUUIDs)
-                _jobIdByFallbackUUID.TryRemove(KeyValuePair.Create(fallbackUUID, unmatchedScanJob.Id));
+            Guid[] jobUUIDs;
+            lock (unmatchedScanJob) jobUUIDs = unmatchedScanJob.JobUUIDs.ToArray();
+            foreach (var jobUUID in jobUUIDs)
+                _jobIdByJobUUID.TryRemove(KeyValuePair.Create(jobUUID, unmatchedScanJob.Id));
         }
 
-        private void Remember(UnmatchedScanJob unmatchedScanJob, Guid? fallbackUUID)
+        private void Remember(UnmatchedScanJob unmatchedScanJob, Guid jobUUID)
         {
-            if (fallbackUUID is not { } newFallbackUUID) return;
-            lock (unmatchedScanJob) unmatchedScanJob.FallbackUUIDs.Add(newFallbackUUID);
-            _jobIdByFallbackUUID[newFallbackUUID] = unmatchedScanJob.Id;
+            lock (unmatchedScanJob) unmatchedScanJob.JobUUIDs.Add(jobUUID);
+            _jobIdByJobUUID[jobUUID] = unmatchedScanJob.Id;
         }
 
-        private bool TryResolve(Guid idOrFallbackUUID, out UnmatchedScanJob? unmatchedScanJob)
+        private bool TryResolve(Guid idOrJobUUID, out UnmatchedScanJob? unmatchedScanJob)
         {
-            if (_jobs.TryGetValue(idOrFallbackUUID, out unmatchedScanJob)) return true;
+            if (_jobs.TryGetValue(idOrJobUUID, out unmatchedScanJob)) return true;
             unmatchedScanJob = null;
-            return _jobIdByFallbackUUID.TryGetValue(idOrFallbackUUID, out var unmatchedScanJobId)
+            return _jobIdByJobUUID.TryGetValue(idOrJobUUID, out var unmatchedScanJobId)
                 && _jobs.TryGetValue(unmatchedScanJobId, out unmatchedScanJob);
         }
 
-        public async Task<Guid> EnqueueAsync(string rootFolderPath, Guid? fallbackUUID = null)
+        public async Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobUUID)
         {
-            if (fallbackUUID == Guid.Empty)
-                throw new ArgumentException("A fallback UUID cannot be empty.", nameof(fallbackUUID));
+            if (jobUUID == Guid.Empty)
+                throw new ArgumentException("A job UUID cannot be empty.", nameof(jobUUID));
             PurgeExpired();
             var rootSemantics = await ResolvePathSemanticsAsync(rootFolderPath);
             UnmatchedScanJob newUnmatchedScanJob;
@@ -229,10 +230,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
             lock (_enqueueGate)
             {
                 // The same start sent again (a retry after a reload): the job it already led to
-                if (fallbackUUID is { } requestedFallbackUUID
-                    && _jobIdByFallbackUUID.TryGetValue(requestedFallbackUUID, out var knownUnmatchedScanJobId)
+                if (_jobIdByJobUUID.TryGetValue(jobUUID, out var knownUnmatchedScanJobId)
                     && _jobs.TryGetValue(knownUnmatchedScanJobId, out var knownUnmatchedScanJob))
-                    return SameFolderJob(knownUnmatchedScanJob, requestedFallbackUUID, rootFolderPath, rootSemantics);
+                    return SameFolderJob(knownUnmatchedScanJob, jobUUID, rootFolderPath, rootSemantics);
 
                 // Dedupe: if a queued/processing job exists for the same path, return it
                 var runningUnmatchedScanJob = _jobs.Values.FirstOrDefault(candidateJob =>
@@ -241,14 +241,14 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
                 if (runningUnmatchedScanJob != null)
                 {
-                    // This start joins it: a page that lost the answer finds it by its UUID
-                    Remember(runningUnmatchedScanJob, fallbackUUID);
+                    // This start joins it: its page knows it by its own UUID
+                    Remember(runningUnmatchedScanJob, jobUUID);
                     _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", runningUnmatchedScanJob.Id, rootFolderPath);
                     return runningUnmatchedScanJob.Id;
                 }
 
                 newUnmatchedScanJob = new UnmatchedScanJob { RootFolderPath = rootFolderPath };
-                Remember(newUnmatchedScanJob, fallbackUUID);
+                Remember(newUnmatchedScanJob, jobUUID);
                 _jobs[newUnmatchedScanJob.Id] = newUnmatchedScanJob;
             }
             _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", newUnmatchedScanJob.Id, rootFolderPath);
@@ -258,12 +258,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         private static Guid SameFolderJob(
             UnmatchedScanJob unmatchedScanJob,
-            Guid fallbackUUID,
+            Guid jobUUID,
             string rootFolderPath,
             FileSystemPathSemantics? rootSemantics)
         {
             if (!AreEquivalentPaths(unmatchedScanJob.RootFolderPath, rootFolderPath, rootSemantics))
-                throw new UnmatchedScanFallbackUUIDConflictException(fallbackUUID);
+                throw new UnmatchedScanJobUUIDConflictException(jobUUID);
             return unmatchedScanJob.Id;
         }
 
@@ -273,10 +273,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
             return _jobs.TryGetValue(id, out job);
         }
 
-        public bool TryFindJob(Guid idOrFallbackUUID, out UnmatchedScanJob? unmatchedScanJob)
+        public bool TryFindJob(Guid idOrJobUUID, out UnmatchedScanJob? unmatchedScanJob)
         {
             PurgeExpired();
-            return TryResolve(idOrFallbackUUID, out unmatchedScanJob);
+            return TryResolve(idOrJobUUID, out unmatchedScanJob);
         }
 
         public void UpdateJob(
@@ -313,9 +313,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
             if (replacedUnmatchedScanJob != null) Forget(replacedUnmatchedScanJob);
         }
 
-        public bool TryCancel(Guid idOrFallbackUUID, out UnmatchedScanJob? unmatchedScanJob)
+        public bool TryCancel(Guid idOrJobUUID, out UnmatchedScanJob? unmatchedScanJob)
         {
-            if (!TryResolve(idOrFallbackUUID, out unmatchedScanJob) || unmatchedScanJob == null) return false;
+            if (!TryResolve(idOrJobUUID, out unmatchedScanJob) || unmatchedScanJob == null) return false;
             lock (unmatchedScanJob)
             {
                 if (unmatchedScanJob.Status is not ("Queued" or "Processing")) return true;

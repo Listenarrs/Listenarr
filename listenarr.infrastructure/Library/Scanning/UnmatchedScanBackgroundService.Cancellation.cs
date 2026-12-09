@@ -23,18 +23,17 @@ namespace Listenarr.Infrastructure.Library.Scanning
     {
         // A job canceled before it failed: the queue keeps Canceled, and so does what is reported
         private async Task<bool> ReportCanceledFailureAsync(
-            string? unmatchedScanJobStatus,
-            Guid unmatchedScanJobId,
+            UnmatchedScanJob unmatchedScanJob,
             Exception scanException,
             CancellationToken stoppingToken)
         {
-            if (!string.Equals(unmatchedScanJobStatus, "Canceled", StringComparison.Ordinal)) return false;
+            if (!string.Equals(unmatchedScanJob.Status, "Canceled", StringComparison.Ordinal)) return false;
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
             logger.LogInformation(
                 scanException,
                 "Unmatched scan job {JobId} stopped with an error after being canceled",
-                unmatchedScanJobId);
-            await PublishCanceledAsync(unmatchedScanJobId, stoppingToken);
+                unmatchedScanJob.Id);
+            await PublishCanceledAsync(unmatchedScanJob, stoppingToken);
             return true;
         }
 
@@ -66,13 +65,14 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
         }
 
-        private async Task PublishCanceledAsync(Guid unmatchedScanJobId, CancellationToken stoppingToken)
+        // The page knows a job by its UUIDs: the events name them, never the job's id
+        private async Task PublishCanceledAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken stoppingToken)
         {
             try
             {
                 await hubContext.Clients.All.SendAsync(
                     "UnmatchedScanComplete",
-                    new { jobId = unmatchedScanJobId.ToString(), count = 0, canceled = true },
+                    new { jobUUIDs = unmatchedScanJob.Snapshot().JobUUIDs, count = 0, canceled = true },
                     stoppingToken);
             }
             catch (Exception notificationException) when (
@@ -83,7 +83,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 logger.LogWarning(
                     notificationException,
                     "Unmatched scan job {JobId} was canceled, but its notification could not be published",
-                    unmatchedScanJobId);
+                    unmatchedScanJob.Id);
             }
         }
     }
