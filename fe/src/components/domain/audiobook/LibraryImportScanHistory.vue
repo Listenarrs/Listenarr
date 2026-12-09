@@ -37,7 +37,7 @@
       <ul v-else>
         <li
           v-for="historyScanTask in shown"
-          :key="historyScanTask.jobUUID"
+          :key="historyScanTask.jobExternalId"
           class="scan-history-item"
           :class="`scan-history-item--${historyScanTask.status}`"
           data-testid="scan-history-item"
@@ -95,7 +95,7 @@ const props = defineProps<{
   // Newest first
   scans: LibraryImportScanTask[]
   folderName: (historyScanTask: LibraryImportScanTask) => string
-  // The job of each scan (named by its job UUID), from the jobs store: its phase and where it leads
+  // The job of each scan (named by its job external id), from the jobs store: its phase and where it leads
   jobs: JobEntry[]
 }>()
 
@@ -104,7 +104,7 @@ const router = useRouter()
 const jobsById = computed(() => new Map(props.jobs.map((jobEntry) => [jobEntry.id, jobEntry])))
 
 function jobOf(historyScanTask: LibraryImportScanTask): JobEntry | undefined {
-  return jobsById.value.get(libraryImportScanJobEntryId(historyScanTask.jobUUID))
+  return jobsById.value.get(libraryImportScanJobEntryId(historyScanTask.jobExternalId))
 }
 
 const open = ref(false)

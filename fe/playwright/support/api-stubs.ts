@@ -241,9 +241,9 @@ type PendingCall = RecordedCall & { settled: boolean }
 
 const anyApiRoute = /\/api\/v1\//
 
-/** The job UUID the page sent to start a Library Import scan. */
-function jobUUIDSent(request: RecordedRequest): string {
-  return (request.body as { jobUUID: string }).jobUUID
+/** The job external id the page sent to start a Library Import scan. */
+function jobExternalIdSent(request: RecordedRequest): string {
+  return (request.body as { jobExternalId: string }).jobExternalId
 }
 
 function lastPathSegment(request: RecordedRequest): string {
@@ -650,18 +650,18 @@ export class ApiStubs {
       'POST',
       `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
       'startLibraryImportScan',
-      (request) => ({ body: { jobUUID: jobUUIDSent(request) } }),
+      (request) => ({ body: { jobExternalId: jobExternalIdSent(request) } }),
     )
     await this.register(
       'GET',
       '**/api/v1/rootfolders/unmatched-results/*',
       'getLibraryImportScanResults',
-      (request) => ({ body: { jobUUID: lastPathSegment(request), status: 'Completed', items } }),
+      (request) => ({ body: { jobExternalId: lastPathSegment(request), status: 'Completed', items } }),
     )
   }
 
-  /** The job UUIDs a Library Import scan stub has taken, so a later stub never takes them too. */
-  private readonly takenJobUUIDs = new Set<string>()
+  /** The job external ids a Library Import scan stub has taken, so a later stub never takes them too. */
+  private readonly takenJobExternalIds = new Set<string>()
 
   /**
    * A Library Import scan the test ends itself: the job reports `Processing` until `finish` or `fail`,
@@ -672,38 +672,38 @@ export class ApiStubs {
    * `cancelLibraryImportScan-<name>`, `getLibraryImportScanStatus-<name>`.
    */
   async stubLibraryImportScanJob(rootFolderId: number, name: string): Promise<LibraryImportScanJob> {
-    let jobUUID: string | null = null
+    let jobExternalId: string | null = null
     let reply: Record<string, unknown> = { status: 'Processing' }
     let forgotten = false
     const notFound = { statusCode: 404, body: { message: 'Scan job not found' } }
-    const isOwn = (request: RecordedRequest) => jobUUID !== null && lastPathSegment(request) === jobUUID
+    const isOwn = (request: RecordedRequest) => jobExternalId !== null && lastPathSegment(request) === jobExternalId
     await this.register(
       'POST',
       `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
       `startLibraryImportScan-${name}`,
       (request) => {
-        const sent = jobUUIDSent(request)
-        if (jobUUID === null && !this.takenJobUUIDs.has(sent)) {
-          jobUUID = sent
-          this.takenJobUUIDs.add(sent)
+        const sent = jobExternalIdSent(request)
+        if (jobExternalId === null && !this.takenJobExternalIds.has(sent)) {
+          jobExternalId = sent
+          this.takenJobExternalIds.add(sent)
         }
-        return sent === jobUUID ? { body: { jobUUID } } : null
+        return sent === jobExternalId ? { body: { jobExternalId } } : null
       },
     )
     await this.register('GET', '**/api/v1/rootfolders/unmatched-results/*', `getLibraryImportScanResults-${name}`, (request) =>
-      !isOwn(request) ? null : forgotten ? notFound : { body: { jobUUID, ...reply } },
+      !isOwn(request) ? null : forgotten ? notFound : { body: { jobExternalId, ...reply } },
     )
     await this.register('GET', '**/api/v1/rootfolders/unmatched-jobs/*', `getLibraryImportScanStatus-${name}`, (request) =>
       !isOwn(request)
         ? null
         : forgotten
           ? notFound
-          : { body: { jobUUID, status: reply.status, expiresAt: reply.expiresAt ?? null } },
+          : { body: { jobExternalId, status: reply.status, expiresAt: reply.expiresAt ?? null } },
     )
     await this.register('POST', '**/api/v1/rootfolders/unmatched-jobs/*/cancel', `cancelLibraryImportScan-${name}`, (request) => {
-      if (jobUUID === null || !request.url.endsWith(`/${jobUUID}/cancel`)) return null
+      if (jobExternalId === null || !request.url.endsWith(`/${jobExternalId}/cancel`)) return null
       reply = { status: 'Canceled' }
-      return { body: { jobUUID, status: 'Canceled' } }
+      return { body: { jobExternalId, status: 'Canceled' } }
     })
     return {
       finish: (items, options = {}) => {

@@ -30,7 +30,7 @@ const scan = (
   status: LibraryImportScanTask['status'] = 'done',
   extra: Partial<LibraryImportScanTask> = {},
 ): LibraryImportScanTask => ({
-  jobUUID: `job-${n}`,
+  jobExternalId: `job-${n}`,
   rootFolderId: n,
   folderName: `Folder ${n}`,
   folderPath: `/srv/${n}`,
@@ -63,7 +63,7 @@ function jobOf(task: LibraryImportScanTask, overrides: Partial<JobEntry> = {}): 
           ? 'This scan has no results: it was canceled'
           : undefined)
   return {
-    id: libraryImportScanJobEntryId(task.jobUUID),
+    id: libraryImportScanJobEntryId(task.jobExternalId),
     kind: 'library-import-scan',
     title: 'title',
     description: 'description',

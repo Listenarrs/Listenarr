@@ -85,7 +85,7 @@ const moveJobsMock = vi.hoisted(() => ({
 }))
 
 type ScanTaskMock = {
-  jobUUID: string
+  jobExternalId: string
   rootFolderId: number
   folderName: string | null
   status: 'starting' | 'running' | 'done' | 'failed' | 'canceled'
@@ -118,9 +118,10 @@ vi.mock('@/stores/libraryImport', async () => {
     },
     scanHistory: [] as ScanTaskMock[],
     restoreScanTask: vi.fn(),
-    dismissScan: vi.fn((jobUUID: string) => {
-      if (store.scanTask?.jobUUID === jobUUID && !store.scanTaskActive) store.scanTask = null
-      store.scanHistory = store.scanHistory.filter((task) => task.jobUUID !== jobUUID)
+    dismissScan: vi.fn((jobExternalId: string) => {
+      if (store.scanTask?.jobExternalId === jobExternalId && !store.scanTaskActive)
+        store.scanTask = null
+      store.scanHistory = store.scanHistory.filter((task) => task.jobExternalId !== jobExternalId)
     }),
     clearFinishedScans: vi.fn(() => {
       if (!store.scanTaskActive) store.scanTask = null
@@ -892,7 +893,7 @@ describe('App.vue activity badge', () => {
   describe('Library Import scan', () => {
     function scanTask(overrides: Partial<ScanTaskMock> = {}): ScanTaskMock {
       return {
-        jobUUID: 'scan-a',
+        jobExternalId: 'scan-a',
         rootFolderId: 7,
         folderName: 'Audiobooks A',
         status: 'running',
@@ -1082,14 +1083,14 @@ describe('App.vue activity badge', () => {
       useLibraryImportStore().scanHistory = [
         // Replaced by the running scan of the same folder
         scanTask({
-          jobUUID: 'scan-old',
+          jobExternalId: 'scan-old',
           status: 'done',
           itemCount: 2,
           finishedAt: '2026-08-08T10:42:00Z',
         }),
         // Another folder: the server lost its results (a restart)
         scanTask({
-          jobUUID: 'scan-lost',
+          jobExternalId: 'scan-lost',
           rootFolderId: 8,
           status: 'done',
           itemCount: 1,
