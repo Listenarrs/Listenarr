@@ -74,6 +74,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public CancellationToken CancellationToken => _cancellation.Token;
 
         internal void RequestCancellation() => _cancellation.Cancel();
+
+        // Purged: nothing waits on the job any more
+        internal void ReleaseCancellation() => _cancellation.Dispose();
     }
 
     public interface IUnmatchedScanQueueService
@@ -122,9 +125,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 var timestamp = job.CompletedAt ?? job.EnqueuedAt;
                 if (timestamp >= cutoff) continue;
 
-                _jobs.TryRemove(id, out _);
+                if (!_jobs.TryRemove(id, out _)) continue;
                 if (_lastJobByPath.TryGetValue(job.RootFolderPath, out var lastId) && lastId == id)
                     _lastJobByPath.TryRemove(job.RootFolderPath, out _);
+                job.ReleaseCancellation();
             }
         }
 
