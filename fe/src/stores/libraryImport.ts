@@ -81,7 +81,7 @@ const SCAN_HISTORY_SESSION_KEY = 'listenarr.libraryImport.scanHistory'
 const UNMATCHED_SCAN_FOLDER_INACCESSIBLE = 'folder-inaccessible'
 const SCAN_HISTORY_KEPT = 50
 // The scans the Library Import scan history shows: a deleted scan beyond them is erased
-const SCAN_HISTORY_SHOWN = 10
+export const SCAN_HISTORY_SHOWN = 10
 
 let scanTaskSequence = 0
 function newScanTaskId(): string {
