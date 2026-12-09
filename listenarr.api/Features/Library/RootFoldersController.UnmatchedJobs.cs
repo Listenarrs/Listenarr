@@ -38,7 +38,18 @@ public partial class RootFoldersController
         try
         {
             await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobExternalId);
-            return Ok(new { jobExternalId = jobExternalId.ToString() });
+            // The job's first external id is its creator's: any other start joined it while it ran
+            // (another tab or browser), which the page offers to keep following or to replace
+            if (!_unmatchedQueue.TryFindJob(jobExternalId, out var unmatchedScanJob) || unmatchedScanJob == null)
+                return NotFound(new { message = "Scan job not found" });
+            var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
+            return Ok(new
+            {
+                jobExternalId = jobExternalId.ToString(),
+                joined = unmatchedScanJobSnapshot.JobExternalIds[0] != jobExternalId,
+                status = unmatchedScanJobSnapshot.Status,
+                enqueuedAt = unmatchedScanJobSnapshot.EnqueuedAt
+            });
         }
         catch (UnmatchedScanJobExternalIdConflictException)
         {
