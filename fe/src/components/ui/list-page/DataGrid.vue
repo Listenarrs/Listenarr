@@ -29,7 +29,7 @@
       '--data-grid-columns': columns.map((column) => column.width).join(' '),
       '--data-grid-min-width': minWidth,
     }"
-    @scroll="updateVisibleRange"
+    @scroll="isVirtual && updateVisibleRange()"
   >
     <div :class="['data-grid-header', `${classPrefix}-header`]">
       <div v-for="column in columns" :key="column.key" :class="`col-${column.key}`">
