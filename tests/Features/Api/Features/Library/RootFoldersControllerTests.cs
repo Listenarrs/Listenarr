@@ -457,8 +457,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             using var db = CreateDb();
             var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
             var jobExternalId = Guid.NewGuid();
-            queue.Setup(service => service.EnqueueAsync(svc.Store[0].Path, jobExternalId))
-                .ReturnsAsync(Guid.NewGuid());
+            SetupStartedJob(queue, svc.Store[0].Path, jobExternalId, Guid.NewGuid());
             var storageHealthResolver = new Mock<IRootFolderStorageHealthResolver>(MockBehavior.Strict);
             storageHealthResolver
                 .Setup(resolver => resolver.ResolveAsync(
@@ -494,7 +493,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var jobExternalId = Guid.NewGuid();
             var serverId = Guid.NewGuid();
             var (controller, queue, folder) = ScanController();
-            queue.Setup(service => service.EnqueueAsync(folder.Path, jobExternalId)).ReturnsAsync(serverId);
+            SetupStartedJob(queue, folder.Path, jobExternalId, serverId);
 
             var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobExternalId));
 
@@ -593,11 +592,17 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
         private (RootFoldersController Controller, Mock<IUnmatchedScanQueueService> Queue, RootFolder Folder) ScanController()
         {
+            var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
+            var (controller, folder) = ScanControllerOn(queue.Object);
+            return (controller, queue, folder);
+        }
+
+        private (RootFoldersController Controller, RootFolder Folder) ScanControllerOn(IUnmatchedScanQueueService queue)
+        {
             var svc = new FakeService();
             var folder = new RootFolder { Id = 12, Name = "Import", Path = FileUtils.GetAbsolutePath("job-id-scan-root") };
             svc.Store.Add(folder);
             var db = CreateDb();
-            var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
             var storageHealthResolver = new Mock<IRootFolderStorageHealthResolver>();
             storageHealthResolver
                 .Setup(resolver => resolver.ResolveAsync(folder, It.IsAny<CancellationToken>()))
@@ -611,13 +616,65 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     ConfirmationToken: null));
             var controller = new RootFoldersController(
                 svc,
-                queue.Object,
+                queue,
                 new EfAudiobookFileRepository(db),
                 new AudiobookRepository(db),
                 new LocalFileSystem(),
                 storageHealthResolver: storageHealthResolver.Object);
-            return (controller, queue, folder);
+            return (controller, folder);
         }
+
+        // The answer of a start says whether it joined a scan of the folder already running (started
+        // by another tab, browser or start), and that scan's status and enqueue time, so the page
+        // can offer to keep following it or replace it
+        [Theory]
+        [InlineData("Queued")]
+        [InlineData("Processing")]
+        public async Task ScanUnmatched_AStartJoiningARunningScan_SaysSoWithThatScan(string runningStatus)
+        {
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var (controller, folder) = ScanControllerOn(queue);
+            var creatorId = Guid.NewGuid();
+            var joiningId = Guid.NewGuid();
+
+            var created = StartAnswer(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(creatorId)));
+            Assert.True(queue.TryFindJob(creatorId, out var runningJob));
+            if (runningStatus == "Processing") queue.UpdateJob(runningJob!.Id, "Processing");
+            var joined = StartAnswer(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(joiningId)));
+            var creatorAgain = StartAnswer(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(creatorId)));
+            var joiningAgain = StartAnswer(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(joiningId)));
+
+            Assert.False(created.GetProperty("joined").GetBoolean());
+            Assert.Equal("Queued", created.GetProperty("status").GetString());
+            Assert.True(joined.GetProperty("joined").GetBoolean());
+            Assert.Equal(joiningId.ToString(), joined.GetProperty("jobExternalId").GetString());
+            Assert.Equal(runningStatus, joined.GetProperty("status").GetString());
+            Assert.Equal(
+                runningJob!.Snapshot().EnqueuedAt,
+                joined.GetProperty("enqueuedAt").GetDateTime());
+            // The same start sent again: its own job for its creator, a joined one for the other
+            Assert.False(creatorAgain.GetProperty("joined").GetBoolean());
+            Assert.True(joiningAgain.GetProperty("joined").GetBoolean());
+        }
+
+        // A start the mocked queue takes: its job, created by this start, is then found by its id
+        private static void SetupStartedJob(
+            Mock<IUnmatchedScanQueueService> queue,
+            string rootFolderPath,
+            Guid jobExternalId,
+            Guid unmatchedScanJobId)
+        {
+            var startedJob = new UnmatchedScanJob { Id = unmatchedScanJobId, RootFolderPath = rootFolderPath };
+            startedJob.JobExternalIds.Add(jobExternalId);
+            queue.Setup(service => service.EnqueueAsync(rootFolderPath, jobExternalId)).ReturnsAsync(unmatchedScanJobId);
+            UnmatchedScanJob? foundJob = startedJob;
+            queue.Setup(service => service.TryFindJob(jobExternalId, out foundJob)).Returns(true);
+        }
+
+        private static JsonElement StartAnswer(Microsoft.AspNetCore.Mvc.IActionResult result) =>
+            JsonSerializer.SerializeToElement(Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
 
         [Fact]
         public void GetUnmatchedResults_ReturnsEnqueuedAndCompletedTimestamps()
