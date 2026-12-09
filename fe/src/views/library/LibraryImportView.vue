@@ -154,7 +154,7 @@
       </div>
 
       <div
-        v-else-if="store.scanStatus === 'idle' && store.itemList.length === 0"
+        v-else-if="store.scanStatus === 'idle' && !foundNothing && store.itemList.length === 0"
         class="state-panel"
       >
         <PhMagnifyingGlass class="state-icon" />
@@ -163,7 +163,7 @@
       </div>
 
       <div
-        v-else-if="store.scanStatus === 'done' && store.itemList.length === 0"
+        v-else-if="(store.scanStatus === 'done' || foundNothing) && store.itemList.length === 0"
         class="state-panel"
       >
         <PhCheckCircle class="state-icon ok" />
@@ -610,7 +610,14 @@ const failedScan = computed(() => {
 const resultsGoneScan = computed(() => {
   if (store.rootFolderId === null) return null
   const latest = store.latestScanOf(store.rootFolderId)
-  return latest?.status === 'done' && latest.resultsGone ? latest : null
+  return latest?.status === 'done' && latest.itemCount !== 0 && latest.resultsGone ? latest : null
+})
+
+// The folder's latest scan found nothing: still true once the server forgot the scan
+const foundNothing = computed(() => {
+  if (store.rootFolderId === null) return false
+  const latest = store.latestScanOf(store.rootFolderId)
+  return latest?.status === 'done' && latest.itemCount === 0
 })
 
 function clock(isoString: string): string {

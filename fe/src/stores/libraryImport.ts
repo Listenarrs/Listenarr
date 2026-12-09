@@ -625,16 +625,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   }
 
   // The scans whose results the page offers, and so watches: the latest finished scan of each
-  // folder while the server is thought to have its results. A failed or canceled scan has none to
-  // lose; an older, deleted or gone one is stale and can't change any more: never asked about.
+  // folder while the server is thought to have its results. A failed or canceled scan, or one that
+  // found nothing, has none to lose; an older, deleted or gone one is stale and can't change any
+  // more: never asked about.
   function _watchedScans(): LibraryImportScanTask[] {
     const seen = new Set<number>()
     const watched: LibraryImportScanTask[] = []
     for (const task of [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]) {
       if (seen.has(task.rootFolderId)) continue
       seen.add(task.rootFolderId)
-      if (task.status === 'done' && task.jobId && !task.resultsGone && !task.deleted)
-        watched.push(task)
+      const hasResults = task.status === 'done' && task.itemCount !== 0
+      if (hasResults && task.jobId && !task.resultsGone && !task.deleted) watched.push(task)
     }
     return watched
   }
