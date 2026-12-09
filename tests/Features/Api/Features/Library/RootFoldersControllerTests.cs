@@ -630,6 +630,38 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
+        public async Task GetUnmatchedResults_NeverAnswersWithHalfAnUpdate()
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob { Id = Guid.NewGuid(), RootFolderPath = "/library", Status = "Processing" }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+            var job = queue.LastJob;
+            Task<Microsoft.AspNetCore.Mvc.IActionResult> answer;
+            lock (job)
+            {
+                // The queue completes the job under its lock: status first, results next
+                job.CompletedAt = DateTime.UtcNow;
+                job.Status = "Completed";
+                answer = Task.Run(() => controller.GetUnmatchedResults(job.Id));
+                Assert.False(answer.Wait(TimeSpan.FromMilliseconds(200)));
+                job.Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }];
+            }
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
+            var payload = JsonSerializer.SerializeToElement(ok.Value);
+            Assert.Equal("Completed", payload.GetProperty("status").GetString());
+            Assert.Equal(1, payload.GetProperty("items").GetArrayLength());
+        }
+
+        [Fact]
         public void GetUnmatchedResults_RedactsInternalFailureDetails()
         {
             var queue = new FakeUnmatchedQueue

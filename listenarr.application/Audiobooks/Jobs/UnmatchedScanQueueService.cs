@@ -84,7 +84,38 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public CancellationToken CancellationToken => _cancellation.Token;
 
         internal void RequestCancellation() => _cancellation.Cancel();
+
+        // One consistent copy: the queue updates a job under its lock, field by field, so a reader
+        // without it could see Completed before the results, or Failed before its reason
+        public UnmatchedScanJobSnapshot Snapshot()
+        {
+            lock (this)
+            {
+                return new UnmatchedScanJobSnapshot(
+                    Id,
+                    Status,
+                    Error,
+                    ErrorReason,
+                    EnqueuedAt,
+                    CompletedAt,
+                    ExpiresAt,
+                    Results,
+                    Warnings);
+            }
+        }
     }
+
+    // A job as it was at one moment (see UnmatchedScanJob.Snapshot)
+    public sealed record UnmatchedScanJobSnapshot(
+        Guid Id,
+        string Status,
+        string? Error,
+        string? ErrorReason,
+        DateTime EnqueuedAt,
+        DateTime? CompletedAt,
+        DateTime? ExpiresAt,
+        IReadOnlyList<UnmatchedFileResult>? Results,
+        IReadOnlyList<string> Warnings);
 
     public interface IUnmatchedScanQueueService
     {

@@ -91,6 +91,29 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.True(queue.TryGetJob(jobId, out _));
         }
 
+        // A job is updated under its lock, field by field: a reader takes one copy under the same
+        // lock, never half an update (Completed without its results)
+        [Fact]
+        public async Task Snapshot_WaitsForAnUpdateInProgress_AndSeesAllOfIt()
+        {
+            var job = new UnmatchedScanJob { RootFolderPath = RootFolderPath, Status = "Processing" };
+            Task<UnmatchedScanJobSnapshot> read;
+            lock (job)
+            {
+                job.CompletedAt = DateTime.UtcNow;
+                job.Status = "Completed";
+                read = Task.Run(job.Snapshot);
+                Assert.False(read.Wait(TimeSpan.FromMilliseconds(200)));
+                job.Results = [new UnmatchedFileResult { FullPath = $"{RootFolderPath}/book.m4b" }];
+            }
+
+            var snapshot = await read.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal("Completed", snapshot.Status);
+            Assert.Single(snapshot.Results!);
+            Assert.NotNull(snapshot.ExpiresAt);
+        }
+
         [Theory]
         [InlineData(59, true)]
         [InlineData(61, false)]
