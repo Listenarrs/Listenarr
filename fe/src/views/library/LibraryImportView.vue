@@ -41,8 +41,12 @@
             class="folder-select"
             @change="onFolderChange"
           >
-            <option v-for="f in rootFoldersStore.folders" :key="f.id" :value="f.id">
-              {{ f.name || f.path }}
+            <option
+              v-for="rootFolder in rootFoldersStore.folders"
+              :key="rootFolder.id"
+              :value="rootFolder.id"
+            >
+              {{ rootFolder.name || rootFolder.path }}
             </option>
           </select>
         </div>
@@ -91,7 +95,7 @@
       <LibraryImportScanHistory
         :scans="recentScans"
         :jobs="jobsStore.libraryImportJobs"
-        :folder-name="taskFolderName"
+        :folder-name="scanTaskFolderName"
       />
     </section>
 
@@ -313,13 +317,16 @@
         </p>
         <dl class="replace-scan-details">
           <dt>Folder</dt>
-          <dd>{{ taskFolderName(replacePrompt.task) }}</dd>
+          <dd>{{ scanTaskFolderName(replacePrompt.pendingScanTask) }}</dd>
           <dt>Path</dt>
           <dd>
-            {{ replacePrompt.task.folderPath ?? folderPath(replacePrompt.task.rootFolderId) }}
+            {{
+              replacePrompt.pendingScanTask.folderPath ??
+              folderPath(replacePrompt.pendingScanTask.rootFolderId)
+            }}
           </dd>
           <dt>Started</dt>
-          <dd>{{ clock(replacePrompt.task.startedAt) }}</dd>
+          <dd>{{ clock(replacePrompt.pendingScanTask.startedAt) }}</dd>
         </dl>
       </template>
     </ConfirmModal>
@@ -507,11 +514,11 @@ function readAddressRequest() {
 // showFolderInAddress), so a request for it changes nothing.
 watch(
   () => [route.name, route.query.rootFolder, route.query.scan] as const,
-  async ([name, rootFolder, scan]) => {
-    if (!folderListReady.value || name !== 'library-import') return
+  async ([routeName, requestedRootFolder, scanRequest]) => {
+    if (!folderListReady.value || routeName !== 'library-import') return
     // A scan asked for no folder: nothing to scan, taken out of the address
-    if (rootFolder === undefined) {
-      if (scan === '1') void router.replace({ query: { ...route.query, scan: undefined } })
+    if (requestedRootFolder === undefined) {
+      if (scanRequest === '1') void router.replace({ query: { ...route.query, scan: undefined } })
       return
     }
     const { requestedFolder, missing, scanRequested } = readAddressRequest()
@@ -579,18 +586,18 @@ async function replaceScan(folderId: number) {
 }
 
 const replacePrompt = ref<{
-  task: LibraryImportScanTask
+  pendingScanTask: LibraryImportScanTask
   folderId: number
   resolve: (replace: boolean) => void
 } | null>(null)
 
 function askReplaceScan(folderId: number): Promise<boolean> {
-  const task = store.scanTask
-  if (!task) return Promise.resolve(true)
+  const currentScanTask = store.scanTask
+  if (!currentScanTask) return Promise.resolve(true)
   // A question still open is answered Cancel: the new one replaces it
   answerReplaceScan(false)
   return new Promise((resolve) => {
-    replacePrompt.value = { task, folderId, resolve }
+    replacePrompt.value = { pendingScanTask: currentScanTask, folderId, resolve }
   })
 }
 
@@ -635,12 +642,12 @@ function folderName(folderId: number | null): string {
 }
 
 // A scan restored before the folder list has arrived goes by the name it was started with
-function taskFolderName(task: { rootFolderId: number; folderName: string | null }): string {
-  if (!folderListReady.value && task.folderName) {
-    const folder = rootFoldersStore.folders.find((f) => f.id === task.rootFolderId)
-    if (!folder) return task.folderName
+function scanTaskFolderName(scanTask: { rootFolderId: number; folderName: string | null }): string {
+  if (!folderListReady.value && scanTask.folderName) {
+    const folder = rootFoldersStore.folders.find((f) => f.id === scanTask.rootFolderId)
+    if (!folder) return scanTask.folderName
   }
-  return folderName(task.rootFolderId)
+  return folderName(scanTask.rootFolderId)
 }
 
 function folderPath(folderId: number | null): string {

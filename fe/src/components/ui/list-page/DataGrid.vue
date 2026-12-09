@@ -50,11 +50,11 @@
              without sections) -->
         <template v-if="rowMemo">
           <div
-            v-for="entry in shownRows"
-            :key="entry.key"
-            v-memo="rowMemo(entry.row)"
-            :class="['data-grid-row', `${classPrefix}-row`, rowClass?.(entry.row)]"
-            v-bind="rowAttrs?.(entry.row)"
+            v-for="gridEntry in shownRows"
+            :key="gridEntry.key"
+            v-memo="rowMemo(gridEntry.row)"
+            :class="['data-grid-row', `${classPrefix}-row`, rowClass?.(gridEntry.row)]"
+            v-bind="rowAttrs?.(gridEntry.row)"
           >
             <div
               v-for="column in columns"
@@ -62,11 +62,11 @@
               :class="cellClass(column)"
               :style="cellStyle(column)"
               :data-mobile-hidden="column.mobile === 'hidden' ? '' : undefined"
-              :title="cellTitle(column, entry.row)"
+              :title="cellTitle(column, gridEntry.row)"
             >
-              <slot :name="`cell-${column.key}`" :row="entry.row">
-                <template v-if="hasValue(entry.row, column)">{{
-                  value(entry.row, column)
+              <slot :name="`cell-${column.key}`" :row="gridEntry.row">
+                <template v-if="hasValue(gridEntry.row, column)">{{
+                  cellValue(gridEntry.row, column)
                 }}</template>
                 <span v-else class="muted">-</span>
               </slot>
@@ -74,22 +74,22 @@
           </div>
         </template>
         <template v-else>
-          <template v-for="entry in shownEntries" :key="entry.key">
+          <template v-for="gridEntry in shownEntries" :key="gridEntry.key">
             <div
-              v-if="entry.kind === 'section'"
+              v-if="gridEntry.kind === 'section'"
               :class="[
                 'data-grid-section',
                 `${classPrefix}-section`,
-                `${classPrefix}-section--${entry.id}`,
+                `${classPrefix}-section--${gridEntry.id}`,
               ]"
               :data-testid="`${classPrefix}-section`"
             >
-              {{ entry.label }} ({{ entry.count }})
+              {{ gridEntry.label }} ({{ gridEntry.count }})
             </div>
             <div
               v-else
-              :class="['data-grid-row', `${classPrefix}-row`, rowClass?.(entry.row)]"
-              v-bind="rowAttrs?.(entry.row)"
+              :class="['data-grid-row', `${classPrefix}-row`, rowClass?.(gridEntry.row)]"
+              v-bind="rowAttrs?.(gridEntry.row)"
             >
               <div
                 v-for="column in columns"
@@ -97,11 +97,11 @@
                 :class="cellClass(column)"
                 :style="cellStyle(column)"
                 :data-mobile-hidden="column.mobile === 'hidden' ? '' : undefined"
-                :title="cellTitle(column, entry.row)"
+                :title="cellTitle(column, gridEntry.row)"
               >
-                <slot :name="`cell-${column.key}`" :row="entry.row">
-                  <template v-if="hasValue(entry.row, column)">{{
-                    value(entry.row, column)
+                <slot :name="`cell-${column.key}`" :row="gridEntry.row">
+                  <template v-if="hasValue(gridEntry.row, column)">{{
+                    cellValue(gridEntry.row, column)
                   }}</template>
                   <span v-else class="muted">-</span>
                 </slot>
@@ -206,7 +206,7 @@ const shownEntries = computed(() =>
 )
 const shownRows = computed(() =>
   shownEntries.value.filter(
-    (entry): entry is Extract<Entry, { kind: 'row' }> => entry.kind === 'row',
+    (gridEntry): gridEntry is Extract<Entry, { kind: 'row' }> => gridEntry.kind === 'row',
   ),
 )
 
@@ -226,11 +226,11 @@ function updateVisibleRange() {
   if (!container.value) return
   const rowHeight = props.virtual!.rowHeight
   const buffer = props.virtual!.buffer ?? DEFAULT_BUFFER_ROWS
-  const first = Math.floor(container.value.scrollTop / rowHeight)
+  const firstRowInView = Math.floor(container.value.scrollTop / rowHeight)
   const inView = Math.ceil(container.value.clientHeight / rowHeight)
   range.value = {
-    start: Math.max(0, first - buffer),
-    end: Math.min(first + inView + buffer, entries.value.length),
+    start: Math.max(0, firstRowInView - buffer),
+    end: Math.min(firstRowInView + inView + buffer, entries.value.length),
   }
 }
 
@@ -281,12 +281,12 @@ function cellTitle(column: DataGridColumn, row: T): string | undefined {
   return (column.title as ((row: T) => string | undefined) | undefined)?.(row)
 }
 
-function value(row: T, column: DataGridColumn): unknown {
+function cellValue(row: T, column: DataGridColumn): unknown {
   return (row as Record<string, unknown>)[column.field ?? column.key]
 }
 
 function hasValue(row: T, column: DataGridColumn): boolean {
-  const cell = value(row, column)
+  const cell = cellValue(row, column)
   return cell !== undefined && cell !== null && cell !== ''
 }
 </script>

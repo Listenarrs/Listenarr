@@ -19,13 +19,13 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import RemoveFromQueueModal from '@/components/domain/activity/RemoveFromQueueModal.vue'
 
-const item = { title: 'Dune', downloadClient: 'qBittorrent', progress: 42 }
+const queueItem = { title: 'Dune', downloadClient: 'qBittorrent', progress: 42 }
 
 function mountModal(props: Record<string, unknown> = {}) {
   return mount(RemoveFromQueueModal, {
     props: {
       visible: true,
-      item,
+      queueItem,
       title: 'Dune',
       clientHasQueueEntry: true,
       removing: false,
