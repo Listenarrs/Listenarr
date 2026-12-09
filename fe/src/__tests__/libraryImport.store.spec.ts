@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import type { SearchResult } from '@/types'
 
 const startManualImport = vi.fn()
@@ -115,6 +115,11 @@ describe('library import store', () => {
   })
 
   afterEach(() => {
+    // A test's store, and the timers it set, end with it
+    const pinia = getActivePinia() as unknown as
+      | { _s: Map<string, { $dispose(): void }> }
+      | undefined
+    for (const store of [...(pinia?._s.values() ?? [])]) store.$dispose()
     vi.useRealTimers()
   })
 
@@ -1016,6 +1021,20 @@ describe('library import store', () => {
         expect(store.scanTask?.status).toBe('canceled')
       })
 
+      it('keeps the readable scans of a saved history that holds broken entries', async () => {
+        sessionStorage.setItem(
+          'listenarr.libraryImport.scanHistory',
+          JSON.stringify([null, 7, { ...savedTask('done'), id: 'kept' }]),
+        )
+        sessionStorage.setItem('listenarr.libraryImport.scanTask', '7')
+        const store = await newStore()
+
+        store.restoreScanTask()
+
+        expect(store.scanHistory.map((task) => task.id)).toEqual(['kept'])
+        expect(store.scanTask).toBeNull()
+      })
+
       it('follows a scan that was running, and shows how it ended', async () => {
         sessionStorage.setItem(
           'listenarr.libraryImport.scanTask',
@@ -1159,6 +1178,41 @@ describe('library import store', () => {
 
           expect(store.scanHistory[0]?.resultsGone).toBe(true)
           expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
+        })
+
+        it('waits for an expiry beyond what a browser timer can hold, without spinning', async () => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+          saveHistory([
+            ended('job-a', 1, 'done', {
+              resultsExpireAt: new Date(Date.now() + 30 * 24 * 3600_000).toISOString(),
+            }),
+          ])
+          // A browser fires a longer delay at once (it overflows), and the timer would spin
+          const setTimer = vi.spyOn(globalThis, 'setTimeout')
+          const store = await newStore()
+          store.restoreScanTask()
+
+          await vi.advanceTimersByTimeAsync(60_000)
+
+          const delays = setTimer.mock.calls.map(([, delay]) => delay ?? 0)
+          expect(Math.max(...delays)).toBeLessThanOrEqual(2 ** 31 - 1)
+          expect(store.scanHistory[0]?.resultsGone).toBeFalsy()
+        })
+
+        it('still marks the other scans when one has an unreadable expiry', async () => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+          saveHistory([
+            ended('job-a', 1, 'done', { resultsExpireAt: 'not a date' }),
+            ended('job-b', 2, 'done', {
+              resultsExpireAt: new Date(Date.now() + 60_000).toISOString(),
+            }),
+          ])
+          const store = await newStore()
+          store.restoreScanTask()
+
+          await vi.advanceTimersByTimeAsync(60_000)
+
+          expect(store.scanHistory[1]?.resultsGone).toBe(true)
         })
 
         it('marks a scan whose results expired while the tab was hidden when it is shown again', async () => {

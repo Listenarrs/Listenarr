@@ -92,6 +92,8 @@ const SCAN_HISTORY_KEPT = 50
 export const SCAN_HISTORY_SHOWN = 10
 // A scan reloaded while starting, that the server never received, is sent again within this time
 const START_RESEND_WINDOW_MS = 10 * 60_000
+// The longest delay a browser timer holds (a longer one fires at once)
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
 // A starting scan the server could not be asked about (the network) is asked about again after this
 const START_RETRY_MS = 5_000
 
@@ -617,11 +619,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _armExpiryTimer()
   }
 
+  function _isSavedScan(value: unknown): value is LibraryImportScanTask {
+    return typeof value === 'object' && value !== null && 'rootFolderId' in value
+  }
+
   function _restoreHistory() {
     if (scanHistory.value.length > 0) return
     try {
       const saved = JSON.parse(sessionStorage.getItem(SCAN_HISTORY_SESSION_KEY) ?? '[]')
-      if (Array.isArray(saved)) scanHistory.value = saved.map(withId).slice(0, SCAN_HISTORY_KEPT)
+      // Broken entries (another version, a hand edit) are dropped, not the whole history
+      if (Array.isArray(saved))
+        scanHistory.value = saved.filter(_isSavedScan).map(withId).slice(0, SCAN_HISTORY_KEPT)
     } catch {
       /* non-fatal */
     }
@@ -651,7 +659,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     } catch {
       saved = null
     }
-    if (!saved) return
+    if (!_isSavedScan(saved)) return
     const jobId = saved.jobId
     if (!jobId) {
       // Saved by an older page that asked the server for the id first: reloaded before it came,
@@ -803,10 +811,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   function _armExpiryTimer() {
     if (expiryTimer) clearTimeout(expiryTimer)
     expiryTimer = null
+    // An unreadable expiry is left out rather than disabling the others
     const next = Math.min(
-      ..._watchedScans().map((task) =>
-        task.resultsExpireAt ? Date.parse(task.resultsExpireAt) : Infinity,
-      ),
+      ..._watchedScans().map((task) => Date.parse(task.resultsExpireAt ?? '') || Infinity),
     )
     if (!Number.isFinite(next)) return
     expiryTimer = setTimeout(
@@ -815,7 +822,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         _expireDueScans()
         _armExpiryTimer()
       },
-      Math.max(0, next - Date.now()),
+      // A browser fires a longer delay at once: the timer then just waits again
+      Math.min(Math.max(0, next - Date.now()), MAX_TIMER_DELAY_MS),
     )
   }
 
