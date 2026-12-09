@@ -39,8 +39,8 @@ export function followUnmatchedScanJob(
   let checking = false
   let checkAgain = false
 
-  const offSignalR = signalRService.onUnmatchedScanComplete((scanCompletion) => {
-    if (scanCompletion.jobId === jobId) void check()
+  const offSignalR = signalRService.onUnmatchedScanComplete((scanCompletionPayload) => {
+    if (scanCompletionPayload.jobId === jobId) void check()
   })
   let pollTimer: ReturnType<typeof setInterval> | null = null
   function startPolling() {
