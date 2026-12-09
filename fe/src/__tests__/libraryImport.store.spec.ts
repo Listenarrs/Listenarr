@@ -639,6 +639,82 @@ describe('library import store', () => {
         expect(store.scanTask).toMatchObject({ jobId: sent, status: 'running' })
       })
 
+      describe('a start that gets no answer at all (the network)', () => {
+        const networkError = () => new Error('Network error')
+        beforeEach(() => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+          })
+        })
+
+        it('stays starting, and is followed once the server says it got it', async () => {
+          const store = await newStore()
+          scanUnmatchedFiles.mockRejectedValueOnce(networkError())
+          getUnmatchedScanStatus.mockResolvedValue({ status: 'Processing' })
+          getUnmatchedResults.mockImplementation((jobId: string) =>
+            Promise.resolve(completed(jobId, '/srv/1/A.mp3')),
+          )
+
+          await store.triggerScan(1)
+          expect(store.scanTask?.status).toBe('starting')
+          const jobId = store.scanTask!.jobId!
+
+          await vi.advanceTimersByTimeAsync(5_000)
+
+          expect(getUnmatchedScanStatus).toHaveBeenCalledWith(jobId)
+          expect(store.scanTask).toMatchObject({ jobId, status: 'done' })
+          expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
+        })
+
+        it('is sent again under the same id when the server never got it', async () => {
+          const store = await newStore()
+          scanUnmatchedFiles.mockRejectedValueOnce(networkError())
+          getUnmatchedScanStatus.mockRejectedValue(
+            Object.assign(new Error('Not found'), { status: 404 }),
+          )
+
+          await store.triggerScan(1)
+          const jobId = store.scanTask!.jobId!
+          scanUnmatchedFiles.mockResolvedValue({ jobId })
+          getUnmatchedResults.mockResolvedValue(running(jobId))
+          await vi.advanceTimersByTimeAsync(5_000)
+
+          expect(scanUnmatchedFiles).toHaveBeenCalledTimes(2)
+          expect(scanUnmatchedFiles).toHaveBeenLastCalledWith(1, jobId)
+          expect(store.scanTask).toMatchObject({ jobId, status: 'running' })
+        })
+
+        it('keeps asking while the network fails, and stops once the scan is canceled', async () => {
+          const store = await newStore()
+          scanUnmatchedFiles.mockRejectedValue(networkError())
+          getUnmatchedScanStatus.mockRejectedValue(networkError())
+          cancelUnmatchedScan.mockRejectedValue(networkError())
+
+          await store.triggerScan(1)
+          await vi.advanceTimersByTimeAsync(15_000)
+          expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(3)
+          expect(store.scanTask?.status).toBe('starting')
+
+          await store.cancelScan()
+          await vi.advanceTimersByTimeAsync(15_000)
+          expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(3)
+        })
+
+        it('is no longer asked about every few seconds once it is too old to be sent again', async () => {
+          const store = await newStore()
+          scanUnmatchedFiles.mockRejectedValue(networkError())
+          getUnmatchedScanStatus.mockRejectedValue(networkError())
+
+          await store.triggerScan(1)
+          await vi.advanceTimersByTimeAsync(11 * 60_000)
+          const asked = getUnmatchedScanStatus.mock.calls.length
+          await vi.advanceTimersByTimeAsync(60_000)
+
+          expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(asked)
+          expect(store.scanTask?.status).toBe('starting')
+        })
+      })
+
       it('follows the scan the server says it uses instead (the folder was already being scanned)', async () => {
         const store = await newStore()
         scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-running' })
@@ -683,7 +759,7 @@ describe('library import store', () => {
       const store = await newStore()
       getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/1/A.mp3')] })
       await store.initFromRootFolder(1)
-      scanUnmatchedFiles.mockRejectedValue(new Error('offline'))
+      scanUnmatchedFiles.mockRejectedValue(Object.assign(new Error('offline'), { status: 500 }))
 
       await store.triggerScan(2)
 
@@ -1279,7 +1355,9 @@ describe('library import store', () => {
 
       it('says a scan could not start, with the reason the request gave', async () => {
         const store = await newStore()
-        scanUnmatchedFiles.mockRejectedValue(new Error('Network down'))
+        scanUnmatchedFiles.mockRejectedValue(
+          Object.assign(new Error('Network down'), { status: 502 }),
+        )
 
         await store.triggerScan(1)
 

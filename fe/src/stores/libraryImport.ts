@@ -89,6 +89,8 @@ const SCAN_HISTORY_KEPT = 50
 export const SCAN_HISTORY_SHOWN = 10
 // A scan reloaded while starting, that the server never received, is sent again within this time
 const START_RESEND_WINDOW_MS = 10 * 60_000
+// A starting scan the server could not be asked about (the network) is asked about again after this
+const START_RETRY_MS = 5_000
 
 let scanTaskSequence = 0
 function newScanTaskId(): string {
@@ -414,8 +416,13 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       jobId = (await apiService.scanUnmatchedFiles(task.rootFolderId, task.jobId!)).jobId
     } catch (e) {
       if (scan === currentScan) {
-        const refusal = _startRefusal(e)
-        _endTask('failed', refusal.error, refusal.reason)
+        if (_noAnswer(e)) {
+          // The request may still have reached the server: it stays starting, asked about soon
+          _retryStartLater(task)
+        } else {
+          const refusal = _startRefusal(e)
+          _endTask('failed', refusal.error, refusal.reason)
+        }
       }
       return
     } finally {
@@ -433,9 +440,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // The task whose start request is on its way (not to be sent again meanwhile)
   let startingTask: string | null = null
 
-  // A scan reloaded while it was starting: the server may or may not have received it. Known:
-  // follow it. Unknown: send it again under the same id, unless it started too long ago to still
-  // mean it. The server unreachable: it stays starting, asked again at the next check.
+  // A starting scan the server may or may not have received (a reload, or a start that got no
+  // answer). Known: follow it. Unknown: send it again under the same id, unless it started too long
+  // ago to still mean it. The server unreachable: it stays starting, asked again in a few seconds.
   async function _resumeStart(task: LibraryImportScanTask) {
     const scan = currentScan
     startingTask = task.id
@@ -447,6 +454,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if ((e as { status?: number })?.status !== 404) {
         logger.debug('[libraryImport] Failed to check a starting scan:', e)
         if (startingTask === task.id) startingTask = null
+        if (_noAnswer(e)) _retryStartLater(task)
         return
       }
       received = false
@@ -465,6 +473,26 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     } else {
       await _sendStart(scan, task)
     }
+  }
+
+  // No answer at all (the network), rather than the server's refusal
+  function _noAnswer(e: unknown): boolean {
+    return typeof (e as { status?: unknown })?.status !== 'number'
+  }
+
+  // A starting scan the server could not be asked about: asked again in a few seconds while it is
+  // recent enough to be sent again; after that, at the next check (page load, reconnection)
+  let startRetryTimer: ReturnType<typeof setTimeout> | null = null
+  function _retryStartLater(task: LibraryImportScanTask) {
+    if (startRetryTimer) clearTimeout(startRetryTimer)
+    startRetryTimer = null
+    if (Date.now() - Date.parse(task.startedAt) >= START_RESEND_WINDOW_MS) return
+    startRetryTimer = setTimeout(() => {
+      startRetryTimer = null
+      const current = scanTask.value
+      if (current?.id === task.id && current.status === 'starting' && startingTask !== task.id)
+        void _resumeStart(current)
+    }, START_RETRY_MS)
   }
 
   // Why the server would not start a scan: an unavailable root folder is one the page can explain;
