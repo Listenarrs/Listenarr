@@ -50,13 +50,35 @@ vi.mock('@/services/api', () => ({
   },
 }))
 
+// SignalR: disconnected unless a test connects it (a followed scan then polls); every handler is
+// kept so a test can send an event or a reconnection to all of them
+const signalR = vi.hoisted(() => ({
+  isConnected: false,
+  scanComplete: new Set<(payload: { jobId: string }) => void>(),
+  connected: new Set<() => void>(),
+  disconnected: new Set<() => void>(),
+}))
+
 vi.mock('@/services/signalr', () => ({
   signalRService: {
+    get isConnected() {
+      return signalR.isConnected
+    },
     onUnmatchedScanComplete: vi.fn((handler) => {
       unmatchedScanHandler = handler
+      signalR.scanComplete.add(handler)
       return () => {
-        unmatchedScanHandler = null
+        signalR.scanComplete.delete(handler)
+        if (unmatchedScanHandler === handler) unmatchedScanHandler = null
       }
+    }),
+    onConnected: vi.fn((handler: () => void) => {
+      signalR.connected.add(handler)
+      return () => signalR.connected.delete(handler)
+    }),
+    onDisconnected: vi.fn((handler: () => void) => {
+      signalR.disconnected.add(handler)
+      return () => signalR.disconnected.delete(handler)
     }),
   },
 }))
@@ -71,6 +93,10 @@ describe('library import store', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     unmatchedScanHandler = null
+    signalR.isConnected = false
+    signalR.scanComplete.clear()
+    signalR.connected.clear()
+    signalR.disconnected.clear()
     setActivePinia(createPinia())
     addToLibrary.mockResolvedValue({ audiobook: { id: 42 } })
     updateAudiobook.mockResolvedValue({})
