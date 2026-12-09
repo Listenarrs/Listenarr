@@ -211,6 +211,23 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(store.cancelScan).not.toHaveBeenCalled()
   })
 
+  it('names the current scan and its status on the scan section, as it changes', async () => {
+    routeQuery.value = {}
+    const { wrapper, store } = mountView()
+    await flushPromises()
+    const section = () => wrapper.get('.scan-section')
+    expect(section().attributes('data-scan-id')).toBeUndefined()
+
+    store.scanTask = { ...task(2), id: 'scan-a' }
+    await flushPromises()
+    expect(section().attributes('data-scan-id')).toBe('scan-a')
+    expect(section().attributes('data-scan-status')).toBe('running')
+
+    store.scanTask = { ...task(2, 'done'), id: 'scan-a' }
+    await flushPromises()
+    expect(section().attributes('data-scan-status')).toBe('done')
+  })
+
   describe('Scan while a scan runs', () => {
     const modal = (wrapper: ReturnType<typeof mountView>['wrapper']) =>
       wrapper.find('[data-testid="replace-scan-modal"]')
@@ -226,6 +243,17 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       await flushPromises()
       return { wrapper, store }
     }
+
+    it('answers Cancel itself when the page is left with the dialog open', async () => {
+      const { wrapper, store } = await clickScanWhileFolder2Scans(3)
+      expect(modal(wrapper).exists()).toBe(true)
+
+      wrapper.unmount()
+      await flushPromises()
+
+      expect(store.cancelScan).not.toHaveBeenCalled()
+      expect(store.triggerScan).not.toHaveBeenCalled()
+    })
 
     it('asks first, showing the pending scan', async () => {
       const { wrapper } = await clickScanWhileFolder2Scans(3)
