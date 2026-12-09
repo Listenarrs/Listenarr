@@ -23,12 +23,12 @@ namespace Listenarr.Infrastructure.Library.Scanning
     {
         // A job canceled before it failed: the queue keeps Canceled, and so does what is reported
         private async Task<bool> ReportCanceledFailureAsync(
-            string? terminalStatus,
+            string? status,
             Guid jobId,
             Exception ex,
             CancellationToken stoppingToken)
         {
-            if (!string.Equals(terminalStatus, "Canceled", StringComparison.Ordinal)) return false;
+            if (!string.Equals(status, "Canceled", StringComparison.Ordinal)) return false;
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
             logger.LogInformation(
                 ex,
@@ -36,6 +36,34 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 jobId);
             await PublishCanceledAsync(jobId, stoppingToken);
             return true;
+        }
+
+        private void RecordFailure(Guid jobId, Exception ex, CancellationToken stoppingToken)
+        {
+            try
+            {
+                queue.UpdateJob(
+                    jobId,
+                    "Failed",
+                    error: ex.Message,
+                    errorReason: UnmatchedScanFailure.ReasonOf(ex));
+            }
+            catch (OperationCanceledException statusException) when (
+                !stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning(
+                    statusException,
+                    "Unmatched scan job {JobId} failed, but its failed status update was canceled internally",
+                    jobId);
+            }
+            catch (Exception statusException) when (
+                WorkerExceptionClassifier.IsNonFatal(statusException))
+            {
+                logger.LogWarning(
+                    statusException,
+                    "Unmatched scan job {JobId} failed, but its failed status could not be recorded",
+                    jobId);
+            }
         }
 
         private async Task PublishCanceledAsync(Guid jobId, CancellationToken stoppingToken)
