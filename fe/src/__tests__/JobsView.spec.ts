@@ -117,6 +117,29 @@ describe('JobsView', () => {
       ])
     })
 
+    it('lists the newest job first in each section', async () => {
+      jobsStore.jobs = [
+        job({
+          id: 'scan',
+          status: 'done',
+          active: false,
+          cancelable: false,
+          startedAt: '2026-08-08T10:00:00Z',
+        }),
+        job({
+          id: 'delete',
+          kind: 'delete',
+          status: 'done',
+          active: false,
+          cancelable: false,
+          startedAt: '2026-08-08T11:00:00Z',
+        }),
+      ]
+      const { wrapper: w } = await mountView()
+
+      expect(rows(w).map((row) => row.attributes('data-job-id'))).toEqual(['delete', 'scan'])
+    })
+
     it('hides an empty section, and a section the filter leaves empty', async () => {
       jobsStore.jobs = [
         job({ id: 'run' }),
