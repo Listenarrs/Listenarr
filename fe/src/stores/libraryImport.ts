@@ -521,6 +521,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     stopFollowingScan = null
     _endTask('canceled')
     if (task.jobId && (await _endedBeforeCancel(scan, task.jobId))) return
+    // A new scan started while the cancel was on its way: the page is that scan's now
+    if (scan !== currentScan) return
     // The folder shows its previous results again
     if (showPreviousResults && rootFolderId.value === task.rootFolderId)
       await initFromRootFolder(task.rootFolderId)

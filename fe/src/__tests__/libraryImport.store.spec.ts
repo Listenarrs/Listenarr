@@ -569,6 +569,25 @@ describe('library import store', () => {
       expect(Object.keys(store.items)).toEqual(['/srv/1/Saved.mp3'])
     })
 
+    it('does not reload the folder when a new scan started while the cancel was on its way', async () => {
+      const store = await newStore()
+      scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
+      getUnmatchedResults.mockResolvedValue(running('job-1'))
+      await store.triggerScan(1)
+      const cancel = deferred<{ status: string }>()
+      cancelUnmatchedScan.mockReturnValue(cancel.promise)
+
+      const canceling = store.cancelScan()
+      scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-2' })
+      await store.triggerScan(1)
+      getSavedUnmatchedFiles.mockClear()
+      cancel.resolve({ status: 'Canceled' })
+      await canceling
+
+      expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
+      expect(store.scanTask).toMatchObject({ jobId: 'job-2', status: 'running' })
+    })
+
     describe('when the server had already ended the scan it is asked to cancel', () => {
       async function cancelAScanTheServerEnded(serverStatus: string, results: unknown) {
         const store = await newStore()
