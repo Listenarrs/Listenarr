@@ -328,6 +328,27 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
   })
 
+  test('a scan whose results expire while the page is open turns stale, without asking the server', async ({
+    page,
+    api,
+  }) => {
+    await api.stubAccount(signedIn)
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    // The server keeps the job two more seconds
+    scan.finish([incomingBook], { expiresInSeconds: 2 })
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+
+    const cog = page.getByTestId('jobs-menu')
+    await cog.locator('button').first().click()
+    await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'], { timeout: 10_000 })
+
+    // Known from the server's answer: nothing was asked, and the rows found stay
+    expect(api.calls('getLibraryImportScanStatus-scan-a')).toHaveLength(0)
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
+  })
+
   test('Clear stale and Clear all empty the Jobs page, and the scan history keeps the scans as Deleted', async ({
     page,
     api,

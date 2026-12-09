@@ -989,10 +989,12 @@ describe('library import store', () => {
           store.restoreScanTask()
           await vi.advanceTimersByTimeAsync(59_000)
           expect(store.scanHistory[0]?.resultsGone).toBeFalsy()
+          // Asked once at the page load; the expiry itself asks nothing
+          expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
           await vi.advanceTimersByTimeAsync(1_000)
 
           expect(store.scanHistory[0]?.resultsGone).toBe(true)
-          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+          expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
         })
 
         it('marks a scan whose results expired while the tab was hidden when it is shown again', async () => {
@@ -1004,6 +1006,8 @@ describe('library import store', () => {
           ])
           const store = await newStore()
           store.restoreScanTask()
+          await vi.advanceTimersByTimeAsync(0)
+          getUnmatchedScanStatus.mockClear()
 
           // A hidden tab's timers are held back: the time passes without them
           vi.setSystemTime(Date.now() + 120_000)
@@ -1033,6 +1037,29 @@ describe('library import store', () => {
           )
         })
 
+        it('asks once after a page load about every watched scan, even with a known expiry (the server may have restarted)', async () => {
+          const later = new Date(Date.now() + 600_000).toISOString()
+          saveHistory([
+            ended('job-a', 1, 'done', { resultsExpireAt: later }),
+            ended('job-b', 2, 'done', { resultsExpireAt: later }),
+          ])
+          const store = await newStore()
+          getUnmatchedScanStatus.mockImplementation((jobId: string) =>
+            jobId === 'job-a'
+              ? Promise.reject(notFound())
+              : Promise.resolve({ jobId, status: 'Completed', expiresInSeconds: 600 }),
+          )
+
+          store.restoreScanTask()
+          await vi.waitFor(() => expect(store.scanHistory[0]?.resultsGone).toBe(true))
+          // Library Import or Jobs opened later in the same page load: nothing more to ask
+          store.restoreScanTask()
+          await settle()
+
+          expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(2)
+          expect(store.scanHistory[1]?.resultsGone).toBeFalsy()
+        })
+
         it('never asks about a failed or canceled scan', async () => {
           saveHistory([ended('job-failed', 1, 'failed'), ended('job-canceled', 2, 'canceled')])
           const store = await newStore()
@@ -1056,7 +1083,7 @@ describe('library import store', () => {
           const store = await newStore()
           store.restoreScanTask()
           await settle()
-          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+          getUnmatchedScanStatus.mockClear()
           getUnmatchedScanStatus.mockRejectedValue(notFound())
 
           reconnect()
@@ -1073,6 +1100,8 @@ describe('library import store', () => {
           ])
           const store = await newStore()
           store.restoreScanTask()
+          await settle()
+          getUnmatchedScanStatus.mockClear()
 
           signalR.isConnected = true
           for (const handler of [...signalR.connected]) handler()
@@ -1090,6 +1119,7 @@ describe('library import store', () => {
           const store = await newStore()
           store.restoreScanTask()
           await settle()
+          getUnmatchedScanStatus.mockClear()
 
           scanEnds('job-a')
           scanEnds('job-b')
