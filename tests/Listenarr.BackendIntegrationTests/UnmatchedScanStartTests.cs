@@ -23,57 +23,49 @@ using Xunit;
 namespace Listenarr.BackendIntegrationTests;
 
 /// <summary>
-/// Starting a Library Import scan: the browser may send a fallback UUID, to find the scan again when the answer (its id) is lost.
+/// Starting a Library Import scan: the browser names the job with a UUID it makes, and knows it by that UUID only.
 /// </summary>
 [Trait("Name", "UnmatchedScanStartTests")]
 [Trait("Category", "BackendIntegration")]
 public sealed class UnmatchedScanStartTests : BackendIntegrationTests
 {
     [Fact]
-    public async Task ScanUnmatched_WithTheBrowsersFallbackUUID_RunsOnceUnderTheServersId_FoundByEither()
+    public async Task ScanUnmatched_WithTheBrowsersJobUUID_RunsOnce_AndIsKnownByThatUUID()
     {
         var importRootId = (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
         var path = $"/api/v1/rootfolders/{importRootId}/scan-unmatched";
-        var fallbackUUID = Guid.NewGuid().ToString();
+        var jobUUID = Guid.NewGuid().ToString();
 
-        var first = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["fallbackUUID"] = fallbackUUID });
-        var again = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["fallbackUUID"] = fallbackUUID });
+        var first = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["jobUUID"] = jobUUID });
+        var again = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["jobUUID"] = jobUUID });
+        var status = await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-jobs/{jobUUID}");
 
-        var jobId = (string?)first["jobId"];
-        Assert.True(Guid.TryParse(jobId, out _));
-        Assert.NotEqual(fallbackUUID, jobId);
-        Assert.Equal(jobId, (string?)again["jobId"]);
-        var status = await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-jobs/{fallbackUUID}");
-        Assert.Equal(jobId, (string?)status["jobId"]);
+        foreach (var answer in new[] { first, again, status })
+        {
+            Assert.Equal(jobUUID, (string?)answer["jobUUID"]);
+            Assert.Null(answer["jobId"]);
+        }
     }
 
+    // The job UUID is the start's idempotency key: a start without one is refused
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ScanUnmatched_WithoutAFallbackUUID_StillStarts(bool emptyObject)
-    {
-        var importRootId = (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
-
-        // No body at all, or {}
-        var started = await Host.SendJsonAsync(
-            HttpMethod.Post,
-            $"/api/v1/rootfolders/{importRootId}/scan-unmatched",
-            emptyObject ? new JsonObject() : null);
-
-        Assert.True(Guid.TryParse((string?)started["jobId"], out var jobId) && jobId != Guid.Empty);
-    }
-
-    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
     [InlineData("not-a-uuid")]
     [InlineData("00000000-0000-0000-0000-000000000000")]
-    public async Task ScanUnmatched_AnInvalidFallbackUUID_IsABadRequest(string fallbackUUID)
+    public async Task ScanUnmatched_WithoutAValidJobUUID_IsABadRequest(string? jobUUID)
     {
         var importRootId = (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
 
         using var response = await Host.SendAsync(
             HttpMethod.Post,
             $"/api/v1/rootfolders/{importRootId}/scan-unmatched",
-            new JsonObject { ["fallbackUUID"] = fallbackUUID });
+            jobUUID switch
+            {
+                null => null,
+                "{}" => new JsonObject(),
+                _ => new JsonObject { ["jobUUID"] = jobUUID }
+            });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }

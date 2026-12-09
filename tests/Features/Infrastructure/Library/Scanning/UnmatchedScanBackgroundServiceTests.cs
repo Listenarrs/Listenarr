@@ -13,6 +13,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     public async Task ExecuteAsync_NonFatalProcessorFailure_ContinuesWithLaterJobs()
     {
         var first = new UnmatchedScanJob { RootFolderPath = "/library/first" };
+        first.JobUUIDs.Add(Guid.NewGuid());
         var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
         var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         await channel.Writer.WriteAsync(first);
@@ -63,6 +64,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     public async Task ExecuteAsync_FailureWithAReason_RecordsAndNotifiesTheReasonOnly()
     {
         var first = new UnmatchedScanJob { RootFolderPath = "/library/first" };
+        first.JobUUIDs.Add(Guid.NewGuid());
         var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
         var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         await channel.Writer.WriteAsync(first);
@@ -96,7 +98,9 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("folder-unavailable", first.ErrorReason);
             var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
-            Assert.Equal(first.Id.ToString(), notification.GetProperty("jobId").GetString());
+            // The page knows its job by its UUID: the event names every UUID of the job, never its id
+            Assert.Equal([first.JobUUIDs.Single().ToString()], notification.GetProperty("jobUUIDs").EnumerateArray().Select(uuid => uuid.GetString()));
+            Assert.False(notification.TryGetProperty("jobId", out _));
             Assert.Equal("folder-unavailable", notification.GetProperty("errorReason").GetString());
             Assert.DoesNotContain("worker secret", notification.GetRawText(), StringComparison.Ordinal);
         }
@@ -116,6 +120,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     public async Task ExecuteAsync_JobCanceledAroundItsFailure_IsReportedCanceled(string when)
     {
         var first = new UnmatchedScanJob { RootFolderPath = "/library/first", Status = "Processing" };
+        first.JobUUIDs.Add(Guid.NewGuid());
         var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
         var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         await channel.Writer.WriteAsync(first);
@@ -165,8 +170,9 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         {
             await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
-            // The page tells its own job's event apart by this field
-            Assert.Equal(first.Id.ToString(), notification.GetProperty("jobId").GetString());
+            // The page tells its own job's event apart by its UUIDs
+            Assert.Equal([first.JobUUIDs.Single().ToString()], notification.GetProperty("jobUUIDs").EnumerateArray().Select(uuid => uuid.GetString()));
+            Assert.False(notification.TryGetProperty("jobId", out _));
             Assert.True(notification.GetProperty("canceled").GetBoolean());
             Assert.False(notification.TryGetProperty("errorReason", out _));
             Assert.Equal("Canceled", first.Status);
@@ -191,6 +197,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     public async Task ExecuteAsync_InternalCancellation_ContinuesWithLaterJobs()
     {
         var first = new UnmatchedScanJob { RootFolderPath = "/library/first" };
+        first.JobUUIDs.Add(Guid.NewGuid());
         var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
         var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         await channel.Writer.WriteAsync(first);
@@ -296,6 +303,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     public async Task ExecuteAsync_FailedStatusUpdateFailure_ContinuesWithLaterJobs()
     {
         var first = new UnmatchedScanJob { RootFolderPath = "/library/first" };
+        first.JobUUIDs.Add(Guid.NewGuid());
         var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
         var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         await channel.Writer.WriteAsync(first);
@@ -326,6 +334,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     public async Task ExecuteAsync_FailureNotificationFailure_ContinuesWithLaterJobs()
     {
         var first = new UnmatchedScanJob { RootFolderPath = "/library/first" };
+        first.JobUUIDs.Add(Guid.NewGuid());
         var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
         var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         await channel.Writer.WriteAsync(first);
@@ -437,7 +446,9 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             Assert.Equal("Canceled", canceledJob!.Status);
             Assert.Null(canceledJob.Error);
             var notification = Assert.Single(notifications);
-            Assert.Contains(runningJobId.ToString(), notification, StringComparison.Ordinal);
+            // Named by its UUID, never by the server's id
+            Assert.Contains(canceledJob.JobUUIDs.Single().ToString(), notification, StringComparison.Ordinal);
+            Assert.DoesNotContain(runningJobId.ToString(), notification, StringComparison.Ordinal);
             Assert.Contains("\"canceled\":true", notification, StringComparison.Ordinal);
         }
         finally
