@@ -97,15 +97,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         public async Task Snapshot_WaitsForAnUpdateInProgress_AndSeesAllOfIt()
         {
             var job = new UnmatchedScanJob { RootFolderPath = RootFolderPath, Status = "Processing" };
-            Task<UnmatchedScanJobSnapshot> read;
-            lock (job)
-            {
-                job.CompletedAt = DateTime.UtcNow;
-                job.Status = "Completed";
-                read = Task.Run(job.Snapshot);
-                Assert.False(read.Wait(TimeSpan.FromMilliseconds(200)));
-                job.Results = [new UnmatchedFileResult { FullPath = $"{RootFolderPath}/book.m4b" }];
-            }
+            using var update = new HalfDoneUpdate(job, () =>
+                job.Results = [new UnmatchedFileResult { FullPath = $"{RootFolderPath}/book.m4b" }]);
+            await update.Started;
+
+            var read = Task.Run(job.Snapshot);
+            await Task.Delay(200);
+            Assert.False(read.IsCompleted);
+            await update.FinishAsync();
 
             var snapshot = await read.WaitAsync(TimeSpan.FromSeconds(5));
 
