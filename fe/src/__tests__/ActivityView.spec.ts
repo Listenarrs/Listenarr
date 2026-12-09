@@ -687,6 +687,8 @@ function queueItem(n: number, overrides: Item = {}): Item {
 }
 
 let wrapper: VueWrapper | undefined
+// The last queue update handler the page registered with SignalR
+let queueUpdate: ((queue: Item[]) => void) | undefined
 
 async function mountActivity({ queue = [] as Item[], mobile = false } = {}) {
   vi.stubGlobal(
@@ -699,7 +701,12 @@ async function mountActivity({ queue = [] as Item[], mobile = false } = {}) {
   )
   api.getQueue.mockResolvedValue(queue)
   vi.doMock('@/services/signalr', () => ({
-    signalRService: { onQueueUpdate: vi.fn(() => () => undefined) },
+    signalRService: {
+      onQueueUpdate: vi.fn((handler: (queue: Item[]) => void) => {
+        queueUpdate = handler
+        return () => undefined
+      }),
+    },
   }))
   vi.doMock('@/services/api', () => ({ apiService: api }))
   vi.doMock('@/stores/configuration', () => ({
@@ -753,6 +760,26 @@ describe('ActivityView on the shared list-page components', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     document.body.innerHTML = ''
+  })
+
+  // A row is only re-rendered when its memo keys change: those must hold all it shows
+  it('updates a row whose snapshot turns stale, or that can no longer be removed, alone', async () => {
+    const w = await mountActivity({ queue: [queueItem(1)] })
+    expect(rows(w)[0]!.find('.stale-badge').exists()).toBe(false)
+    expect(rows(w)[0]!.find('[title="Remove from Queue"]').exists()).toBe(true)
+
+    queueUpdate!([
+      queueItem(1, {
+        isStaleSnapshot: true,
+        snapshotAgeSeconds: 120,
+        snapshotFailureReason: 'timeout',
+        canRemove: false,
+      }),
+    ])
+    await flushPromises()
+
+    expect(rows(w)[0]!.find('.stale-badge').exists()).toBe(true)
+    expect(rows(w)[0]!.find('[title="Remove from Queue"]').exists()).toBe(false)
   })
 
   it('lists the downloads under its columns, with each cell', async () => {
