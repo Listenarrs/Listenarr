@@ -88,6 +88,8 @@ export function followUnmatchedScanJob(
           reason: response.errorReason ?? 'scan-failed',
         })
       else if (response.status === 'Canceled') end({ kind: 'canceled' })
+      // Still running, and SignalR is there: its end event will tell
+      else if (signalRService.isConnected) stopPolling()
     } catch (e) {
       if (stopped) return
       if ((e as { status?: number })?.status === 404) {
@@ -97,7 +99,9 @@ export function followUnmatchedScanJob(
           reason: 'scan-lost',
         })
       }
-      // Anything else is transient: the next poll asks again
+      // Anything else is transient, but no event may come again for it (the one that asked was
+      // this job's end): polling asks until the server answers
+      else startPolling()
     } finally {
       checking = false
     }
