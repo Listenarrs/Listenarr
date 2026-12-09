@@ -543,6 +543,54 @@ describe('library import store', () => {
       expect(Object.keys(store.items)).toEqual(['/srv/1/Saved.mp3'])
     })
 
+    describe('when the server had already ended the scan it is asked to cancel', () => {
+      async function cancelAScanTheServerEnded(serverStatus: string, results: unknown) {
+        const store = await newStore()
+        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
+        getUnmatchedResults.mockResolvedValue(running('job-1'))
+        await store.triggerScan(1)
+        cancelUnmatchedScan.mockResolvedValue({ jobId: 'job-1', status: serverStatus })
+        getUnmatchedResults.mockResolvedValue(results)
+
+        await store.cancelScan()
+        return store
+      }
+
+      it('shows its results when it had finished', async () => {
+        const store = await cancelAScanTheServerEnded(
+          'Completed',
+          completed('job-1', '/srv/1/A.mp3'),
+        )
+
+        expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 1 })
+        expect(Object.keys(store.items)).toEqual(['/srv/1/A.mp3'])
+      })
+
+      it('says why when it had failed', async () => {
+        const store = await cancelAScanTheServerEnded('Failed', {
+          jobId: 'job-1',
+          status: 'Failed',
+          error: 'The unmatched scan failed. Review the server logs for details.',
+          errorReason: 'folder-changed',
+          items: [],
+        })
+
+        expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'folder-changed' })
+      })
+
+      it('keeps it canceled when the server cannot be reached', async () => {
+        const store = await newStore()
+        scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
+        getUnmatchedResults.mockResolvedValue(running('job-1'))
+        await store.triggerScan(1)
+        cancelUnmatchedScan.mockRejectedValue(new Error('Network error'))
+
+        await store.cancelScan()
+
+        expect(store.scanTask?.status).toBe('canceled')
+      })
+    })
+
     it('cancels a scan canceled before the server gave it an id, once the id arrives', async () => {
       const store = await newStore()
       const start = deferred<{ jobId: string }>()

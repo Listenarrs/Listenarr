@@ -428,24 +428,38 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     return { error, reason: 'start-failed' }
   }
 
-  // Stops the running scan on the server and on the page
+  // Stops the running scan on the server and on the page. The server may have ended it a moment
+  // before: then the scan ends as the server says, with its results or its failure.
   async function cancelScan({ showPreviousResults = true } = {}) {
     const task = scanTask.value
     if (!task || !scanTaskActive.value) return
-    ++currentScan
+    const scan = ++currentScan
     stopFollowingScan?.()
     stopFollowingScan = null
     _endTask('canceled')
-    if (task.jobId) {
-      try {
-        await apiService.cancelUnmatchedScan(task.jobId)
-      } catch (e) {
-        logger.debug('[libraryImport] Failed to cancel the scan:', e)
-      }
-    }
+    if (task.jobId && (await _endedBeforeCancel(scan, task.jobId))) return
     // The folder shows its previous results again
     if (showPreviousResults && rootFolderId.value === task.rootFolderId)
       await initFromRootFolder(task.rootFolderId)
+  }
+
+  // Asks the server to cancel the job; true when it had already ended, the task then ending as
+  // the server says (no answer: it stays canceled)
+  async function _endedBeforeCancel(scan: number, jobId: string): Promise<boolean> {
+    try {
+      const { status } = await apiService.cancelUnmatchedScan(jobId)
+      if (status !== 'Completed' && status !== 'Failed') return false
+      const response = await apiService.getUnmatchedResults(jobId)
+      // Another scan started meanwhile: this one stays as the page left it
+      if (scan !== currentScan) return false
+      if (response.status === 'Completed') _applyScanResults(response)
+      else
+        _endTask('failed', response.error ?? 'Scan failed', response.errorReason ?? 'scan-failed')
+      return true
+    } catch (e) {
+      logger.debug('[libraryImport] Failed to cancel the scan:', e)
+      return false
+    }
   }
 
   // Deletes one scan from the job log (the current one once it ended, or an earlier one): it
