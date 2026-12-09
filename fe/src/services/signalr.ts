@@ -237,7 +237,7 @@ class SignalRService {
     (payload?: { created?: number; skipped?: number }) => void
   > = new Set()
   private unmatchedScanCompleteCallbacks: Set<
-    (payload: { jobId: string; count: number; error?: string; canceled?: boolean }) => void
+    (scanCompletion: { jobId: string; count: number; error?: string; canceled?: boolean }) => void
   > = new Set()
   private pingInterval: number | null = null
   private visibilityListener: (() => void) | null = null
@@ -839,7 +839,7 @@ class SignalRService {
 
   // Subscribe to unmatched scan completion notifications
   onUnmatchedScanComplete(
-    callback: (payload: {
+    callback: (scanCompletion: {
       jobId: string
       count: number
       error?: string
