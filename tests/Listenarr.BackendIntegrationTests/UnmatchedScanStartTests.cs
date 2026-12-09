@@ -45,12 +45,18 @@ public sealed class UnmatchedScanStartTests : BackendIntegrationTests
         Assert.Equal(requested, (string?)status["jobId"]);
     }
 
-    [Fact]
-    public async Task ScanUnmatched_WithoutABody_StillPicksItsOwnJobId()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScanUnmatched_WithoutAJobId_StillPicksItsOwnJobId(bool emptyObject)
     {
         var importRootId = (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
 
-        var started = await Host.SendJsonAsync(HttpMethod.Post, $"/api/v1/rootfolders/{importRootId}/scan-unmatched");
+        // No body at all, or {}
+        var started = await Host.SendJsonAsync(
+            HttpMethod.Post,
+            $"/api/v1/rootfolders/{importRootId}/scan-unmatched",
+            emptyObject ? new JsonObject() : null);
 
         Assert.True(Guid.TryParse((string?)started["jobId"], out var jobId) && jobId != Guid.Empty);
     }
