@@ -55,6 +55,8 @@
           item.eta,
           item.downloadSpeed,
           item.downloadClient,
+          item.isStaleSnapshot,
+          item.canRemove,
         ]
       "
     >
