@@ -626,9 +626,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // After a reload: the session's latest scan comes back, and is followed again if it was running;
   // the earlier scans come back as they ended. Then the server is asked which still have results.
   function restoreScanTask() {
-    _restoreHistory()
-    _restoreCurrentScan()
-    _sendPendingCancels()
     checkScanResults()
   }
 
@@ -697,6 +694,11 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // ask only about a scan whose expiry is unknown. Called when the scans are restored: app start,
   // Library Import, Jobs.
   function checkScanResults() {
+    // The saved scans first (each step does it once): the Jobs page, opened directly, checks
+    // before the app has restored them, and the first check is the one that asks about them all
+    _restoreHistory()
+    _restoreCurrentScan()
+    _sendPendingCancels()
     _listenToServer()
     _resumeStartingScan()
     _expireDueScans()

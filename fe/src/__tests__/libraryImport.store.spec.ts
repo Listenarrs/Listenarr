@@ -1188,6 +1188,23 @@ describe('library import store', () => {
           expect(store.scanHistory[1]?.resultsGone).toBeFalsy()
         })
 
+        it('restores the saved scans before its first check, wherever it is called from first (Jobs opened directly)', async () => {
+          saveHistory([
+            ended('job-a', 1, 'done', {
+              resultsExpireAt: new Date(Date.now() + 600_000).toISOString(),
+            }),
+          ])
+          const store = await newStore()
+
+          // The Jobs page checks before the app has restored anything
+          store.checkScanResults()
+          store.restoreScanTask()
+          await settle()
+
+          expect(store.scanHistory.map((task) => task.id)).toEqual(['job-a'])
+          expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-a')
+        })
+
         it('never watches a scan that found nothing: it has no results to lose', async () => {
           saveHistory([
             ended('job-empty', 1, 'done', {
