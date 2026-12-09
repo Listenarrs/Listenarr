@@ -460,7 +460,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if ((e as { status?: number })?.status !== 404) {
         logger.debug('[libraryImport] Failed to check a starting scan:', e)
         if (startingTask === task.id) startingTask = null
-        if (_noAnswer(e)) _retryStartLater(task)
+        // Only a question: asked again whatever the error
+        _retryStartLater(task)
         return
       }
       received = false
@@ -481,9 +482,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
   }
 
-  // No answer at all (the network), rather than the server's refusal
+  // No answer from the server itself: none at all (the network), or one lost on the way (a proxy's
+  // 502 or 504, a timeout): the start may have reached it. A 503 or 429 says it was not processed,
+  // and other statuses are the server's own refusal.
   function _noAnswer(e: unknown): boolean {
-    return typeof (e as { status?: unknown })?.status !== 'number'
+    const status = (e as { status?: unknown })?.status
+    return typeof status !== 'number' || status === 502 || status === 504 || status === 408
   }
 
   // A starting scan the server could not be asked about: asked again in a few seconds while it is

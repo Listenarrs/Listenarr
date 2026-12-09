@@ -719,6 +719,42 @@ describe('library import store', () => {
           expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(3)
         })
 
+        it.each([502, 504, 408])(
+          'treats a %s (the answer lost on the way) like no answer',
+          async (status) => {
+            const store = await newStore()
+            scanUnmatchedFiles.mockRejectedValueOnce(
+              Object.assign(new Error('Gateway'), { status }),
+            )
+            getUnmatchedScanStatus.mockResolvedValue({ status: 'Processing' })
+            getUnmatchedResults.mockImplementation((jobId: string) =>
+              Promise.resolve(running(jobId)),
+            )
+
+            await store.triggerScan(1)
+            expect(store.scanTask?.status).toBe('starting')
+            await vi.advanceTimersByTimeAsync(5_000)
+
+            expect(store.scanTask?.status).toBe('running')
+          },
+        )
+
+        it('asks again in a few seconds when the check of a starting scan fails, whatever the error', async () => {
+          const store = await newStore()
+          scanUnmatchedFiles.mockRejectedValueOnce(networkError())
+          getUnmatchedScanStatus
+            .mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 503 }))
+            .mockResolvedValue({ status: 'Processing' })
+          getUnmatchedResults.mockImplementation((jobId: string) => Promise.resolve(running(jobId)))
+
+          await store.triggerScan(1)
+          await vi.advanceTimersByTimeAsync(5_000)
+          expect(store.scanTask?.status).toBe('starting')
+          await vi.advanceTimersByTimeAsync(5_000)
+
+          expect(store.scanTask?.status).toBe('running')
+        })
+
         it('is no longer asked about every few seconds once it is too old to be sent again', async () => {
           const store = await newStore()
           scanUnmatchedFiles.mockRejectedValue(networkError())
@@ -1449,7 +1485,7 @@ describe('library import store', () => {
       it('says a scan could not start, with the reason the request gave', async () => {
         const store = await newStore()
         scanUnmatchedFiles.mockRejectedValue(
-          Object.assign(new Error('Network down'), { status: 502 }),
+          Object.assign(new Error('Network down'), { status: 500 }),
         )
 
         await store.triggerScan(1)
