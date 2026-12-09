@@ -108,24 +108,24 @@ export const startMatchingButton = (page: Page) =>
   page.locator('.footer-center button', { hasText: 'Start Matching' })
 export const importButton = (page: Page) => page.locator('.footer-right button')
 
-/** The scan the page keeps for the browser session: its id and status, or null. */
-async function savedScan(page: Page): Promise<{ id: string; status: string } | null> {
-  return page.evaluate(() =>
-    JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null'),
-  )
+/** The current scan, as the Library Import page names it: its id and status, or null. */
+async function currentScan(page: Page): Promise<{ id: string; status: string } | null> {
+  const section = page.locator('.scan-section')
+  const id = await section.getAttribute('data-scan-id')
+  return id ? { id, status: (await section.getAttribute('data-scan-status')) ?? '' } : null
 }
 
 /**
  * Scans the selected root folder and waits for the scan to end. The Scan button stays the same
- * while a scan runs: the end is that of the new scan the page keeps for the session.
+ * while a scan runs: the end is that of the new scan the page names.
  */
 export async function scan(page: Page) {
-  const before = (await savedScan(page))?.id
+  const before = (await currentScan(page))?.id
   await scanButton(page).click()
   await expect
     .poll(
       async () => {
-        const task = await savedScan(page)
+        const task = await currentScan(page)
         return task && task.id !== before ? task.status : null
       },
       { timeout: 60_000 },

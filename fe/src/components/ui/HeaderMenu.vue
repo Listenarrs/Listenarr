@@ -48,6 +48,7 @@
             :key="item.id"
             class="notification-item"
             :data-testid="item.testId"
+            :data-item-id="item.id"
           >
             <div class="notif-icon">
               <PhSpinner v-if="item.spinner" class="ph-spin" />

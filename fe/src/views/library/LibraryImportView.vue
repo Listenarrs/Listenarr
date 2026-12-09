@@ -26,7 +26,12 @@
     </div>
 
     <!-- The form: which folder to scan, and the scan running or last run -->
-    <section class="scan-section">
+    <!-- data-scan-*: the current scan, for tests to follow it -->
+    <section
+      class="scan-section"
+      :data-scan-id="store.scanTask?.id"
+      :data-scan-status="store.scanTask?.status"
+    >
       <div class="scan-controls">
         <div class="folder-select-wrap">
           <label class="control-label" for="library-import-folder">Root folder</label>

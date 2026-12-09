@@ -92,6 +92,8 @@ describe('HeaderMenu', () => {
     expect(rows[0]!.find('.dismiss-btn').exists()).toBe(false)
     expect(rows[1]!.find('.ph-spin').exists()).toBe(false)
     expect(rows[1]!.find('.dismiss-btn').exists()).toBe(true)
+    // Each item says which it is, for a test to find one among items sharing a test id
+    expect(rows.map((row) => row.attributes('data-item-id'))).toEqual(['job-1', 'job-2'])
   })
 
   it('lets a running item be dismissed when it says so', async () => {
