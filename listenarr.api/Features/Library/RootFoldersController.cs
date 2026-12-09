@@ -434,8 +434,9 @@ namespace Listenarr.Api.Features.Library
             var folder = await _service.GetByIdAsync(id);
             if (folder == null) return NotFound(new { message = "Root folder not found" });
 
-            if (_unmatchedQueue.TryGetLastJobForPath(folder.Path, out var job) && job != null)
+            if (_unmatchedQueue.TryGetLastJobForPath(folder.Path, out var lastJob) && lastJob != null)
             {
+                var job = lastJob.Snapshot();
                 // Filter out items already added to the library since the scan ran
                 var trackedPathSemantics = await ResolveFolderSemanticsAsync(folder);
                 var trackedFromFiles = await _fileRepository.GetAllFilePathsAsync(
@@ -451,7 +452,7 @@ namespace Listenarr.Api.Features.Library
                     .Select(path => path!)
                     .ToHashSet(trackedPathSemantics.Comparer);
 
-                var filtered = (job.Results ?? new List<UnmatchedFileResult>())
+                var filtered = (job.Results ?? [])
                     .Where(result =>
                     {
                         var canonicalPath = TryCanonicalizePathForComparison(

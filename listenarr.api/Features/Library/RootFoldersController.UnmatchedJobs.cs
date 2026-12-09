@@ -50,9 +50,10 @@ public partial class RootFoldersController
     [HttpGet("unmatched-results/{jobId}")]
     public IActionResult GetUnmatchedResults(Guid jobId)
     {
-        if (!_unmatchedQueue.TryGetJob(jobId, out var job) || job == null)
+        if (!_unmatchedQueue.TryGetJob(jobId, out var found) || found == null)
             return NotFound(new { message = "Scan job not found" });
 
+        var job = found.Snapshot();
         return Ok(new
         {
             jobId = job.Id.ToString(),
@@ -63,9 +64,9 @@ public partial class RootFoldersController
                 : null,
             enqueuedAt = job.EnqueuedAt,
             completedAt = job.CompletedAt,
-            expiresInSeconds = ExpiresInSeconds(job),
+            expiresInSeconds = ExpiresInSeconds(job.ExpiresAt),
             warnings = job.Warnings,
-            items = job.Results ?? new List<UnmatchedFileResult>()
+            items = job.Results ?? []
         });
     }
 
@@ -76,17 +77,18 @@ public partial class RootFoldersController
     [HttpGet("unmatched-jobs/{jobId}")]
     public IActionResult GetUnmatchedJob(Guid jobId)
     {
-        if (!_unmatchedQueue.TryGetJob(jobId, out var job) || job == null)
+        if (!_unmatchedQueue.TryGetJob(jobId, out var found) || found == null)
             return NotFound(new { message = "Scan job not found" });
 
-        return Ok(new { jobId = job.Id.ToString(), status = job.Status, expiresInSeconds = ExpiresInSeconds(job) });
+        var job = found.Snapshot();
+        return Ok(new { jobId = job.Id.ToString(), status = job.Status, expiresInSeconds = ExpiresInSeconds(job.ExpiresAt) });
     }
 
     // Seconds before the server removes an ended job (null while it runs): a delay rather than a
     // date, so the browser's clock does not matter
-    private static int? ExpiresInSeconds(UnmatchedScanJob job) =>
-        job.ExpiresAt is { } expiresAt
-            ? (int)Math.Max(0, Math.Ceiling((expiresAt - DateTime.UtcNow).TotalSeconds))
+    private static int? ExpiresInSeconds(DateTime? expiresAt) =>
+        expiresAt is { } at
+            ? (int)Math.Max(0, Math.Ceiling((at - DateTime.UtcNow).TotalSeconds))
             : null;
 
     /// <summary>
@@ -99,6 +101,7 @@ public partial class RootFoldersController
         if (!_unmatchedQueue.TryCancel(jobId, out var job) || job == null)
             return NotFound(new { message = "Scan job not found" });
 
-        return Ok(new { jobId = job.Id.ToString(), status = job.Status });
+        var snapshot = job.Snapshot();
+        return Ok(new { jobId = snapshot.Id.ToString(), status = snapshot.Status });
     }
 }
