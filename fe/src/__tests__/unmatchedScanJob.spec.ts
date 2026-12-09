@@ -186,6 +186,30 @@ describe('following an unmatched scan job', () => {
     expect(getUnmatchedResults).toHaveBeenCalledTimes(calls)
   })
 
+  // A slow answer: the poll interval passing meanwhile adds no request; an end event arriving
+  // meanwhile asks once more, as the check in flight may predate the end
+  it.each([
+    ['a poll tick', () => vi.advanceTimersByTimeAsync(2500), 1],
+    [
+      'its end event',
+      async () => {
+        for (const handler of [...signalR.scanComplete]) handler({ jobExternalIds: ['job-1'] })
+      },
+      2,
+    ],
+  ])('during a slow check, %s makes as many requests as it needs', async (_, during, requests) => {
+    let answer!: (value: unknown) => void
+    getUnmatchedResults.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    followUnmatchedScanJob('job-1', vi.fn())
+
+    await during()
+    answer(running)
+    await settle()
+    await settle()
+
+    expect(getUnmatchedResults).toHaveBeenCalledTimes(requests)
+  })
+
   it('leaves no listener and no timer behind once stopped', async () => {
     const stop = followUnmatchedScanJob('job-1', vi.fn())
     await settle()

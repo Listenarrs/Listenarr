@@ -44,7 +44,8 @@ export function followUnmatchedScanJob(
   })
   let pollTimer: ReturnType<typeof setInterval> | null = null
   function startPolling() {
-    if (!pollTimer && !stopped) pollTimer = setInterval(() => void check(), POLL_INTERVAL_MS)
+    if (!pollTimer && !stopped)
+      pollTimer = setInterval(() => void check({ pollTick: true }), POLL_INTERVAL_MS)
   }
   function stopPolling() {
     if (pollTimer) clearInterval(pollTimer)
@@ -70,11 +71,12 @@ export function followUnmatchedScanJob(
     onEnd(scanOutcome)
   }
 
-  async function check(): Promise<void> {
+  // pollTick: asked by the poll interval, which a check in flight already answers; an event or a
+  // reconnection arriving meanwhile asks again, as that check may predate the end
+  async function check({ pollTick = false } = {}): Promise<void> {
     if (stopped) return
     if (checking) {
-      // An event arrived while a check was in flight: that check may predate the end
-      checkAgain = true
+      if (!pollTick) checkAgain = true
       return
     }
     checking = true

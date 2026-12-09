@@ -106,6 +106,14 @@ const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
 // A starting scan the server could not be asked about (the network) is asked about again after this
 const START_RETRY_MS = 5_000
 
+const SCAN_TASK_STATUSES: readonly LibraryImportScanTask['status'][] = [
+  'starting',
+  'running',
+  'done',
+  'failed',
+  'canceled',
+]
+
 export interface ImportMatchAssessment extends MatchAssessment {
   scanTitle?: string
   scanAuthor?: string
@@ -437,8 +445,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
     if (scanSequence !== currentScanSequence) {
       // Canceled while the start was on its way: the server may have created it since
-      void apiService.cancelUnmatchedScan(startingScanTask.jobExternalId).catch(() => undefined)
-      _updateScan(startingScanTask.jobExternalId, { cancelPending: false })
+      void _sendPendingCancel(startingScanTask.jobExternalId)
       return
     }
     _setTask({ ...scanTask.value!, status: 'running' })
@@ -647,15 +654,19 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _armExpiryTimer()
   }
 
-  // A scan saved without a job external id can't be followed nor told apart: dropped
+  // A saved scan the page can follow: a job external id, a folder, a known status and a readable
+  // start time. Anything else (a hand edit, another version) is dropped, or it would be asked
+  // about, or sent again, forever
   function _isSavedScan(savedValue: unknown): savedValue is LibraryImportScanTask {
+    if (typeof savedValue !== 'object' || savedValue === null) return false
+    const savedScan = savedValue as Partial<Record<keyof LibraryImportScanTask, unknown>>
     return (
-      typeof savedValue === 'object' &&
-      savedValue !== null &&
-      'rootFolderId' in savedValue &&
-      'jobExternalId' in savedValue &&
-      typeof savedValue.jobExternalId === 'string' &&
-      savedValue.jobExternalId !== ''
+      typeof savedScan.jobExternalId === 'string' &&
+      savedScan.jobExternalId !== '' &&
+      typeof savedScan.rootFolderId === 'number' &&
+      SCAN_TASK_STATUSES.includes(savedScan.status as LibraryImportScanTask['status']) &&
+      typeof savedScan.startedAt === 'string' &&
+      Number.isFinite(Date.parse(savedScan.startedAt))
     )
   }
 
@@ -680,11 +691,23 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // A scan canceled before its start was answered, the answer not come (a reload, the network): the
   // cancel is sent now (a 404 when the start never reached the server)
   function _sendPendingCancels() {
-    for (const sessionScanTask of [scanTask.value, ...scanHistory.value]) {
-      if (!sessionScanTask?.cancelPending) continue
-      void apiService.cancelUnmatchedScan(sessionScanTask.jobExternalId).catch(() => undefined)
-      _updateScan(sessionScanTask.jobExternalId, { cancelPending: false })
+    for (const sessionScanTask of [scanTask.value, ...scanHistory.value])
+      if (sessionScanTask?.cancelPending) void _sendPendingCancel(sessionScanTask.jobExternalId)
+  }
+
+  // The cancel stays pending until the server answered it: canceled, or a 404 (the start never
+  // reached it, nothing to cancel). Any other outcome (the network, a server error): sent again at
+  // the next check
+  async function _sendPendingCancel(jobExternalId: string) {
+    try {
+      await apiService.cancelUnmatchedScan(jobExternalId)
+    } catch (cancelError) {
+      if ((cancelError as { status?: number })?.status !== HTTP_NOT_FOUND) {
+        logger.debug('[libraryImport] Failed to send a pending cancel:', cancelError)
+        return
+      }
     }
+    _updateScan(jobExternalId, { cancelPending: false })
   }
 
   function _restoreCurrentScan() {
