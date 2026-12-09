@@ -88,9 +88,10 @@ namespace Listenarr.Application.Audiobooks.Renaming
                 .OrderBy(file => file.Path, semantics.Comparer)
                 .First();
             audiobook.FilePath = primary.Path;
-            if (primary.File?.Size > 0)
+            var totalSize = resolvedFiles.Sum(file => file.File?.Size ?? 0L);
+            if (totalSize > 0)
             {
-                audiobook.FileSize = primary.File.Size;
+                audiobook.FileSize = totalSize;
             }
         }
 

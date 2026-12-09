@@ -2859,6 +2859,76 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Renaming
         }
 
         [Fact]
+        public async Task ExecuteRename_MultiFileAudiobook_StoresTotalSizeOfAllFiles()
+        {
+            var libraryRoot = Path.Join(_tempRoot, "multi-file-total-size");
+            var sourceFolder = Path.Join(libraryRoot, "Old");
+            var targetFolder = Path.Join(libraryRoot, "Author", "Book");
+            var firstSource = Path.Join(sourceFolder, "001.mp3");
+            var secondSource = Path.Join(sourceFolder, "002.mp3");
+            var firstTarget = Path.Join(targetFolder, "Book - 001.mp3");
+            var secondTarget = Path.Join(targetFolder, "Book - 002.mp3");
+            Directory.CreateDirectory(sourceFolder);
+            await File.WriteAllTextAsync(firstSource, "intro");
+            await File.WriteAllTextAsync(secondSource, "a much longer chapter");
+
+            var (service, db, dbName) = BuildService(new ApplicationSettings
+            {
+                OutputPath = libraryRoot,
+                FolderNamingPattern = "{Author}/{Title}",
+                FileNamingPattern = "{Title}"
+            });
+            db.Audiobooks.Add(new Audiobook
+            {
+                Id = 16,
+                Title = "Book",
+                Authors = ["Author"],
+                BasePath = sourceFolder,
+                FilePath = firstSource,
+                FileSize = 26,
+                Files =
+                [
+                    CreateTrackedFile(161, 16, firstSource, format: "mp3", size: 5),
+                    CreateTrackedFile(162, 16, secondSource, format: "mp3", size: 21)
+                ]
+            });
+            await db.SaveChangesAsync();
+
+            var result = Assert.Single(await service.ExecuteRenameAsync(
+            [
+                new RenameOperation
+                {
+                    AudiobookId = 16,
+                    CurrentFolderPath = sourceFolder,
+                    CurrentFolderSemantics = ExpectedSemantics(sourceFolder),
+                    NewFolderPath = targetFolder,
+                    FileRenames =
+                    [
+                        new FileRenameOperation
+                        {
+                            FileId = 161,
+                            CurrentPath = firstSource,
+                            NewPath = firstTarget
+                        },
+                        new FileRenameOperation
+                        {
+                            FileId = 162,
+                            CurrentPath = secondSource,
+                            NewPath = secondTarget
+                        }
+                    ]
+                }
+            ]));
+
+            Assert.True(result.Success, result.Error);
+            await using var verifyDb = CreateContext(dbName);
+            var saved = await verifyDb.Audiobooks.SingleAsync(a => a.Id == 16);
+            // The audiobook's size is what the detail page shows: it must cover
+            // every file of the book, not only the first one in path order.
+            Assert.Equal(26, saved.FileSize);
+        }
+
+        [Fact]
         public async Task ExecuteRename_FilePersistenceFailure_RestoresSameScopeStateForRetry()
         {
             var libraryRoot = Path.Join(_tempRoot, "file-persistence-rollback");
