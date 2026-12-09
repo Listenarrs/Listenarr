@@ -54,37 +54,41 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 : "The unmatched scan failed. Review the server logs for details.";
     }
 
+    // A job changes only under its lock, and only in the queue (UpdateJob, TryCancel, a start joining
+    // it): the setters are internal so nothing else can write one, half done or not. Read it whole
+    // with Snapshot(), never field by field.
     public class UnmatchedScanJob
     {
-        public Guid Id { get; set; } = Guid.NewGuid();
-        public string RootFolderPath { get; set; } = string.Empty;
-        public DateTime EnqueuedAt { get; set; } = DateTime.UtcNow;
-        public DateTime? CompletedAt { get; set; }
-        public string Status { get; set; } = "Queued";
-        public string? Error { get; set; }
+        public Guid Id { get; init; } = Guid.NewGuid();
+        public string RootFolderPath { get; init; } = string.Empty;
+        public DateTime EnqueuedAt { get; internal set; } = DateTime.UtcNow;
+        public DateTime? CompletedAt { get; internal set; }
+        public string Status { get; internal set; } = "Queued";
+        public string? Error { get; internal set; }
         // UnmatchedScanFailureReason of a failed job: what the page may say about the failure
-        public string? ErrorReason { get; set; }
-        public List<UnmatchedFileResult>? Results { get; set; }
-        public List<string> Warnings { get; set; } = new();
+        public string? ErrorReason { get; internal set; }
+        public List<UnmatchedFileResult>? Results { get; internal set; }
+        public List<string> Warnings { get; internal set; } = new();
 
         // How long an ended job stays: the page shows its results until then
         private const int RetentionHours = 1;
         public static readonly TimeSpan RetainedFor = TimeSpan.FromHours(RetentionHours);
 
         // When the server removes this job; none while it is queued or running, nor until it has its
-        // end time (a job is finalised end time first, but a reader without its lock may see either)
+        // end time. Read under the job's lock (Snapshot, the purge): it reads two fields
         [JsonIgnore]
-        public DateTime? ExpiresAt => Status is "Completed" or "Failed" or "Canceled" && CompletedAt is { } completedAt
+        internal DateTime? ExpiresAt => Status is "Completed" or "Failed" or "Canceled" && CompletedAt is { } completedAt
             ? completedAt + RetainedFor
             : null;
 
         // EXTERNAL: made by the client (the browser), not by the server. Never take one for Id, nor
         // trust it as a server identity: any client can send any UUID. Only the answers and events
         // sent to clients name the job by them (jobExternalId / jobExternalIds, the same names in the
-        // JSON and the front end); the server keys its jobs by Id. The UUIDs of the starts that led to this job (a start joining a running scan adds its
-        // own); changed under the job's lock
+        // JSON and the front end); the server keys its jobs by Id. The UUIDs of the starts that led
+        // to this job (a start joining a running scan adds its own); changed under the job's lock,
+        // read with Snapshot()
         [JsonIgnore]
-        public List<Guid> JobExternalIds { get; } = new();
+        internal List<Guid> JobExternalIds { get; } = new();
 
         // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
         private readonly CancellationTokenSource _cancellation = new();
@@ -238,17 +242,19 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     && _jobs.TryGetValue(knownUnmatchedScanJobId, out var knownUnmatchedScanJob))
                     return SameFolderJob(knownUnmatchedScanJob, jobExternalId, rootFolderPath, rootSemantics);
 
-                // Dedupe: if a queued/processing job exists for the same path, return it
-                var runningUnmatchedScanJob = _jobs.Values.FirstOrDefault(candidateJob =>
-                    AreEquivalentPaths(candidateJob.RootFolderPath, rootFolderPath, rootSemantics) &&
-                    (candidateJob.Status == "Queued" || candidateJob.Status == "Processing"));
-
-                if (runningUnmatchedScanJob != null)
+                // Dedupe: a queued or running job of the same folder is joined, checked and joined
+                // under its lock, so never on a status a cancel or its end is changing
+                foreach (var candidateJob in _jobs.Values)
                 {
-                    // This start joins it: its page knows it by its own UUID
-                    Remember(runningUnmatchedScanJob, jobExternalId);
-                    _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", runningUnmatchedScanJob.Id, rootFolderPath);
-                    return runningUnmatchedScanJob.Id;
+                    if (!AreEquivalentPaths(candidateJob.RootFolderPath, rootFolderPath, rootSemantics)) continue;
+                    lock (candidateJob)
+                    {
+                        if (candidateJob.Status is not ("Queued" or "Processing")) continue;
+                        // This start joins it: its page knows it by its own external id
+                        Remember(candidateJob, jobExternalId);
+                    }
+                    _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", candidateJob.Id, rootFolderPath);
+                    return candidateJob.Id;
                 }
 
                 newUnmatchedScanJob = new UnmatchedScanJob { RootFolderPath = rootFolderPath };

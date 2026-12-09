@@ -98,6 +98,68 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal("Canceled", canceled.Status);
         }
 
+        // The running job is canceled while a new start of its folder is on its way: the start reads
+        // the job under its lock, so it never joins it on a status the cancel is changing
+        [Fact]
+        public async Task EnqueueAsync_TheFolderScanCanceledMeanwhile_StartsANewJobInsteadOfJoiningIt()
+        {
+            var startArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startGoesOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resolutions = 0;
+            var resolver = new Mock<IFileSystemSemanticsResolver>();
+            resolver
+                .Setup(semanticsResolver => semanticsResolver.ResolveAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<FileSystemCaseSensitivityMode>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns(() =>
+                {
+                    // The first start (the running job) goes through; the second waits for the test
+                    if (Interlocked.Increment(ref resolutions) == 1)
+                        return ValueTask.FromException<FileSystemSemanticsResolution>(new IOException("no semantics in this test"));
+                    startArrived.TrySetResult();
+                    return new ValueTask<FileSystemSemanticsResolution>(
+                        startGoesOn.Task.ContinueWith<FileSystemSemanticsResolution>(
+                            _ => throw new IOException("no semantics in this test"),
+                            TaskScheduler.Default));
+                });
+            var queue = new UnmatchedScanQueueService(NullLogger<UnmatchedScanQueueService>.Instance, resolver.Object);
+            var runningJobId = await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid());
+            queue.UpdateJob(runningJobId, "Processing");
+            Assert.True(queue.TryGetJob(runningJobId, out var runningJob));
+
+            // The new start is past its expiry check, about to look for a running scan of the folder
+            var start = Task.Run(() => queue.EnqueueAsync(RootFolderPath, Guid.NewGuid()));
+            await startArrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var cancelHeld = new ManualResetEventSlim();
+            using var cancelReleased = new ManualResetEventSlim();
+            var cancel = Task.Factory.StartNew(
+                () =>
+                {
+                    lock (runningJob!)
+                    {
+                        cancelHeld.Set();
+                        cancelReleased.Wait(TimeSpan.FromSeconds(30));
+                        Assert.True(queue.TryCancel(runningJobId, out _));
+                    }
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+            Assert.True(cancelHeld.Wait(TimeSpan.FromSeconds(5)));
+            startGoesOn.SetResult();
+            // Let the start reach the job while the cancel holds it
+            await Task.Delay(StartReachesTheJobMilliseconds);
+            cancelReleased.Set();
+            await cancel.WaitAsync(TimeSpan.FromSeconds(5));
+            var startedJobId = await start.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.NotEqual(runningJobId, startedJobId);
+            Assert.Equal("Canceled", runningJob!.Snapshot().Status);
+        }
+
+        private const int StartReachesTheJobMilliseconds = 300;
+
         [Fact]
         public async Task EnqueueAsync_TheEmptyUUID_IsRefused()
         {

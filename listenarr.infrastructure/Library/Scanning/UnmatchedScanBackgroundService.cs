@@ -88,7 +88,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
         private async Task HandleJobFailureAsync(UnmatchedScanJob unmatchedScanJob, Exception scanException, CancellationToken stoppingToken)
         {
             var unmatchedScanJobId = unmatchedScanJob.Id;
-            if (string.Equals(unmatchedScanJob.Status, "Completed", StringComparison.Ordinal))
+            if (string.Equals(unmatchedScanJob.Snapshot().Status, "Completed", StringComparison.Ordinal))
             {
                 // The processor commits results before publishing its SignalR notification.
                 // A post-completion notification failure must never downgrade a successful scan.
@@ -100,7 +100,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 return;
             }
 
-            if (unmatchedScanJob.Status is not ("Failed" or "Canceled")) RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
+            if (unmatchedScanJob.Snapshot().Status is not ("Failed" or "Canceled")) RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
             if (await ReportCanceledFailureAsync(unmatchedScanJob, scanException, stoppingToken)) return;
 
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
