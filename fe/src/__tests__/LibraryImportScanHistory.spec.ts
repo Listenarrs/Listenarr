@@ -165,6 +165,18 @@ describe('LibraryImportScanHistory', () => {
     expect(done!.text()).toContain(time)
   })
 
+  it('says a scan was interrupted by a reload', async () => {
+    const interrupted = scan(1, 'failed', { errorReason: 'start-interrupted' })
+    const wrapper = mountHistory([interrupted])
+
+    await toggle(wrapper).trigger('click')
+
+    expect(lines(wrapper)[0]!.text()).toContain('Failed: Scan interrupted')
+    expect(lines(wrapper)[0]!.get('[data-testid="scan-history-error"]').text()).toContain(
+      'reloaded before the server confirmed the scan',
+    )
+  })
+
   it('says when there are no scans yet', async () => {
     const wrapper = mountHistory([])
 

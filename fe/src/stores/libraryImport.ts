@@ -546,8 +546,20 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     } catch {
       saved = null
     }
-    const jobId = saved?.jobId
-    if (!saved || !jobId) return
+    if (!saved) return
+    const jobId = saved.jobId
+    if (!jobId) {
+      // Reloaded before the server gave the scan its id: it can't be followed, say so
+      if (saved.status === 'starting')
+        _setTask({
+          ...withId(saved),
+          status: 'failed',
+          error: null,
+          errorReason: 'start-interrupted',
+          finishedAt: new Date().toISOString(),
+        })
+      return
+    }
     const task = withId(saved)
     const scan = ++currentScan
     scanTask.value = task
