@@ -998,9 +998,12 @@ class ApiService {
     return this.request<{ message?: string }>(`/rootfolders/${id}${qs}`, { method: 'DELETE' })
   }
 
-  async scanUnmatchedFiles(rootFolderId: number): Promise<{ jobId: string }> {
+  // jobId: the id the page picked and saved first, so a reload finds the scan again; the answer
+  // may name another job (the folder was already being scanned)
+  async scanUnmatchedFiles(rootFolderId: number, jobId?: string): Promise<{ jobId: string }> {
     return this.request<{ jobId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
       method: 'POST',
+      ...(jobId ? { body: JSON.stringify({ jobId }) } : {}),
     })
   }
 

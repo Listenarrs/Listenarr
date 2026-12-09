@@ -21,6 +21,7 @@ import { apiService } from '@/services/api'
 import { getApiValidationError } from '@/services/apiErrors'
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
 import { logger } from '@/utils/logger'
+import { randomUuid } from '@/utils/uuid'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
 import {
   isEmptyRecord,
@@ -82,6 +83,8 @@ const UNMATCHED_SCAN_FOLDER_INACCESSIBLE = 'folder-inaccessible'
 const SCAN_HISTORY_KEPT = 50
 // The scans the Library Import scan history shows: a deleted scan beyond them is erased
 export const SCAN_HISTORY_SHOWN = 10
+// A scan reloaded while starting, that the server never received, is sent again within this time
+const START_RESEND_WINDOW_MS = 10 * 60_000
 
 let scanTaskSequence = 0
 function newScanTaskId(): string {
@@ -379,9 +382,11 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _showFolder(id)
     if (scanTask.value) _archiveTask(scanTask.value)
     const folder = useRootFoldersStore().folders.find((f) => f.id === id)
+    // The job id is picked here and saved before the request: a reload while it is on its way
+    // still finds the scan (the server never runs the same id twice)
     _setTask({
       id: newScanTaskId(),
-      jobId: null,
+      jobId: randomUuid(),
       rootFolderId: id,
       folderName: folder ? folder.name || folder.path : null,
       folderPath: folder ? folder.path : null,
@@ -393,23 +398,69 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       itemCount: null,
     })
 
+    await _sendStart(scan, scanTask.value!)
+  }
+
+  // Asks the server to start the task's scan under its job id, then follows it. The answer may
+  // name another job: the folder was already being scanned, and that scan is the one followed.
+  async function _sendStart(scan: number, task: LibraryImportScanTask) {
+    startingTask = task.id
     let jobId: string
     try {
-      jobId = (await apiService.scanUnmatchedFiles(id)).jobId
+      jobId = (await apiService.scanUnmatchedFiles(task.rootFolderId, task.jobId!)).jobId
     } catch (e) {
       if (scan === currentScan) {
         const refusal = _startRefusal(e)
         _endTask('failed', refusal.error, refusal.reason)
       }
       return
+    } finally {
+      if (startingTask === task.id) startingTask = null
     }
     if (scan !== currentScan) {
-      // Canceled before the server gave the job its id: cancel it now
+      // Canceled while the start was on its way: the server may have created it since
       void apiService.cancelUnmatchedScan(jobId).catch(() => undefined)
       return
     }
     _setTask({ ...scanTask.value!, jobId, status: 'running' })
     _followScan(scan, jobId)
+  }
+
+  // The task whose start request is on its way (not to be sent again meanwhile)
+  let startingTask: string | null = null
+
+  // A scan reloaded while it was starting: the server may or may not have received it. Known:
+  // follow it. Unknown: send it again under the same id, unless it started too long ago to still
+  // mean it. The server unreachable: it stays starting, asked again at the next check.
+  async function _resumeStart(task: LibraryImportScanTask) {
+    const scan = currentScan
+    startingTask = task.id
+    let received: boolean
+    try {
+      await apiService.getUnmatchedScanStatus(task.jobId!)
+      received = true
+    } catch (e) {
+      if ((e as { status?: number })?.status !== 404) {
+        logger.debug('[libraryImport] Failed to check a starting scan:', e)
+        if (startingTask === task.id) startingTask = null
+        return
+      }
+      received = false
+    }
+    if (scan !== currentScan) {
+      if (startingTask === task.id) startingTask = null
+      return
+    }
+    if (received) {
+      startingTask = null
+      _setTask({ ...scanTask.value!, status: 'running' })
+      _followScan(scan, task.jobId!)
+    } else if (Date.now() - Date.parse(task.startedAt) > START_RESEND_WINDOW_MS) {
+      startingTask = null
+      _endTask('failed', null, 'start-interrupted')
+    } else {
+      await _sendStart(scan, task)
+    }
   }
 
   // Why the server would not start a scan: an unavailable root folder is one the page can explain;
@@ -549,7 +600,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     if (!saved) return
     const jobId = saved.jobId
     if (!jobId) {
-      // Reloaded before the server gave the scan its id: it can't be followed, say so
+      // Saved by an older page that asked the server for the id first: reloaded before it came,
+      // the scan can't be followed, say so
       if (saved.status === 'starting')
         _setTask({
           ...withId(saved),
@@ -563,10 +615,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     const task = withId(saved)
     const scan = ++currentScan
     scanTask.value = task
-    if (task.status === 'starting' || task.status === 'running') {
-      _setTask({ ...task, status: 'running' })
-      _followScan(scan, jobId)
-    }
+    // A starting scan is resumed by checkScanResults, called next
+    if (task.status === 'running') _followScan(scan, jobId)
   }
 
   // A scan that ended keeps its place in the session, but the server may no longer have it (it
@@ -574,6 +624,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // longer leads to them. Only the latest scan of each folder is asked about: the older ones are
   // stale already.
   function checkScanResults() {
+    const current = scanTask.value
+    if (current?.status === 'starting' && current.jobId && startingTask !== current.id)
+      void _resumeStart(current)
     const seen = new Set<number>()
     const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
     for (const task of tasks) {
