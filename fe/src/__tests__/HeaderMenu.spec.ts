@@ -246,6 +246,17 @@ describe('HeaderMenu', () => {
       expect(badge(w)).toBe('1')
     })
 
+    it('counts an item again when its read key changes, whatever its title', async () => {
+      const { wrapper: w } = await mountMenu([item({ readKey: 'job-1:current' })])
+      await open(w)
+      await open(w)
+      expect(badge(w)).toBeNull()
+
+      await w.setProps({ items: [item({ readKey: 'job-1:stale' })] })
+
+      expect(badge(w)).toBe('1')
+    })
+
     it('reads what arrives while it is open', async () => {
       const { wrapper: w } = await mountMenu([])
       await open(w)

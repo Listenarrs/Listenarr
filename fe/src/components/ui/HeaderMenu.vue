@@ -134,6 +134,8 @@ export interface HeaderMenuItem {
   testId?: string
   // Left out of the unread count (a stale job): listed, never counted
   countsAsUnread?: boolean
+  // What reading it records, when its id and title are not enough (a job that goes stale)
+  readKey?: string
 }
 
 // Items listed under a header (the jobs by phase)
@@ -190,7 +192,7 @@ useEventListener(document, 'click', (event: MouseEvent) => {
 const READ_KEYS_KEPT = 200
 
 function readKey(item: HeaderMenuItem): string {
-  return `${item.id}\n${item.title}`
+  return item.readKey ?? `${item.id}\n${item.title}`
 }
 
 function loadReadKeys(): string[] {
