@@ -139,6 +139,20 @@
       <!-- The folder's latest scan failed: why, in place of older results -->
       <LibraryImportScanError v-else-if="failedScan" :task="failedScan" />
 
+      <!-- The folder's latest scan ended, but the server no longer has its results -->
+      <div
+        v-else-if="resultsGoneScan && store.itemList.length === 0"
+        class="state-panel"
+        data-testid="results-gone"
+      >
+        <PhClockCounterClockwise class="state-icon" />
+        <h3>Results no longer available</h3>
+        <p>
+          The server no longer has the results of the last scan of this folder (it restarted, or
+          they expired after an hour). Scan again to see them.
+        </p>
+      </div>
+
       <div
         v-else-if="store.scanStatus === 'idle' && store.itemList.length === 0"
         class="state-panel"
@@ -331,6 +345,7 @@ import {
   PhArrowsDownUp,
   PhFolderPlus,
   PhStop,
+  PhClockCounterClockwise,
 } from '@phosphor-icons/vue'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
 import { useJobsStore } from '@/stores/jobs'
@@ -590,6 +605,12 @@ const failedScan = computed(() => {
   if (store.rootFolderId === null) return null
   const latest = store.latestScanOf(store.rootFolderId)
   return latest?.status === 'failed' ? latest : null
+})
+
+const resultsGoneScan = computed(() => {
+  if (store.rootFolderId === null) return null
+  const latest = store.latestScanOf(store.rootFolderId)
+  return latest?.status === 'done' && latest.resultsGone ? latest : null
 })
 
 function clock(isoString: string): string {
