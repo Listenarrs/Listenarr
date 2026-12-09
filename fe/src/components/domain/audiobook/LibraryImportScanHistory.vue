@@ -22,10 +22,10 @@
       class="scan-history-toggle"
       data-testid="scan-history-toggle"
       :aria-expanded="open ? 'true' : 'false'"
-      aria-controls="library-import-scan-history"
+      :aria-controls="open ? 'library-import-scan-history' : undefined"
       @click="open = !open"
     >
-      {{ open ? 'Hide' : 'Show' }} scan history ({{ SHOWN }} last)
+      {{ open ? 'Hide' : 'Show' }} scan history ({{ SCAN_HISTORY_SHOWN }} last)
       <PhCaretUp v-if="open" :size="14" data-testid="scan-history-arrow-up" />
       <PhCaretDown v-else :size="14" data-testid="scan-history-arrow-down" />
     </button>
@@ -82,12 +82,10 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { PhCaretDown, PhCaretUp } from '@phosphor-icons/vue'
-import type { LibraryImportScanTask } from '@/stores/libraryImport'
+import { SCAN_HISTORY_SHOWN, type LibraryImportScanTask } from '@/stores/libraryImport'
 import type { JobEntry } from '@/stores/jobs'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 import { describeScanFailure } from '@/utils/libraryImportScanFailure'
-
-const SHOWN = 10
 
 const props = defineProps<{
   // Newest first
@@ -106,7 +104,7 @@ function jobOf(task: LibraryImportScanTask): JobEntry | undefined {
 }
 
 const open = ref(false)
-const shown = computed(() => props.scans.slice(0, SHOWN))
+const shown = computed(() => props.scans.slice(0, SCAN_HISTORY_SHOWN))
 
 function isActive(task: LibraryImportScanTask): boolean {
   return task.status === 'starting' || task.status === 'running'
