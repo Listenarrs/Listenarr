@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, onScopeDispose } from 'vue'
 import { apiService } from '@/services/api'
 import { getApiValidationError } from '@/services/apiErrors'
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
@@ -704,28 +704,45 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // session doesn't know ending (another tab's), and the tab shown again (its timers were held back)
   let listening = false
   let connectionLost = false
+  const stopListening: Array<() => void> = []
   function _listenToServer() {
     if (listening) return
     listening = true
-    signalRService.onDisconnected(() => {
+    const disconnected = signalRService.onDisconnected(() => {
       connectionLost = true
     })
-    signalRService.onConnected(() => {
+    const connected = signalRService.onConnected(() => {
       // The first connection is no news; one after a loss may follow a restart
       if (!connectionLost) return
       connectionLost = false
       _resumeStartingScan()
       _askAboutWatchedScans()
     })
-    signalRService.onUnmatchedScanComplete(({ jobId }) => {
+    const scanEnded = signalRService.onUnmatchedScanComplete(({ jobId }) => {
       const known = [scanTask.value, ...scanHistory.value].some((task) => task?.jobId === jobId)
       if (!known) _askAboutWatchedScans()
     })
-    if (typeof document !== 'undefined')
-      document.addEventListener('visibilitychange', () => {
+    stopListening.push(disconnected, connected, scanEnded)
+    if (typeof document !== 'undefined') {
+      const shown = () => {
         if (!document.hidden) _expireDueScans()
-      })
+      }
+      document.addEventListener('visibilitychange', shown)
+      stopListening.push(() => document.removeEventListener('visibilitychange', shown))
+    }
   }
+
+  // The store disposed (tests, hot reload): nothing it set up keeps running
+  onScopeDispose(() => {
+    for (const stop of stopListening.splice(0)) stop()
+    listening = false
+    stopFollowingScan?.()
+    stopFollowingScan = null
+    if (expiryTimer) clearTimeout(expiryTimer)
+    expiryTimer = null
+    if (startRetryTimer) clearTimeout(startRetryTimer)
+    startRetryTimer = null
+  })
 
   const checkingResults = new Set<string>()
 
