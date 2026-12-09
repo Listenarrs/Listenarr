@@ -1012,8 +1012,12 @@ class ApiService {
   }
 
   // The status of an unmatched scan job, without its results (404 once the server no longer has it)
-  async getUnmatchedScanStatus(jobId: string): Promise<{ jobId: string; status: string }> {
-    return this.request<{ jobId: string; status: string }>(`/rootfolders/unmatched-jobs/${jobId}`)
+  async getUnmatchedScanStatus(
+    jobId: string,
+  ): Promise<{ jobId: string; status: string; expiresInSeconds?: number | null }> {
+    return this.request<{ jobId: string; status: string; expiresInSeconds?: number | null }>(
+      `/rootfolders/unmatched-jobs/${jobId}`,
+    )
   }
 
   async cancelUnmatchedScan(jobId: string): Promise<{ jobId: string; status: string }> {

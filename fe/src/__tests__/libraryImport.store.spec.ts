@@ -887,7 +887,7 @@ describe('library import store', () => {
         expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 3 })
       })
 
-      it.each(['done', 'failed', 'canceled'])(
+      it.each(['done'])(
         'keeps a %s scan the server no longer knows, marked as having lost its results',
         async (status) => {
           sessionStorage.setItem(
@@ -937,6 +937,220 @@ describe('library import store', () => {
         expect(
           JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanHistory') ?? '[]')[0],
         ).toMatchObject({ resultsGone: true })
+      })
+
+      describe('kept in step with the server', () => {
+        const notFound = () => Object.assign(new Error('Not found'), { status: 404 })
+        const ended = (id: string, rootFolderId: number, status = 'done', extra = {}) => ({
+          ...savedTask(status),
+          id,
+          jobId: id,
+          rootFolderId,
+          ...extra,
+        })
+        const saveHistory = (tasks: object[]) =>
+          sessionStorage.setItem('listenarr.libraryImport.scanHistory', JSON.stringify(tasks))
+        const reconnect = () => {
+          signalR.isConnected = false
+          for (const handler of [...signalR.disconnected]) handler()
+          signalR.isConnected = true
+          for (const handler of [...signalR.connected]) handler()
+        }
+        const scanEnds = (jobId: string) => {
+          for (const handler of [...signalR.scanComplete]) handler({ jobId })
+        }
+        const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+        it('a scan that completes here knows when its results expire, without asking', async () => {
+          const store = await newStore()
+          scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
+          getUnmatchedResults.mockResolvedValue({
+            ...completed('job-1', '/srv/1/A.mp3'),
+            expiresInSeconds: 3600,
+          })
+
+          await store.triggerScan(1)
+          await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+
+          const expiresIn = Date.parse(store.scanTask!.resultsExpireAt!) - Date.now()
+          expect(expiresIn).toBeGreaterThan(3590_000)
+          expect(expiresIn).toBeLessThanOrEqual(3600_000)
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+        })
+
+        it('marks a scan gone when its results expire, without asking', async () => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+          })
+          const expireAt = new Date(Date.now() + 60_000).toISOString()
+          saveHistory([ended('job-a', 1, 'done', { resultsExpireAt: expireAt })])
+          const store = await newStore()
+
+          store.restoreScanTask()
+          await vi.advanceTimersByTimeAsync(59_000)
+          expect(store.scanHistory[0]?.resultsGone).toBeFalsy()
+          await vi.advanceTimersByTimeAsync(1_000)
+
+          expect(store.scanHistory[0]?.resultsGone).toBe(true)
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+        })
+
+        it('marks a scan whose results expired while the tab was hidden when it is shown again', async () => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+          saveHistory([
+            ended('job-a', 1, 'done', {
+              resultsExpireAt: new Date(Date.now() + 60_000).toISOString(),
+            }),
+          ])
+          const store = await newStore()
+          store.restoreScanTask()
+
+          // A hidden tab's timers are held back: the time passes without them
+          vi.setSystemTime(Date.now() + 120_000)
+          document.dispatchEvent(new Event('visibilitychange'))
+
+          expect(store.scanHistory[0]?.resultsGone).toBe(true)
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+        })
+
+        it('asks once about a finished scan whose expiry it does not know, and keeps it', async () => {
+          saveHistory([ended('job-a', 1)])
+          const store = await newStore()
+          getUnmatchedScanStatus.mockResolvedValue({
+            jobId: 'job-a',
+            status: 'Completed',
+            expiresInSeconds: 600,
+          })
+
+          store.restoreScanTask()
+          await vi.waitFor(() => expect(store.scanHistory[0]?.resultsExpireAt).toBeTruthy())
+          store.restoreScanTask()
+          await settle()
+
+          expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-a')
+          expect(Date.parse(store.scanHistory[0]!.resultsExpireAt!) - Date.now()).toBeGreaterThan(
+            590_000,
+          )
+        })
+
+        it('never asks about a failed or canceled scan', async () => {
+          saveHistory([ended('job-failed', 1, 'failed'), ended('job-canceled', 2, 'canceled')])
+          const store = await newStore()
+
+          store.restoreScanTask()
+          reconnect()
+          scanEnds('job-elsewhere')
+          await settle()
+
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+          expect(store.scanHistory.every((task) => !task.resultsGone)).toBe(true)
+        })
+
+        it('asks again about the scans it watches when SignalR reconnects (a restart)', async () => {
+          const later = new Date(Date.now() + 600_000).toISOString()
+          saveHistory([
+            ended('job-latest', 1, 'done', { resultsExpireAt: later }),
+            ended('job-older', 1, 'done', { resultsExpireAt: later }),
+            ended('job-gone', 2, 'done', { resultsGone: true }),
+          ])
+          const store = await newStore()
+          store.restoreScanTask()
+          await settle()
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+          getUnmatchedScanStatus.mockRejectedValue(notFound())
+
+          reconnect()
+
+          await vi.waitFor(() => expect(store.scanHistory[0]?.resultsGone).toBe(true))
+          expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-latest')
+        })
+
+        it('does not ask when SignalR connects for the first time', async () => {
+          saveHistory([
+            ended('job-a', 1, 'done', {
+              resultsExpireAt: new Date(Date.now() + 600_000).toISOString(),
+            }),
+          ])
+          const store = await newStore()
+          store.restoreScanTask()
+
+          signalR.isConnected = true
+          for (const handler of [...signalR.connected]) handler()
+          await settle()
+
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+        })
+
+        it('asks when a scan it does not know ends (another tab may have replaced a folder’s results)', async () => {
+          const later = new Date(Date.now() + 600_000).toISOString()
+          saveHistory([
+            ended('job-a', 1, 'done', { resultsExpireAt: later }),
+            ended('job-b', 2, 'canceled'),
+          ])
+          const store = await newStore()
+          store.restoreScanTask()
+          await settle()
+
+          scanEnds('job-a')
+          scanEnds('job-b')
+          await settle()
+          expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+
+          getUnmatchedScanStatus.mockRejectedValue(notFound())
+          scanEnds('job-from-another-tab')
+
+          await vi.waitFor(() => expect(store.scanHistory[0]?.resultsGone).toBe(true))
+          expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-a')
+        })
+
+        it('never asks again about a scan whose results are gone', async () => {
+          saveHistory([ended('job-a', 1)])
+          const store = await newStore()
+          getUnmatchedScanStatus.mockRejectedValue(notFound())
+          store.restoreScanTask()
+          await vi.waitFor(() => expect(store.scanHistory[0]?.resultsGone).toBe(true))
+
+          reconnect()
+          scanEnds('job-from-another-tab')
+          store.restoreScanTask()
+          await settle()
+
+          expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
+        })
+
+        it('listens once, however often the scans are restored', async () => {
+          const store = await newStore()
+
+          store.restoreScanTask()
+          store.restoreScanTask()
+
+          expect(signalR.connected.size).toBe(1)
+          expect(signalR.scanComplete.size).toBe(1)
+        })
+
+        it('retries a starting scan the server could not be asked about when SignalR reconnects', async () => {
+          sessionStorage.setItem(
+            'listenarr.libraryImport.scanTask',
+            JSON.stringify({
+              ...savedTask('starting'),
+              jobId: 'job-picked',
+              startedAt: new Date().toISOString(),
+              finishedAt: null,
+            }),
+          )
+          const store = await newStore()
+          getUnmatchedScanStatus.mockRejectedValueOnce(new Error('Network error'))
+          store.restoreScanTask()
+          await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledOnce())
+          await settle()
+          expect(store.scanTask?.status).toBe('starting')
+          getUnmatchedScanStatus.mockResolvedValue({ jobId: 'job-picked', status: 'Completed' })
+          getUnmatchedResults.mockResolvedValue(completed('job-picked', '/srv/1/A.mp3'))
+
+          reconnect()
+
+          await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+        })
       })
 
       it('keeps a finished scan when the server cannot be reached', async () => {
