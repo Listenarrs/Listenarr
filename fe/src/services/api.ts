@@ -1019,8 +1019,8 @@ class ApiService {
   // found by its id or a fallback UUID (see scanUnmatchedFiles); the answer gives its id
   async getUnmatchedScanStatus(
     idOrFallbackUUID: string,
-  ): Promise<{ jobId: string; status: string; expiresInSeconds?: number | null }> {
-    return this.request<{ jobId: string; status: string; expiresInSeconds?: number | null }>(
+  ): Promise<{ jobId: string; status: string; expiresAt?: string | null }> {
+    return this.request<{ jobId: string; status: string; expiresAt?: string | null }>(
       `/rootfolders/unmatched-jobs/${idOrFallbackUUID}`,
     )
   }

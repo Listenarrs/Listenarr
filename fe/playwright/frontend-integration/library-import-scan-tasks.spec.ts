@@ -337,7 +337,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     // The server keeps the job two more seconds
-    scan.finish([incomingBook], { expiresInSeconds: 2 })
+    scan.finish([incomingBook], { expiresAt: new Date(Date.now() + 2_000).toISOString() })
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     const cog = page.getByTestId('jobs-menu')

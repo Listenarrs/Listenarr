@@ -620,12 +620,12 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Contains("2026-01-02T03:06:07", json, StringComparison.Ordinal);
         }
 
-        // The page marks a scan's results gone when they expire, without asking: the server gives
-        // the delay, so a browser clock that is off does not matter
+        // The page marks a scan's results gone when the job is removed, without asking: the answer
+        // says when (a time; a browser whose clock is off is the user's problem)
         [Theory]
         [InlineData("results")]
         [InlineData("status")]
-        public void UnmatchedJobAnswers_GiveTheSecondsBeforeTheJobIsRemoved(string endpoint)
+        public void UnmatchedJobAnswers_SayWhenTheJobIsRemoved(string endpoint)
         {
             var queue = new FakeUnmatchedQueue
             {
@@ -652,15 +652,15 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
             }
 
-            Assert.Equal(JsonValueKind.Null, Answer().GetProperty("expiresInSeconds").ValueKind);
+            Assert.Equal(JsonValueKind.Null, Answer().GetProperty("expiresAt").ValueKind);
 
             queue.LastJob.Status = "Completed";
-            queue.LastJob.CompletedAt = DateTime.UtcNow.AddMinutes(-10);
-            var seconds = Answer().GetProperty("expiresInSeconds").GetInt32();
-            Assert.InRange(seconds, 50 * 60 - 5, 50 * 60);
+            queue.LastJob.CompletedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
 
-            queue.LastJob.CompletedAt = DateTime.UtcNow.AddHours(-2);
-            Assert.Equal(0, Answer().GetProperty("expiresInSeconds").GetInt32());
+            Assert.Equal(
+                new DateTime(2026, 1, 2, 4, 4, 5, DateTimeKind.Utc),
+                Answer().GetProperty("expiresAt").GetDateTime());
+            Assert.False(Answer().TryGetProperty("expiresInSeconds", out _));
         }
 
         [Fact]

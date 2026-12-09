@@ -67,7 +67,7 @@ public partial class RootFoldersController
                 : null,
             enqueuedAt = job.EnqueuedAt,
             completedAt = job.CompletedAt,
-            expiresInSeconds = ExpiresInSeconds(job.ExpiresAt),
+            expiresAt = job.ExpiresAt,
             warnings = job.Warnings,
             items = job.Results ?? []
         });
@@ -85,15 +85,8 @@ public partial class RootFoldersController
             return NotFound(new { message = "Scan job not found" });
 
         var job = found.Snapshot();
-        return Ok(new { jobId = job.Id.ToString(), status = job.Status, expiresInSeconds = ExpiresInSeconds(job.ExpiresAt) });
+        return Ok(new { jobId = job.Id.ToString(), status = job.Status, expiresAt = job.ExpiresAt });
     }
-
-    // Seconds before the server removes an ended job (null while it runs): a delay rather than a
-    // date, so the browser's clock does not matter
-    private static int? ExpiresInSeconds(DateTime? expiresAt) =>
-        expiresAt is { } at
-            ? (int)Math.Max(0, Math.Ceiling((at - DateTime.UtcNow).TotalSeconds))
-            : null;
 
     /// <summary>
     /// Cancels a queued or running unmatched scan job, found by its id or a fallback UUID of a start

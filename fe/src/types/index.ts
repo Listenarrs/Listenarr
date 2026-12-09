@@ -1231,8 +1231,8 @@ export interface UnmatchedFilesResponse {
   errorReason?: string | null
   enqueuedAt?: string
   completedAt?: string | null
-  // Seconds before the server removes the job (null while it runs)
-  expiresInSeconds?: number | null
+  // When the server removes the job (null while it runs)
+  expiresAt?: string | null
   warnings?: string[]
   items: UnmatchedFileItem[]
 }

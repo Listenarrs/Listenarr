@@ -1162,15 +1162,13 @@ describe('library import store', () => {
           scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
           getUnmatchedResults.mockResolvedValue({
             ...completed('job-1', '/srv/1/A.mp3'),
-            expiresInSeconds: 3600,
+            expiresAt: '2026-10-21T11:42:00Z',
           })
 
           await store.triggerScan(1)
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
 
-          const expiresIn = Date.parse(store.scanTask!.resultsExpireAt!) - Date.now()
-          expect(expiresIn).toBeGreaterThan(3590_000)
-          expect(expiresIn).toBeLessThanOrEqual(3600_000)
+          expect(store.scanTask?.resultsExpireAt).toBe('2026-10-21T11:42:00Z')
           expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
         })
 
@@ -1254,7 +1252,7 @@ describe('library import store', () => {
           getUnmatchedScanStatus.mockResolvedValue({
             jobId: 'job-a',
             status: 'Completed',
-            expiresInSeconds: 600,
+            expiresAt: '2099-01-01T00:00:00Z',
           })
 
           store.restoreScanTask()
@@ -1267,9 +1265,7 @@ describe('library import store', () => {
           expect(getUnmatchedResults).not.toHaveBeenCalled()
           expect(store.scanHistory[0]).toMatchObject({ status: 'done', itemCount: 3 })
           expect(store.scanHistory[0]?.resultsGone).toBeFalsy()
-          expect(Date.parse(store.scanHistory[0]!.resultsExpireAt!) - Date.now()).toBeGreaterThan(
-            590_000,
-          )
+          expect(store.scanHistory[0]?.resultsExpireAt).toBe('2099-01-01T00:00:00Z')
         })
 
         it('asks once after a page load about every watched scan, even with a known expiry (the server may have restarted)', async () => {
@@ -1283,7 +1279,7 @@ describe('library import store', () => {
           getUnmatchedScanStatus.mockImplementation((jobId: string) =>
             jobId === 'job-a'
               ? Promise.reject(notFound())
-              : Promise.resolve({ jobId, status: 'Completed', expiresInSeconds: 600 }),
+              : Promise.resolve({ jobId, status: 'Completed', expiresAt: '2099-01-01T00:00:00Z' }),
           )
 
           store.restoreScanTask()

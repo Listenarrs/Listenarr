@@ -76,7 +76,7 @@ export interface LibraryImportScanTask {
   // The server no longer has this scan (it restarted, the job expired, or a newer scan of the
   // folder replaced it): its results are gone
   resultsGone?: boolean
-  // When the server removes a finished scan's job (from the delay it gave, on the browser's clock)
+  // When the server removes a finished scan's job (the time it gave)
   resultsExpireAt?: string | null
   // Canceled before its start was answered: the server may still create it, so the cancel is sent
   // once the answer comes, or at the next restore of the scans (a reload, Library Import or Jobs
@@ -799,21 +799,13 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     if (checkingResults.has(taskId)) return
     checkingResults.add(taskId)
     try {
-      const { expiresInSeconds } = await apiService.getUnmatchedScanStatus(jobId)
-      const resultsExpireAt = _expiryFrom(expiresInSeconds)
-      if (resultsExpireAt) _updateScan(taskId, { resultsExpireAt })
+      const { expiresAt } = await apiService.getUnmatchedScanStatus(jobId)
+      if (expiresAt) _updateScan(taskId, { resultsExpireAt: expiresAt })
     } catch (e) {
       if ((e as { status?: number })?.status === 404) _updateScan(taskId, { resultsGone: true })
     } finally {
       checkingResults.delete(taskId)
     }
-  }
-
-  // When the server removes a job, from the delay it gives: the browser's clock is the one used
-  function _expiryFrom(expiresInSeconds: number | null | undefined): string | null {
-    return typeof expiresInSeconds === 'number'
-      ? new Date(Date.now() + expiresInSeconds * 1000).toISOString()
-      : null
   }
 
   function _expireDueScans() {
@@ -873,7 +865,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       status: 'done',
       finishedAt,
       itemCount: response.items.length,
-      resultsExpireAt: _expiryFrom(response.expiresInSeconds),
+      resultsExpireAt: response.expiresAt ?? null,
     })
     if (rootFolderId.value !== task.rootFolderId) return
     // A load of this folder still pending would bring back older results
