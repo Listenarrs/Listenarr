@@ -53,23 +53,23 @@ public partial class RootFoldersController
     [HttpGet("unmatched-results/{jobId}")]
     public IActionResult GetUnmatchedResults(Guid jobId)
     {
-        if (!_unmatchedQueue.TryGetJob(jobId, out var found) || found == null)
+        if (!_unmatchedQueue.TryGetJob(jobId, out var unmatchedScanJob) || unmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
-        var job = found.Snapshot();
+        var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
         return Ok(new
         {
-            jobId = job.Id.ToString(),
-            status = job.Status,
-            error = UnmatchedScanPublicError.FromInternal(job.Error),
-            errorReason = job.Status == "Failed"
-                ? job.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
+            jobId = unmatchedScanJobSnapshot.Id.ToString(),
+            status = unmatchedScanJobSnapshot.Status,
+            error = UnmatchedScanPublicError.FromInternal(unmatchedScanJobSnapshot.Error),
+            errorReason = unmatchedScanJobSnapshot.Status == "Failed"
+                ? unmatchedScanJobSnapshot.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
                 : null,
-            enqueuedAt = job.EnqueuedAt,
-            completedAt = job.CompletedAt,
-            expiresAt = job.ExpiresAt,
-            warnings = job.Warnings,
-            items = job.Results ?? []
+            enqueuedAt = unmatchedScanJobSnapshot.EnqueuedAt,
+            completedAt = unmatchedScanJobSnapshot.CompletedAt,
+            expiresAt = unmatchedScanJobSnapshot.ExpiresAt,
+            warnings = unmatchedScanJobSnapshot.Warnings,
+            items = unmatchedScanJobSnapshot.Results ?? []
         });
     }
 
@@ -81,11 +81,11 @@ public partial class RootFoldersController
     [HttpGet("unmatched-jobs/{jobId}")]
     public IActionResult GetUnmatchedJob(Guid jobId)
     {
-        if (!_unmatchedQueue.TryFindJob(jobId, out var found) || found == null)
+        if (!_unmatchedQueue.TryFindJob(jobId, out var unmatchedScanJob) || unmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
-        var job = found.Snapshot();
-        return Ok(new { jobId = job.Id.ToString(), status = job.Status, expiresAt = job.ExpiresAt });
+        var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
+        return Ok(new { jobId = unmatchedScanJobSnapshot.Id.ToString(), status = unmatchedScanJobSnapshot.Status, expiresAt = unmatchedScanJobSnapshot.ExpiresAt });
     }
 
     /// <summary>
@@ -96,10 +96,10 @@ public partial class RootFoldersController
     [HttpPost("unmatched-jobs/{jobId}/cancel")]
     public IActionResult CancelUnmatchedScan(Guid jobId)
     {
-        if (!_unmatchedQueue.TryCancel(jobId, out var job) || job == null)
+        if (!_unmatchedQueue.TryCancel(jobId, out var canceledUnmatchedScanJob) || canceledUnmatchedScanJob == null)
             return NotFound(new { message = "Scan job not found" });
 
-        var snapshot = job.Snapshot();
-        return Ok(new { jobId = snapshot.Id.ToString(), status = snapshot.Status });
+        var canceledUnmatchedScanJobSnapshot = canceledUnmatchedScanJob.Snapshot();
+        return Ok(new { jobId = canceledUnmatchedScanJobSnapshot.Id.ToString(), status = canceledUnmatchedScanJobSnapshot.Status });
     }
 }

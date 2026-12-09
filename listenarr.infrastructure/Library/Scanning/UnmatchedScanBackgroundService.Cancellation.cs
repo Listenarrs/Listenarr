@@ -23,30 +23,30 @@ namespace Listenarr.Infrastructure.Library.Scanning
     {
         // A job canceled before it failed: the queue keeps Canceled, and so does what is reported
         private async Task<bool> ReportCanceledFailureAsync(
-            string? status,
-            Guid jobId,
-            Exception ex,
+            string? unmatchedScanJobStatus,
+            Guid unmatchedScanJobId,
+            Exception scanException,
             CancellationToken stoppingToken)
         {
-            if (!string.Equals(status, "Canceled", StringComparison.Ordinal)) return false;
+            if (!string.Equals(unmatchedScanJobStatus, "Canceled", StringComparison.Ordinal)) return false;
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
             logger.LogInformation(
-                ex,
+                scanException,
                 "Unmatched scan job {JobId} stopped with an error after being canceled",
-                jobId);
-            await PublishCanceledAsync(jobId, stoppingToken);
+                unmatchedScanJobId);
+            await PublishCanceledAsync(unmatchedScanJobId, stoppingToken);
             return true;
         }
 
-        private void RecordFailure(Guid jobId, Exception ex, CancellationToken stoppingToken)
+        private void RecordFailure(Guid unmatchedScanJobId, Exception scanException, CancellationToken stoppingToken)
         {
             try
             {
                 queue.UpdateJob(
-                    jobId,
+                    unmatchedScanJobId,
                     "Failed",
-                    error: ex.Message,
-                    errorReason: UnmatchedScanFailure.ReasonOf(ex));
+                    error: scanException.Message,
+                    errorReason: UnmatchedScanFailure.ReasonOf(scanException));
             }
             catch (OperationCanceledException statusException) when (
                 !stoppingToken.IsCancellationRequested)
@@ -54,7 +54,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 logger.LogWarning(
                     statusException,
                     "Unmatched scan job {JobId} failed, but its failed status update was canceled internally",
-                    jobId);
+                    unmatchedScanJobId);
             }
             catch (Exception statusException) when (
                 WorkerExceptionClassifier.IsNonFatal(statusException))
@@ -62,17 +62,17 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 logger.LogWarning(
                     statusException,
                     "Unmatched scan job {JobId} failed, but its failed status could not be recorded",
-                    jobId);
+                    unmatchedScanJobId);
             }
         }
 
-        private async Task PublishCanceledAsync(Guid jobId, CancellationToken stoppingToken)
+        private async Task PublishCanceledAsync(Guid unmatchedScanJobId, CancellationToken stoppingToken)
         {
             try
             {
                 await hubContext.Clients.All.SendAsync(
                     "UnmatchedScanComplete",
-                    new { jobId = jobId.ToString(), count = 0, canceled = true },
+                    new { jobId = unmatchedScanJobId.ToString(), count = 0, canceled = true },
                     stoppingToken);
             }
             catch (Exception notificationException) when (
@@ -83,7 +83,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 logger.LogWarning(
                     notificationException,
                     "Unmatched scan job {JobId} was canceled, but its notification could not be published",
-                    jobId);
+                    unmatchedScanJobId);
             }
         }
     }

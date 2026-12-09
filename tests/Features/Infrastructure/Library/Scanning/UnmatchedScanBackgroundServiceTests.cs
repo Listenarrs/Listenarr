@@ -96,6 +96,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("folder-unavailable", first.ErrorReason);
             var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.Equal(first.Id.ToString(), notification.GetProperty("jobId").GetString());
             Assert.Equal("folder-unavailable", notification.GetProperty("errorReason").GetString());
             Assert.DoesNotContain("worker secret", notification.GetRawText(), StringComparison.Ordinal);
         }
@@ -164,6 +165,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         {
             await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            // The page tells its own job's event apart by this field
+            Assert.Equal(first.Id.ToString(), notification.GetProperty("jobId").GetString());
             Assert.True(notification.GetProperty("canceled").GetBoolean());
             Assert.False(notification.TryGetProperty("errorReason", out _));
             Assert.Equal("Canceled", first.Status);

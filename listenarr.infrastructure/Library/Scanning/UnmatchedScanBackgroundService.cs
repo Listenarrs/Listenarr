@@ -85,26 +85,26 @@ namespace Listenarr.Infrastructure.Library.Scanning
 
         // Decided from the worker's own job (still read when the queue no longer has it), and after
         // the Failed write: a cancel landing before it keeps the job Canceled, and drops the write
-        private async Task HandleJobFailureAsync(UnmatchedScanJob job, Exception ex, CancellationToken stoppingToken)
+        private async Task HandleJobFailureAsync(UnmatchedScanJob unmatchedScanJob, Exception scanException, CancellationToken stoppingToken)
         {
-            var jobId = job.Id;
-            if (string.Equals(job.Status, "Completed", StringComparison.Ordinal))
+            var unmatchedScanJobId = unmatchedScanJob.Id;
+            if (string.Equals(unmatchedScanJob.Status, "Completed", StringComparison.Ordinal))
             {
                 // The processor commits results before publishing its SignalR notification.
                 // A post-completion notification failure must never downgrade a successful scan.
                 metrics.Increment("worker.unmatchedscanbackgroundservice.job.completed");
                 logger.LogWarning(
-                    ex,
+                    scanException,
                     "Unmatched scan job {JobId} completed, but a post-completion side effect failed",
-                    jobId);
+                    unmatchedScanJobId);
                 return;
             }
 
-            if (job.Status is not ("Failed" or "Canceled")) RecordFailure(jobId, ex, stoppingToken);
-            if (await ReportCanceledFailureAsync(job.Status, jobId, ex, stoppingToken)) return;
+            if (unmatchedScanJob.Status is not ("Failed" or "Canceled")) RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
+            if (await ReportCanceledFailureAsync(unmatchedScanJob.Status, unmatchedScanJobId, scanException, stoppingToken)) return;
 
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
-            logger.LogError(ex, "Unmatched scan job {JobId} failed", jobId);
+            logger.LogError(scanException, "Unmatched scan job {JobId} failed", unmatchedScanJobId);
 
             try
             {
@@ -112,10 +112,10 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     "UnmatchedScanComplete",
                     new
                     {
-                        jobId = jobId.ToString(),
+                        jobId = unmatchedScanJobId.ToString(),
                         count = 0,
-                        error = UnmatchedScanPublicError.FromInternal(ex.Message),
-                        errorReason = UnmatchedScanFailure.ReasonOf(ex)
+                        error = UnmatchedScanPublicError.FromInternal(scanException.Message),
+                        errorReason = UnmatchedScanFailure.ReasonOf(scanException)
                     },
                     stoppingToken);
             }
@@ -125,7 +125,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 logger.LogWarning(
                     notificationException,
                     "Unmatched scan job {JobId} failed, but its completion notification was canceled internally",
-                    jobId);
+                    unmatchedScanJobId);
             }
             catch (Exception notificationException) when (
                 WorkerExceptionClassifier.IsNonFatal(notificationException))
@@ -133,7 +133,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 logger.LogWarning(
                     notificationException,
                     "Unmatched scan job {JobId} failed, but its completion notification could not be published",
-                    jobId);
+                    unmatchedScanJobId);
             }
         }
 
