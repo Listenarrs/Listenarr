@@ -121,6 +121,7 @@ import {
   PhX,
 } from '@phosphor-icons/vue'
 import { ProgressBar } from '@/components/base'
+import { useMenuReadState } from '@/composables/useMenuReadState'
 
 export interface HeaderMenuItem {
   id: string
@@ -184,10 +185,6 @@ const shownSections = computed(() =>
     : [{ id: 'all', label: '', items: props.items ?? [] }],
 )
 
-// Only these are counted and marked read
-const countedItems = computed(() =>
-  allItems.value.filter((menuItem) => menuItem.countsAsUnread !== false),
-)
 const rootRef = ref<HTMLElement | null>(null)
 
 useEventListener(document, 'click', (event: MouseEvent) => {
@@ -196,49 +193,17 @@ useEventListener(document, 'click', (event: MouseEvent) => {
 })
 
 // ─── Read items ──────────────────────────────────────────────────────────────
-// What the list showed while open is read. An item is read under its title, so a new title (a
-// job that ends) counts again while a progress or message update doesn't.
-const READ_KEYS_KEPT = 200
+// What the list showed while open is read (see useMenuReadState), shared with every other user of
+// its storage key (the Jobs page reads the cog's jobs)
+const readState = useMenuReadState(props.readStorageKey)
 
-function readKey(menuItem: HeaderMenuItem): string {
-  return menuItem.readKey ?? `${menuItem.id}\n${menuItem.title}`
-}
-
-function loadReadKeys(): string[] {
-  try {
-    const savedReadKeys = JSON.parse(sessionStorage.getItem(props.readStorageKey) ?? '[]')
-    return Array.isArray(savedReadKeys)
-      ? savedReadKeys.filter((key) => typeof key === 'string')
-      : []
-  } catch {
-    return []
-  }
-}
-
-const readKeys = ref<string[]>(loadReadKeys())
-
-const unreadCount = computed(() => {
-  const read = new Set(readKeys.value)
-  return countedItems.value.filter((menuItem) => !read.has(readKey(menuItem))).length
-})
-
-function markShownItemsRead() {
-  const keys = countedItems.value.map(readKey)
-  if (keys.every((key) => readKeys.value.includes(key))) return
-  const others = readKeys.value.filter((key) => !keys.includes(key))
-  readKeys.value = [...others, ...keys].slice(-READ_KEYS_KEPT)
-  try {
-    sessionStorage.setItem(props.readStorageKey, JSON.stringify(readKeys.value))
-  } catch {
-    /* non-fatal */
-  }
-}
+const unreadCount = computed(() => readState.unreadCount(allItems.value))
 
 // What the open list shows is read, including what arrives while it is open
 watch(
-  () => (open.value ? countedItems.value.map(readKey).join('\0') : null),
+  () => (open.value ? readState.shownReadKeys(allItems.value) : null),
   (shown) => {
-    if (shown !== null) markShownItemsRead()
+    if (shown !== null) readState.markRead(allItems.value)
   },
 )
 

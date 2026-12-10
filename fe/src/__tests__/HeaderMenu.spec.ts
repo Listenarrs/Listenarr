@@ -20,6 +20,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { PhGear } from '@phosphor-icons/vue'
 import HeaderMenu from '@/components/ui/HeaderMenu.vue'
+import { useMenuReadState } from '@/composables/useMenuReadState'
 import type { HeaderMenuItem } from '@/components/ui/HeaderMenu.vue'
 
 const READ_KEY = 'listenarr.test.read'
@@ -234,6 +235,18 @@ describe('HeaderMenu', () => {
       expect(badge(w)).toBe('2')
 
       await open(w)
+
+      expect(badge(w)).toBeNull()
+    })
+
+    // The Jobs page reads the same jobs: what it marks read leaves the count
+    it('drops the count when another user of its key marks the items read', async () => {
+      const items = [item(), item({ id: 'job-2' })]
+      const { wrapper: w } = await mountMenu(items)
+      expect(badge(w)).toBe('2')
+
+      useMenuReadState(READ_KEY).markRead(items)
+      await w.vm.$nextTick()
 
       expect(badge(w)).toBeNull()
     })

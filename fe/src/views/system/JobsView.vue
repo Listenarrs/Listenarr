@@ -27,27 +27,16 @@
     filter-label="Filter jobs"
   >
     <template #actions>
-      <!-- Both clear the jobs shown (the filter's): a hidden job stays -->
+      <!-- Every stale job, those the filter hides too; nothing else can be cleared -->
       <button
         class="btn btn-secondary"
         data-testid="jobs-clear-stale"
-        :disabled="visibleStaleJobIds.length === 0"
+        :disabled="jobsStore.staleJobIds.length === 0"
         :title="CLEAR_STALE_LABEL"
         :aria-label="CLEAR_STALE_LABEL"
-        @click="jobsStore.clearJobs(visibleStaleJobIds)"
+        @click="jobsStore.clearStaleJobs()"
       >
         <PhBroom /> Clear stale
-      </button>
-      <!-- Every job shown that ended; a running one stays -->
-      <button
-        class="btn btn-secondary"
-        data-testid="jobs-clear"
-        :disabled="visibleEndedJobIds.length === 0"
-        :title="CLEAR_ALL_LABEL"
-        :aria-label="CLEAR_ALL_LABEL"
-        @click="jobsStore.clearJobs(visibleEndedJobIds)"
-      >
-        <PhBroom /> Clear all
       </button>
     </template>
 
@@ -146,7 +135,7 @@
           <PhStop />
         </button>
         <button
-          v-else-if="!jobEntry.active"
+          v-else-if="jobEntry.stale"
           class="btn-icon btn-danger-icon"
           title="Dismiss"
           :aria-label="`Dismiss ${jobEntry.title}`"
@@ -186,7 +175,14 @@ import {
 } from '@phosphor-icons/vue'
 import { EmptyState, ProgressBar } from '@/components/base'
 import { useJobsStore, type JobEntry, type JobStatus } from '@/stores/jobs'
-import { formatJobTime, groupJobsByPhase, jobDuration } from '@/utils/jobDisplay'
+import {
+  formatJobTime,
+  groupJobsByPhase,
+  jobDuration,
+  JOBS_MENU_READ_STORAGE_KEY,
+  toMenuSections,
+} from '@/utils/jobDisplay'
+import { useMenuReadState } from '@/composables/useMenuReadState'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 import ListPage from '@/components/ui/list-page/ListPage.vue'
 import DataGrid, { type DataGridColumn } from '@/components/ui/list-page/DataGrid.vue'
@@ -298,14 +294,17 @@ const filteredJobs = computed(() => {
 
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
 
-const CLEAR_ALL_LABEL = 'Clear all visible jobs'
-const CLEAR_STALE_LABEL = 'Clear all visible stale jobs'
+const CLEAR_STALE_LABEL = 'Clear all stale jobs'
 
-const visibleEndedJobIds = computed(() =>
-  filteredJobs.value.filter((jobEntry) => !jobEntry.active).map((jobEntry) => jobEntry.id),
+// Seen here, the cog's jobs are read, those arriving while the page is open too
+const cogReadState = useMenuReadState(JOBS_MENU_READ_STORAGE_KEY)
+const cogItems = computed(() =>
+  toMenuSections(jobsStore.notificationJobs).flatMap((section) => section.items),
 )
-const visibleStaleJobIds = computed(() =>
-  filteredJobs.value.filter((jobEntry) => jobEntry.stale).map((jobEntry) => jobEntry.id),
+watch(
+  () => cogReadState.shownReadKeys(cogItems.value),
+  () => cogReadState.markRead(cogItems.value),
+  { immediate: true },
 )
 
 const STATUS_LABELS: Record<JobStatus, string> = {

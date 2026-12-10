@@ -467,43 +467,62 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
   })
 
-  test('Clear stale and Clear all erase the scans, from the Jobs page and the scan history alike', async ({
+  // Only stale scans can be cleared, all of them whatever the filter shows: a folder's latest scan
+  // stays, so the results a folder shows always have their scan in the history
+  test('Clear stale erases every stale scan, and keeps the latest scan of each folder', async ({
     page,
     api,
   }) => {
     // Signed in: the app's authenticated start restores the session's scans on any page
     await api.stubAccount(signedIn)
-    const first = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
-    await openLibraryImport(page, api)
-    await startScan(page, api, 'scan-a')
-    first.finish([])
-    await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
-    const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
-    await startScan(page, api, 'scan-a2')
-    second.finish([incomingBook])
-    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+    for (const [folder, name, items] of [
+      [incoming, 'scan-a', []],
+      [incoming, 'scan-a2', [incomingBook]],
+      [archive, 'scan-b', []],
+      [archive, 'scan-b2', []],
+    ] as const) {
+      const scan = await api.stubLibraryImportScanJob(folder.id, name)
+      if (name === 'scan-a') await openLibraryImport(page, api)
+      if (name === 'scan-b') await folderSelect(page).selectOption(String(archive.id))
+      await startScan(page, api, name)
+      scan.finish([...items])
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () =>
+                JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
+                  ?.status,
+            ),
+          jobEnd,
+        )
+        .toBe('done')
+    }
+    // The server's saved results of a folder are those of its last completed scan
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingScanned')
+    await expect(cogButton(page).locator('.notification-badge')).toBeVisible()
 
     await page.goto('/jobs')
+    // Seen here, the cog's jobs are read
+    await expect(cogButton(page).locator('.notification-badge')).toHaveCount(0)
     const rows = page.getByTestId('job-row')
-    await expect(rows).toHaveCount(2)
+    await expect(rows).toHaveCount(4)
+    await expect(page.getByTestId('jobs-section')).toHaveText(['Finished (2)', 'Stale (2)'])
+    await expect(rows.getByTestId('job-dismiss')).toHaveCount(2)
+    // The filter shows Incoming's scans only: Archive's stale scan is cleared too
+    await page.getByLabel('Filter jobs').fill('Incoming')
     await page.getByTestId('jobs-clear-stale').click()
-    await expect(rows).toHaveCount(1)
-    await expect(page.getByTestId('jobs-section')).toHaveText(['Finished (1)'])
+    await page.getByLabel('Filter jobs').fill('')
+    await expect(rows).toHaveCount(2)
+    await expect(page.getByTestId('jobs-section')).toHaveText(['Finished (2)'])
+    await expect(rows.getByTestId('job-dismiss')).toHaveCount(0)
     await expect(page.getByTestId('jobs-clear-stale')).toBeDisabled()
 
     await page.goto(`/library-import?rootFolder=${incoming.id}`)
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     await openHistory(page)
-    await expect(historyLines(page)).toHaveCount(1)
-    await expect(historyLines(page).getByTestId('job-phase')).toHaveText('Finished')
-
-    await page.goto('/jobs')
-    await page.getByTestId('jobs-clear').click()
-    await expect(rows).toHaveCount(0)
-
-    await page.goto(`/library-import?rootFolder=${incoming.id}`)
-    await openHistory(page)
-    await expect(historyLines(page)).toHaveCount(0)
-    await expect(page.getByTestId('scan-history-empty')).toBeVisible()
+    await expect(historyLines(page)).toHaveCount(2)
+    await expect(historyLines(page).getByTestId('job-phase')).toHaveText(['Finished', 'Finished'])
   })
 
   test('a newer scan of the same folder makes the older one stale on the Jobs page', async ({
@@ -520,8 +539,13 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     // The latest stub answers first: the second click starts the second job
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
+    // Replaced during use, the older scan still counts
+    const cog = page.getByTestId('jobs-menu')
+    await expect(cog.locator('.notification-badge')).toHaveText('2')
 
     await page.goto('/jobs')
+    // Seen on the Jobs page: read
+    await expect(cog.locator('.notification-badge')).toHaveCount(0)
     const rows = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     await expect(rows).toHaveCount(2)
     await expect(
@@ -542,12 +566,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.getByTestId('jobs-section')).toHaveText(['In progress (1)', 'Stale (1)'])
     await expect(rows.getByTestId('job-phase')).toHaveText(['In progress', 'Stale'])
 
-    // The cog lists the stale scan under its own header; replaced during use, it still counts
-    const cog = page.getByTestId('jobs-menu')
-    await expect(cog.locator('.notification-badge')).toHaveText('2')
+    // The cog lists the stale scan under its own header
     await cogButton(page).click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['In progress', 'Stale'])
-    await expect(cog.locator('.notification-badge')).toHaveCount(0)
   })
 
   test('Settings > Scan for unmatched files asks before replacing a running scan', async ({
