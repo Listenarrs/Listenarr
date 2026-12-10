@@ -135,7 +135,7 @@
             </div>
           </div>
         </div>
-        <!-- Background jobs (scans, moves, deletes): the cog spins while one runs -->
+        <!-- Background jobs (Library Import scans, library moves): the cog spins while one runs -->
         <HeaderMenu
           label="Jobs"
           :icon="PhGear"

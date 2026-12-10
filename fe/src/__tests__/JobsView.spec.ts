@@ -218,6 +218,22 @@ describe('JobsView', () => {
     expect(jobsStore.dismiss).toHaveBeenCalledWith('scan-1')
   })
 
+  // A screen reader listing the buttons hears which job each one acts on
+  it('names the job in its Cancel and Dismiss buttons', async () => {
+    jobsStore.jobs = [
+      job({ title: 'Scan running' }),
+      job({ id: 'scan-1', status: 'done', active: false, cancelable: false, title: 'Scan done' }),
+    ]
+    const { wrapper: w } = await mountView()
+
+    expect(rows(w)[0]!.find('[data-testid="job-cancel"]').attributes('aria-label')).toBe(
+      'Cancel Scan running',
+    )
+    expect(rows(w)[1]!.find('[data-testid="job-dismiss"]').attributes('aria-label')).toBe(
+      'Dismiss Scan done',
+    )
+  })
+
   // The page clears what it shows: with a filter, the jobs it hides stay
   it('clears all the visible jobs that ended, saying so', async () => {
     jobsStore.jobs = [
@@ -299,6 +315,9 @@ describe('JobsView', () => {
 
     expect(rows(w)).toHaveLength(0)
     expect(w.text()).toContain('No jobs')
+    // What the page lists for now: Library Import scans and library moves
+    expect(w.text()).toContain('Library Import scans and library moves')
+    expect(w.text()).not.toContain('deletes')
   })
 
   describe('Action column', () => {

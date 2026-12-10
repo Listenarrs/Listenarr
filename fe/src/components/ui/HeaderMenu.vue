@@ -21,7 +21,7 @@
     <button
       class="nav-btn"
       :title="label"
-      :aria-label="label"
+      :aria-label="unreadCount > 0 ? `${label}, ${unreadCount} unread` : label"
       aria-haspopup="true"
       :aria-expanded="open"
       @click="open = !open"

@@ -238,6 +238,16 @@ describe('HeaderMenu', () => {
       expect(badge(w)).toBeNull()
     })
 
+    // The badge is not read out: the button name says the count
+    it('says its unread count in its name', async () => {
+      const { wrapper: w } = await mountMenu([item(), item({ id: 'job-2' })])
+      expect(w.find('.nav-btn').attributes('aria-label')).toBe('Jobs, 2 unread')
+
+      await open(w)
+
+      expect(w.find('.nav-btn').attributes('aria-label')).toBe('Jobs')
+    })
+
     it('counts an item again when its title changes, not when only its message does', async () => {
       const { wrapper: w } = await mountMenu([item()])
       await open(w)

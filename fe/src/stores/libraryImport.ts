@@ -101,9 +101,9 @@ const UNMATCHED_SCAN_ALREADY_RUNNING = 'unmatched_scan_already_running'
 // The failure reason of a scan its root folder could not be opened for (UnmatchedScanFailureReason)
 const UNMATCHED_SCAN_FOLDER_INACCESSIBLE = 'folder-inaccessible'
 // The stale scans the session keeps, newest first (a scan replaced by a newer one of its folder, or
-// whose results the server no longer has): the Jobs page lists them, under Stale. The latest scan of
-// each folder is never counted nor erased, whatever its state: there is one per folder, so they
-// stay few, and each is what its folder shows. Older stale scans are erased.
+// whose results the server no longer has): the Jobs page lists them, under Stale. Older stale scans
+// are erased. The latest scan of a folder counts only once stale itself (its results gone); the
+// current scan, stale or not, is never erased.
 const SCAN_JOB_STALE_HISTORY_KEPT = 50
 // The scans the Library Import scan history shows
 export const SCAN_HISTORY_SHOWN = 10
