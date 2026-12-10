@@ -18,6 +18,7 @@ export interface LibraryDeleteOperation {
   currentTitle?: string
   startedAt: string
   error?: string
+  dismissed?: boolean
 }
 
 let sequence = 0
@@ -40,7 +41,7 @@ export const useLibraryDeleteOperationsStore = defineStore('libraryDeleteOperati
     const next = [...operations.value]
     for (let index = next.length - 1; index >= 0 && next.length > 50; index -= 1) {
       const candidate = next[index]
-      if (candidate && candidate.status !== 'deleting') {
+      if (candidate && (candidate.dismissed || candidate.status !== 'deleting')) {
         next.splice(index, 1)
       }
     }
@@ -69,6 +70,7 @@ export const useLibraryDeleteOperationsStore = defineStore('libraryDeleteOperati
       deleted: 0,
       failed: 0,
       startedAt: new Date().toISOString(),
+      dismissed: false,
     })
   }
 
@@ -84,6 +86,7 @@ export const useLibraryDeleteOperationsStore = defineStore('libraryDeleteOperati
       deleted: 0,
       failed: 0,
       startedAt: new Date().toISOString(),
+      dismissed: false,
     })
   }
 
@@ -158,6 +161,16 @@ export const useLibraryDeleteOperationsStore = defineStore('libraryDeleteOperati
       operation.failed > 0 || operation.processed < operation.total ? 'failed' : 'completed'
   }
 
+  function dismiss(operationId: string): void {
+    const operation = find(operationId)
+    if (!operation || operation.status === 'deleting') return
+    operation.dismissed = true
+  }
+
+  function clearFinished(): void {
+    operations.value = operations.value.filter((operation) => operation.status === 'deleting')
+  }
+
   return {
     operations,
     beginSingle,
@@ -168,5 +181,7 @@ export const useLibraryDeleteOperationsStore = defineStore('libraryDeleteOperati
     setBulkCurrentItem,
     updateBulkItem,
     finishBulk,
+    dismiss,
+    clearFinished,
   }
 })

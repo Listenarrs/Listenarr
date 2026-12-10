@@ -136,6 +136,30 @@ describe('library delete notification operations', () => {
     expect(operationsStore.operations[0]?.progress).toBeCloseTo(100 / 3)
   })
 
+  it('keeps active deletes visible while allowing finished notifications to be dismissed or cleared', () => {
+    const operationsStore = useLibraryDeleteOperationsStore()
+    const activeId = operationsStore.beginSingle(1, 'Active')
+    const completedId = operationsStore.beginSingle(2, 'Completed')
+    operationsStore.completeSingle(completedId)
+    const failedId = operationsStore.beginSingle(3, 'Failed')
+    operationsStore.failSingle(failedId, 'Blocked')
+
+    operationsStore.dismiss(activeId)
+    operationsStore.dismiss(completedId)
+
+    expect(
+      operationsStore.operations.find((operation) => operation.id === activeId)?.dismissed,
+    ).toBe(false)
+    expect(
+      operationsStore.operations.find((operation) => operation.id === completedId)?.dismissed,
+    ).toBe(true)
+
+    operationsStore.clearFinished()
+
+    expect(operationsStore.operations).toHaveLength(1)
+    expect(operationsStore.operations[0]?.id).toBe(activeId)
+  })
+
   it('never evicts active delete notifications just to enforce the history cap', () => {
     const operationsStore = useLibraryDeleteOperationsStore()
 

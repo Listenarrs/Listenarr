@@ -559,6 +559,7 @@ import { useDownloadsStore } from '@/stores/downloads'
 import { useLibraryStore } from '@/stores/library'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useScanNotificationsStore } from '@/stores/scanNotifications'
+import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useJobsStore } from '@/stores/jobs'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
@@ -595,6 +596,7 @@ const downloadsStore = useDownloadsStore()
 const libraryStore = useLibraryStore()
 const moveJobsStore = useMoveJobsStore()
 const scanNotificationsStore = useScanNotificationsStore()
+const deleteOperationsStore = useLibraryDeleteOperationsStore()
 const libraryImportStore = useLibraryImportStore()
 const jobsStore = useJobsStore()
 const filesystemReadinessStore = useFilesystemReadinessStore()
@@ -866,15 +868,112 @@ const activityCount = computed(() => {
   return count
 })
 
-// The bell: downloads and messages from the server (background jobs are under the cog)
+// The bell: downloads, messages from the server, folder scans and deletes (Library Import scans
+// and moves are jobs, under the cog)
 type HistoryNotification = HeaderMenuItem & { dismissed?: boolean }
 
 const recentNotifications = reactive<HistoryNotification[]>([])
 const recentDownloadTitles = ref<Set<string>>(new Set()) // Track recent download titles to avoid spam
 
-const visibleNotifications = computed(() =>
-  recentNotifications.filter((notification) => !notification.dismissed),
+// A folder scan's notification id: the scan job's id behind this prefix
+const FOLDER_SCAN_NOTIFICATION_PREFIX = 'scan-'
+
+const scanNotifications = computed<HistoryNotification[]>(() =>
+  scanNotificationsStore.jobs
+    .filter((job) => job.visible && !job.dismissed)
+    .sort((left, right) => right.timestamp.localeCompare(left.timestamp))
+    .map((job) => {
+      const normalizedStatus = job.status.toLowerCase()
+      const active = normalizedStatus === 'queued' || normalizedStatus === 'processing'
+      const audiobookTitle = job.audiobookId
+        ? libraryStore.audiobooks.find((book) => book.id === job.audiobookId)?.title
+        : undefined
+      const subject = audiobookTitle || 'audiobook folder'
+      const title =
+        normalizedStatus === 'queued'
+          ? `Scan queued: ${subject}`
+          : normalizedStatus === 'processing'
+            ? `Scanning ${subject}`
+            : normalizedStatus === 'completed'
+              ? `Scan complete: ${subject}`
+              : normalizedStatus === 'superseded'
+                ? `Scan stopped: ${subject}`
+                : `Scan failed: ${subject}`
+      const message =
+        normalizedStatus === 'queued'
+          ? 'Waiting to scan folder'
+          : normalizedStatus === 'processing'
+            ? 'Scanning folder'
+            : normalizedStatus === 'completed'
+              ? job.found != null
+                ? `${job.found} file${job.found === 1 ? '' : 's'} found${job.created != null ? ` · ${job.created} added` : ''}`
+                : 'Folder scan completed'
+              : job.error || 'The folder scan did not complete'
+
+      return {
+        id: `${FOLDER_SCAN_NOTIFICATION_PREFIX}${job.jobId}`,
+        title,
+        message,
+        icon: 'ph ph-folder-open',
+        timestamp: job.timestamp,
+        progress: active ? 0 : undefined,
+        active,
+        showProgressPercentage: false,
+        indeterminate: active,
+      }
+    }),
 )
+
+const deleteNotifications = computed<HistoryNotification[]>(() =>
+  deleteOperationsStore.operations
+    .filter((operation) => !operation.dismissed)
+    .map((operation) => {
+      const active = operation.status === 'deleting'
+      const isBulk = operation.kind === 'bulk'
+      const title = active
+        ? isBulk
+          ? operation.title
+          : `Deleting ${operation.title}`
+        : operation.status === 'completed'
+          ? isBulk
+            ? `Deleted ${operation.deleted} audiobook${operation.deleted === 1 ? '' : 's'}`
+            : `Deleted ${operation.title}`
+          : isBulk
+            ? `Delete incomplete: ${operation.deleted}/${operation.total} audiobooks`
+            : `Delete failed: ${operation.title}`
+      const message = isBulk
+        ? active
+          ? operation.currentTitle
+            ? `${operation.processed}/${operation.total} · ${operation.currentTitle}`
+            : `${operation.processed}/${operation.total}`
+          : operation.status === 'completed'
+            ? `${operation.deleted}/${operation.total} deleted`
+            : `${operation.deleted}/${operation.total} deleted · ${operation.failed} failed${operation.error ? ` · ${operation.error}` : ''}`
+        : active
+          ? 'Removing audiobook from library'
+          : operation.status === 'completed'
+            ? 'Removed from library'
+            : operation.error || 'Could not remove audiobook from library'
+
+      return {
+        id: operation.id,
+        title,
+        message,
+        icon: 'ph ph-file-remove',
+        timestamp: operation.startedAt,
+        progress: active ? operation.progress : undefined,
+        active,
+        showProgressPercentage: isBulk,
+        indeterminate: active && !isBulk,
+      }
+    }),
+)
+
+const visibleNotifications = computed(() => [
+  ...scanNotifications.value,
+  ...deleteNotifications.value,
+  ...recentNotifications.filter((notification) => !notification.dismissed),
+])
 
 function pushNotification(n: HistoryNotification) {
   // Ensure new notifications are not dismissed
@@ -887,9 +986,15 @@ function pushNotification(n: HistoryNotification) {
 function clearNotifications() {
   recentNotifications.length = 0
   recentDownloadTitles.value.clear()
+  deleteOperationsStore.clearFinished()
+  scanNotificationsStore.clearFinished()
 }
 
 function dismissNotification(id: string) {
+  deleteOperationsStore.dismiss(id)
+  if (id.startsWith(FOLDER_SCAN_NOTIFICATION_PREFIX)) {
+    scanNotificationsStore.dismiss(id.slice(FOLDER_SCAN_NOTIFICATION_PREFIX.length))
+  }
   const notification = recentNotifications.find((n) => n.id === id)
   if (notification) {
     notification.dismissed = true

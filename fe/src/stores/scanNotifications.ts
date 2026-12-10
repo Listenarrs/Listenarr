@@ -13,6 +13,7 @@ export interface ScanNotificationUpdate {
 export interface TrackedScanNotification extends ScanNotificationUpdate {
   timestamp: string
   visible: boolean
+  dismissed?: boolean
 }
 
 function statusRank(status: string): number {
@@ -40,7 +41,7 @@ export const useScanNotificationsStore = defineStore('scanNotifications', () => 
     const next = [...jobs.value]
     for (let index = next.length - 1; index >= 0 && next.length > 50; index -= 1) {
       const candidate = next[index]
-      if (candidate && (!candidate.visible || !isActive(candidate.status))) {
+      if (candidate && (!candidate.visible || candidate.dismissed || !isActive(candidate.status))) {
         next.splice(index, 1)
       }
     }
@@ -56,6 +57,7 @@ export const useScanNotificationsStore = defineStore('scanNotifications', () => 
           ...update,
           timestamp: new Date().toISOString(),
           visible: update.status.toLowerCase() === 'queued',
+          dismissed: false,
         },
         ...jobs.value,
       ]
@@ -96,15 +98,28 @@ export const useScanNotificationsStore = defineStore('scanNotifications', () => 
         status: 'Queued',
         timestamp: new Date().toISOString(),
         visible: true,
+        dismissed: false,
       },
       ...jobs.value,
     ]
     trim()
   }
 
+  function dismiss(jobId: string): void {
+    const job = find(jobId)
+    if (!job || isActive(job.status)) return
+    job.dismissed = true
+  }
+
+  function clearFinished(): void {
+    jobs.value = jobs.value.filter((job) => isActive(job.status))
+  }
+
   return {
     jobs,
     applyUpdate,
     registerManualScan,
+    dismiss,
+    clearFinished,
   }
 })
