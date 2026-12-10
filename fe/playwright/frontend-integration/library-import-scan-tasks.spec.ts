@@ -204,6 +204,27 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     })
 
+    // The user has to choose: the offer stays on Library Import only, until answered
+    test('is offered again back on the page and after a reload, never elsewhere', async ({
+      page,
+      api,
+    }) => {
+      await refusedScan(page, api)
+
+      await page.goto('/jobs')
+      await expect(page.getByRole('heading', { name: 'Jobs', level: 1 })).toBeVisible()
+      await expect(runningScanModal(page)).toHaveCount(0)
+      await page.goBack()
+      await expect(runningScanModal(page)).toContainText('A scan of this folder is already running')
+      await page.reload()
+      await expect(runningScanModal(page)).toContainText('A scan of this folder is already running')
+
+      // Closed while it runs: the page follows it
+      await runningScanModal(page).getByRole('button', { name: 'Close dialog' }).click()
+      await expect(runningScanModal(page)).toHaveCount(0)
+      await expect(scanningPanel(page)).toBeVisible()
+    })
+
     // On a phone each answer takes the modal's full width (the footer stacks them)
     test('shows its answers full width on a phone', async ({ page, api }) => {
       await page.setViewportSize({ width: 375, height: 740 })

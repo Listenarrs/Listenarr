@@ -261,6 +261,62 @@ describe('LibraryImportFooter', () => {
     )
   })
 
+  // The failure panel hides the rows: nothing may be matched or counted among them
+  it('disables Start Matching, saying why, and counts no selection while the latest scan failed', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryImportStore()
+    useFilesystemReadinessStore().readiness = {
+      isReady: true,
+      status: 'ready',
+      databaseConnected: true,
+      migrationsCurrent: true,
+      errorCode: null,
+      filesystemReady: true,
+      filesystemStatus: 'Ready',
+      filesystemPhase: null,
+      filesystemErrorCode: null,
+      filesystemErrorMessage: null,
+    }
+    store.items = {
+      '/incoming/Book 1.mp3': {
+        id: '/incoming/Book 1.mp3',
+        fullPath: '/incoming/Book 1.mp3',
+        sourceFiles: ['/incoming/Book 1.mp3'],
+        folderPath: '/incoming',
+        relativePath: 'Book 1',
+        folderName: 'Book 1',
+        format: 'MP3',
+        fileCount: 1,
+        selectedMatch: { title: 'Book 1', authors: [] } as unknown as SearchResult,
+        hasSearched: false,
+        isSearching: false,
+        selected: true,
+      },
+    }
+    const wrapper = mount(LibraryImportFooter, {
+      props: {
+        folders: [{ id: 1, path: '/library' }] as unknown as RootFolder[],
+        scanFailed: false,
+      },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+    const startMatching = () =>
+      wrapper.findAll('button').find((button) => button.text().includes('Start Matching'))!
+    expect(startMatching().attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('.selected-label').text()).toBe('1 selected')
+
+    await wrapper.setProps({ scanFailed: true })
+
+    // Shown, disabled, saying why: the rows it would match are hidden behind the failure
+    expect(startMatching().attributes('disabled')).toBeDefined()
+    expect(startMatching().attributes('title')).toBe(
+      'The latest scan of this folder failed: scan again to match its files',
+    )
+    expect(wrapper.find('.selected-label').exists()).toBe(false)
+  })
+
   it('disables Import while a matching search or a Find Match search is running', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)

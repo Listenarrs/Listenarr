@@ -328,7 +328,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     it('cancels the pending scan and scans the folder shown on Continue', async () => {
       const { wrapper, store } = await clickScanWhileFolder2Scans(3)
 
-      await modal(wrapper).get('.btn-primary').trigger('click')
+      await modal(wrapper).get('.btn-danger').trigger('click')
       await flushPromises()
 
       expect(modal(wrapper).exists()).toBe(false)
@@ -343,7 +343,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       const { wrapper, store } = await clickScanWhileFolder2Scans(2)
 
       expect(modal(wrapper).exists()).toBe(true)
-      await modal(wrapper).get('.btn-primary').trigger('click')
+      await modal(wrapper).get('.btn-danger').trigger('click')
       await flushPromises()
 
       expect(store.triggerScan).toHaveBeenCalledWith(2)
@@ -354,7 +354,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       store.scanTask = task(2, 'done')
       await flushPromises()
 
-      await modal(wrapper).get('.btn-primary').trigger('click')
+      await modal(wrapper).get('.btn-danger').trigger('click')
       await flushPromises()
 
       expect(store.triggerScan).toHaveBeenCalledWith(3)
@@ -385,6 +385,8 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
 
     const modal = wrapper.get('[data-testid="replace-scan-modal"]')
     expect(modal.text()).toContain('Folder 2')
+    // Continue cancels the running scan: a danger action, as in the running-scan modal
+    expect(modal.get('.modal-footer-actions button').classes()).toContain('btn-danger')
     await modal.get('.cancel-button').trigger('click')
     await flushPromises()
 
@@ -765,9 +767,10 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       await replace!.trigger('click')
       await modal.find('.close-btn').trigger('click')
 
-      expect(store.followRunningScan).toHaveBeenCalledTimes(1)
+      // Closed while it runs: followed
+      expect(store.followRunningScan).toHaveBeenCalledTimes(2)
       expect(store.replaceRunningScan).toHaveBeenCalledExactlyOnceWith({ cancelRunning: true })
-      expect(store.dismissRunningScan).toHaveBeenCalledTimes(1)
+      expect(store.dismissRunningScan).not.toHaveBeenCalled()
     })
 
     it('is offered too for a scan Settings asked for', async () => {
@@ -782,7 +785,8 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(wrapper.find('[data-testid="running-scan-modal"]').exists()).toBe(true)
     })
 
-    it('is forgotten when the page is left', async () => {
+    // The user has to choose: back on the page, the offer is there again
+    it('is kept when the page is left', async () => {
       routeQuery.value = {}
       const { wrapper, store } = mountView()
       await flushPromises()
@@ -790,7 +794,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
 
       wrapper.unmount()
 
-      expect(store.dismissRunningScan).toHaveBeenCalledTimes(1)
+      expect(store.dismissRunningScan).not.toHaveBeenCalled()
     })
 
     it('is not shown without one', async () => {

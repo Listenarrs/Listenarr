@@ -87,7 +87,8 @@
       <button
         v-if="store.hasUnprocessedItems && !store.isProcessing"
         class="btn btn-secondary btn-sm"
-        :disabled="isImporting"
+        :disabled="isImporting || scanFailed"
+        :title="scanFailed ? START_MATCHING_SCAN_FAILED : undefined"
         @click="store.startProcessing()"
       >
         <PhPlay :size="14" />
@@ -238,9 +239,14 @@ const usesCopyAndRetainMovePolicy = computed(() => {
   )
 })
 
-const displayImportCount = computed(() =>
-  isImporting.value ? importingCount.value : store.selectedCount,
-)
+// The rows of a failed latest scan are hidden behind its failure: none counts as selected
+const displayImportCount = computed(() => {
+  if (props.scanFailed) return 0
+  return isImporting.value ? importingCount.value : store.selectedCount
+})
+
+const START_MATCHING_SCAN_FAILED =
+  'The latest scan of this folder failed: scan again to match its files'
 
 const importButtonLabel = computed(() => {
   const count = displayImportCount.value

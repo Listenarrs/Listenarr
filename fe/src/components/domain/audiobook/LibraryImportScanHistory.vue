@@ -39,7 +39,6 @@
           v-for="historyScanTask in shown"
           :key="historyScanTask.jobExternalId"
           class="scan-history-item"
-          :class="`scan-history-item--${historyScanTask.status}`"
           data-testid="scan-history-item"
         >
           <!-- The phase of its job, as the Jobs page shows it -->

@@ -305,6 +305,7 @@
       title="A scan is already running"
       confirm-label="Continue"
       cancel-label="Cancel"
+      :danger="true"
       size="md"
       data-testid="replace-scan-modal"
       @confirm="answerReplaceScan(true)"
@@ -573,7 +574,6 @@ onBeforeUnmount(() => {
   stopResize()
   // Leaving the page with the question open: Cancel
   answerReplaceScan(false)
-  store.dismissRunningScan()
 })
 
 async function onFolderChange() {

@@ -110,9 +110,10 @@ describe('LibraryImportRunningScanModal', () => {
     await replace!.trigger('click')
     await wrapper.find('.close-btn').trigger('click')
 
-    expect(wrapper.emitted('follow')).toHaveLength(1)
+    // Closed while it runs: the page follows it, the user chose not to start a new scan
+    expect(wrapper.emitted('follow')).toHaveLength(2)
     expect(wrapper.emitted('replace')).toEqual([[{ cancelRunning: true }]])
-    expect(wrapper.emitted('dismiss')).toHaveLength(1)
+    expect(wrapper.emitted('dismiss')).toBeUndefined()
   })
 
   it('reveals it is done as Repair reveals its results, then offers its results or a new scan', async () => {
@@ -143,7 +144,9 @@ describe('LibraryImportRunningScanModal', () => {
     expect(startNew!.text()).toBe('Start a new scan')
     await useResults!.trigger('click')
     await startNew!.trigger('click')
-    expect(wrapper.emitted('follow')).toHaveLength(1)
+    await wrapper.find('.close-btn').trigger('click')
+    // Closed once done: its results are used
+    expect(wrapper.emitted('follow')).toHaveLength(2)
     expect(wrapper.emitted('replace')).toEqual([[{ cancelRunning: false }]])
   })
 
@@ -178,7 +181,10 @@ describe('LibraryImportRunningScanModal', () => {
       expect(startNew!.text()).toBe('Start a new scan')
       await cancel!.trigger('click')
       await startNew!.trigger('click')
-      expect(wrapper.emitted('dismiss')).toHaveLength(1)
+      await wrapper.find('.close-btn').trigger('click')
+      // Nothing to use: closing only closes
+      expect(wrapper.emitted('dismiss')).toHaveLength(2)
+      expect(wrapper.emitted('follow')).toBeUndefined()
       expect(wrapper.emitted('replace')).toEqual([[{ cancelRunning: false }]])
     },
   )

@@ -37,6 +37,7 @@ export function libraryImportScanJobEntryId(jobExternalId: string): string {
 function jobExternalIdOfEntry(jobEntryId: string): string {
   return jobEntryId.slice(LIBRARY_IMPORT_SCAN_JOB_PREFIX.length)
 }
+
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
 
 // One background job, whatever store it comes from: what the Jobs menu and the Jobs page show
@@ -83,7 +84,7 @@ const STALE_SCAN_REASON =
 const RESULTS_GONE_REASON =
   'Stale result: the server no longer has the results of this scan (it restarted, or they expired)'
 
-// The background jobs of the session: the Library Import scan, moves, folder scans and deletes.
+// The background jobs of the session: Library Import scans and library moves, for now.
 // The jobs stay in their own stores; this one only lists them and routes dismiss, clear and cancel.
 export const useJobsStore = defineStore('jobs', () => {
   const libraryImportStore = useLibraryImportStore()
@@ -283,10 +284,10 @@ export const useJobsStore = defineStore('jobs', () => {
 
   // Every stale scan is erased, from its scan history too
   function clearStaleJobs() {
-    const staleScanIds = jobs.value
+    const staleJobScanIds = jobs.value
       .filter((jobEntry) => jobEntry.stale && jobEntry.kind === 'library-import-scan')
       .map((jobEntry) => jobExternalIdOfEntry(jobEntry.id))
-    if (staleScanIds.length > 0) libraryImportStore.deleteScans(staleScanIds)
+    if (staleJobScanIds.length > 0) libraryImportStore.deleteScans(staleJobScanIds)
   }
 
   async function cancel(jobId: string) {

@@ -166,7 +166,6 @@ describe('JobsView', () => {
       job(),
       job({
         id: 'scan-1',
-        kind: 'folder-scan',
         title: 'Scan failed: Dune',
         message: 'Root unavailable',
         status: 'failed',
@@ -282,8 +281,9 @@ describe('JobsView', () => {
 
     const clearStale = w.get('[data-testid="jobs-clear-stale"]')
     expect(clearStale.text()).toBe('Clear stale')
-    expect(clearStale.attributes('title')).toBe('Clear all stale jobs')
-    expect(clearStale.attributes('aria-label')).toBe('Clear all stale jobs')
+    // Its name holds its visible text (voice control); the tooltip says the filter is ignored
+    expect(clearStale.attributes('aria-label')).toBe('Clear stale jobs')
+    expect(clearStale.attributes('title')).toBe('Clear all stale jobs, those the filter hides too')
     expect(w.find('[data-testid="jobs-clear"]').exists()).toBe(false)
     await clearStale.trigger('click')
 

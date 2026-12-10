@@ -47,7 +47,7 @@
   }
 }
 
-/* Results reveal (Repair's matches, Library Import's joined scan): the new content comes out of
+/* Results reveal (Repair's matches, Library Import's running-scan modal): the new content comes out of
    grey while the line saying what happened fades out; timing in utils/resultsReveal.ts */
 @keyframes results-unveil {
   from {

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { HTTP_NOT_FOUND } from '@/services/httpStatus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import type { SearchResult } from '@/types'
@@ -781,7 +782,9 @@ describe('library import store', () => {
           expect(store.scanTask?.status).toBe('running')
         })
 
-        it('is no longer asked about every few seconds once it is too old to be sent again', async () => {
+        // Too old to be sent again, it is still asked about: once the server answers, it is followed,
+        // or ends interrupted when the server never got it; never left starting for good
+        it('is still asked about once too old to be sent again, and ends interrupted when unknown', async () => {
           const store = await newStore()
           scanUnmatchedFiles.mockRejectedValue(networkError())
           getUnmatchedScanStatus.mockRejectedValue(networkError())
@@ -789,12 +792,61 @@ describe('library import store', () => {
           await store.triggerScan(1)
           await vi.advanceTimersByTimeAsync(11 * 60_000)
           const asked = getUnmatchedScanStatus.mock.calls.length
+          getUnmatchedScanStatus.mockRejectedValue(
+            Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
+          )
           await vi.advanceTimersByTimeAsync(60_000)
 
-          expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(asked)
-          expect(store.scanTask?.status).toBe('starting')
+          expect(getUnmatchedScanStatus.mock.calls.length).toBeGreaterThan(asked)
+          expect(store.scanTask).toMatchObject({
+            status: 'failed',
+            errorReason: 'start-interrupted',
+          })
+          expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
         })
       })
+    })
+
+    // A check meanwhile (a reconnection, another page) gets a 404 too: the start has not reached the
+    // server yet, so the cancel stays pending, and is sent once the start is answered
+    it('keeps a cancel pending through a 404 while its start is on its way', async () => {
+      const store = await newStore()
+      const start = deferred<{ jobExternalId: string }>()
+      scanUnmatchedFiles.mockReturnValue(start.promise)
+      cancelUnmatchedScan.mockRejectedValue(
+        Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
+      )
+
+      const scan = store.triggerScan(1)
+      await store.cancelScan()
+      store.checkScanResults()
+      await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2))
+      cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
+      start.resolve({ jobExternalId: 'job-1' })
+      await scan
+
+      await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledTimes(3))
+      expect(cancelUnmatchedScan).toHaveBeenLastCalledWith('job-1')
+    })
+
+    // Erased (Clear stale) before its start was answered: the job its start creates is canceled
+    it('cancels the job of a scan erased before its start was answered', async () => {
+      const store = await newStore()
+      const start = deferred<{ jobExternalId: string }>()
+      scanUnmatchedFiles.mockReturnValue(start.promise)
+      cancelUnmatchedScan.mockRejectedValueOnce(
+        Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
+      )
+
+      const scan = store.triggerScan(1)
+      await store.cancelScan()
+      store.deleteScans(['job-1'])
+      cancelUnmatchedScan.mockClear()
+      cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
+      start.resolve({ jobExternalId: 'job-1' })
+      await scan
+
+      await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('job-1'))
     })
 
     // Canceled, then erased from the Jobs page while its cancel was on its way: the server's answer
@@ -898,6 +950,7 @@ describe('library import store', () => {
 
     describe('a start refused: the folder is already scanned under another id', () => {
       const RUNNING_SINCE = '2026-10-21T10:30:00Z'
+      const RUNNING_SCAN_CONFLICT_KEY = 'listenarr.libraryImport.runningScanConflict'
       // The server names the scan running (started from another tab or browser)
       const alreadyRunning = () =>
         Object.assign(new Error('Conflict'), {
@@ -1001,6 +1054,42 @@ describe('library import store', () => {
 
         expect(cancelUnmatchedScan).not.toHaveBeenCalled()
         expect(scanUnmatchedFiles).toHaveBeenLastCalledWith(1, 'job-2')
+      })
+
+      // The refused start never existed: the folder's earlier scan is still its latest, not stale
+      it('leaves the earlier scan of the folder its latest, not stale', async () => {
+        const store = await newStore()
+        getUnmatchedResults.mockResolvedValueOnce(completed('job-1', '/srv/1/A.mp3'))
+        await store.triggerScan(1)
+        await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+        scanUnmatchedFiles.mockRejectedValueOnce(alreadyRunning())
+
+        await store.triggerScan(1)
+
+        expect(store.runningScanConflict).not.toBeNull()
+        expect(store.latestScanOf(1)).toMatchObject({ jobExternalId: 'job-1', status: 'done' })
+        expect(store.latestScanOf(1)?.stale).toBeFalsy()
+        const saved = JSON.parse(
+          sessionStorage.getItem('listenarr.libraryImport.scanHistory') ?? '[]',
+        )
+        expect(saved.some((savedTask: { stale?: boolean }) => savedTask.stale)).toBe(false)
+      })
+
+      // The user has to choose: the offer stays for the session until answered, a reload included
+      it('keeps the offer for the session until it is answered', async () => {
+        await refusedStart()
+        // A reload: a new app, its stores made again from what the session saved
+        vi.resetModules()
+        setActivePinia(createPinia())
+
+        const reloaded = await newStore()
+
+        expect(reloaded.runningScanConflict).toMatchObject({
+          jobExternalId: 'other-job',
+          rootFolderId: 1,
+        })
+        reloaded.dismissRunningScan()
+        expect(sessionStorage.getItem(RUNNING_SCAN_CONFLICT_KEY)).toBeNull()
       })
 
       it('is dismissed, or forgotten once another scan starts', async () => {
@@ -1936,6 +2025,24 @@ describe('library import store', () => {
         expect(kept.at(-1)).toBe('old-60')
       })
 
+      // Erased by the trim, its cancel would otherwise never be sent
+      it('sends the pending cancel of a stale scan the trim erases', async () => {
+        sessionStorage.setItem(
+          HISTORY_KEY,
+          JSON.stringify([
+            ...Array.from({ length: 51 }, (_, index) => savedScan(index)),
+            { ...savedScan(51), status: 'canceled', cancelPending: true },
+          ]),
+        )
+        cancelUnmatchedScan.mockReturnValue(new Promise(() => undefined))
+        const store = await newStore()
+
+        store.restoreScanTask()
+
+        expect(store.scanHistory.map((task) => task.jobExternalId)).not.toContain('old-51')
+        expect(cancelUnmatchedScan).toHaveBeenCalledWith('old-51')
+      })
+
       it('counts a stale current scan among the 50, and never erases it', async () => {
         sessionStorage.setItem(
           'listenarr.libraryImport.scanTask',
@@ -1985,19 +2092,6 @@ describe('library import store', () => {
         expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
       })
 
-      it('erases the scans that ended, and leaves a running one alone', async () => {
-        const store = await scanTwice()
-        getUnmatchedResults.mockImplementation((jobExternalId: string) =>
-          Promise.resolve(running(jobExternalId)),
-        )
-        await store.triggerScan(2)
-
-        store.clearFinishedScans()
-
-        expect(store.scanHistory).toEqual([])
-        expect(store.scanTask).toMatchObject({ rootFolderId: 2, status: 'running' })
-      })
-
       // Its cancel would otherwise never be sent: the server could run the scan the user canceled
       it('sends the pending cancel of a scan it erases', async () => {
         sessionStorage.setItem(
@@ -2013,19 +2107,6 @@ describe('library import store', () => {
 
         expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('old-0')
         expect(store.scanHistory).toEqual([])
-      })
-
-      // Saved by the page before clearing erased scans
-      it('erases on restore a scan saved as deleted from the job log', async () => {
-        sessionStorage.setItem(
-          HISTORY_KEY,
-          JSON.stringify([{ ...savedScan(0), deleted: true }, savedScan(1, 9)]),
-        )
-        const store = await newStore()
-
-        store.restoreScanTask()
-
-        expect(store.scanHistory.map((task) => task.jobExternalId)).toEqual(['old-1'])
       })
 
       // Saved before scans were named by a job external id: it can't be followed nor told apart

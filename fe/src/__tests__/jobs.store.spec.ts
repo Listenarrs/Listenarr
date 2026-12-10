@@ -39,7 +39,6 @@ const libraryImport = reactive({
   scanTask: null as ScanTask | null,
   scanHistory: [] as ScanTask[],
   dismissScan: vi.fn(),
-  clearFinishedScans: vi.fn(),
   deleteScans: vi.fn(),
   cancelScan: vi.fn(async () => undefined),
   checkScanResults: vi.fn(),
@@ -84,7 +83,7 @@ describe('jobs store', () => {
     libraryImport.scanTask = null
     libraryImport.scanHistory = []
     libraryImport.dismissScan.mockReset()
-    libraryImport.clearFinishedScans.mockReset()
+    libraryImport.deleteScans.mockReset()
     libraryImport.cancelScan.mockReset()
     moveJobs.trackedJobs = []
     library.audiobooks = [{ id: 42, title: 'Dune' }]
@@ -366,6 +365,7 @@ describe('jobs store', () => {
       scanTask({ jobExternalId: 'latest', status: 'done', itemCount: 1 }),
     ]
     libraryImport.dismissScan.mockReset()
+    libraryImport.deleteScans.mockReset()
     const store = useJobsStore()
 
     store.dismiss('library-import-scan-latest')
@@ -473,7 +473,9 @@ describe('jobs store', () => {
 
       expect(store.notificationJobs).toEqual([])
       expect(store.jobs).toHaveLength(2)
-      expect(libraryImport.clearFinishedScans).not.toHaveBeenCalled()
+      // Only hidden: nothing is erased
+      expect(libraryImport.deleteScans).not.toHaveBeenCalled()
+      expect(libraryImport.dismissScan).not.toHaveBeenCalled()
 
       libraryImport.scanTask = scanTask({ jobExternalId: 'running', status: 'done', itemCount: 1 })
       expect(store.notificationJobs.map((job) => job.id)).toEqual([RUNNING])
