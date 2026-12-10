@@ -78,7 +78,8 @@ function newestFirst(left: JobEntry, right: JobEntry): number {
 }
 
 // A job in the cog. A running job shows a spinner, or its progress bar when it knows a
-// percentage, and can be dismissed: it goes on, and is notified again when it ends. A job whose
+// percentage, and can be dismissed: it goes on, and a scan is notified again when it ends (a move
+// leaves the log once done, so it does not come back). A job whose
 // results the server lost (a restart) is listed but not counted as unread; one replaced while the
 // user works counts like any other change.
 export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {

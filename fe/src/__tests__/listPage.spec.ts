@@ -154,6 +154,21 @@ describe('DataGrid', () => {
     expect(rows[1]!.get('.col-note .muted').text()).toBe('-')
   })
 
+  // Activity relies on it: a row re-renders when one of its memo keys changes, never for another field
+  it('re-renders a row when a memo key changes, and only then', async () => {
+    const wrapper = mountGrid({
+      rows: [row(1, 'first')],
+      rowMemo: (r: Row) => [r.id, r.title],
+    })
+    const note = () => wrapper.get('.things-row .col-note').text()
+
+    await wrapper.setProps({ rows: [{ ...row(1, 'changed'), title: 'Row 1' }] })
+    expect(note()).toBe('first')
+
+    await wrapper.setProps({ rows: [{ ...row(1, 'changed'), title: 'Renamed' }] })
+    expect(note()).toBe('changed')
+  })
+
   it('shows a field other than its key, with a tooltip, when its column says so', () => {
     const wrapper = mount(DataGrid, {
       props: {

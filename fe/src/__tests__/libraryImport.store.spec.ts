@@ -829,6 +829,35 @@ describe('library import store', () => {
       expect(cancelUnmatchedScan).toHaveBeenLastCalledWith('job-1')
     })
 
+    // Two starts on their way at once: a check meanwhile must not take the first one's start as
+    // answered because a second one started since
+    it('keeps a cancel pending through a 404 while another start followed it', async () => {
+      const store = await newStore()
+      const firstStart = deferred<{ jobExternalId: string }>()
+      scanUnmatchedFiles
+        .mockReturnValueOnce(firstStart.promise)
+        .mockReturnValueOnce(new Promise(() => undefined))
+      cancelUnmatchedScan.mockRejectedValue(
+        Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
+      )
+
+      const first = store.triggerScan(1)
+      await store.cancelScan()
+      void store.triggerScan(2)
+      await vi.waitFor(() => expect(scanUnmatchedFiles).toHaveBeenCalledTimes(2))
+      store.checkScanResults()
+      await vi.waitFor(() =>
+        expect(cancelUnmatchedScan.mock.calls.filter(([id]) => id === 'job-1').length).toBe(2),
+      )
+      cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
+      firstStart.resolve({ jobExternalId: 'job-1' })
+      await first
+
+      await vi.waitFor(() =>
+        expect(cancelUnmatchedScan.mock.calls.filter(([id]) => id === 'job-1').length).toBe(3),
+      )
+    })
+
     // Erased (Clear stale) before its start was answered: the job its start creates is canceled
     it('cancels the job of a scan erased before its start was answered', async () => {
       const store = await newStore()
@@ -1054,6 +1083,35 @@ describe('library import store', () => {
 
         expect(cancelUnmatchedScan).not.toHaveBeenCalled()
         expect(scanUnmatchedFiles).toHaveBeenLastCalledWith(1, 'job-2')
+      })
+
+      // The scan running is one the session already knows (its cancel failed): followed, it is
+      // moved to current, never listed twice
+      it('follows a scan the session already holds without listing it twice', async () => {
+        sessionStorage.setItem(
+          'listenarr.libraryImport.scanHistory',
+          JSON.stringify([
+            {
+              jobExternalId: 'other-job',
+              rootFolderId: 1,
+              folderName: 'Folder 1',
+              status: 'canceled',
+              startedAt: RUNNING_SINCE,
+              finishedAt: RUNNING_SINCE,
+              error: null,
+              itemCount: null,
+            },
+          ]),
+        )
+        const store = await refusedStart()
+        getUnmatchedResults.mockImplementation((jobExternalId: string) =>
+          Promise.resolve(running(jobExternalId)),
+        )
+
+        store.followRunningScan()
+
+        expect(store.scanTask).toMatchObject({ jobExternalId: 'other-job', status: 'running' })
+        expect(store.scanHistory.some((task) => task.jobExternalId === 'other-job')).toBe(false)
       })
 
       // The refused start never existed: the folder's earlier scan is still its latest, not stale

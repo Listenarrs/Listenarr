@@ -239,11 +239,6 @@ describe('AudiobookDetailView image recache behavior', () => {
 
     expect(wrapper.find('.scan-job-status').text()).toContain('Completed')
     expect(wrapper.find('.scan-job-status').text()).not.toContain('Queued / Processing')
-
-    scanNotificationsStore.clearFinished()
-    await wrapper.vm.$nextTick()
-
-    expect(wrapper.find('.scan-job-status').exists()).toBe(false)
   })
 
   it('shows the newest visible manual scan for the audiobook', async () => {

@@ -122,7 +122,12 @@
       <header class="results-header" data-testid="results-header">
         <h2>Results for {{ folderName(store.rootFolderId) }}</h2>
         <span class="results-path">{{ folderPath(store.rootFolderId) }}</span>
-        <span v-if="store.lastScannedAt" class="scan-meta">
+        <!-- Its latest scan failed: the panel below hides the rows, so they are neither counted nor
+             dated here -->
+        <span v-if="failedScan" class="scan-meta">
+          Scan failed {{ timeAgo(failedScan.finishedAt ?? failedScan.startedAt) }}
+        </span>
+        <span v-else-if="store.lastScannedAt" class="scan-meta">
           Last scanned {{ timeAgo(store.lastScannedAt) }}
           <span v-if="store.itemList.length > 0"> · {{ store.itemList.length }} unmatched</span>
         </span>

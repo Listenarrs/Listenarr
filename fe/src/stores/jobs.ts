@@ -51,7 +51,7 @@ export interface JobEntry {
   status: JobStatus
   // Queued or running: shown with a spinner (or its progress), can't be dismissed
   active: boolean
-  // A percentage, for the jobs that know one (moves, bulk deletes)
+  // A percentage, for the jobs that know one (moves)
   progress?: number
   startedAt?: string
   finishedAt?: string
