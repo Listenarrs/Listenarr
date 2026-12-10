@@ -73,7 +73,7 @@
             :disabled="!jobEntry.action.to"
             @click="jobEntry.action.to && router.push(jobEntry.action.to)"
           >
-            <PhArrowSquareOut v-if="jobEntry.action.label === 'See job results'" />
+            <PhArrowSquareOut v-if="jobEntry.action.kind === 'results'" />
             <PhEye v-else />
             <span>{{ jobEntry.action.label }}</span>
           </button>

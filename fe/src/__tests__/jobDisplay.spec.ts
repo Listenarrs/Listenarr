@@ -18,6 +18,7 @@
 import { describe, expect, it } from 'vitest'
 import type { JobEntry } from '@/stores/jobs'
 import {
+  formatClockTime,
   groupJobsByPhase,
   jobTag,
   jobDuration,
@@ -174,6 +175,22 @@ describe('toMenuSections', () => {
       ['stale', 'Stale'],
     ])
     expect(sections[1]!.items[0]).toMatchObject({ id: 'old', countsAsUnread: false })
+  })
+})
+
+describe('formatClockTime', () => {
+  it('gives the time of a readable timestamp', () => {
+    expect(formatClockTime('2026-10-21T10:40:00Z')).toBe(
+      new Date('2026-10-21T10:40:00Z').toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    )
+  })
+
+  // A saved time another version wrote, or a hand edit: a dash, not "Invalid Date"
+  it('gives a dash for an unreadable timestamp', () => {
+    expect(formatClockTime('not a time')).toBe('-')
   })
 })
 

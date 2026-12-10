@@ -107,6 +107,7 @@ describe('jobs store', () => {
         finishedAt: undefined,
         to: { name: 'library-import', query: { rootFolder: '7' } },
         action: {
+          kind: 'follow',
           label: 'Follow job progress',
           to: { name: 'library-import', query: { rootFolder: '7' } },
           disabledReason: undefined,
@@ -124,6 +125,7 @@ describe('jobs store', () => {
       expect(useJobsStore().jobs[0]).toMatchObject({
         finishedAt: '2026-08-08T10:42:00Z',
         action: {
+          kind: 'results',
           label: 'See job results',
           to: { name: 'library-import', query: { rootFolder: '7' } },
           disabledReason: undefined,
@@ -138,6 +140,7 @@ describe('jobs store', () => {
       libraryImport.scanTask = scanTask({ status })
 
       expect(useJobsStore().jobs[0]?.action).toMatchObject({
+        kind: 'results',
         label: 'See job results',
         to: undefined,
         disabledReason: reason,
@@ -218,12 +221,16 @@ describe('jobs store', () => {
       libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'running' })
       const [newer, older] = useJobsStore().jobs
 
-      expect(newer).toMatchObject({ stale: false, action: { label: 'Follow job progress' } })
+      expect(newer).toMatchObject({
+        stale: false,
+        action: { kind: 'follow', label: 'Follow job progress' },
+      })
       expect(older!.resultsLost).toBeFalsy()
       expect(older).toMatchObject({
         stale: true,
         to: undefined,
         action: {
+          kind: 'results',
           label: 'See job results',
           to: undefined,
           disabledReason:
@@ -242,6 +249,7 @@ describe('jobs store', () => {
         resultsLost: true,
         to: undefined,
         action: {
+          kind: 'results',
           label: 'See job results',
           to: undefined,
           disabledReason:
@@ -259,7 +267,7 @@ describe('jobs store', () => {
       expect(older).toMatchObject({
         stale: false,
         to: { name: 'library-import', query: { rootFolder: '7' } },
-        action: { label: 'See job results', disabledReason: undefined },
+        action: { kind: 'results', label: 'See job results', disabledReason: undefined },
       })
     })
 
@@ -427,7 +435,7 @@ describe('jobs store', () => {
 
     await useJobsStore().cancel('library-import-scan-a')
 
-    expect(libraryImport.cancelScan).toHaveBeenCalled()
+    expect(libraryImport.cancelScan).toHaveBeenCalledWith('a')
   })
 
   describe('description', () => {

@@ -990,7 +990,7 @@ describe('App.vue activity badge', () => {
       wrapper = mount(AppComponent, {
         global: { stubs: ['RouterView'], plugins: [createPinia(), router] },
       })
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      await flushPromises()
       if (open) await wrapper.find(JOBS_BUTTON).trigger('click')
       return { wrapper, router }
     }
@@ -1120,6 +1120,16 @@ describe('App.vue activity badge', () => {
       await w.find(JOBS_BUTTON).trigger('click')
       expect(w.find(JOBS_LIST).text()).toContain('Scanning Audiobooks A for unmatched files')
       expect(w.find(JOBS_LIST).text()).not.toContain('Import finished')
+    })
+
+    it('marks System as the current section on the Jobs page', async () => {
+      const { wrapper: w, router } = await mountApp(null, { open: false })
+
+      await router.push('/jobs')
+      await flushPromises()
+
+      const systemLink = w.find('.sidebar a.nav-item[href="/system"]')
+      expect(systemLink.classes()).toContain('router-link-active')
     })
 
     it('lists Jobs under System in the sidebar', async () => {

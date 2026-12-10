@@ -102,7 +102,7 @@ describe('LibraryImportScanHistory', () => {
   it('starts closed, offering to show the last 10 scans', () => {
     const wrapper = mountHistory([scan(1)])
 
-    expect(toggle(wrapper).text()).toBe('Show scan history (10 last)')
+    expect(toggle(wrapper).text()).toBe('Show scan history (last 10)')
     expect(toggle(wrapper).attributes('aria-expanded')).toBe('false')
     expect(toggle(wrapper).attributes('aria-controls')).toBeUndefined()
     expect(toggle(wrapper).find('[data-testid="scan-history-arrow-down"]').exists()).toBe(true)
@@ -114,7 +114,7 @@ describe('LibraryImportScanHistory', () => {
 
     await toggle(wrapper).trigger('click')
 
-    expect(toggle(wrapper).text()).toBe('Hide scan history (10 last)')
+    expect(toggle(wrapper).text()).toBe('Hide scan history (last 10)')
     expect(toggle(wrapper).attributes('aria-expanded')).toBe('true')
     // It names the list it opens, which exists only while open
     const controlled = toggle(wrapper).attributes('aria-controls')
@@ -124,7 +124,7 @@ describe('LibraryImportScanHistory', () => {
 
     await toggle(wrapper).trigger('click')
 
-    expect(toggle(wrapper).text()).toBe('Show scan history (10 last)')
+    expect(toggle(wrapper).text()).toBe('Show scan history (last 10)')
     expect(lines(wrapper)).toHaveLength(0)
   })
 

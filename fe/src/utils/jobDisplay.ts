@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import type { HeaderMenuItem, HeaderMenuSection } from '@/components/ui/HeaderMenu.vue'
+import type { HeaderMenuItem, HeaderMenuSection } from '@/types/headerMenu'
 import type { JobEntry } from '@/stores/jobs'
 
 // How the jobs are shown, the same way in the job notifications (the header's cog) and the job log
@@ -136,9 +136,14 @@ export function jobDuration(jobEntry: JobEntry, now: number): string | null {
   return `${Math.floor(minutes / MINUTES_PER_HOUR)}h ${twoDigits(minutes % MINUTES_PER_HOUR)}m`
 }
 
+// A time that can't be read (saved by another version, or a hand edit)
+const UNREADABLE_TIME = '-'
+
 // The time of day of a moment, hours and minutes, as the scans name it ("10:40")
 export function formatClockTime(timestamp: string): string {
-  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return UNREADABLE_TIME
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
 // A job's start or end: the time today, else the date and time

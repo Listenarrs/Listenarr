@@ -69,18 +69,20 @@ describe('LibraryImportScanRunningModal', () => {
     expect(wrapper.text()).toContain(shown)
   })
 
-  // It ended while the modal is open: no longer "running", its results to show
-  it.each(['done', 'failed', 'canceled'] as const)(
-    'says the scan has ended once it is %s, and offers its results',
-    (status) => {
-      const wrapper = mountModal(status)
+  // It ended while the modal is open: no longer "running"; its results to show when it has some,
+  // otherwise its folder (which says how it ended)
+  it.each([
+    ['done', 'Show its results'],
+    ['failed', 'Show the folder'],
+    ['canceled', 'Show the folder'],
+  ] as const)('says the scan has ended once it is %s, and offers what it left', (status, offer) => {
+    const wrapper = mountModal(status)
 
-      expect(wrapper.text()).toContain('This scan has ended')
-      expect(wrapper.text()).not.toContain('A scan is already running')
-      expect(wrapper.text()).not.toContain('cancel it from its folder')
-      expect(wrapper.findAll('.modal-footer button')[1]!.text()).toBe('Show its results')
-    },
-  )
+    expect(wrapper.text()).toContain('This scan has ended')
+    expect(wrapper.text()).not.toContain('A scan is already running')
+    expect(wrapper.text()).not.toContain('cancel it from its folder')
+    expect(wrapper.findAll('.modal-footer button')[1]!.text()).toBe(offer)
+  })
 
   // A folder removed since, its path not kept: a dash rather than nothing
   it('shows a dash for a path it does not know', () => {

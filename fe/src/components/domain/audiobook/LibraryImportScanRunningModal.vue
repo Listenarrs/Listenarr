@@ -17,20 +17,24 @@
 -->
 <!-- Scan while a scan runs: one scan at a time, so nothing starts. Says so, and shows that scan as
      it goes; the user can follow it (its folder shown) or close. Once it ended, it says so and
-     offers its results. -->
+     offers its results (or, without any, its folder, which says how it ended). -->
 <template>
   <ConfirmModal
     :visible="true"
     :title="ended ? 'This scan has ended' : 'A scan is already running'"
-    :confirm-label="ended ? 'Show its results' : 'Follow its results'"
+    :confirm-label="ended ? endedOffer : 'Follow its results'"
     cancel-label="Close"
     size="md"
     data-testid="scan-running-modal"
     @confirm="emit('follow')"
     @cancel="emit('close')"
   >
-    <p v-if="ended" class="scan-running-text">
+    <p v-if="ended && hasResults" class="scan-running-text">
       It ended while this was open. Show its results, or close to scan again.
+    </p>
+    <p v-else-if="ended" class="scan-running-text">
+      It ended while this was open, without results. Show its folder to see why, or close to scan
+      again.
     </p>
     <p v-else class="scan-running-text">
       One scan runs at a time. Follow this one, or cancel it from its folder to start another.
@@ -83,6 +87,10 @@ const UNKNOWN_PATH = '-'
 const ended = computed(
   () => props.scanTask.status !== 'starting' && props.scanTask.status !== 'running',
 )
+
+// Only a scan that finished has results; a failed or canceled one has its folder to show
+const hasResults = computed(() => props.scanTask.status === 'done')
+const endedOffer = computed(() => (hasResults.value ? 'Show its results' : 'Show the folder'))
 
 const startedClock = computed(() => formatClockTime(props.scanTask.startedAt))
 </script>

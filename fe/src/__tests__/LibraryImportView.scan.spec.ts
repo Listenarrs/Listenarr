@@ -475,7 +475,26 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       await flushPromises()
       await joinedModal(wrapper).get('.btn-danger').trigger('click')
       await flushPromises()
-      expect(store.cancelScan).toHaveBeenCalledOnce()
+      expect(store.cancelScan).toHaveBeenCalledExactlyOnceWith('job-2')
+    })
+
+    // Another tab made another joined scan current while the question was open: the question was
+    // about the first one, it goes, and nothing is canceled
+    it('closes the question when another scan replaces the one it asks about', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      await wrapper.get('select.folder-select').setValue(2)
+      store.scanTask = { ...task(2), joined: true }
+      await flushPromises()
+      await cancelButton(wrapper).trigger('click')
+      await flushPromises()
+
+      store.scanTask = { ...task(2), jobExternalId: 'another-scan', joined: true }
+      await flushPromises()
+
+      expect(joinedModal(wrapper).exists()).toBe(false)
+      expect(store.cancelScan).not.toHaveBeenCalled()
     })
 
     // The scan ended while the user read the question (the other browser canceled it, or it
@@ -520,7 +539,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(cancelButton(wrapper).classes()).toContain('btn-danger')
 
       await cancelButton(wrapper).trigger('click')
-      expect(store.cancelScan).toHaveBeenCalledWith()
+      expect(store.cancelScan).toHaveBeenCalledWith('job-3')
     })
 
     it('is disabled again once the scan has finished', async () => {
@@ -720,7 +739,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     const { wrapper, store } = mountView()
     await flushPromises()
     expect(wrapper.get('[data-testid="scan-history-toggle"]').text()).toBe(
-      'Show scan history (10 last)',
+      'Show scan history (last 10)',
     )
 
     store.scanTask = { ...task(2), jobExternalId: 'scan-a' }

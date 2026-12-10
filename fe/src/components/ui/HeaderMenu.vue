@@ -122,36 +122,7 @@ import {
 } from '@phosphor-icons/vue'
 import { ProgressBar } from '@/components/base'
 import { useMenuReadState } from '@/composables/useMenuReadState'
-
-export interface HeaderMenuItem {
-  id: string
-  title: string
-  message: string
-  icon?: string
-  timestamp?: string
-  // Running: no dismiss button, unless dismissible says otherwise
-  active?: boolean
-  dismissible?: boolean
-  // A spinning wheel instead of the icon, while the item is pending
-  spinner?: boolean
-  progress?: number
-  showProgressPercentage?: boolean
-  indeterminate?: boolean
-  // Where clicking the title leads (the page the item was started from)
-  to?: RouteLocationRaw
-  testId?: string
-  // Left out of the unread count (a stale job): listed, never counted
-  countsAsUnread?: boolean
-  // What reading it records, when its id and title are not enough (a job that goes stale)
-  readKey?: string
-}
-
-// Items listed under a header (the jobs by phase)
-export interface HeaderMenuSection {
-  id: string
-  label: string
-  items: HeaderMenuItem[]
-}
+import type { HeaderMenuItem, HeaderMenuSection } from '@/types/headerMenu'
 
 const props = defineProps<{
   label: string

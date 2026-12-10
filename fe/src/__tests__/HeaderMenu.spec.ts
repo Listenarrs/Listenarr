@@ -21,7 +21,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { PhGear } from '@phosphor-icons/vue'
 import HeaderMenu from '@/components/ui/HeaderMenu.vue'
 import { useMenuReadState } from '@/composables/useMenuReadState'
-import type { HeaderMenuItem } from '@/components/ui/HeaderMenu.vue'
+import type { HeaderMenuItem } from '@/types/headerMenu'
 
 const READ_KEY = 'listenarr.test.read'
 

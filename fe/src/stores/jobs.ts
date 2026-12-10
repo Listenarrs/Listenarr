@@ -75,6 +75,8 @@ export interface JobEntry {
 }
 
 export interface JobAction {
+  // What it leads to: the job as it runs, or its results
+  kind: 'follow' | 'results'
   label: 'Follow job progress' | 'See job results'
   to?: RouteLocationRaw
   // Why the button is disabled
@@ -186,6 +188,7 @@ export const useJobsStore = defineStore('jobs', () => {
       resultsLost: !!scanTask.resultsGone,
       to: stale ? undefined : folderPage,
       action: {
+        kind: active ? 'follow' : 'results',
         label: active ? 'Follow job progress' : 'See job results',
         to: disabledReason ? undefined : folderPage,
         disabledReason,
@@ -297,7 +300,7 @@ export const useJobsStore = defineStore('jobs', () => {
   async function cancel(jobId: string) {
     const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
     if (jobEntry?.kind === 'library-import-scan' && jobEntry.cancelable)
-      await libraryImportStore.cancelScan()
+      await libraryImportStore.cancelScan(jobExternalIdOfEntry(jobEntry.id))
   }
 
   // Asks the server which Library Import scans still have their results (see the Library Import store)

@@ -52,6 +52,7 @@ function job(overrides: Partial<JobEntry> = {}): JobEntry {
     stale: false,
     to: { name: 'library-import', query: { rootFolder: '7' } },
     action: {
+      kind: 'follow',
       label: 'Follow job progress',
       to: { name: 'library-import', query: { rootFolder: '7' } },
     },
@@ -403,6 +404,7 @@ describe('JobsView', () => {
           cancelable: false,
           to: { name: 'library-import', query: { rootFolder: '9' } },
           action: {
+            kind: 'results',
             label: 'See job results',
             to: { name: 'library-import', query: { rootFolder: '9' } },
           },
@@ -426,7 +428,7 @@ describe('JobsView', () => {
           cancelable: false,
           stale: true,
           to: undefined,
-          action: { label: 'See job results', disabledReason: reason },
+          action: { kind: 'results', label: 'See job results', disabledReason: reason },
         }),
       ]
       const { wrapper: w, router } = await mountView()
