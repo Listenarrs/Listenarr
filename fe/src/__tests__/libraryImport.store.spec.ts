@@ -1857,6 +1857,24 @@ describe('library import store', () => {
         expect(sessionStorage.getItem('listenarr.libraryImport.scanTask')).toBeNull()
       })
 
+      // Stale is final: erasing the scan that replaced it does not bring an older scan back
+      it('keeps a replaced scan stale once the scan that replaced it is erased', async () => {
+        const store = await scanTwice()
+        expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'job-1-1', stale: true })
+
+        store.dismissScan(store.scanTask!.jobExternalId)
+
+        expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'job-1-1', stale: true })
+        expect(JSON.parse(sessionStorage.getItem(HISTORY_KEY) ?? '[]')[0]).toMatchObject({
+          jobExternalId: 'job-1-1',
+          stale: true,
+        })
+        // Not watched any more: a stale scan is never asked about
+        getUnmatchedScanStatus.mockClear()
+        store.checkScanResults()
+        expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+      })
+
       it('erases the scans that ended, and leaves a running one alone', async () => {
         const store = await scanTwice()
         getUnmatchedResults.mockImplementation((jobExternalId: string) =>

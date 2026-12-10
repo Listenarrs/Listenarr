@@ -32,6 +32,13 @@ describe('staleScanIds', () => {
     expect([...staleScanIds(sessionScans)].sort()).toEqual(['a0', 'a1'])
   })
 
+  // Stale is final: a scan once stale stays stale, even when the newer scan of its folder is gone
+  it('keeps a scan that was stale stale, even now the latest of its folder', () => {
+    const sessionScans = [{ ...scan('a1', 1), stale: true }, scan('b1', 2)]
+
+    expect([...staleScanIds(sessionScans)]).toEqual(['a1'])
+  })
+
   it('takes a scan whose results the server lost for stale, even the latest of its folder', () => {
     const sessionScans = [scan('a1', 1, true), scan('b1', 2)]
 
