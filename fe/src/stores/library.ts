@@ -23,29 +23,6 @@ import type { Audiobook } from '@/types'
 import { errorTracking } from '@/services/errorTracking'
 import { buildApiPath } from '@/services/apiBase'
 import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
-import { useToast } from '@/services/toastService'
-
-// How a delete ended, in a toast: deletes are not listed as jobs for now
-const DELETED_TITLE = 'Audiobook deleted'
-
-function deletedMessage(options?: { deleteFiles?: boolean; deleteFolder?: boolean }): string {
-  if (options?.deleteFolder) return 'The audiobook, its files, and its folder were removed.'
-  if (options?.deleteFiles) return 'The audiobook and its tracked files were removed.'
-  return 'The audiobook was removed from the library.'
-}
-
-function toastBulkDelete(total: number, deletedCount: number, firstError?: string) {
-  if (deletedCount === total)
-    useToast().success(
-      `Deleted ${total} audiobook${total === 1 ? '' : 's'}`,
-      'They were removed from the library.',
-    )
-  else
-    useToast().error(
-      `Delete incomplete: ${deletedCount}/${total} audiobooks`,
-      firstError ?? 'Some audiobooks could not be deleted',
-    )
-}
 
 export const useLibraryStore = defineStore('library', () => {
   const audiobooks = ref<Audiobook[]>([])
@@ -130,7 +107,6 @@ export const useLibraryStore = defineStore('library', () => {
         await apiService.removeFromLibrary(id, apiOptions)
       }
       deleteOperationsStore.completeSingle(operationId)
-      useToast().success(DELETED_TITLE, deletedMessage(options))
       // Remove from local state
       audiobooks.value = audiobooks.value.filter((book) => book.id !== id)
       // Remove from selection if selected
@@ -140,7 +116,6 @@ export const useLibraryStore = defineStore('library', () => {
       const message = err instanceof Error ? err.message : 'Failed to remove audiobook'
       error.value = message
       deleteOperationsStore.failSingle(operationId, message)
-      useToast().error(`Delete failed: ${title}`, message)
       errorTracking.captureException(err as Error, {
         component: 'LibraryStore',
         operation: 'removeFromLibrary',
@@ -159,7 +134,6 @@ export const useLibraryStore = defineStore('library', () => {
     )
     const operationId = deleteOperationsStore.beginBulk(uniqueIds.length)
     const deletedIds: number[] = []
-    let firstBulkError: string | undefined
 
     try {
       // Perform safe per-id removes while exposing aggregate progress in Notifications.
@@ -172,14 +146,12 @@ export const useLibraryStore = defineStore('library', () => {
           deleteOperationsStore.updateBulkItem(operationId, title, true)
         } catch (err) {
           const message = err instanceof Error ? err.message : `Failed to remove ${title}`
-          firstBulkError ??= message
           deleteOperationsStore.updateBulkItem(operationId, title, false, message)
           // Continue attempting remaining deletions even if one fails.
         }
       }
 
       deleteOperationsStore.finishBulk(operationId)
-      toastBulkDelete(uniqueIds.length, deletedIds.length, firstBulkError)
       // Remove only successfully deleted rows from local state.
       const deletedIdSet = new Set(deletedIds)
       audiobooks.value = audiobooks.value.filter((book) => !deletedIdSet.has(book.id))
@@ -189,7 +161,6 @@ export const useLibraryStore = defineStore('library', () => {
       const message = err instanceof Error ? err.message : 'Failed to bulk remove audiobooks'
       error.value = message
       deleteOperationsStore.finishBulk(operationId)
-      toastBulkDelete(uniqueIds.length, deletedIds.length, firstBulkError ?? message)
       errorTracking.captureException(err as Error, {
         component: 'LibraryStore',
         operation: 'bulkRemoveFromLibrary',
