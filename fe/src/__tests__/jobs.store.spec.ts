@@ -209,10 +209,13 @@ describe('jobs store', () => {
       )
     })
 
-    it('makes an older scan of a folder stale as soon as a newer one starts there', () => {
+    // Only once the server has the newer scan: still starting, it may never reach the server
+    it('makes an older scan of a folder stale once a newer one runs there, not while it starts', () => {
       libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'starting' })
       libraryImport.scanHistory = [scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2 })]
+      expect(useJobsStore().jobs[1]).toMatchObject({ stale: false })
 
+      libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'running' })
       const [newer, older] = useJobsStore().jobs
 
       expect(newer).toMatchObject({ stale: false, action: { label: 'Follow job progress' } })

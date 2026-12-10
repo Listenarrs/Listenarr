@@ -20,9 +20,19 @@
 export interface StalenessOfScan {
   jobExternalId: string
   rootFolderId: number
+  status?: string
   resultsGone?: boolean
   // Found stale before: stale is final, whatever happens to the scan that replaced it
   stale?: boolean
+  // Canceled before its start was answered, the server not having answered the cancel yet
+  cancelPending?: boolean
+}
+
+// Whether a scan replaces the earlier scans of its folder: only once the server has it. Still
+// starting, or canceled before its start was answered (until the server answers the cancel), it
+// may never have reached the server: refused or lost, it never existed
+export function replacesEarlierScans(sessionScan: StalenessOfScan): boolean {
+  return sessionScan.status !== 'starting' && !sessionScan.cancelPending
 }
 
 // The stale scans of the session, given newest first (the current one, then the history): a scan
@@ -35,7 +45,7 @@ export function staleScanIds(sessionScans: readonly StalenessOfScan[]): Set<stri
   const staleIds = new Set<string>()
   for (const sessionScan of sessionScans) {
     const replaced = foldersSeen.has(sessionScan.rootFolderId)
-    foldersSeen.add(sessionScan.rootFolderId)
+    if (replacesEarlierScans(sessionScan)) foldersSeen.add(sessionScan.rootFolderId)
     if (replaced || sessionScan.resultsGone || sessionScan.stale)
       staleIds.add(sessionScan.jobExternalId)
   }

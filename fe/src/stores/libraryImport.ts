@@ -38,7 +38,7 @@ import {
 } from '@/utils/libraryImportScanStorage'
 import { logger } from '@/utils/logger'
 import { randomUuid } from '@/utils/uuid'
-import { staleScanIds } from '@/utils/libraryImportScanStaleness'
+import { replacesEarlierScans, staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
 import {
   isEmptyRecord,
@@ -395,7 +395,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // whichever tab or browser started it, nothing starts (the page says a scan is already running).
   // Decided under the browser-wide lock, from the scans read fresh: two tabs clicking Scan at once
   // give one start
-  async function triggerScan(id: number) {
+  async function triggerScan(id: number): Promise<boolean> {
     _listenToServer()
     const startingScan = await withScanStateLock(() => {
       _syncSharedState()
@@ -405,7 +405,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       }
       const scanSequence = ++currentScanSequence
       _showFolder(id)
-      if (scanTask.value) _archiveTask(scanTask.value)
+      // The previous scan joins the history; saved with the new one current, below
+      if (scanTask.value) scanHistory.value = [scanTask.value, ...scanHistory.value]
       // The job external id is made here and saved before the request: a reload while it is on its
       // way still finds the scan (the server never runs the same start twice)
       _setTask({
@@ -419,13 +420,15 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         errorReason: null,
         itemCount: null,
       })
-      // Saved with it current. The previous scans of this folder go stale only once the start is
-      // answered (running, failed or canceled; see _saveHistory)
+      // Saved with it current. The previous scans of this folder go stale only once the server has
+      // it (replacesEarlierScans)
       _saveHistory(scanHistory.value)
       return { scanSequence, startingScanTask: scanTask.value! }
     })
     // The request goes once the lock is released: another tab waits for the decision, not the server
-    if (startingScan) await _sendStart(startingScan.scanSequence, startingScan.startingScanTask)
+    if (!startingScan) return false
+    await _sendStart(startingScan.scanSequence, startingScan.startingScanTask)
+    return true
   }
 
   // Asks the server to start the task's scan under its job external id, then follows it. A folder
@@ -456,6 +459,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     } finally {
       startsInFlight.delete(startingScanTask.jobExternalId)
     }
+    if (disposed) return
     const joined = runsAs !== startingScanTask.jobExternalId
     if (scanSequence !== currentScanSequence) {
       // Joined another browser's scan: this start made no job, and that scan is not this page's to
@@ -484,9 +488,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _followScan(scanSequence, runsAs)
   }
 
-  // The scans whose start (or the question about it) is on its way: not sent again meanwhile, and a
-  // 404 to their cancel says nothing yet. Several at once: a canceled start may still be on its way
-  // when the next one is sent
+  // The scans whose start (or the question about it) is on its way from this tab: not asked about
+  // nor sent again meanwhile. Several at once: a canceled start may still be on its way when the
+  // next one is sent
   const startsInFlight = new Set<string>()
 
   // A starting scan the server may or may not have received (a reload, or a start that got no
@@ -508,7 +512,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         return
       }
     }
-    if (scanSequence !== currentScanSequence) {
+    if (disposed || scanSequence !== currentScanSequence) {
       startsInFlight.delete(startingScanTask.jobExternalId)
       return
     }
@@ -543,6 +547,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   function _retryStartLater(startingScanTask: LibraryImportScanTask) {
     if (startRetryTimer) clearTimeout(startRetryTimer)
     startRetryTimer = null
+    if (disposed) return
     startRetryTimer = setTimeout(() => {
       startRetryTimer = null
       const currentScanTask = scanTask.value
@@ -596,25 +601,31 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     const scanSequence = ++currentScanSequence
     stopFollowingScan?.()
     stopFollowingScan = null
-    _endTask('canceled', null, SCAN_CANCELED_HERE)
-    // Its start not answered yet: canceled at once, and again once the answer comes
-    if (canceledScanTask.status === 'starting')
-      _updateScan(canceledScanTask.jobExternalId, { cancelPending: true })
+    // Its start not answered yet: canceled at once, and again once the answer comes. Until the
+    // server answers the cancel, it replaces nothing (it may never have reached the server)
+    _setTask({
+      ...canceledScanTask,
+      status: 'canceled',
+      error: null,
+      errorReason: SCAN_CANCELED_HERE,
+      finishedAt: new Date().toISOString(),
+      ...(canceledScanTask.status === 'starting' ? { cancelPending: true } : {}),
+    })
     return { scanSequence, jobExternalId: canceledScanTask.jobExternalId }
   }
 
-  // Asks the server to cancel the job; true when it had already ended, the task then ending as
-  // the server says (no answer: it stays canceled)
-  async function _endedBeforeCancel(scanSequence: number, jobExternalId: string): Promise<boolean> {
+  // Asks the server to cancel the job. It may have ended just before: the task then ends as the
+  // server says (no answer: it stays canceled)
+  async function _endedBeforeCancel(scanSequence: number, jobExternalId: string) {
     try {
       const { status } = await apiService.cancelUnmatchedScan(jobExternalId)
       // The server had the job (a 404 throws: its start not arrived yet): nothing left to cancel
       _updateScan(jobExternalId, { cancelPending: false })
-      if (status !== 'Completed' && status !== 'Failed') return false
+      if (status !== 'Completed' && status !== 'Failed') return
       const unmatchedResults = await apiService.getUnmatchedResults(jobExternalId)
       // Another scan started meanwhile, or this one was erased: it stays as the page left it
-      if (scanSequence !== currentScanSequence) return false
-      if (scanTask.value?.jobExternalId !== jobExternalId) return false
+      if (scanSequence !== currentScanSequence) return
+      if (scanTask.value?.jobExternalId !== jobExternalId) return
       if (unmatchedResults.status === 'Completed') _applyScanResults(unmatchedResults)
       else
         _endTask(
@@ -622,10 +633,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
           unmatchedResults.error ?? 'Scan failed',
           unmatchedResults.errorReason ?? 'scan-failed',
         )
-      return true
     } catch (cancelError) {
       logger.debug('[libraryImport] Failed to cancel the scan:', cancelError)
-      return false
     }
   }
 
@@ -644,7 +653,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     })
   }
 
-  function _eraseScans(jobExternalIds: string[]) {
+  // sendPendingCancels false: the scans never reached the server (their cancel got its 404)
+  function _eraseScans(jobExternalIds: string[], { sendPendingCancels = true } = {}) {
     const toErase = new Set(jobExternalIds)
     const currentScanTask = scanTask.value
     const currentErased =
@@ -654,7 +664,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       ...scanHistory.value.filter((historyScanTask) => toErase.has(historyScanTask.jobExternalId)),
     ]
     for (const erasedScanTask of erasedScanTasks)
-      if (erasedScanTask.cancelPending)
+      if (sendPendingCancels && erasedScanTask.cancelPending)
         void apiService.cancelUnmatchedScan(erasedScanTask.jobExternalId).catch(() => undefined)
     if (currentErased) _clearTask()
     if (erasedScanTasks.length > (currentErased ? 1 : 0))
@@ -672,26 +682,15 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     return latest && !latest.stale ? latest : null
   }
 
-  function _archiveTask(archivedScanTask: LibraryImportScanTask) {
-    // The saved history first, or a scan started before the restore would replace it
-    _restoreHistory()
-    // A new scan is about to be the current one: trimmed again once it is (triggerScan)
-    _saveHistory([archivedScanTask, ...scanHistory.value], null)
-  }
-
   // Saved trimmed: the stale scans beyond SCAN_JOB_STALE_HISTORY_KEPT are erased, the current scan
   // counted when it is stale (but never erased)
   function _saveHistory(
     historyToSave: LibraryImportScanTask[],
     currentScanTask: LibraryImportScanTask | null = scanTask.value,
   ) {
-    // A scan still starting replaces nothing yet: refused, it never existed
-    const replacingScanTask = currentScanTask?.status === 'starting' ? null : currentScanTask
-    const staleIds = staleScanIds([
-      ...(replacingScanTask ? [replacingScanTask] : []),
-      ...historyToSave,
-    ])
-    let staleKept = replacingScanTask && staleIds.has(replacingScanTask.jobExternalId) ? 1 : 0
+    // A scan the server may not have yet replaces nothing (replacesEarlierScans)
+    const staleIds = staleScanIds([...(currentScanTask ? [currentScanTask] : []), ...historyToSave])
+    let staleKept = currentScanTask && staleIds.has(currentScanTask.jobExternalId) ? 1 : 0
     const history = historyToSave.filter((historyScanTask) => {
       if (!staleIds.has(historyScanTask.jobExternalId)) return true
       if (staleKept < SCAN_JOB_STALE_HISTORY_KEPT) {
@@ -712,11 +711,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     scanHistory.value = markedHistory
     saveScanHistory(markedHistory)
     _armExpiryTimer()
-  }
-
-  function _restoreHistory() {
-    if (scanHistory.value.length > 0) return
-    scanHistory.value = loadScanHistory()
   }
 
   // The scans as every tab of the browser has them now: another tab may have started, ended,
@@ -742,7 +736,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if (savedScanTask.status === 'running' && !stopFollowingScan)
         _followScan(currentScanSequence, savedScanTask.jobExternalId)
       if (wasActive && !scanTaskActive.value) {
-        // Ended in another tab: as it ended there, its results loaded when its folder is shown
+        // Ended in another tab: as it ended there, its results loaded when its folder is shown.
+        // What this tab still has on its way for it (its start, a check) is ignored
+        ++currentScanSequence
         stopFollowingScan?.()
         stopFollowingScan = null
         if (savedScanTask.status === 'done' && rootFolderId.value === savedScanTask.rootFolderId)
@@ -784,6 +780,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         Date.now() - Date.parse(canceledScanTask.startedAt) < START_RESEND_WINDOW_MS
       )
         return
+      // Past it: its start never reached the server, the scan never existed. Erased, so it never
+      // replaces the earlier scan of its folder
+      _eraseScans([jobExternalId], { sendPendingCancels: false })
+      return
     }
     _updateScan(jobExternalId, { cancelPending: false })
   }
@@ -885,8 +885,11 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
   }
 
-  // The store disposed (tests, hot reload): nothing it set up keeps running
+  // The store disposed (tests, hot reload): nothing it set up keeps running, and what it still has on
+  // its way (a start, a check) arms nothing more
+  let disposed = false
   onScopeDispose(() => {
+    disposed = true
     for (const stop of stopListening.splice(0)) stop()
     listening = false
     stopFollowingScan?.()
@@ -962,14 +965,22 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   }
 
   function _followScan(scanSequence: number, jobExternalId: string) {
+    if (disposed) return
     stopFollowingScan = followUnmatchedScanJob(jobExternalId, (scanOutcome) => {
       if (scanSequence !== currentScanSequence) return
       stopFollowingScan = null
-      if (scanOutcome.kind === 'completed') _applyScanResults(scanOutcome.response)
-      else if (scanOutcome.kind === 'failed')
-        _endTask('failed', scanOutcome.error, scanOutcome.reason)
-      // Canceled, and not by this browser (its own cancel stops following first)
-      else _endTask('canceled', null, SCAN_CANCELED_ELSEWHERE)
+      // Applied under the lock, from the scans read fresh: another tab may have ended it first (a
+      // cancel there is this browser's), and its ending stands
+      void withScanStateLock(() => {
+        _syncSharedState()
+        if (scanSequence !== currentScanSequence) return
+        if (scanTask.value?.jobExternalId !== jobExternalId || !scanTaskActive.value) return
+        if (scanOutcome.kind === 'completed') _applyScanResults(scanOutcome.response)
+        else if (scanOutcome.kind === 'failed')
+          _endTask('failed', scanOutcome.error, scanOutcome.reason)
+        // Canceled, and not by this browser (its own cancel stops following first)
+        else _endTask('canceled', null, SCAN_CANCELED_ELSEWHERE)
+      })
     })
   }
 
@@ -1034,13 +1045,14 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   }
 
   function _setTask(scanTaskToSave: LibraryImportScanTask) {
+    // The server has it now (its start answered, or joined; its cancel answered): it replaces the
+    // earlier scans of its folder from now on
     const startAnswered =
-      scanTask.value?.status === 'starting' &&
-      scanTask.value.jobExternalId === scanTaskToSave.jobExternalId &&
-      scanTaskToSave.status !== 'starting'
+      !!scanTask.value &&
+      !replacesEarlierScans(scanTask.value) &&
+      replacesEarlierScans(scanTaskToSave)
     scanTask.value = scanTaskToSave
     saveScanTask(scanTaskToSave)
-    // Answered (running, failed or canceled): it now replaces its folder's earlier scans
     if (startAnswered) _saveHistory(scanHistory.value)
     _armExpiryTimer()
   }
