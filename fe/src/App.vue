@@ -420,7 +420,9 @@
             <RouterLink
               to="/system"
               class="nav-item"
-              :class="{ 'router-link-active': pendingNavPath === '/system' }"
+              :class="{
+                'router-link-active': pendingNavPath === '/system' || route.path === '/jobs',
+              }"
               @mouseenter="onPrimaryNavMouseEnter('system', 'system')"
               @mouseleave="onNavMouseLeave('system')"
               @focus="onPrimaryNavFocus('system', 'system')"
@@ -577,7 +579,7 @@ import type { QueueItem } from '@/types'
 import { ref as vueRef, reactive } from 'vue'
 import GlobalToast from '@/components/ui/GlobalToast.vue'
 import HeaderMenu from '@/components/ui/HeaderMenu.vue'
-import type { HeaderMenuItem } from '@/components/ui/HeaderMenu.vue'
+import type { HeaderMenuItem } from '@/types/headerMenu'
 import { JOBS_MENU_READ_STORAGE_KEY, toMenuSections } from '@/utils/jobDisplay'
 import { useToast } from '@/services/toastService'
 import { logger } from '@/utils/logger'

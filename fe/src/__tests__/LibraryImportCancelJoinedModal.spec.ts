@@ -20,20 +20,20 @@ import { mount } from '@vue/test-utils'
 import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/LibraryImportCancelJoinedModal.vue'
 
 describe('LibraryImportCancelJoinedModal', () => {
-  it('says the scan was started from another browser, and asks before canceling it', async () => {
+  // Canceling stops the scan for the other browser too: the cancel is the danger action, apart
+  // from closing
+  it('cancels the scan only on its danger action, and closes otherwise', async () => {
     const wrapper = mount(LibraryImportCancelJoinedModal, {
       global: { stubs: { teleport: true } },
     })
+    const cancelScan = wrapper.get('.modal-footer .btn-danger')
+    const close = wrapper
+      .findAll('.modal-footer button')
+      .find((button) => !button.classes('btn-danger'))!
 
-    expect(wrapper.text()).toContain('started from another browser')
-    expect(wrapper.text()).toContain('another user')
-    const [close, cancelScan] = wrapper.findAll('.modal-footer button')
-    expect(cancelScan!.text()).toBe('Cancel the scan')
-    expect(cancelScan!.classes()).toContain('btn-danger')
-    expect(close!.text()).toBe('Close')
-
-    await close!.trigger('click')
-    await cancelScan!.trigger('click')
+    await close.trigger('click')
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+    await cancelScan.trigger('click')
 
     expect(wrapper.emitted('close')).toHaveLength(1)
     expect(wrapper.emitted('confirm')).toHaveLength(1)

@@ -23,8 +23,12 @@ const rootFolders = [
   }),
   rootFolderFixture({ ...archive, canScanFilesystem: true, canMutateFilesystem: true }),
 ]
-// Long enough to act while the page waits for its folder list
-const slowFolders = 3_000
+// The folder list's answer held back until the test releases it: what the page shows meanwhile
+function heldFolderList() {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  return { held, release }
+}
 const signedIn = { authenticated: true, name: 'admin' }
 // The modal footer's side padding (2rem)
 const PHONE_FOOTER_PADDING = 32
@@ -50,7 +54,7 @@ const cogButton = (page: Page) =>
 async function openHistory(page: Page) {
   const toggle = page.getByTestId('scan-history-toggle')
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-  await expect(toggle).toHaveText('Hide scan history (10 last)')
+  await expect(toggle).toHaveText('Hide scan history (last 10)')
 }
 
 async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.id) {
@@ -402,11 +406,18 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
 
-    await api.stubRootFolders(rootFolders, slowFolders)
+    const folderList = heldFolderList()
+    const answeredFolderLists = () =>
+      api.calls('getRootFolders').filter((call) => call.response).length
+    const answeredBeforeReload = answeredFolderLists()
+    await api.stubRootFolders(rootFolders, folderList.held)
     await page.reload()
-    await page.getByTestId('scan-history-toggle').click({ timeout: slowFolders / 2 })
-    await expect(historyLines(page).first()).toContainText('Incoming', { timeout: slowFolders / 2 })
+    await page.getByTestId('scan-history-toggle').click()
+    await expect(historyLines(page).first()).toContainText('Incoming')
     await expect(historyLines(page).first()).not.toContainText('a removed folder')
+    // Checked while the list was still held
+    expect(answeredFolderLists()).toBe(answeredBeforeReload)
+    folderList.release()
   })
 
   test("a job's link followed while the page loads shows that folder", async ({ page, api }) => {
@@ -418,10 +429,12 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
 
     // Back on another folder, and the scan's link followed before the folder list has arrived
-    await api.stubRootFolders(rootFolders, slowFolders)
+    const folderList = heldFolderList()
+    await api.stubRootFolders(rootFolders, folderList.held)
     await page.goto(`/library-import?rootFolder=${incoming.id}`)
     await cogButton(page).click()
     await page.getByTestId('notification-library-import-scan').getByRole('link').click()
+    folderList.release()
 
     await expect(folderSelect(page)).toHaveValue(String(archive.id), jobEnd)
     await expect(page).toHaveURL(/[?&]rootFolder=2\b/)

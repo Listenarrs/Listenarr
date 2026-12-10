@@ -323,9 +323,9 @@
 
     <!-- Cancel of a scan another browser started: asked first -->
     <LibraryImportCancelJoinedModal
-      v-if="cancelJoinedAsked"
+      v-if="store.scanTask && store.scanTask.jobExternalId === cancelJoinedAskedFor"
       @confirm="confirmCancelJoined"
-      @close="cancelJoinedAsked = false"
+      @close="cancelJoinedAskedFor = null"
     />
   </div>
 
@@ -617,28 +617,32 @@ async function followRunningScan() {
 }
 
 // A scan another browser started (this page's start joined it): canceling it stops it there too,
-// so the user confirms first
-const cancelJoinedAsked = ref(false)
+// so the user confirms first. The question belongs to that scan: it goes when another scan replaces
+// it, and its answer cancels that scan or nothing
+const cancelJoinedAskedFor = ref<string | null>(null)
 
 // The scan ended meanwhile (the other browser canceled it, or it finished): nothing left to cancel
 watch(
   () => store.scanTaskActive,
   (active) => {
-    if (!active) cancelJoinedAsked.value = false
+    if (!active) cancelJoinedAskedFor.value = null
   },
 )
 
 function requestCancelScan() {
-  if (store.scanTask?.joined) {
-    cancelJoinedAsked.value = true
+  const canceledScan = store.scanTask
+  if (!canceledScan) return
+  if (canceledScan.joined) {
+    cancelJoinedAskedFor.value = canceledScan.jobExternalId
     return
   }
-  void store.cancelScan()
+  void store.cancelScan(canceledScan.jobExternalId)
 }
 
 function confirmCancelJoined() {
-  cancelJoinedAsked.value = false
-  void store.cancelScan()
+  const canceledScanId = cancelJoinedAskedFor.value
+  cancelJoinedAskedFor.value = null
+  if (canceledScanId) void store.cancelScan(canceledScanId)
 }
 
 // The session's scans, newest first: the current one, then those before it

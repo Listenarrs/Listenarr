@@ -31,7 +31,13 @@ type SystemHealthResponse = DocumentedResponse<
 type LibraryResponse = DocumentedResponse<GetLibraryGetAllApiV1LibraryResponses[200]>
 type LibraryAudiobook = LibraryResponse[number]
 type DownloadRecord = DownloadsResponse[number]
-export type ApiReply = { statusCode?: number; body?: unknown; delay?: number }
+export type ApiReply = {
+  statusCode?: number
+  body?: unknown
+  delay?: number
+  // The answer is held until this settles: a test checks what the page shows meanwhile
+  heldUntil?: Promise<unknown>
+}
 type RepairWriteReplies = {
   identifiers?: ApiReply[]
   metadata?: ApiReply[]
@@ -333,8 +339,9 @@ export class ApiStubs {
         return route.fallback()
       }
 
-      const { statusCode = 200, body, delay } = ownReply
+      const { statusCode = 200, body, delay, heldUntil } = ownReply
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+      if (heldUntil) await heldUntil
       call.response = { statusCode, body }
       try {
         if (body === undefined) await route.fulfill({ status: statusCode })
@@ -798,9 +805,12 @@ export class ApiStubs {
     return this.stubJson('GET', '**/api/v1/system/health', health, 'getSystemHealth')
   }
 
-  /** `delay` holds the answer back, for what the page shows while its folder list loads. */
-  stubRootFolders(folders: RootFolder[] = [], delay?: number) {
-    return this.register('GET', '**/api/v1/rootfolders', 'getRootFolders', { body: folders, delay })
+  /** `heldUntil` holds the answer back, for what the page shows while its folder list loads. */
+  stubRootFolders(folders: RootFolder[] = [], heldUntil?: Promise<unknown>) {
+    return this.register('GET', '**/api/v1/rootfolders', 'getRootFolders', {
+      body: folders,
+      heldUntil,
+    })
   }
 
   stubSystemReadiness(readiness = systemReadinessFixture()) {

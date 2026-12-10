@@ -25,7 +25,7 @@
       :aria-controls="open ? 'library-import-scan-history' : undefined"
       @click="open = !open"
     >
-      {{ open ? 'Hide' : 'Show' }} scan history ({{ SCAN_HISTORY_SHOWN }} last)
+      {{ open ? 'Hide' : 'Show' }} scan history (last {{ SCAN_HISTORY_SHOWN }})
       <PhCaretUp v-if="open" :size="14" data-testid="scan-history-arrow-up" />
       <PhCaretDown v-else :size="14" data-testid="scan-history-arrow-down" />
     </button>
