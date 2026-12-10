@@ -509,12 +509,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.NotEqual(failedJob, replacement);
         }
 
+        // The same folder under another spelling, on a case-insensitive filesystem, is already scanned:
+        // the second start is refused; on a case-sensitive one they are two folders, two jobs
         [Theory]
         [InlineData(FileSystemCaseSensitivity.Sensitive, false)]
         [InlineData(FileSystemCaseSensitivity.Insensitive, true)]
         public async Task UnmatchedScanQueue_DedupeUsesResolvedSemantics(
             FileSystemCaseSensitivity caseSensitivity,
-            bool shouldDedupe)
+            bool sameFolder)
         {
             var queue = new UnmatchedScanQueueService(
                 NullLogger<UnmatchedScanQueueService>.Instance,
@@ -523,10 +525,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var first = Path.Join(root, "CaseRoot");
             var second = Path.Join(root, "caseroot");
 
-            var firstJob = await queue.EnqueueAsync(first);
-            var secondJob = await queue.EnqueueAsync(second);
+            await queue.EnqueueAsync(first);
+            var refusal = await Record.ExceptionAsync(() => queue.EnqueueAsync(second));
 
-            Assert.Equal(shouldDedupe, firstJob == secondJob);
+            Assert.Equal(sameFolder, refusal is UnmatchedScanAlreadyRunningException);
+            if (!sameFolder) Assert.Null(refusal);
         }
 
         private static PathIdentitySnapshot CreateHostIdentity(

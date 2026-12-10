@@ -81,14 +81,13 @@ namespace Listenarr.Application.Audiobooks.Jobs
             ? completedAt + RetainedFor
             : null;
 
-        // EXTERNAL: made by the client (the browser), not by the server. Never take one for Id, nor
+        // EXTERNAL: made by the client (the browser), not by the server. Never take it for Id, nor
         // trust it as a server identity: any client can send any UUID. Only the answers and events
-        // sent to clients name the job by them (jobExternalId / jobExternalIds, the same names in the
-        // JSON and the front end); the server keys its jobs by Id. The UUIDs of the starts that led
-        // to this job (a start joining a running scan adds its own); changed under the job's lock,
-        // read with Snapshot()
+        // sent to clients name the job by it (jobExternalId, the same name in the JSON and the front
+        // end); the server keys its jobs by Id. The id of the start that created the job: a job has
+        // one, nothing joins a running job (a start of a folder already scanned is refused)
         [JsonIgnore]
-        internal List<Guid> JobExternalIds { get; } = new();
+        public Guid JobExternalId { get; init; }
 
         // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
         private readonly CancellationTokenSource _cancellation = new();
@@ -114,7 +113,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     ExpiresAt,
                     Results,
                     Warnings,
-                    JobExternalIds.ToArray());
+                    JobExternalId);
             }
         }
     }
@@ -130,18 +129,19 @@ namespace Listenarr.Application.Audiobooks.Jobs
         DateTime? ExpiresAt,
         IReadOnlyList<UnmatchedFileResult>? Results,
         IReadOnlyList<string> Warnings,
-        IReadOnlyList<Guid> JobExternalIds);
+        Guid JobExternalId);
 
     public interface IUnmatchedScanQueueService
     {
         // jobExternalId: EXTERNAL, made by the client, not by the server (see
-        // UnmatchedScanJob.JobExternalIds): the UUID the page made for the job and knows it by (the
-        // job's Id stays on the server), the start's idempotency key. Known for the same folder: that job, never a second run; known
-        // for another folder: UnmatchedScanJobExternalIdConflictException. A start joining a running scan
-        // of the folder adds its UUID to that job.
+        // UnmatchedScanJob.JobExternalId): the UUID the page made for the job and knows it by (the
+        // job's Id stays on the server), the start's idempotency key. Known for the same folder: that
+        // job, never a second run; known for another folder:
+        // UnmatchedScanJobExternalIdConflictException. A new id while the folder is queued or
+        // scanned: UnmatchedScanAlreadyRunningException, with that scan.
         Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId);
         bool TryGetJob(Guid id, out UnmatchedScanJob? job);
-        // By one of the job's external ids only: what a client sends never finds a job by its Id
+        // By the job's external id only: what a client sends never finds a job by its Id
         bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         void UpdateJob(
             Guid id,
@@ -151,8 +151,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
             List<string>? warnings = null,
             string? errorReason = null);
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
-        // Cancels a queued or running job (status Canceled), found by one of its external ids only;
-        // a finished one is left as it is
+        // Cancels a queued or running job (status Canceled), found by its external id only; a finished
+        // one is left as it is
         bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         ChannelReader<UnmatchedScanJob> Reader { get; }
     }
@@ -164,15 +164,16 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public Guid JobExternalId { get; } = jobExternalId;
     }
 
-    // A start that would join a running scan already joined by MaxJobExternalIds starts: refused, so
-    // a client sending starts in a loop can't grow the job (its ids, its end event) without bound
-    public sealed class UnmatchedScanTooManyStartsException()
-        : InvalidOperationException("Too many starts joined this scan.");
+    // A new start of a folder already queued or scanned under another external id: refused with that
+    // scan, which the page offers to follow or to replace (it may be another tab's)
+    public sealed class UnmatchedScanAlreadyRunningException(UnmatchedScanJobSnapshot runningScan)
+        : InvalidOperationException("A scan of this root folder is already running.")
+    {
+        public UnmatchedScanJobSnapshot RunningScan { get; } = runningScan;
+    }
 
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
-        // Starts a job takes (its own, and those joining it while it runs); see UnmatchedScanTooManyStartsException
-        internal const int MaxJobExternalIds = 10;
 
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         private readonly object _enqueueGate = new();
@@ -210,20 +211,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
             }
         }
 
-        // Removes a job, and the job external ids that led to it
+        // Removes a job, and its external id
         private void Forget(UnmatchedScanJob unmatchedScanJob)
         {
             _jobs.TryRemove(KeyValuePair.Create(unmatchedScanJob.Id, unmatchedScanJob));
-            Guid[] jobExternalIds;
-            lock (unmatchedScanJob) jobExternalIds = unmatchedScanJob.JobExternalIds.ToArray();
-            foreach (var jobExternalId in jobExternalIds)
-                _jobIdByJobExternalId.TryRemove(KeyValuePair.Create(jobExternalId, unmatchedScanJob.Id));
-        }
-
-        private void Remember(UnmatchedScanJob unmatchedScanJob, Guid jobExternalId)
-        {
-            lock (unmatchedScanJob) unmatchedScanJob.JobExternalIds.Add(jobExternalId);
-            _jobIdByJobExternalId[jobExternalId] = unmatchedScanJob.Id;
+            _jobIdByJobExternalId.TryRemove(
+                KeyValuePair.Create(unmatchedScanJob.JobExternalId, unmatchedScanJob.Id));
         }
 
         private bool TryResolve(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob)
@@ -249,25 +242,28 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     && _jobs.TryGetValue(knownUnmatchedScanJobId, out var knownUnmatchedScanJob))
                     return SameFolderJob(knownUnmatchedScanJob, jobExternalId, rootFolderPath, rootSemantics);
 
-                // Dedupe: a queued or running job of the same folder is joined, checked and joined
-                // under its lock, so never on a status a cancel or its end is changing
+                // A queued or running job of the same folder refuses this start, checked under its
+                // lock, so never on a status a cancel or its end is changing
                 foreach (var candidateJob in _jobs.Values)
                 {
                     if (!AreEquivalentPaths(candidateJob.RootFolderPath, rootFolderPath, rootSemantics)) continue;
                     lock (candidateJob)
                     {
                         if (candidateJob.Status is not ("Queued" or "Processing")) continue;
-                        if (candidateJob.JobExternalIds.Count >= MaxJobExternalIds)
-                            throw new UnmatchedScanTooManyStartsException();
-                        // This start joins it: its page knows it by its own external id
-                        Remember(candidateJob, jobExternalId);
+                        _logger.LogInformation(
+                            "Refusing a new unmatched scan of {Path}: job {JobId} already scans it",
+                            rootFolderPath,
+                            candidateJob.Id);
+                        throw new UnmatchedScanAlreadyRunningException(candidateJob.Snapshot());
                     }
-                    _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", candidateJob.Id, rootFolderPath);
-                    return candidateJob.Id;
                 }
 
-                newUnmatchedScanJob = new UnmatchedScanJob { RootFolderPath = rootFolderPath };
-                Remember(newUnmatchedScanJob, jobExternalId);
+                newUnmatchedScanJob = new UnmatchedScanJob
+                {
+                    RootFolderPath = rootFolderPath,
+                    JobExternalId = jobExternalId
+                };
+                _jobIdByJobExternalId[jobExternalId] = newUnmatchedScanJob.Id;
                 _jobs[newUnmatchedScanJob.Id] = newUnmatchedScanJob;
             }
             _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", newUnmatchedScanJob.Id, rootFolderPath);

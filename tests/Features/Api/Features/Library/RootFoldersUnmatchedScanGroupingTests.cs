@@ -137,7 +137,7 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
             .GetProperty("jobExternalId")
             .GetString()!);
         Assert.True(queue.Reader.TryRead(out var job));
-        Assert.Contains(jobId, job.JobExternalIds);
+        Assert.Equal(jobId, job.Snapshot().JobExternalId);
 
         return new ScanPipeline(controller, queue, processor, jobId, job, clientProxy);
     }
