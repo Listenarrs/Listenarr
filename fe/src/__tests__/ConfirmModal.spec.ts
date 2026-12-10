@@ -50,20 +50,6 @@ describe('ConfirmModal', () => {
     wrapper.unmount()
   })
 
-  // Its left answer is not "close" (Follow, Use its results): closing says so on its own
-  it('tells closing apart from the left answer when asked to', () => {
-    const wrapper = mount(ConfirmModal, {
-      props: { visible: true, cancelLabel: 'Follow', separateClose: true },
-    })
-
-    ;(document.querySelector('.close-btn') as HTMLButtonElement).click()
-    ;(document.querySelector('.modal-footer-left button') as HTMLButtonElement).click()
-
-    expect(wrapper.emitted('close')).toHaveLength(1)
-    expect(wrapper.emitted('cancel')).toHaveLength(1)
-    wrapper.unmount()
-  })
-
   // While its content changes (a reveal), neither answer can be given, closing included
   it('holds both answers while its actions are disabled', async () => {
     const wrapper = mount(ConfirmModal, {

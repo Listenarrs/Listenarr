@@ -102,15 +102,6 @@ const buildApiRequestUrl = (endpoint: string): string => {
 
 type ErrorWithStatus = Error & { status?: number; body?: string; retryAfter?: number }
 
-// A Library Import scan start refused because the folder is already scanned under another id
-// (409, code unmatched_scan_already_running): the scan running, started from another tab or browser
-export interface UnmatchedScanAlreadyRunning {
-  jobExternalId: string
-  // Queued or Processing
-  status: string
-  enqueuedAt: string
-}
-
 class ApiService {
   private antiforgeryToken: string | null = null
   private antiforgeryTokenSession: string | null = null
@@ -1009,8 +1000,9 @@ class ApiService {
 
   // jobExternalId: made by the page and saved first, it names the job for good (status, results, cancel,
   // its end event); the server's own id never leaves the server. Sending the same start again
-  // never runs the scan twice. A folder already scanned under another id refuses it: a 409 whose
-  // body (code unmatched_scan_already_running) is an UnmatchedScanAlreadyRunning.
+  // never runs the scan twice. A folder already scanned under another id (another tab or browser):
+  // the start joins that scan, and the answer names it (another jobExternalId) for the page to
+  // follow.
   async scanUnmatchedFiles(
     rootFolderId: number,
     jobExternalId: string,

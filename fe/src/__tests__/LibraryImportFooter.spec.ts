@@ -245,7 +245,7 @@ describe('LibraryImportFooter', () => {
     const wrapper = mount(LibraryImportFooter, {
       props: {
         folders: [{ id: 1, path: '/library' }] as unknown as RootFolder[],
-        scanFailed: false,
+        unfinishedScan: null,
       },
       global: { plugins: [pinia] },
     })
@@ -253,11 +253,18 @@ describe('LibraryImportFooter', () => {
     const importButton = () => wrapper.find('button.btn.btn-primary')
     expect((importButton().element as HTMLButtonElement).disabled).toBe(false)
 
-    await wrapper.setProps({ scanFailed: true })
+    await wrapper.setProps({ unfinishedScan: 'failed' })
 
     expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
     expect(importButton().attributes('title')).toBe(
       'The last scan of this folder failed: scan it again to import its books',
+    )
+
+    await wrapper.setProps({ unfinishedScan: 'canceled' })
+
+    expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
+    expect(importButton().attributes('title')).toBe(
+      'The last scan of this folder was canceled: scan it again to import its books',
     )
   })
 
@@ -299,7 +306,7 @@ describe('LibraryImportFooter', () => {
     const wrapper = mount(LibraryImportFooter, {
       props: {
         folders: [{ id: 1, path: '/library' }] as unknown as RootFolder[],
-        scanFailed: false,
+        unfinishedScan: null,
       },
       global: { plugins: [pinia] },
     })
@@ -309,7 +316,7 @@ describe('LibraryImportFooter', () => {
     expect(startMatching()).toBeDefined()
     expect(wrapper.find('.selected-label').text()).toBe('1 selected')
 
-    await wrapper.setProps({ scanFailed: true })
+    await wrapper.setProps({ unfinishedScan: 'failed' })
 
     expect(startMatching()).toBeUndefined()
     expect(wrapper.find('.selected-label').exists()).toBe(false)

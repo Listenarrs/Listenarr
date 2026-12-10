@@ -182,6 +182,18 @@ describe('jobs store', () => {
       expect(libraryImport.deleteScans).toHaveBeenCalledWith(['old'])
     })
 
+    it('says when a scan was started from another browser', () => {
+      libraryImport.scanTask = scanTask({ jobExternalId: 'joined', joined: true })
+      libraryImport.scanHistory = [scanTask({ jobExternalId: 'own', status: 'done', itemCount: 1 })]
+
+      const store = useJobsStore()
+
+      expect(store.libraryImportJobs.map((job) => [job.id, job.startedElsewhere])).toEqual([
+        ['library-import-scan-joined', true],
+        ['library-import-scan-own', false],
+      ])
+    })
+
     it('lists the scans apart, for the Library Import scan history', () => {
       libraryImport.scanTask = scanTask({ jobExternalId: 'c', rootFolderId: 9, folderName: 'C' })
       libraryImport.scanHistory = [scanTask({ jobExternalId: 'b', status: 'done', itemCount: 2 })]

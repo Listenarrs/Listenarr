@@ -15,10 +15,15 @@
   You should have received a copy of the GNU Affero General Public License
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- The latest scan of the folder shown failed: why, in place of its results -->
+<!-- The latest scan of the folder shown ended without results: it failed, or it was canceled. Why
+     (and who canceled it), in place of older results -->
 <template>
   <div class="scan-error" role="alert" data-testid="scan-error">
-    <PhWarningCircle class="scan-error-icon" :size="40" />
+    <PhWarningCircle
+      class="scan-error-icon"
+      :class="{ 'scan-error-icon-canceled': task.status === 'canceled' }"
+      :size="40"
+    />
     <h3>{{ failure.reason }}</h3>
     <p>{{ failure.description }}</p>
   </div>
@@ -47,6 +52,11 @@ const failure = computed(() => describeScanFailure(props.task))
 
 .scan-error-icon {
   color: #ef4444;
+}
+
+/* Canceled is the app's orange, failed its red */
+.scan-error-icon-canceled {
+  color: var(--status-warning);
 }
 
 .scan-error h3 {

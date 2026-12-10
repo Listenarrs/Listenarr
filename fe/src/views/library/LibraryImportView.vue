@@ -85,7 +85,7 @@
           class="btn btn-danger btn-sm"
           data-testid="cancel-scan-button"
           :disabled="store.scanStatus !== 'scanning'"
-          @click="store.cancelScan()"
+          @click="requestCancelScan"
         >
           <PhStop :size="15" />
           Cancel Scan
@@ -122,10 +122,11 @@
       <header class="results-header" data-testid="results-header">
         <h2>Results for {{ folderName(store.rootFolderId) }}</h2>
         <span class="results-path">{{ folderPath(store.rootFolderId) }}</span>
-        <!-- Its latest scan failed: the panel below hides the rows, so they are neither counted nor
-             dated here -->
-        <span v-if="failedScan" class="scan-meta">
-          Scan failed {{ timeAgo(failedScan.finishedAt ?? failedScan.startedAt) }}
+        <!-- Its latest scan failed or was canceled: the panel below hides the rows, so they are
+             neither counted nor dated here -->
+        <span v-if="unfinishedScan" class="scan-meta">
+          Scan {{ unfinishedScan.status === 'canceled' ? 'canceled' : 'failed' }}
+          {{ timeAgo(unfinishedScan.finishedAt ?? unfinishedScan.startedAt) }}
         </span>
         <span v-else-if="store.lastScannedAt" class="scan-meta">
           Last scanned {{ timeAgo(store.lastScannedAt) }}
@@ -133,7 +134,11 @@
         </span>
       </header>
 
-      <div v-if="store.scanWarnings.length > 0 && !failedScan" class="scan-warnings" role="status">
+      <div
+        v-if="store.scanWarnings.length > 0 && !unfinishedScan"
+        class="scan-warnings"
+        role="status"
+      >
         <div v-for="warning in store.scanWarnings" :key="warning" class="scan-warning">
           <PhWarning :size="14" />
           <span>{{ warning }}</span>
@@ -145,8 +150,8 @@
         <p>Scanning for unmatched audio files...</p>
       </div>
 
-      <!-- The folder's latest scan failed: why, in place of older results -->
-      <LibraryImportScanError v-else-if="failedScan" :task="failedScan" />
+      <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
+      <LibraryImportScanError v-else-if="unfinishedScan" :task="unfinishedScan" />
 
       <!-- The folder's latest scan ended, but the server no longer has its results -->
       <div
@@ -301,54 +306,26 @@
       v-if="rootFoldersStore.folders.length > 0"
       :folders="rootFoldersStore.folders"
       :source-folder="selectedSourceFolder"
-      :scan-failed="failedScan !== null"
+      :unfinished-scan="
+        unfinishedScan?.status === 'canceled' ? 'canceled' : unfinishedScan ? 'failed' : null
+      "
     />
 
-    <!-- Scan asked for while a scan runs: the pending scan, and what Continue does to it -->
-    <ConfirmModal
-      :visible="replacePrompt !== null"
-      title="A scan is already running"
-      confirm-label="Continue"
-      cancel-label="Cancel"
-      :danger="true"
-      size="md"
-      data-testid="replace-scan-modal"
-      @confirm="answerReplaceScan(true)"
-      @cancel="answerReplaceScan(false)"
-    >
-      <template v-if="replacePrompt">
-        <p class="replace-scan-text">
-          Continuing will cancel the pending scan and start a new one of
-          <strong>{{ folderName(replacePrompt.folderId) }}</strong
-          >.
-        </p>
-        <dl class="replace-scan-details">
-          <dt>Folder</dt>
-          <dd>{{ scanTaskFolderName(replacePrompt.pendingScanTask) }}</dd>
-          <dt>Path</dt>
-          <dd>
-            {{
-              replacePrompt.pendingScanTask.folderPath ??
-              folderPath(replacePrompt.pendingScanTask.rootFolderId)
-            }}
-          </dd>
-          <dt>Started</dt>
-          <dd>{{ clock(replacePrompt.pendingScanTask.startedAt) }}</dd>
-        </dl>
-      </template>
-    </ConfirmModal>
+    <!-- Scan while a scan runs: one at a time, nothing starts; that scan, to follow or leave -->
+    <LibraryImportScanRunningModal
+      v-if="scanRunningShown && store.scanTask"
+      :scan-task="store.scanTask"
+      :folder-name="scanTaskFolderName(store.scanTask)"
+      :folder-path="store.scanTask.folderPath ?? folderPath(store.scanTask.rootFolderId)"
+      @follow="followRunningScan"
+      @close="scanRunningShown = false"
+    />
 
-    <!-- A Scan refused, the folder already scanned (another tab or browser): follow that scan,
-         or replace it -->
-    <LibraryImportRunningScanModal
-      v-if="store.runningScanConflict"
-      :key="store.runningScanConflict.jobExternalId"
-      :conflict="store.runningScanConflict"
-      :folder-name="folderName(store.runningScanConflict.rootFolderId)"
-      :folder-path="folderPath(store.runningScanConflict.rootFolderId)"
-      @follow="store.followRunningScan()"
-      @replace="(choice) => store.replaceRunningScan(choice)"
-      @dismiss="store.dismissRunningScan()"
+    <!-- Cancel of a scan another browser started: asked first -->
+    <LibraryImportCancelJoinedModal
+      v-if="cancelJoinedAsked"
+      @confirm="confirmCancelJoined"
+      @close="cancelJoinedAsked = false"
     />
   </div>
 
@@ -374,17 +351,17 @@ import {
   PhStop,
   PhClockCounterClockwise,
 } from '@phosphor-icons/vue'
-import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
+import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import LibraryImportRow from '@/components/domain/audiobook/LibraryImportRow.vue'
 import LibraryImportFooter from '@/components/domain/audiobook/LibraryImportFooter.vue'
-import LibraryImportRunningScanModal from '@/components/domain/audiobook/LibraryImportRunningScanModal.vue'
+import LibraryImportScanRunningModal from '@/components/domain/audiobook/LibraryImportScanRunningModal.vue'
+import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/LibraryImportCancelJoinedModal.vue'
 import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
 import LibraryImportScanError from '@/components/domain/audiobook/LibraryImportScanError.vue'
-import { ConfirmModal } from '@/components/feedback'
 import {
   DEFAULT_LIBRARY_IMPORT_COLUMN_WIDTHS,
   LIBRARY_IMPORT_COLUMN_MIN_WIDTHS,
@@ -577,8 +554,6 @@ function showFolderInAddress(folderId: number) {
 onBeforeUnmount(() => {
   pageLeft = true
   stopResize()
-  // Leaving the page with the question open: Cancel
-  answerReplaceScan(false)
 })
 
 async function onFolderChange() {
@@ -589,56 +564,57 @@ async function onFolderChange() {
   await store.initFromRootFolder(selectedFolderId.value)
 }
 
+// One scan at a time: while one runs, whichever tab or browser started it, Scan says so instead
+const scanRunningShown = ref(false)
+
 async function startScan() {
   if (!selectedFolderId.value) return
   requestedFolderMissing.value = false
-  const folderId = selectedFolderId.value
-  // Any scan running, of this folder or another, is replaced only if the user agrees
-  if (store.scanTaskActive && !(await askReplaceScan(folderId))) return
-  await replaceScan(folderId)
+  if (store.scanTaskActive) {
+    scanRunningShown.value = true
+    return
+  }
+  await store.triggerScan(selectedFolderId.value)
 }
 
-// Shows the folder and scans it (a request from the address). A scan running on another folder is
-// replaced only if the user agrees; one already running on this folder is shown as it is.
+// Shows the folder and scans it (a request from the address); while a scan runs, the folder is
+// shown and the page says a scan is already running
 async function scanFolder(folderId: number) {
   selectedFolderId.value = folderId
-  const task = store.scanTask
-  if (store.scanTaskActive && task && task.rootFolderId !== folderId) {
+  if (store.scanTaskActive) {
     if (store.rootFolderId !== folderId) void store.initFromRootFolder(folderId)
-    if (!(await askReplaceScan(folderId))) return
-    await replaceScan(folderId)
+    scanRunningShown.value = true
     return
   }
   await store.triggerScan(folderId)
 }
 
-// The pending scan is canceled if it still runs (it may have ended while the user answered), and
-// the new scan starts either way
-async function replaceScan(folderId: number) {
-  await store.cancelScan({ showPreviousResults: false })
-  await store.triggerScan(folderId)
+// The running scan's folder shown: where it runs, then its results
+async function followRunningScan() {
+  scanRunningShown.value = false
+  const followedScan = store.scanTask
+  if (!followedScan) return
+  selectedFolderId.value = followedScan.rootFolderId
+  showFolderInAddress(followedScan.rootFolderId)
+  if (store.rootFolderId !== followedScan.rootFolderId)
+    await store.initFromRootFolder(followedScan.rootFolderId)
 }
 
-const replacePrompt = ref<{
-  pendingScanTask: LibraryImportScanTask
-  folderId: number
-  resolve: (replace: boolean) => void
-} | null>(null)
+// A scan another browser started (this page's start joined it): canceling it stops it there too,
+// so the user confirms first
+const cancelJoinedAsked = ref(false)
 
-function askReplaceScan(folderId: number): Promise<boolean> {
-  const currentScanTask = store.scanTask
-  if (!currentScanTask) return Promise.resolve(true)
-  // A question still open is answered Cancel: the new one replaces it
-  answerReplaceScan(false)
-  return new Promise((resolve) => {
-    replacePrompt.value = { pendingScanTask: currentScanTask, folderId, resolve }
-  })
+function requestCancelScan() {
+  if (store.scanTask?.joined) {
+    cancelJoinedAsked.value = true
+    return
+  }
+  void store.cancelScan()
 }
 
-function answerReplaceScan(replace: boolean) {
-  const prompt = replacePrompt.value
-  replacePrompt.value = null
-  prompt?.resolve(replace)
+function confirmCancelJoined() {
+  cancelJoinedAsked.value = false
+  void store.cancelScan()
 }
 
 // The session's scans, newest first: the current one, then those before it
@@ -646,11 +622,11 @@ const recentScans = computed(() =>
   store.scanTask ? [store.scanTask, ...store.scanHistory] : store.scanHistory,
 )
 
-// The latest scan of the folder shown, when it failed
-const failedScan = computed(() => {
+// The latest scan of the folder shown, when it ended without results: failed, or canceled
+const unfinishedScan = computed(() => {
   if (store.rootFolderId === null) return null
   const latest = store.latestScanOf(store.rootFolderId)
-  return latest?.status === 'failed' ? latest : null
+  return latest?.status === 'failed' || latest?.status === 'canceled' ? latest : null
 })
 
 const resultsGoneScan = computed(() => {
@@ -665,10 +641,6 @@ const foundNothing = computed(() => {
   const latest = store.latestScanOf(store.rootFolderId)
   return latest?.status === 'done' && latest.itemCount === 0
 })
-
-function clock(isoString: string): string {
-  return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
 
 function folderName(folderId: number | null): string {
   const folder = rootFoldersStore.folders.find((f) => f.id === folderId)
@@ -941,26 +913,6 @@ async function refreshRootFolders(newFolder: RootFolder) {
   gap: 0.35rem;
   font-size: 0.85rem;
   color: #f59e0b;
-}
-
-.replace-scan-text {
-  margin: 0 0 0.75rem;
-}
-
-.replace-scan-details {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.35rem 1rem;
-  margin: 0;
-}
-
-.replace-scan-details dt {
-  color: #888;
-}
-
-.replace-scan-details dd {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 .state-panel {
