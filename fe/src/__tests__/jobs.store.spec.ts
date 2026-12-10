@@ -32,7 +32,6 @@ type ScanTask = {
   error: string | null
   itemCount: number | null
   resultsGone?: boolean
-  deleted?: boolean
 }
 
 const libraryImport = reactive({
@@ -157,42 +156,6 @@ describe('jobs store', () => {
         'library-import-scan-b',
         'library-import-scan-a',
       ])
-    })
-
-    describe('a scan deleted from the job log', () => {
-      it('is stale, leads nowhere, and is kept for the scan history only', () => {
-        libraryImport.scanTask = scanTask({
-          jobExternalId: 'del',
-          status: 'done',
-          itemCount: 2,
-          deleted: true,
-        })
-        libraryImport.scanHistory = []
-
-        const store = useJobsStore()
-
-        expect(store.jobs).toEqual([])
-        expect(store.notificationJobs).toEqual([])
-        expect(store.libraryImportJobs).toHaveLength(1)
-        expect(store.libraryImportJobs[0]).toMatchObject({
-          id: 'library-import-scan-del',
-          stale: true,
-          deleted: true,
-          to: undefined,
-          action: { to: undefined, disabledReason: 'Deleted from the job log' },
-        })
-      })
-
-      it('keeps the older scans of its folder stale', () => {
-        libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'done', deleted: true })
-        libraryImport.scanHistory = [
-          scanTask({ jobExternalId: 'old', status: 'done', itemCount: 1 }),
-        ]
-
-        const [older] = useJobsStore().jobs
-
-        expect(older).toMatchObject({ id: 'library-import-scan-old', stale: true })
-      })
     })
 
     it('clears the stale jobs only', () => {

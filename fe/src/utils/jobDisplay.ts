@@ -40,13 +40,11 @@ export function jobPhaseLabel(jobEntry: JobEntry): string {
   return JOB_PHASES.find((candidate) => candidate.phase === phase)!.label
 }
 
-export type JobTag = JobPhase | 'canceled' | 'failed' | 'deleted'
+export type JobTag = JobPhase | 'canceled' | 'failed'
 
 // The tag a job shows: its phase, except a canceled or failed job, which says so (it stays in the finished
 // group). A stale job is stale whatever its outcome.
 export function jobTag(jobEntry: JobEntry): { tag: JobTag; label: string } {
-  // Deleted from the job log: what the Library Import scan history still shows
-  if (jobEntry.deleted) return { tag: 'deleted', label: 'Deleted' }
   const phase = jobPhase(jobEntry)
   if (phase === 'finished' && jobEntry.status === 'canceled')
     return { tag: 'canceled', label: 'Canceled' }

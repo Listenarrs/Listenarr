@@ -666,7 +666,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(line()[1]!.find('[data-testid="scan-history-link"]').exists()).toBe(false)
   })
 
-  it("no longer shows the reason of a failed scan deleted from the job log on its folder's page", async () => {
+  it("no longer shows the reason of a failed scan cleared from the job log on its folder's page", async () => {
     routeQuery.value = {}
     const { wrapper, store } = mountView()
     await flushPromises()

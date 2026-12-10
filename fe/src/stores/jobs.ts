@@ -19,6 +19,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
+import { staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useScanNotificationsStore } from '@/stores/scanNotifications'
 import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
@@ -62,9 +63,6 @@ export interface JobEntry {
   // Stale because the server lost its results (it restarted, or they expired): known when the
   // session comes back, so not news for the job notifications
   resultsLost?: boolean
-  // Deleted from the job log: stale, left out of the Jobs page and the job notifications, kept for
-  // the Library Import scan history
-  deleted?: boolean
   // The Action column's button, for the jobs that have results to show
   action?: JobAction
   icon: string
@@ -82,7 +80,6 @@ const HIDDEN_NOTIFICATIONS_SESSION_KEY = 'listenarr.jobs.notifications.hidden'
 
 const STALE_SCAN_REASON =
   'Stale result: this scan was replaced by a more recent scan of the same folder'
-const DELETED_REASON = 'Deleted from the job log'
 const RESULTS_GONE_REASON =
   'Stale result: the server no longer has the results of this scan (it restarted, or they expired)'
 
@@ -108,27 +105,21 @@ export const useJobsStore = defineStore('jobs', () => {
   }
 
   // One job per scan of the session, newest first. Only the latest scan of each folder is current:
-  // the older ones are stale as soon as a newer one starts there.
+  // the older ones are stale as soon as a newer one starts there (utils/libraryImportScanStaleness).
   const libraryImportJobs = computed<JobEntry[]>(() => {
     const sessionScanTasks = [
       ...(libraryImportStore.scanTask ? [libraryImportStore.scanTask] : []),
       ...libraryImportStore.scanHistory,
     ]
-    const latestByFolder = new Map<number, string>()
-    for (const sessionScanTask of sessionScanTasks)
-      if (!latestByFolder.has(sessionScanTask.rootFolderId))
-        latestByFolder.set(sessionScanTask.rootFolderId, sessionScanTask.jobExternalId)
+    const staleIds = staleScanIds(sessionScanTasks)
     return sessionScanTasks.map((sessionScanTask) =>
-      libraryImportJob(
-        sessionScanTask,
-        latestByFolder.get(sessionScanTask.rootFolderId) !== sessionScanTask.jobExternalId,
-      ),
+      libraryImportJob(sessionScanTask, staleIds.has(sessionScanTask.jobExternalId)),
     )
   })
 
-  function libraryImportJob(scanTask: LibraryImportScanTask, isReplaced: boolean): JobEntry {
-    const deleted = !!scanTask.deleted
-    const stale = isReplaced || !!scanTask.resultsGone || deleted
+  function libraryImportJob(scanTask: LibraryImportScanTask, stale: boolean): JobEntry {
+    // Stale and its results still there: replaced by a newer scan of its folder
+    const isReplaced = stale && !scanTask.resultsGone
     const folder = scanTask.folderName || 'root folder'
     const active = scanTask.status === 'starting' || scanTask.status === 'running'
     const startedAt = new Date(scanTask.startedAt).toLocaleTimeString([], {
@@ -176,11 +167,9 @@ export const useJobsStore = defineStore('jobs', () => {
           ? 'This scan has no results: it was canceled'
           : undefined
     // A failed or canceled scan had no results to lose: it says why it has none
-    const disabledReason = deleted
-      ? DELETED_REASON
-      : isReplaced
-        ? STALE_SCAN_REASON
-        : (noResults ?? (scanTask.resultsGone ? RESULTS_GONE_REASON : undefined))
+    const disabledReason = isReplaced
+      ? STALE_SCAN_REASON
+      : (noResults ?? (scanTask.resultsGone ? RESULTS_GONE_REASON : undefined))
     return {
       id: libraryImportScanJobEntryId(scanTask.jobExternalId),
       kind: 'library-import-scan',
@@ -192,7 +181,6 @@ export const useJobsStore = defineStore('jobs', () => {
       cancelable: active,
       stale,
       resultsLost: !!scanTask.resultsGone,
-      deleted,
       to: stale ? undefined : folderPage,
       action: {
         label: active ? 'Follow job progress' : 'See job results',
@@ -335,9 +323,9 @@ export const useJobsStore = defineStore('jobs', () => {
       }),
   )
 
-  // The job log: the scans deleted from it stay for the Library Import scan history only
+  // The job log
   const jobs = computed<JobEntry[]>(() => [
-    ...libraryImportJobs.value.filter((jobEntry) => !jobEntry.deleted),
+    ...libraryImportJobs.value,
     ...moveJobs.value,
     ...folderScanJobs.value,
     ...deleteJobs.value,

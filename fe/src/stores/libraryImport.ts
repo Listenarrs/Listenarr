@@ -29,6 +29,7 @@ import {
 import { signalRService } from '@/services/signalr'
 import { logger } from '@/utils/logger'
 import { randomUuid } from '@/utils/uuid'
+import { staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
 import {
   isEmptyRecord,
@@ -86,9 +87,6 @@ export interface LibraryImportScanTask {
   // once the answer comes, or at the next restore of the scans (a reload, Library Import or Jobs
   // opened) when no answer came
   cancelPending?: boolean
-  // Deleted from the job log (the Jobs page): it stays in the scan history, stale, while the
-  // history can show it
-  deleted?: boolean
 }
 
 const SCAN_TASK_SESSION_KEY = 'listenarr.libraryImport.scanTask'
@@ -96,8 +94,12 @@ const SCAN_TASK_SESSION_KEY = 'listenarr.libraryImport.scanTask'
 const SCAN_HISTORY_SESSION_KEY = 'listenarr.libraryImport.scanHistory'
 // The failure reason of a scan its root folder could not be opened for (UnmatchedScanFailureReason)
 const UNMATCHED_SCAN_FOLDER_INACCESSIBLE = 'folder-inaccessible'
-const SCAN_HISTORY_KEPT = 50
-// The scans the Library Import scan history shows: a deleted scan beyond them is erased
+// The stale scans the session keeps, newest first (a scan replaced by a newer one of its folder, or
+// whose results the server no longer has): the Jobs page lists them, under Stale. The latest scan of
+// each folder is never counted nor erased, whatever its state: there is one per folder, so they
+// stay few, and each is what its folder shows. Older stale scans are erased.
+const SCAN_JOB_STALE_HISTORY_KEPT = 50
+// The scans the Library Import scan history shows
 export const SCAN_HISTORY_SHOWN = 10
 // A scan reloaded while starting, that the server never received, is sent again within this time
 const START_RESEND_WINDOW_MS = 10 * 60_000
@@ -425,6 +427,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       errorReason: null,
       itemCount: null,
     })
+    // The previous scans of this folder are stale now: trimmed with it current (the saved history
+    // restored first, or saving would replace it)
+    _restoreHistory()
+    _saveHistory(scanHistory.value)
 
     await _sendStart(scanSequence, scanTask.value!)
   }
@@ -619,13 +625,13 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
   }
 
-  // Deletes one scan from the job log (the current one once it ended, or an earlier one): it
-  // stays in the scan history, stale
+  // Erases one scan (the current one once it ended, or an earlier one): from the job log and the
+  // scan history alike, one list for both
   function dismissScan(jobExternalId: string) {
     deleteScans([jobExternalId])
   }
 
-  // Deletes the scans that ended from the job log; a running one stays
+  // Erases the scans that ended; a running one stays
   function clearFinishedScans() {
     deleteScans([
       ...(scanTask.value ? [scanTask.value.jobExternalId] : []),
@@ -633,54 +639,55 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     ])
   }
 
-  // Deletes these scans from the job log, a running one excepted: they stay in the scan history
-  // while it can show them
+  // Erases these scans, from the job log and the scan history alike; a running one stays. A pending
+  // cancel of one is sent first: erased, it would never be sent again
   function deleteScans(jobExternalIds: string[]) {
-    const toDelete = new Set(jobExternalIds)
+    const toErase = new Set(jobExternalIds)
     const currentScanTask = scanTask.value
-    if (
-      currentScanTask &&
-      toDelete.has(currentScanTask.jobExternalId) &&
-      !scanTaskActive.value &&
-      !currentScanTask.deleted
-    )
-      _setTask({ ...currentScanTask, deleted: true })
-    if (
-      scanHistory.value.some(
-        (historyScanTask) =>
-          toDelete.has(historyScanTask.jobExternalId) && !historyScanTask.deleted,
-      )
-    )
+    const currentErased =
+      !!currentScanTask && !scanTaskActive.value && toErase.has(currentScanTask.jobExternalId)
+    const erasedScanTasks = [
+      ...(currentErased ? [currentScanTask!] : []),
+      ...scanHistory.value.filter((historyScanTask) => toErase.has(historyScanTask.jobExternalId)),
+    ]
+    for (const erasedScanTask of erasedScanTasks)
+      if (erasedScanTask.cancelPending)
+        void apiService.cancelUnmatchedScan(erasedScanTask.jobExternalId).catch(() => undefined)
+    if (currentErased) _clearTask()
+    if (erasedScanTasks.length > (currentErased ? 1 : 0))
       _saveHistory(
-        scanHistory.value.map((historyScanTask) =>
-          toDelete.has(historyScanTask.jobExternalId)
-            ? { ...historyScanTask, deleted: true }
-            : historyScanTask,
-        ),
+        scanHistory.value.filter((historyScanTask) => !toErase.has(historyScanTask.jobExternalId)),
       )
   }
 
   // The latest scan of a folder in this session (running, or how it ended), whatever folder is
-  // shown. Deleted from the job log, it is stale: none (the older scans are stale already)
+  // shown
   function latestScanOf(folderId: number): LibraryImportScanTask | null {
     const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
-    const latest = tasks.find((candidateScanTask) => candidateScanTask.rootFolderId === folderId)
-    return latest && !latest.deleted ? latest : null
+    return tasks.find((candidateScanTask) => candidateScanTask.rootFolderId === folderId) ?? null
   }
 
   function _archiveTask(archivedScanTask: LibraryImportScanTask) {
     // The saved history first, or a scan started before the restore would replace it
     _restoreHistory()
-    // A new scan is about to be the current one: the history starts after it
-    _saveHistory([archivedScanTask, ...scanHistory.value].slice(0, SCAN_HISTORY_KEPT), 1)
+    // A new scan is about to be the current one: trimmed again once it is (triggerScan)
+    _saveHistory([archivedScanTask, ...scanHistory.value], null)
   }
 
-  // A deleted scan stays while the scan history shows it (the current scan, then the history:
-  // the first SCAN_HISTORY_SHOWN), and is erased beyond: nothing could show it any more
-  function _saveHistory(historyToSave: LibraryImportScanTask[], before = scanTask.value ? 1 : 0) {
-    const history = historyToSave.filter(
-      (historyScanTask, index) => !historyScanTask.deleted || before + index < SCAN_HISTORY_SHOWN,
-    )
+  // Saved trimmed: the stale scans beyond SCAN_JOB_STALE_HISTORY_KEPT are erased, the current scan
+  // counted when it is stale (but never erased)
+  function _saveHistory(
+    historyToSave: LibraryImportScanTask[],
+    currentScanTask: LibraryImportScanTask | null = scanTask.value,
+  ) {
+    const staleIds = staleScanIds([...(currentScanTask ? [currentScanTask] : []), ...historyToSave])
+    let staleKept = currentScanTask && staleIds.has(currentScanTask.jobExternalId) ? 1 : 0
+    const history = historyToSave.filter((historyScanTask) => {
+      if (!staleIds.has(historyScanTask.jobExternalId)) return true
+      if (staleKept >= SCAN_JOB_STALE_HISTORY_KEPT) return false
+      staleKept += 1
+      return true
+    })
     scanHistory.value = history
     try {
       sessionStorage.setItem(SCAN_HISTORY_SESSION_KEY, JSON.stringify(history))
@@ -695,8 +702,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // about, or sent again, forever
   function _isSavedScan(savedValue: unknown): savedValue is LibraryImportScanTask {
     if (typeof savedValue !== 'object' || savedValue === null) return false
-    const savedScan = savedValue as Partial<Record<keyof LibraryImportScanTask, unknown>>
+    const savedScan = savedValue as Partial<
+      Record<keyof LibraryImportScanTask | 'deleted', unknown>
+    >
     return (
+      // Saved as deleted by the page before clearing erased scans
+      savedScan.deleted !== true &&
       typeof savedScan.jobExternalId === 'string' &&
       savedScan.jobExternalId !== '' &&
       typeof savedScan.rootFolderId === 'number' &&
@@ -711,8 +722,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     try {
       const savedHistory = JSON.parse(sessionStorage.getItem(SCAN_HISTORY_SESSION_KEY) ?? '[]')
       // Broken entries (another version, a hand edit) are dropped, not the whole history
-      if (Array.isArray(savedHistory))
-        scanHistory.value = savedHistory.filter(_isSavedScan).slice(0, SCAN_HISTORY_KEPT)
+      if (Array.isArray(savedHistory)) scanHistory.value = savedHistory.filter(_isSavedScan)
     } catch {
       /* non-fatal */
     }
@@ -763,7 +773,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
 
   // The scans whose results the page offers, and so watches: the latest finished scan of each
   // folder while the server is thought to have its results. A failed or canceled scan, or one that
-  // found nothing, has none to lose; an older, deleted or gone one is stale and can't change any
+  // found nothing, has none to lose; an older or gone one is stale and can't change any
   // more: never asked about.
   function _watchedScans(): LibraryImportScanTask[] {
     const seen = new Set<number>()
@@ -775,8 +785,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if (seen.has(sessionScanTask.rootFolderId)) continue
       seen.add(sessionScanTask.rootFolderId)
       const hasResults = sessionScanTask.status === 'done' && sessionScanTask.itemCount !== 0
-      if (hasResults && !sessionScanTask.resultsGone && !sessionScanTask.deleted)
-        watched.push(sessionScanTask)
+      if (hasResults && !sessionScanTask.resultsGone) watched.push(sessionScanTask)
     }
     return watched
   }
@@ -794,6 +803,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     // before the app has restored them, and the first check is the one that asks about them all
     _restoreHistory()
     _restoreCurrentScan()
+    // Trimmed once both are known: the current scan makes older ones of its folder stale
+    _saveHistory(scanHistory.value)
     _sendPendingCancels()
     _listenToServer()
     _resumeStartingScan()
@@ -972,6 +983,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       errorReason,
       finishedAt: new Date().toISOString(),
     })
+  }
+
+  // The current scan erased: none until the next one
+  function _clearTask() {
+    scanTask.value = null
+    try {
+      sessionStorage.removeItem(SCAN_TASK_SESSION_KEY)
+    } catch {
+      /* non-fatal */
+    }
+    _armExpiryTimer()
   }
 
   function _setTask(scanTaskToSave: LibraryImportScanTask) {

@@ -412,7 +412,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
   })
 
-  test('Clear stale and Clear all empty the Jobs page, and the scan history keeps the scans as Deleted', async ({
+  test('Clear stale and Clear all erase the scans, from the Jobs page and the scan history alike', async ({
     page,
     api,
   }) => {
@@ -438,9 +438,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     await page.goto(`/library-import?rootFolder=${incoming.id}`)
     await openHistory(page)
-    await expect(historyLines(page).nth(0).getByTestId('job-phase')).toHaveText('Finished')
-    await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Deleted')
-    await expect(historyLines(page).nth(1).getByTestId('scan-history-link')).toHaveCount(0)
+    await expect(historyLines(page)).toHaveCount(1)
+    await expect(historyLines(page).getByTestId('job-phase')).toHaveText('Finished')
 
     await page.goto('/jobs')
     await page.getByTestId('jobs-clear').click()
@@ -448,8 +447,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     await page.goto(`/library-import?rootFolder=${incoming.id}`)
     await openHistory(page)
-    await expect(historyLines(page).getByTestId('job-phase')).toHaveText(['Deleted', 'Deleted'])
-    await expect(historyLines(page).getByTestId('scan-history-link')).toHaveCount(0)
+    await expect(historyLines(page)).toHaveCount(0)
+    await expect(page.getByTestId('scan-history-empty')).toBeVisible()
   })
 
   test('a newer scan of the same folder makes the older one stale on the Jobs page', async ({
