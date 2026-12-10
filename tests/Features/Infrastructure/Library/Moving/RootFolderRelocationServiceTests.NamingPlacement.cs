@@ -5,7 +5,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving;
 public sealed partial class RootFolderRelocationServiceTests
 {
     [Fact]
-    public async Task MetadataOnly_RewritesFuturePlacementWithoutMovingObservedFiles()
+    public async Task MetadataOnly_DoesNotRewriteBookOutsideSourceRoot()
     {
         var source = Path.Join(TempRoot, $"future-source-{Guid.NewGuid():N}");
         var target = Path.Join(TempRoot, $"future-target-{Guid.NewGuid():N}");
@@ -26,7 +26,7 @@ public sealed partial class RootFolderRelocationServiceTests
                 ResolvedCaseSensitivity = semantics.CaseSensitivity,
                 PathIdentityState = PathIdentityState.Valid
             };
-            var book = new Audiobook { Title = "Future placement", BasePath = observed, NamingRootPath = source };
+            var book = new Audiobook { Title = "Future placement", BasePath = observed };
             db.RootFolders.Add(root);
             db.Audiobooks.Add(book);
             await db.SaveChangesAsync();
@@ -40,7 +40,6 @@ public sealed partial class RootFolderRelocationServiceTests
         Assert.Equal(RootFolderRelocationStatus.Completed, result.Status);
         await using var verify = await _factory.CreateDbContextAsync();
         var current = await verify.Audiobooks.SingleAsync(book => book.Id == bookId);
-        Assert.Equal(target, current.NamingRootPath);
         Assert.Equal(observed, current.BasePath);
     }
 }

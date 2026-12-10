@@ -53,8 +53,6 @@ public sealed class ManualImportPathPlanner
             : FileUtils.NormalizeStoredPath(destinationBasePath);
         var configuredOutput = settings.OutputPath ?? string.Empty;
         var isCustomBasePath = IsCustomBasePath(basePath, configuredOutput, rootFolders, destinationSemantics);
-        var hasPlacement = audiobook.TryGetNamingDestination(out var placementPath, out var placementIsCustom);
-        if (hasPlacement) { basePath = placementPath; isCustomBasePath = placementIsCustom; }
 
         var extension = Path.GetExtension(sourceFilePath).ToLowerInvariant();
         if (string.IsNullOrEmpty(extension))
@@ -76,7 +74,12 @@ public sealed class ManualImportPathPlanner
                 ? "{Author}/{Title}/{Title}"
                 : filePattern;
 
-            relativePath = _fileNamingService.ApplyNamingPattern(legacyPattern, variables, treatAsFilename: hasPlacement && placementIsCustom);
+            var legacy = AudiobookDestinationPlanner.SplitLegacyPattern(legacyPattern);
+            plannedFolderRelative = _fileNamingService.ApplyNamingPattern(legacy.DirectoryPattern, variables, false);
+            var fileRelative = _fileNamingService.ApplyNamingPattern(legacy.FilePattern, variables, false);
+            relativePath = isCustomBasePath || string.IsNullOrWhiteSpace(plannedFolderRelative)
+                ? fileRelative
+                : CombineWithOptionalBase(plannedFolderRelative, fileRelative);
         }
         else if (isCustomBasePath)
         {
@@ -138,9 +141,7 @@ public sealed class ManualImportPathPlanner
             return basePath;
         }
 
-        var relativeDirectory = usesLegacyPattern
-            ? Path.GetDirectoryName(relativePath)
-            : plannedFolderRelative;
+        var relativeDirectory = plannedFolderRelative;
         return string.IsNullOrWhiteSpace(relativeDirectory)
             ? basePath
             : CombineWithOptionalBase(basePath, relativeDirectory);

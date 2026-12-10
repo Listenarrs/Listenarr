@@ -488,7 +488,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 .WithOutputPath(destinationRoot)
                 .WithFileNamingPattern("{Author}/{Title}")
                 .Build());
-            var sourceBasePath = FileService.GetTempDirectory("bulk-physical-source");
+            var sourceRoot = FileService.GetTempDirectory("bulk-physical-source");
+            await AddAuthorizedRootAsync(sourceRoot, "Source");
+            await AddAuthorizedRootAsync(destinationRoot, "Target");
+            var sourceBasePath = Path.Join(sourceRoot, "Favorites", "Custom Book");
+            Directory.CreateDirectory(sourceBasePath);
             var sourceFilePath = Path.Join(sourceBasePath, "book.m4b");
             await File.WriteAllTextAsync(sourceFilePath, "audio");
             var audiobook = await _audiobookRepository.AddAsync(new Audiobook
@@ -523,7 +527,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var result = Assert.Single(document.RootElement.GetProperty("results").EnumerateArray());
             Assert.True(result.GetProperty("success").GetBoolean());
             Assert.Equal(jobId, result.GetProperty("moveJobId").GetGuid());
-            var expectedTarget = Path.Join(destinationRoot, "Physical Author", "Physical Book");
+            var expectedTarget = Path.Join(destinationRoot, "Favorites", "Custom Book");
             Assert.Equal(
                 FileUtils.NormalizeStoredPath(expectedTarget),
                 result.GetProperty("resolvedDestination").GetString());
@@ -579,8 +583,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     .WithOutputPath(destinationRoot)
                     .WithFileNamingPattern("{Author}/{Title}")
                     .Build());
-            var sourceBasePath = FileService.GetTempDirectory(
-                "bulk-boundary-source");
+            var sourceRoot = FileService.GetTempDirectory("bulk-boundary-source");
+            await AddAuthorizedRootAsync(sourceRoot, "Source");
+            await AddAuthorizedRootAsync(destinationRoot, "Target");
+            var sourceBasePath = Path.Join(sourceRoot, "Boundary Book");
+            Directory.CreateDirectory(sourceBasePath);
             var sourceFilePath = Path.Join(sourceBasePath, "book.m4b");
             await File.WriteAllTextAsync(sourceFilePath, "audio");
             var audiobook = await _audiobookRepository.AddAsync(new Audiobook
@@ -654,7 +661,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 .WithOutputPath(configuredRoot)
                 .WithFileNamingPattern("{Author}/{Title}")
                 .Build());
-            var sourceBasePath = FileService.GetTempDirectory("bulk-unix-byte-source");
+            var sourceRoot = FileService.GetTempDirectory("bulk-unix-byte-source");
+            await AddAuthorizedRootAsync(sourceRoot, "Source");
+            await AddAuthorizedRootAsync(destinationRoot, "Target");
+            var sourceBasePath = Path.Join(sourceRoot, "Favorites", "Byte Book");
+            Directory.CreateDirectory(sourceBasePath);
             var sourceFilePath = Path.Join(sourceBasePath, "book.m4b");
             await File.WriteAllTextAsync(sourceFilePath, "audio");
             var audiobook = await _audiobookRepository.AddAsync(new Audiobook
@@ -684,7 +695,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var result = Assert.Single(document.RootElement.GetProperty("results").EnumerateArray());
             Assert.True(result.GetProperty("success").GetBoolean());
             Assert.NotNull(captured);
-            var expectedTarget = Path.Join(destinationRoot, "Byte Author", "Byte Book");
+            var expectedTarget = Path.Join(destinationRoot, "Favorites", "Byte Book");
             Assert.Equal(expectedTarget, captured.TargetPath);
             Assert.Contains($"{Path.DirectorySeparatorChar}Library {Path.DirectorySeparatorChar}", captured.TargetPath);
             Assert.Equal(expectedTarget, result.GetProperty("resolvedDestination").GetString());
@@ -706,7 +717,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 .WithOutputPath(destinationRoot)
                 .WithFileNamingPattern("{Author}/{Title}")
                 .Build());
-            var sourceBasePath = FileService.GetTempDirectory("bulk-path-only-source");
+            var sourceRoot = FileService.GetTempDirectory("bulk-path-only-source");
+            await AddAuthorizedRootAsync(sourceRoot, "Source");
+            await AddAuthorizedRootAsync(destinationRoot, "Target");
+            var sourceBasePath = Path.Join(sourceRoot, "Path Only Book");
+            Directory.CreateDirectory(sourceBasePath);
             var sourceFilePath = Path.Join(sourceBasePath, "book.m4b");
             await File.WriteAllTextAsync(sourceFilePath, "audio");
             var audiobook = await _audiobookRepository.AddAsync(new Audiobook
@@ -757,7 +772,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 .WithOutputPath(destinationRoot)
                 .WithFileNamingPattern("{Author}/{Title}")
                 .Build());
-            var sourceBasePath = FileService.GetTempDirectory("bulk-empty-job-source");
+            var sourceRoot = FileService.GetTempDirectory("bulk-empty-job-source");
+            await AddAuthorizedRootAsync(sourceRoot, "Source");
+            await AddAuthorizedRootAsync(destinationRoot, "Target");
+            var sourceBasePath = Path.Join(sourceRoot, "Empty Job Book");
+            Directory.CreateDirectory(sourceBasePath);
             var sourceFilePath = Path.Join(sourceBasePath, "book.m4b");
             await File.WriteAllTextAsync(sourceFilePath, "audio");
             var audiobook = await _audiobookRepository.AddAsync(new Audiobook
@@ -807,7 +826,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 .WithOutputPath(destinationRoot)
                 .WithFileNamingPattern("{Author}/{Title}")
                 .Build());
-            var sourceBasePath = FileService.GetTempDirectory("bulk-enqueue-failure-source");
+            var sourceRoot = FileService.GetTempDirectory("bulk-enqueue-failure-source");
+            await AddAuthorizedRootAsync(sourceRoot, "Source");
+            await AddAuthorizedRootAsync(destinationRoot, "Target");
+            var sourceBasePath = Path.Join(sourceRoot, "Enqueue Failure Book");
+            Directory.CreateDirectory(sourceBasePath);
             var sourceFilePath = Path.Join(sourceBasePath, "book.m4b");
             await File.WriteAllTextAsync(sourceFilePath, "audio");
             var audiobook = await _audiobookRepository.AddAsync(new Audiobook
@@ -1056,9 +1079,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 MustNotContain = new List<string>()
             });
 
-            var sourceBasePath = Path.Join(
-                FileService.GetTempPath(),
-                $"bulk-update-source-{Guid.NewGuid():N}");
+            var sourceRoot = FileService.GetTempDirectory("bulk-update-source");
+            await AddAuthorizedRootAsync(sourceRoot, "Source");
+            await AddAuthorizedRootAsync(tempRoot, "Target");
+            var sourceBasePath = Path.Join(sourceRoot, "Favorites", "Book A");
+            Directory.CreateDirectory(sourceBasePath);
             var sourceFilePath = Path.Join(sourceBasePath, "book.m4b");
             var sourceImagePath = Path.Join(sourceBasePath, "cover.jpg");
             var a1 = await _audiobookRepository.AddAsync(new Audiobook
@@ -1126,7 +1151,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Equal(42, storedA1.QualityProfileId);
             Assert.False(string.IsNullOrWhiteSpace(storedA1.BasePath));
             Assert.StartsWith(FileUtils.NormalizeStoredPath(tempRoot), storedA1.BasePath);
-            Assert.Contains("Author A", storedA1.BasePath);
+            Assert.Contains("Favorites", storedA1.BasePath);
             Assert.Contains("Book A", storedA1.BasePath);
             Assert.Equal(Path.Join(storedA1.BasePath, "book.m4b"), storedA1.FilePath);
             Assert.Equal(Path.Join(storedA1.BasePath, "cover.jpg"), storedA1.ImageUrl);

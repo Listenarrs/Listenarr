@@ -1142,14 +1142,13 @@ const coverImageUrl = computed(() => {
 const displayBasePath = computed(() => {
   const server = audiobook.value?.basePath
   if (server && server.length > 0) return server
-  if (audiobook.value?.customDestinationPath) return audiobook.value.customDestinationPath
 
   return previewBasePath.value
 })
 
 const previewDestinationRoot = computed(
   () =>
-    audiobook.value?.namingRootPath?.trim() || rootFoldersStore.defaultFolder?.path?.trim() || '',
+    rootFoldersStore.defaultFolder?.path || '',
 )
 
 const previewBasePathKey = computed(() => {

@@ -43,7 +43,7 @@ public sealed class LibraryPreviewPathWorkflow(
             // directory directly instead of re-deriving it from the full path through
             // live filesystem semantics. Read-only preview must not depend on CIFS/NFS/
             // FUSE case-sensitivity probes merely to recover a string it just produced.
-            var relativePath = Listenarr.Application.Common.AudiobookNamingDirectory.Render(
+            var relativePath = Listenarr.Application.Common.AudiobookDestinationPlanner.Render(
                 audiobook, settings, fileNamingService);
             var fullPath = FileUtils.CombineWithOptionalBase(
                 root ?? string.Empty,

@@ -51,8 +51,7 @@ namespace Listenarr.Application.Downloads.Import
             IReadOnlyList<FileRegistrationRecoveryReceipt> recoveryReceipts,
             Guid compatibilityBatchId)
         {
-            var hasNamingPlacement = audiobook.TryGetNamingDestination(out var namingPlacement, out _);
-            if (string.IsNullOrEmpty(audiobook.BasePath) && !hasNamingPlacement)
+            if (string.IsNullOrEmpty(audiobook.BasePath))
             {
                 throw new InvalidOperationException($"Audiobook {audiobook.Id} basePath cannot be empty or null");
             }
@@ -69,20 +68,19 @@ namespace Listenarr.Application.Downloads.Import
             }
 
             var settings = await configurationService.GetApplicationSettingsAsync();
-            var expectedBasePath = audiobook.BasePath ?? string.Empty;
-            var planningBasePath = hasNamingPlacement ? namingPlacement : expectedBasePath;
+            var expectedBasePath = audiobook.BasePath;
             var destinationResolution = await ResolveDestinationResolutionAsync(
-                planningBasePath,
+                expectedBasePath,
                 ct);
             var destinationSemantics = destinationResolution.Semantics;
             var normalizedBasePath = NormalizeAuthoritativeBasePath(
-                planningBasePath,
+                expectedBasePath,
                 destinationResolution);
             var destinationOwnershipBoundary = await ResolveDestinationOwnershipBoundaryAsync(
                 normalizedBasePath,
                 destinationResolution,
                 ct);
-            if (!hasNamingPlacement && !string.Equals(expectedBasePath, normalizedBasePath, StringComparison.Ordinal))
+            if (!string.Equals(expectedBasePath, normalizedBasePath, StringComparison.Ordinal))
             {
                 var updated = await audiobookRepository.TryUpdateBasePathAsync(
                     audiobook.Id,
@@ -121,7 +119,6 @@ namespace Listenarr.Application.Downloads.Import
                 }
 
                 var results = recoveredResults;
-                var folderPattern = settings.FolderNamingPattern;
                 var candidateFiles = files.Where(file => !FileUtils.IsBlacklistedFile(file, settings.ImportBlacklistExtensions)).ToList();
                 var sourceRootPath = FileUtils.GetCommonDirectory(candidateFiles);
                 FileSystemPathSemantics? sourceSemantics = null;
@@ -299,33 +296,16 @@ namespace Listenarr.Application.Downloads.Import
                                 effectiveChapterNumber ??= effectiveDiskNumber;
                             }
 
-                            var stableSuffixNumber = effectiveChapterNumber ?? effectiveDiskNumber ?? plan?.SequenceNumber;
                             var variablesForFile = AudiobookNamingTokens.ForBook(
                                 audiobook, candidateMetadata, effectiveDiskNumber, effectiveChapterNumber,
                                 Path.GetFileNameWithoutExtension(file));
 
-                            var hasPlacement = audiobook.TryGetNamingDestination(out var placementPath, out var customDirectory);
-                            if (hasPlacement) destDirForFile = placementPath;
-                            var folderRelative = fileNamingService.ApplyNamingPattern(folderPattern, variablesForFile, treatAsFilename: false);
-                            if ((hasPlacement ? !customDirectory : string.IsNullOrEmpty(audiobook.BasePath)) && !string.IsNullOrWhiteSpace(folderRelative))
-                            {
-                                if (!destinationPlanner.TryResolve(destDirForFile, folderRelative, destinationSemantics, out destDirForFile))
-                                {
-                                    results.Add(ImportResult.ImportFailure(completedFileAction, file, audiobook.BasePath ?? normalizedBasePath));
-                                    logger.LogWarning("Blocked folder pattern outside audiobook base path. Audiobook {AudiobookId}, Source {Source}, FolderRelative {FolderRelative}, BasePath {BasePath}", audiobook.Id, file, folderRelative, audiobook.BasePath);
-                                    continue;
-                                }
-                            }
-
                             var baseFilePattern = isMultiFileBatch ? settings.MultiFileNamingPattern : settings.FileNamingPattern;
+                            if (string.IsNullOrWhiteSpace(settings.FolderNamingPattern))
+                                baseFilePattern = AudiobookDestinationPlanner.SplitLegacyPattern(baseFilePattern ?? string.Empty).FilePattern;
                             var ext = Path.GetExtension(file);
                             var patternAllowsSubfolders = baseFilePattern.IndexOf("DiskNumber", StringComparison.OrdinalIgnoreCase) >= 0 || baseFilePattern.Contains("ChapterNumber", StringComparison.OrdinalIgnoreCase) || baseFilePattern.Contains('/') || baseFilePattern.Contains('\\');
-                            var filename = fileNamingService.ApplyNamingPattern(baseFilePattern, variablesForFile, (hasPlacement && customDirectory && string.IsNullOrWhiteSpace(folderPattern)) || !patternAllowsSubfolders);
-                            if (hasNamingPlacement && isMultiFileBatch
-                                && !baseFilePattern.Contains("DiskNumber", StringComparison.OrdinalIgnoreCase)
-                                && !baseFilePattern.Contains("ChapterNumber", StringComparison.OrdinalIgnoreCase)
-                                && stableSuffixNumber.HasValue)
-                                filename = FileUtils.AppendSequenceSuffix(filename, stableSuffixNumber.Value);
+                            var filename = fileNamingService.ApplyNamingPattern(baseFilePattern, variablesForFile, !patternAllowsSubfolders);
                             if (!filename.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) filename += ext;
                             if (!patternAllowsSubfolders)
                             {

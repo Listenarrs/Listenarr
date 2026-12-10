@@ -309,7 +309,7 @@ public sealed partial class RootFolderRelocationService
                     destination,
                     sourceSemantics,
                     targetSemantics,
-                    relocation.TargetCaseSensitivityMode, sourceNamingRoot: relocation.SourcePath, targetNamingRoot: relocation.TargetPath);
+                    relocation.TargetCaseSensitivityMode);
                 var candidateFileIds = (audiobook.Files ?? [])
                     .Select(file => file.Id)
                     .ToHashSet();
