@@ -223,34 +223,16 @@ defineExpose({ keepHeight, openRoom })
 .match-results-revealing .match-results-header,
 .match-results-revealing .match-search-results {
   pointer-events: none;
-  animation: match-results-unveil var(--match-reveal-fade) ease-out var(--match-reveal-hold) both;
+  animation: results-unveil var(--match-reveal-fade) ease-out var(--match-reveal-hold) both;
 }
 
 /* Over the spinner's colour, which comes later */
 .match-results-spinner.match-results-found {
   color: var(--status-success);
-  animation: match-results-fade var(--match-reveal-fade) ease-in var(--match-reveal-hold) both;
+  animation: results-fade var(--match-reveal-fade) ease-in var(--match-reveal-hold) both;
 }
 
-@keyframes match-results-unveil {
-  from {
-    opacity: 0.35;
-    filter: grayscale(1);
-  }
-  to {
-    opacity: 1;
-    filter: none;
-  }
-}
-
-@keyframes match-results-fade {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
+/* The two keyframes are shared with other reveals (styles/base/animations.css) */
 
 /* No fade with reduced motion: the line says what was found for the same time, then goes */
 @media (prefers-reduced-motion: reduce) {
