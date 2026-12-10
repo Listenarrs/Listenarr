@@ -16,26 +16,30 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
 <!-- Scan while a scan runs: one scan at a time, so nothing starts. Says so, and shows that scan as
-     it goes; the user can follow it (its folder shown) or close. -->
+     it goes; the user can follow it (its folder shown) or close. Once it ended, it says so and
+     offers its results. -->
 <template>
   <ConfirmModal
     :visible="true"
-    title="A scan is already running"
-    confirm-label="Follow its results"
+    :title="ended ? 'This scan has ended' : 'A scan is already running'"
+    :confirm-label="ended ? 'Show its results' : 'Follow its results'"
     cancel-label="Close"
     size="md"
     data-testid="scan-running-modal"
     @confirm="emit('follow')"
     @cancel="emit('close')"
   >
-    <p class="scan-running-text">
+    <p v-if="ended" class="scan-running-text">
+      It ended while this was open. Show its results, or close to scan again.
+    </p>
+    <p v-else class="scan-running-text">
       One scan runs at a time. Follow this one, or cancel it from its folder to start another.
     </p>
     <dl class="scan-running-details">
       <dt>Folder</dt>
       <dd>{{ folderName }}</dd>
       <dt>Path</dt>
-      <dd>{{ folderPath }}</dd>
+      <dd>{{ folderPath || UNKNOWN_PATH }}</dd>
       <dt>Started</dt>
       <dd>{{ startedClock }}</dd>
       <dt>Status</dt>
@@ -48,6 +52,7 @@
 import { computed } from 'vue'
 import { ConfirmModal } from '@/components/feedback'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
+import { formatClockTime } from '@/utils/jobDisplay'
 
 const props = defineProps<{
   // The scan of the page, kept up to date: it may end while the modal is open
@@ -72,9 +77,14 @@ const STATUS_LABELS: Record<LibraryImportScanTask['status'], string> = {
 
 const statusLabel = computed(() => STATUS_LABELS[props.scanTask.status])
 
-const startedClock = computed(() =>
-  new Date(props.scanTask.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+// A folder removed since, its path not kept
+const UNKNOWN_PATH = '-'
+
+const ended = computed(
+  () => props.scanTask.status !== 'starting' && props.scanTask.status !== 'running',
 )
+
+const startedClock = computed(() => formatClockTime(props.scanTask.startedAt))
 </script>
 
 <style scoped>

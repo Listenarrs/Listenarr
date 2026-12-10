@@ -67,13 +67,13 @@ import type {
   UnmatchedFilesResponse,
 } from '@/types'
 
-// A scan of one root folder, from its start to its end. Kept for the browser session, so the page
-// shows it again after a reload, finished or not.
+// A scan of one root folder, from its start to its end. Kept in this browser (every tab, across
+// restarts), so the page shows it again after a reload, finished or not.
 export interface LibraryImportScanTask {
   // The UUID the page makes for the job when the scan starts and knows it by for good (start,
   // status, results, cancel, its end event); the server's own id never leaves the server. Saved
   // before the start is sent, so a reload or a lost answer still finds the job. Also the scan's key
-  // in the session's lists.
+  // in the scan lists. A start that joined another browser's scan takes that scan's id.
   jobExternalId: string
   rootFolderId: number
   // The folder's name (or path) when the scan started, so it can be named on any page
@@ -87,8 +87,8 @@ export interface LibraryImportScanTask {
   // Why it failed (see utils/libraryImportScanFailure); a scan saved before reasons were kept has none
   errorReason?: string | null
   itemCount: number | null
-  // The server no longer has this scan (it restarted, the job expired, or a newer scan of the
-  // folder replaced it): its results are gone
+  // The server no longer has this scan's results (it restarted, the job expired, or a newer scan
+  // completed on the folder): stale, never asked about again (a scan only replaced is marked stale)
   resultsGone?: boolean
   // When the server removes a finished scan's job (the time it gave)
   resultsExpireAt?: string | null
@@ -106,7 +106,7 @@ export interface LibraryImportScanTask {
 
 // The failure reason of a scan its root folder could not be opened for (UnmatchedScanFailureReason)
 const UNMATCHED_SCAN_FOLDER_INACCESSIBLE = 'folder-inaccessible'
-// The stale scans the session keeps, newest first (a scan replaced by a newer one of its folder, or
+// The stale scans the browser keeps, newest first (a scan replaced by a newer one of its folder, or
 // whose results the server no longer has): the Jobs page lists them, under Stale. Older stale scans
 // are erased. The latest scan of a folder counts only once stale itself (its results gone); the
 // current scan, stale or not, is never erased.
@@ -477,7 +477,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       return
     }
     if (joined) {
-      // That scan is the page's from now on, under its id; listed once, even if the session held it
+      // That scan is the page's from now on, under its id; listed once, even if this browser held it
       scanHistory.value = scanHistory.value.filter(
         (historyScanTask) => historyScanTask.jobExternalId !== runsAs,
       )
@@ -673,7 +673,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       )
   }
 
-  // The latest scan of a folder in this session (running, or how it ended), whatever folder is
+  // The latest scan of a folder kept in this browser (running, or how it ended), whatever folder is
   // shown
   function latestScanOf(folderId: number): LibraryImportScanTask | null {
     const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
@@ -749,7 +749,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   }
 
   // The app's start (and tests) call it after a reload: the same as checkScanResults, which restores
-  // the session's scans (a running one followed again) before asking the server about them
+  // the scans kept in this browser (a running one followed again) before asking the server about them
   function restoreScanTask() {
     checkScanResults()
   }
@@ -757,8 +757,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // A scan canceled before its start was answered, the answer not come (a reload, the network): the
   // cancel is sent now (a 404 when the start never reached the server)
   function _sendPendingCancels() {
-    for (const sessionScanTask of [scanTask.value, ...scanHistory.value])
-      if (sessionScanTask?.cancelPending) void _sendPendingCancel(sessionScanTask.jobExternalId)
+    for (const keptScanTask of [scanTask.value, ...scanHistory.value])
+      if (keptScanTask?.cancelPending) void _sendPendingCancel(keptScanTask.jobExternalId)
   }
 
   // The cancel stays pending until the server answered it: canceled, or a 404 (the start never
@@ -795,15 +795,14 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   function _watchedScans(): LibraryImportScanTask[] {
     const seen = new Set<number>()
     const watched: LibraryImportScanTask[] = []
-    for (const sessionScanTask of [
+    for (const keptScanTask of [
       ...(scanTask.value ? [scanTask.value] : []),
       ...scanHistory.value,
     ]) {
-      if (seen.has(sessionScanTask.rootFolderId)) continue
-      seen.add(sessionScanTask.rootFolderId)
-      const hasResults = sessionScanTask.status === 'done' && sessionScanTask.itemCount !== 0
-      if (hasResults && !sessionScanTask.resultsGone && !sessionScanTask.stale)
-        watched.push(sessionScanTask)
+      if (seen.has(keptScanTask.rootFolderId)) continue
+      seen.add(keptScanTask.rootFolderId)
+      const hasResults = keptScanTask.status === 'done' && keptScanTask.itemCount !== 0
+      if (hasResults && !keptScanTask.resultsGone && !keptScanTask.stale) watched.push(keptScanTask)
     }
     return watched
   }
@@ -850,7 +849,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   }
 
   // Set up once for the app: a SignalR reconnection (the server may have restarted), a scan this
-  // session doesn't know ending (another tab's), and the tab shown again (its timers were held back)
+  // this browser doesn't know ending (another browser's), and the tab shown again (its timers were held back)
   let listening = false
   let connectionLost = false
   const stopListening: Array<() => void> = []
@@ -869,7 +868,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     })
     const scanEnded = signalRService.onUnmatchedScanComplete(({ jobExternalId }) => {
       const isSessionJob = [scanTask.value, ...scanHistory.value].some(
-        (sessionScanTask) => !!sessionScanTask && sessionScanTask.jobExternalId === jobExternalId,
+        (keptScanTask) => !!keptScanTask && keptScanTask.jobExternalId === jobExternalId,
       )
       if (!isSessionJob) _askAboutWatchedScans()
     })
@@ -1030,10 +1029,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
   }
 
-  // A scan of the session, current or earlier, by its external id
+  // A scan kept in this browser, current or earlier, by its external id
   function _scanOf(jobExternalId: string): LibraryImportScanTask | undefined {
     return [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value].find(
-      (sessionScanTask) => sessionScanTask.jobExternalId === jobExternalId,
+      (keptScanTask) => keptScanTask.jobExternalId === jobExternalId,
     )
   }
 

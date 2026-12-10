@@ -318,6 +318,57 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(store.triggerScan).not.toHaveBeenCalled()
     })
 
+    it('leaves the folder shown as it is on Follow when that scan is of it', async () => {
+      const { wrapper, store } = await clickScanWhileFolder2Scans(2)
+
+      await modal(wrapper).get('.modal-footer-actions button').trigger('click')
+      await flushPromises()
+
+      expect(modal(wrapper).exists()).toBe(false)
+      expect(store.initFromRootFolder).not.toHaveBeenCalled()
+    })
+
+    // Another tab started a scan between this page's check and the store's decision: nothing
+    // started, so the page says a scan is already running
+    it('says so too when a scan started elsewhere meanwhile', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      vi.mocked(store.triggerScan).mockImplementation(async () => {
+        store.scanTask = task(2)
+        return false
+      })
+
+      await wrapper.get('[data-testid="scan-button"]').trigger('click')
+      await flushPromises()
+
+      expect(modal(wrapper).exists()).toBe(true)
+    })
+
+    // The modal belongs to the scan it was opened for: gone with it, never shown for the next one
+    it('is gone with its scan, and not shown again for the next one', async () => {
+      const { wrapper, store } = await clickScanWhileFolder2Scans(3)
+
+      store.scanTask = null
+      await flushPromises()
+      expect(modal(wrapper).exists()).toBe(false)
+
+      store.scanTask = { ...task(2), jobExternalId: 'scan-new' }
+      await flushPromises()
+      expect(modal(wrapper).exists()).toBe(false)
+    })
+
+    it('is not there again once the page is left and opened again', async () => {
+      const { wrapper } = await clickScanWhileFolder2Scans(3)
+      expect(modal(wrapper).exists()).toBe(true)
+      wrapper.unmount()
+
+      const { wrapper: reopened } = mountView()
+      await flushPromises()
+
+      expect(modal(reopened).exists()).toBe(false)
+    })
+
     it('scans at once when no scan runs', async () => {
       routeQuery.value = {}
       const { wrapper, store } = mountView()
@@ -425,6 +476,25 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       await joinedModal(wrapper).get('.btn-danger').trigger('click')
       await flushPromises()
       expect(store.cancelScan).toHaveBeenCalledOnce()
+    })
+
+    // The scan ended while the user read the question (the other browser canceled it, or it
+    // finished): nothing left to cancel, the question goes
+    it('closes the question when the joined scan ends meanwhile', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      await wrapper.get('select.folder-select').setValue(2)
+      store.scanTask = { ...task(2), joined: true }
+      await flushPromises()
+      await cancelButton(wrapper).trigger('click')
+      await flushPromises()
+
+      store.scanTask = { ...task(2, 'done'), joined: true }
+      await flushPromises()
+
+      expect(joinedModal(wrapper).exists()).toBe(false)
+      expect(store.cancelScan).not.toHaveBeenCalled()
     })
 
     it('is offered but disabled when no scan runs', async () => {

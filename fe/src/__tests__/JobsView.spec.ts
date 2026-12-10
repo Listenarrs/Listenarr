@@ -246,6 +246,21 @@ describe('JobsView', () => {
     expect(jobsStore.cancel).toHaveBeenCalledWith('library-import-scan')
   })
 
+  it('closes the question once the scan can no longer be canceled', async () => {
+    jobsStore.jobs = [job({ startedElsewhere: true })]
+    const { wrapper: w } = await mountView()
+    await rows(w)[0]!.find('[data-testid="job-cancel"]').trigger('click')
+    expect(w.find('[data-testid="cancel-joined-modal"]').exists()).toBe(true)
+
+    jobsStore.jobs = [
+      job({ startedElsewhere: true, status: 'done', active: false, cancelable: false }),
+    ]
+    await w.vm.$nextTick()
+
+    expect(w.find('[data-testid="cancel-joined-modal"]').exists()).toBe(false)
+    expect(jobsStore.cancel).not.toHaveBeenCalled()
+  })
+
   // A screen reader listing the buttons hears which job each one acts on
   it('names the job in its Cancel and Dismiss buttons', async () => {
     jobsStore.jobs = [

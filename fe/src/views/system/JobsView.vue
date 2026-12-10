@@ -268,6 +268,16 @@ function requestCancel(jobEntry: JobEntry) {
   void jobsStore.cancel(jobEntry.id)
 }
 
+// The scan ended meanwhile: nothing left to cancel
+watch(
+  () => jobsStore.jobs,
+  (jobs) => {
+    const askedJob = cancelAsked.value
+    if (askedJob && !jobs.some((jobEntry) => jobEntry.id === askedJob.id && jobEntry.cancelable))
+      cancelAsked.value = null
+  },
+)
+
 function confirmCancel() {
   const canceledJob = cancelAsked.value
   cancelAsked.value = null

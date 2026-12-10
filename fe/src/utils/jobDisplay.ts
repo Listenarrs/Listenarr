@@ -30,7 +30,7 @@ export const JOB_PHASES: ReadonlyArray<{ phase: JobPhase; label: string }> = [
 ]
 
 export function jobPhase(jobEntry: JobEntry): JobPhase {
-  if (jobEntry.active || jobEntry.status === 'queued') return 'in-progress'
+  if (jobEntry.active) return 'in-progress'
   // Replaced by a newer job on the same target, or its results lost on the server
   return jobEntry.stale ? 'stale' : 'finished'
 }
@@ -79,9 +79,9 @@ function newestFirst(left: JobEntry, right: JobEntry): number {
 
 // A job in the cog. A running job shows a spinner, or its progress bar when it knows a
 // percentage, and can be dismissed: it goes on, and a scan is notified again when it ends (a move
-// leaves the log once done, so it does not come back). A job whose
-// results the server lost (a restart) is listed but not counted as unread; one replaced while the
-// user works counts like any other change.
+// leaves the log once done, so it does not come back). A job whose results the server lost (a
+// restart) is listed but not counted as unread; one replaced while the user works counts like any
+// other change.
 export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
   return {
     id: jobEntry.id,
@@ -136,13 +136,18 @@ export function jobDuration(jobEntry: JobEntry, now: number): string | null {
   return `${Math.floor(minutes / MINUTES_PER_HOUR)}h ${twoDigits(minutes % MINUTES_PER_HOUR)}m`
 }
 
+// The time of day of a moment, hours and minutes, as the scans name it ("10:40")
+export function formatClockTime(timestamp: string): string {
+  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
 // A job's start or end: the time today, else the date and time
 export function formatJobTime(timestamp: string): string {
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return timestamp
   const sameDay = date.toDateString() === new Date().toDateString()
   return sameDay
-    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    ? formatClockTime(timestamp)
     : date.toLocaleString([], {
         month: 'short',
         day: 'numeric',

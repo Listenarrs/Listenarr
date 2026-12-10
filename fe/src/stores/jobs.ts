@@ -19,6 +19,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
+import { formatClockTime } from '@/utils/jobDisplay'
 import { staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useLibraryStore } from '@/stores/library'
@@ -49,7 +50,8 @@ export interface JobEntry {
   description: string
   message: string
   status: JobStatus
-  // Queued or running: shown with a spinner (or its progress), can't be dismissed
+  // Queued or running: shown with a spinner (or its progress); the Jobs page can't dismiss it (the
+  // cog can hide it, and shows it again when it ends)
   active: boolean
   // A percentage, for the jobs that know one (moves)
   progress?: number
@@ -106,8 +108,9 @@ export const useJobsStore = defineStore('jobs', () => {
       : undefined
   }
 
-  // One job per scan of the session, newest first. Only the latest scan of each folder is current:
-  // the older ones are stale as soon as a newer one starts there (utils/libraryImportScanStaleness).
+  // One job per scan kept in this browser, newest first. Only the latest scan of each folder is
+  // current: the older ones are stale once the server has a newer one there
+  // (utils/libraryImportScanStaleness).
   const libraryImportJobs = computed<JobEntry[]>(() => {
     const sessionScanTasks = [
       ...(libraryImportStore.scanTask ? [libraryImportStore.scanTask] : []),
@@ -124,10 +127,7 @@ export const useJobsStore = defineStore('jobs', () => {
     const isReplaced = stale && !scanTask.resultsGone
     const folder = scanTask.folderName || 'root folder'
     const active = scanTask.status === 'starting' || scanTask.status === 'running'
-    const startedAt = new Date(scanTask.startedAt).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
+    const startedAt = formatClockTime(scanTask.startedAt)
     const shown = active
       ? {
           status: 'running' as const,
