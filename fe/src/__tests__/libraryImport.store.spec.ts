@@ -1728,6 +1728,17 @@ describe('library import store', () => {
 
     describe("the session's scan history", () => {
       const HISTORY_KEY = 'listenarr.libraryImport.scanHistory'
+      // An ended scan saved by an earlier page, of folder 1 unless said
+      const savedScan = (index: number, rootFolderId = 1) => ({
+        jobExternalId: `old-${index}`,
+        rootFolderId,
+        folderName: 'A',
+        status: 'done',
+        startedAt: '2026-10-21T10:00:00Z',
+        finishedAt: '2026-10-21T10:01:00Z',
+        error: null,
+        itemCount: 0,
+      })
 
       async function scanTwice() {
         const store = await newStore()
@@ -1781,43 +1792,72 @@ describe('library import store', () => {
         expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'job-1-1' })
       })
 
-      it('keeps the latest 50 scans', async () => {
+      // The latest scan of each folder is kept whatever its state; behind them, the 50 newest stale
+      // ones (replaced, or their results gone)
+      it('keeps the 50 newest stale scans, the scan replacing them excepted', async () => {
         sessionStorage.setItem(
           HISTORY_KEY,
-          JSON.stringify(
-            Array.from({ length: 50 }, (_, index) => ({
-              jobExternalId: `old-${index}`,
-              rootFolderId: 1,
-              folderName: 'A',
-              status: 'done',
-              startedAt: '2026-10-21T10:00:00Z',
-              finishedAt: '2026-10-21T10:01:00Z',
-              error: null,
-              itemCount: 0,
-            })),
-          ),
+          JSON.stringify(Array.from({ length: 50 }, (_, index) => savedScan(index))),
         )
         const store = await scanTwice()
 
+        // job-1-2 is the folder's latest; job-1-1 and old-0 to old-48 the 50 stale ones
         expect(store.scanHistory).toHaveLength(50)
         expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'job-1-1' })
         expect(store.scanHistory.at(-1)).toMatchObject({ jobExternalId: 'old-48' })
       })
 
-      it('marks a dismissed scan deleted and keeps it, from the history or the current one', async () => {
-        const store = await scanTwice()
-        const oldId = store.scanHistory[0]!.jobExternalId
+      it('keeps the latest scan of another folder however old, beyond the 50 stale ones', async () => {
+        sessionStorage.setItem(
+          HISTORY_KEY,
+          JSON.stringify([
+            ...Array.from({ length: 60 }, (_, index) => savedScan(index)),
+            savedScan(60, 9),
+          ]),
+        )
+        const store = await newStore()
 
-        store.dismissScan(oldId)
-        expect(store.scanHistory).toHaveLength(1)
-        expect(store.scanHistory[0]).toMatchObject({ jobExternalId: oldId, deleted: true })
-        expect(store.scanTask?.deleted).toBeFalsy()
+        store.restoreScanTask()
 
-        store.dismissScan(store.scanTask!.jobExternalId)
-        expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1-2', deleted: true })
+        // old-0, folder 1's latest, then its 50 newest stale scans, then folder 9's only scan
+        const kept = store.scanHistory.map((task) => task.jobExternalId)
+        expect(kept).toHaveLength(52)
+        expect(kept.slice(0, 51)).toEqual(Array.from({ length: 51 }, (_, index) => `old-${index}`))
+        expect(kept.at(-1)).toBe('old-60')
       })
 
-      it('marks the scans that ended deleted, and leaves a running one alone', async () => {
+      it('counts a stale current scan among the 50, and never erases it', async () => {
+        sessionStorage.setItem(
+          'listenarr.libraryImport.scanTask',
+          JSON.stringify({ ...savedScan(99), status: 'done', itemCount: 2, resultsGone: true }),
+        )
+        sessionStorage.setItem(
+          HISTORY_KEY,
+          JSON.stringify(Array.from({ length: 60 }, (_, index) => savedScan(index))),
+        )
+        const store = await newStore()
+
+        store.restoreScanTask()
+
+        expect(store.scanTask).toMatchObject({ jobExternalId: 'old-99' })
+        expect(store.scanHistory).toHaveLength(49)
+        expect(store.scanHistory.at(-1)).toMatchObject({ jobExternalId: 'old-48' })
+      })
+
+      // Cleared from the Jobs page: gone from the scan history too, one list for both
+      it('erases a dismissed scan, from the history or the current one', async () => {
+        const store = await scanTwice()
+
+        store.dismissScan(store.scanHistory[0]!.jobExternalId)
+        expect(store.scanHistory).toEqual([])
+        expect(JSON.parse(sessionStorage.getItem(HISTORY_KEY) ?? '[]')).toEqual([])
+
+        store.dismissScan(store.scanTask!.jobExternalId)
+        expect(store.scanTask).toBeNull()
+        expect(sessionStorage.getItem('listenarr.libraryImport.scanTask')).toBeNull()
+      })
+
+      it('erases the scans that ended, and leaves a running one alone', async () => {
         const store = await scanTwice()
         getUnmatchedResults.mockImplementation((jobExternalId: string) =>
           Promise.resolve(running(jobExternalId)),
@@ -1826,72 +1866,38 @@ describe('library import store', () => {
 
         store.clearFinishedScans()
 
-        expect(store.scanHistory.map((task) => task.deleted)).toEqual([true, true])
+        expect(store.scanHistory).toEqual([])
         expect(store.scanTask).toMatchObject({ rootFolderId: 2, status: 'running' })
-        expect(store.scanTask?.deleted).toBeFalsy()
       })
 
-      it("does not take a deleted scan as its folder's latest", async () => {
-        const store = await scanTwice()
-
-        store.dismissScan(store.scanTask!.jobExternalId)
-
-        expect(store.latestScanOf(1)).toBeNull()
-      })
-
-      it('keeps the deleted mark after a reload', async () => {
-        const store = await scanTwice()
-        store.clearFinishedScans()
-        const history = sessionStorage.getItem(HISTORY_KEY)
-        const current = sessionStorage.getItem('listenarr.libraryImport.scanTask')
-        setActivePinia(createPinia())
-        vi.resetModules()
-        sessionStorage.setItem(HISTORY_KEY, history!)
-        sessionStorage.setItem('listenarr.libraryImport.scanTask', current!)
-
-        const reloaded = await newStore()
-        reloaded.restoreScanTask()
-
-        expect(reloaded.scanTask?.deleted).toBe(true)
-        expect(reloaded.scanHistory[0]?.deleted).toBe(true)
-      })
-
-      it('erases a deleted scan only once it is beyond the 10 the history shows', async () => {
-        const old = (index: number, deleted: boolean) => ({
-          jobExternalId: `old-${index}`,
-          rootFolderId: 1,
-          folderName: 'A',
-          status: 'done',
-          startedAt: '2026-10-21T10:00:00Z',
-          finishedAt: '2026-10-21T10:01:00Z',
-          error: null,
-          itemCount: 0,
-          deleted,
-        })
-        // Newest first: old-0 to old-7 deleted, old-8 to old-19 kept
+      // Its cancel would otherwise never be sent: the server could run the scan the user canceled
+      it('sends the pending cancel of a scan it erases', async () => {
         sessionStorage.setItem(
           HISTORY_KEY,
-          JSON.stringify(Array.from({ length: 20 }, (_, index) => old(index, index < 8))),
+          JSON.stringify([{ ...savedScan(0), status: 'canceled', cancelPending: true }]),
         )
-        const store = await scanTwice()
+        cancelUnmatchedScan.mockReturnValue(new Promise(() => undefined))
+        const store = await newStore()
+        store.restoreScanTask()
+        cancelUnmatchedScan.mockClear()
 
-        // The current scan, then the previous one, then the old ones: the 10 shown are the current
-        // scan, job-1-1 and old-0 to old-7, deleted ones included
-        const ids = [
-          store.scanTask!.jobExternalId,
-          ...store.scanHistory.map((task) => task.jobExternalId),
-        ]
-        expect(ids.slice(2, 10)).toEqual(Array.from({ length: 8 }, (_, index) => `old-${index}`))
-        expect(store.scanHistory).toHaveLength(21)
+        store.dismissScan('old-0')
 
-        // One more scan pushes old-7 past the 10th place: it was deleted, so it goes
-        await store.triggerScan(1)
-        await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-        const after = store.scanHistory.map((task) => task.jobExternalId)
-        expect(after).not.toContain('old-7')
-        expect(after).toContain('old-6')
-        // Not deleted: kept beyond the 10 shown
-        expect(after).toContain('old-19')
+        expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('old-0')
+        expect(store.scanHistory).toEqual([])
+      })
+
+      // Saved by the page before clearing erased scans
+      it('erases on restore a scan saved as deleted from the job log', async () => {
+        sessionStorage.setItem(
+          HISTORY_KEY,
+          JSON.stringify([{ ...savedScan(0), deleted: true }, savedScan(1, 9)]),
+        )
+        const store = await newStore()
+
+        store.restoreScanTask()
+
+        expect(store.scanHistory.map((task) => task.jobExternalId)).toEqual(['old-1'])
       })
 
       // Saved before scans were named by a job external id: it can't be followed nor told apart
