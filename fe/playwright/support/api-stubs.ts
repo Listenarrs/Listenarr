@@ -661,7 +661,9 @@ export class ApiStubs {
       'GET',
       '**/api/v1/rootfolders/unmatched-results/*',
       'getLibraryImportScanResults',
-      (request) => ({ body: { jobExternalId: lastPathSegment(request), status: 'Completed', items } }),
+      (request) => ({
+        body: { jobExternalId: lastPathSegment(request), status: 'Completed', items },
+      }),
     )
   }
 
@@ -675,37 +677,27 @@ export class ApiStubs {
    * Aliases end with the stub's name, so several scans can run in one test:
    * `startLibraryImportScan-<name>`, `getLibraryImportScanResults-<name>`,
    * `cancelLibraryImportScan-<name>`, `getLibraryImportScanStatus-<name>`.
-   * `startedElsewhere`: the scan was started by another tab or browser, running since `enqueuedAt`:
-   * while it runs, every start of its folder is refused with it (409 unmatched_scan_already_running).
+   * `startedElsewhere`: the scan was started by another browser: while it runs, every start of its
+   * folder joins it, answered with its id.
    */
   async stubLibraryImportScanJob(
     rootFolderId: number,
     name: string,
-    { startedElsewhere }: { startedElsewhere?: { enqueuedAt: string } } = {},
+    { startedElsewhere = false }: { startedElsewhere?: boolean } = {},
   ): Promise<LibraryImportScanJob> {
     let jobExternalId: string | null = startedElsewhere ? `started-elsewhere-${name}` : null
     let reply: Record<string, unknown> = { status: 'Processing' }
     let forgotten = false
     const notFound = { statusCode: 404, body: { message: 'Scan job not found' } }
-    const isOwn = (request: RecordedRequest) => jobExternalId !== null && lastPathSegment(request) === jobExternalId
+    const isOwn = (request: RecordedRequest) =>
+      jobExternalId !== null && lastPathSegment(request) === jobExternalId
     await this.register(
       'POST',
       `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
       `startLibraryImportScan-${name}`,
       (request) => {
         if (startedElsewhere)
-          return reply.status === 'Processing' && !forgotten
-            ? {
-                statusCode: 409,
-                body: {
-                  message: 'A scan of this root folder is already running.',
-                  code: 'unmatched_scan_already_running',
-                  jobExternalId,
-                  status: 'Processing',
-                  enqueuedAt: startedElsewhere.enqueuedAt,
-                },
-              }
-            : null
+          return reply.status === 'Processing' && !forgotten ? { body: { jobExternalId } } : null
         const sent = jobExternalIdSent(request)
         if (jobExternalId === null && !this.takenJobExternalIds.has(sent)) {
           jobExternalId = sent
@@ -714,21 +706,34 @@ export class ApiStubs {
         return sent === jobExternalId ? { body: { jobExternalId } } : null
       },
     )
-    await this.register('GET', '**/api/v1/rootfolders/unmatched-results/*', `getLibraryImportScanResults-${name}`, (request) =>
-      !isOwn(request) ? null : forgotten ? notFound : { body: { jobExternalId, ...reply } },
+    await this.register(
+      'GET',
+      '**/api/v1/rootfolders/unmatched-results/*',
+      `getLibraryImportScanResults-${name}`,
+      (request) =>
+        !isOwn(request) ? null : forgotten ? notFound : { body: { jobExternalId, ...reply } },
     )
-    await this.register('GET', '**/api/v1/rootfolders/unmatched-jobs/*', `getLibraryImportScanStatus-${name}`, (request) =>
-      !isOwn(request)
-        ? null
-        : forgotten
-          ? notFound
-          : { body: { jobExternalId, status: reply.status, expiresAt: reply.expiresAt ?? null } },
+    await this.register(
+      'GET',
+      '**/api/v1/rootfolders/unmatched-jobs/*',
+      `getLibraryImportScanStatus-${name}`,
+      (request) =>
+        !isOwn(request)
+          ? null
+          : forgotten
+            ? notFound
+            : { body: { jobExternalId, status: reply.status, expiresAt: reply.expiresAt ?? null } },
     )
-    await this.register('POST', '**/api/v1/rootfolders/unmatched-jobs/*/cancel', `cancelLibraryImportScan-${name}`, (request) => {
-      if (jobExternalId === null || !request.url.endsWith(`/${jobExternalId}/cancel`)) return null
-      reply = { status: 'Canceled' }
-      return { body: { jobExternalId, status: 'Canceled' } }
-    })
+    await this.register(
+      'POST',
+      '**/api/v1/rootfolders/unmatched-jobs/*/cancel',
+      `cancelLibraryImportScan-${name}`,
+      (request) => {
+        if (jobExternalId === null || !request.url.endsWith(`/${jobExternalId}/cancel`)) return null
+        reply = { status: 'Canceled' }
+        return { body: { jobExternalId, status: 'Canceled' } }
+      },
+    )
     return {
       finish: (items, options = {}) => {
         reply = {

@@ -87,7 +87,8 @@ describe('JobsView', () => {
     })
     await router.push('/jobs')
     await router.isReady()
-    wrapper = mount(JobsView, { global: { plugins: [router] } })
+    // Modals rendered in place, to be found in the page
+    wrapper = mount(JobsView, { global: { plugins: [router], stubs: { teleport: true } } })
     return { wrapper, router }
   }
 
@@ -229,6 +230,20 @@ describe('JobsView', () => {
 
     expect(jobsStore.cancel).toHaveBeenCalledWith('library-import-scan')
     expect(jobsStore.dismiss).toHaveBeenCalledWith('scan-1')
+  })
+
+  // Started from another browser: canceling it stops it there too, so the page asks first
+  it('asks first before canceling a scan started from another browser', async () => {
+    jobsStore.jobs = [job({ startedElsewhere: true })]
+    const { wrapper: w } = await mountView()
+    const joinedModal = () => w.find('[data-testid="cancel-joined-modal"]')
+
+    await rows(w)[0]!.find('[data-testid="job-cancel"]').trigger('click')
+    expect(joinedModal().exists()).toBe(true)
+    expect(jobsStore.cancel).not.toHaveBeenCalled()
+
+    await joinedModal().get('.btn-danger').trigger('click')
+    expect(jobsStore.cancel).toHaveBeenCalledWith('library-import-scan')
   })
 
   // A screen reader listing the buttons hears which job each one acts on

@@ -246,9 +246,10 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(section().attributes('data-scan-status')).toBe('done')
   })
 
+  // One scan at a time: Scan while one runs says so, shows that scan, and starts nothing
   describe('Scan while a scan runs', () => {
     const modal = (wrapper: ReturnType<typeof mountView>['wrapper']) =>
-      wrapper.find('[data-testid="replace-scan-modal"]')
+      wrapper.find('[data-testid="scan-running-modal"]')
 
     async function clickScanWhileFolder2Scans(shown: number) {
       routeQuery.value = {}
@@ -257,57 +258,18 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       await wrapper.get('select.folder-select').setValue(shown)
       store.scanTask = task(2)
       await flushPromises()
+      vi.mocked(store.initFromRootFolder).mockClear()
       await wrapper.get('[data-testid="scan-button"]').trigger('click')
       await flushPromises()
       return { wrapper, store }
     }
 
-    // A question that is never answered leaves the scan request waiting for good
-    const settles = (promise: Promise<unknown>) =>
-      Promise.race([
-        promise.then(() => true),
-        new Promise((resolve) => setTimeout(() => resolve(false), 50)),
-      ])
-
-    it('answers Cancel to a question another one replaces', async () => {
-      routeQuery.value = {}
-      const { wrapper, store } = mountView()
-      await flushPromises()
-      store.scanTask = task(2)
-      await flushPromises()
-      const first = (wrapper.vm as unknown as { startScan: () => Promise<void> }).startScan()
-      await flushPromises()
-      expect(modal(wrapper).exists()).toBe(true)
-
-      // A link asks to scan another folder while the question is open
-      routeState.route!.query = { rootFolder: '3', scan: '1' }
-      await flushPromises()
-
-      expect(await settles(first)).toBe(true)
-      expect(store.triggerScan).not.toHaveBeenCalled()
-      expect(modal(wrapper).exists()).toBe(true)
-    })
-
-    it('answers Cancel itself when the page is left with the dialog open', async () => {
+    it('says a scan is already running, showing that scan as it goes', async () => {
       const { wrapper, store } = await clickScanWhileFolder2Scans(3)
-      expect(modal(wrapper).exists()).toBe(true)
-
-      const pending = (wrapper.vm as unknown as { startScan: () => Promise<void> }).startScan()
-      await flushPromises()
-      wrapper.unmount()
-      await flushPromises()
-
-      expect(await settles(pending)).toBe(true)
-      expect(store.cancelScan).not.toHaveBeenCalled()
-      expect(store.triggerScan).not.toHaveBeenCalled()
-    })
-
-    it('asks first, showing the pending scan', async () => {
-      const { wrapper } = await clickScanWhileFolder2Scans(3)
 
       expect(modal(wrapper).exists()).toBe(true)
       const details = modal(wrapper).text()
-      expect(details).toContain('cancel the pending scan and start a new one')
+      expect(details).toContain('A scan is already running')
       expect(details).toContain('Folder 2')
       expect(details).toContain('/srv/2')
       expect(details).toContain(
@@ -316,52 +278,44 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
           minute: '2-digit',
         }),
       )
+      expect(details).toContain('Running')
+      expect(store.triggerScan).not.toHaveBeenCalled()
+      expect(store.cancelScan).not.toHaveBeenCalled()
+
+      store.scanTask = task(2, 'done')
+      await flushPromises()
+      expect(modal(wrapper).text()).toContain('Done')
     })
 
-    it('keeps the pending scan when the user cancels', async () => {
+    it('shows the folder of that scan on Follow its results', async () => {
+      const { wrapper, store } = await clickScanWhileFolder2Scans(3)
+
+      await modal(wrapper).get('.modal-footer-actions button').trigger('click')
+      await flushPromises()
+
+      expect(modal(wrapper).exists()).toBe(false)
+      expect((wrapper.get('select.folder-select').element as HTMLSelectElement).value).toBe('2')
+      expect(store.initFromRootFolder).toHaveBeenCalledWith(2)
+      expect(store.triggerScan).not.toHaveBeenCalled()
+    })
+
+    it('does nothing on Close', async () => {
       const { wrapper, store } = await clickScanWhileFolder2Scans(3)
 
       await modal(wrapper).get('.cancel-button').trigger('click')
       await flushPromises()
 
       expect(modal(wrapper).exists()).toBe(false)
-      expect(store.cancelScan).not.toHaveBeenCalled()
       expect(store.triggerScan).not.toHaveBeenCalled()
+      expect(store.cancelScan).not.toHaveBeenCalled()
+      expect((wrapper.get('select.folder-select').element as HTMLSelectElement).value).toBe('3')
     })
 
-    it('cancels the pending scan and scans the folder shown on Continue', async () => {
-      const { wrapper, store } = await clickScanWhileFolder2Scans(3)
-
-      await modal(wrapper).get('.btn-danger').trigger('click')
-      await flushPromises()
-
-      expect(modal(wrapper).exists()).toBe(false)
-      expect(store.cancelScan).toHaveBeenCalledWith({ showPreviousResults: false })
-      expect(store.triggerScan).toHaveBeenCalledWith(3)
-      expect(vi.mocked(store.cancelScan).mock.invocationCallOrder[0]).toBeLessThan(
-        vi.mocked(store.triggerScan).mock.invocationCallOrder[0]!,
-      )
-    })
-
-    it('asks too when the folder shown is the one being scanned, and scans it again', async () => {
+    it('says so too when the folder shown is the one being scanned', async () => {
       const { wrapper, store } = await clickScanWhileFolder2Scans(2)
 
       expect(modal(wrapper).exists()).toBe(true)
-      await modal(wrapper).get('.btn-danger').trigger('click')
-      await flushPromises()
-
-      expect(store.triggerScan).toHaveBeenCalledWith(2)
-    })
-
-    it('still starts the new scan when the pending one ended while the modal was open', async () => {
-      const { wrapper, store } = await clickScanWhileFolder2Scans(3)
-      store.scanTask = task(2, 'done')
-      await flushPromises()
-
-      await modal(wrapper).get('.btn-danger').trigger('click')
-      await flushPromises()
-
-      expect(store.triggerScan).toHaveBeenCalledWith(3)
+      expect(store.triggerScan).not.toHaveBeenCalled()
     })
 
     it('scans at once when no scan runs', async () => {
@@ -379,39 +333,22 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     })
   })
 
-  it('asks before replacing a running scan when Settings asks to scan another folder', async () => {
+  it.each([
+    ['another folder', 2],
+    ['the folder already being scanned', 3],
+  ])('says a scan is already running when Settings asks to scan %s', async (_, runningFolder) => {
     routeQuery.value = { rootFolder: '3', scan: '1' }
     const pinia = createPinia()
     setActivePinia(pinia)
-    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(2)))
-    useLibraryImportStore().scanTask = task(2)
+    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(runningFolder)))
+    useLibraryImportStore().scanTask = task(runningFolder)
     const { wrapper, store } = mountView({ keepPinia: pinia })
     await flushPromises()
 
-    const modal = wrapper.get('[data-testid="replace-scan-modal"]')
-    expect(modal.text()).toContain('Folder 2')
-    // Continue cancels the running scan: a danger action, as in the running-scan modal
-    expect(modal.get('.modal-footer-actions button').classes()).toContain('btn-danger')
-    await modal.get('.cancel-button').trigger('click')
-    await flushPromises()
-
+    expect(wrapper.find('[data-testid="scan-running-modal"]').exists()).toBe(true)
     expect(store.triggerScan).not.toHaveBeenCalled()
-    // The requested folder is shown with its saved results; the running scan goes on
-    expect(store.initFromRootFolder).toHaveBeenCalledWith(3)
+    // The requested folder is shown
     expect((wrapper.get('select.folder-select').element as HTMLSelectElement).value).toBe('3')
-  })
-
-  it('shows the running scan when Settings asks to scan the folder already being scanned', async () => {
-    routeQuery.value = { rootFolder: '3', scan: '1' }
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(3)))
-    useLibraryImportStore().scanTask = task(3)
-    const { wrapper, store } = mountView({ keepPinia: pinia })
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="replace-scan-modal"]').exists()).toBe(false)
-    expect(store.triggerScan).toHaveBeenCalledWith(3)
   })
 
   it("shows the folder picked last when coming back to the page, not the latest scan's", async () => {
@@ -461,6 +398,34 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
   describe('Cancel Scan', () => {
     const cancelButton = (wrapper: ReturnType<typeof mountView>['wrapper']) =>
       wrapper.get('[data-testid="cancel-scan-button"]')
+    const joinedModal = (wrapper: ReturnType<typeof mountView>['wrapper']) =>
+      wrapper.find('[data-testid="cancel-joined-modal"]')
+
+    // Started from another browser: canceling it stops it there too, so the page asks first
+    it('asks first before canceling a scan started from another browser', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      await wrapper.get('select.folder-select').setValue(2)
+      store.scanTask = { ...task(2), joined: true }
+      await flushPromises()
+
+      await cancelButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(joinedModal(wrapper).text()).toContain('started from another browser')
+      expect(store.cancelScan).not.toHaveBeenCalled()
+
+      await joinedModal(wrapper).get('.cancel-button').trigger('click')
+      await flushPromises()
+      expect(joinedModal(wrapper).exists()).toBe(false)
+      expect(store.cancelScan).not.toHaveBeenCalled()
+
+      await cancelButton(wrapper).trigger('click')
+      await flushPromises()
+      await joinedModal(wrapper).get('.btn-danger').trigger('click')
+      await flushPromises()
+      expect(store.cancelScan).toHaveBeenCalledOnce()
+    })
 
     it('is offered but disabled when no scan runs', async () => {
       routeQuery.value = {}
@@ -629,6 +594,25 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(header).not.toContain('Last scanned')
     })
 
+    it.each([
+      ['canceled-here', 'Scan canceled', 'You canceled this scan'],
+      ['canceled-elsewhere', 'Scan canceled from another browser', 'canceled from another browser'],
+    ])(
+      'says the scan was canceled (%s) instead of showing the previous results',
+      async (errorReason, title, text) => {
+        routeQuery.value = {}
+        const { wrapper, store } = mountView()
+        await flushPromises()
+        store.scanTask = { ...task(2, 'canceled'), errorReason }
+        await flushPromises()
+
+        const panel = wrapper.get('[data-testid="scan-error"]')
+        expect(panel.text()).toContain(title)
+        expect(panel.text()).toContain(text)
+        expect(wrapper.get('[data-testid="results-header"]').text()).toContain('Scan canceled')
+      },
+    )
+
     it('shows the error of an older failed scan kept in the history', async () => {
       routeQuery.value = {}
       const { wrapper, store } = mountView()
@@ -781,71 +765,6 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
 
     expect(store.initFromRootFolder).not.toHaveBeenCalled()
     expect(routerReplace).not.toHaveBeenCalled()
-  })
-
-  describe('a Scan refused: the folder is already scanned under another id', () => {
-    const runningScanConflict = {
-      jobExternalId: 'other-job',
-      rootFolderId: 3,
-      status: 'Processing',
-      enqueuedAt: '2026-10-21T10:30:00Z',
-    }
-
-    it('offers to follow it or to replace it, or is closed, which the store does', async () => {
-      routeQuery.value = {}
-      const { wrapper, store } = mountView()
-      await flushPromises()
-      store.followRunningScan = vi.fn()
-      store.replaceRunningScan = vi.fn().mockResolvedValue(undefined)
-      store.dismissRunningScan = vi.fn()
-      store.runningScanConflict = runningScanConflict
-      await flushPromises()
-
-      const modal = wrapper.find('[data-testid="running-scan-modal"]')
-      expect(modal.exists()).toBe(true)
-      expect(modal.text()).toContain('Folder 3')
-      const [follow, replace] = modal.findAll('.modal-footer button')
-      await follow!.trigger('click')
-      await replace!.trigger('click')
-      await modal.find('.close-btn').trigger('click')
-
-      // Closed while it runs: followed
-      expect(store.followRunningScan).toHaveBeenCalledTimes(2)
-      expect(store.replaceRunningScan).toHaveBeenCalledExactlyOnceWith({ cancelRunning: true })
-      expect(store.dismissRunningScan).not.toHaveBeenCalled()
-    })
-
-    it('is offered too for a scan Settings asked for', async () => {
-      routeQuery.value = { rootFolder: '3', scan: '1' }
-      const { wrapper, store } = mountView()
-      store.triggerScan = vi.fn(async () => {
-        store.runningScanConflict = runningScanConflict
-      })
-      await flushPromises()
-
-      expect(store.triggerScan).toHaveBeenCalledWith(3)
-      expect(wrapper.find('[data-testid="running-scan-modal"]').exists()).toBe(true)
-    })
-
-    // The user has to choose: back on the page, the offer is there again
-    it('is kept when the page is left', async () => {
-      routeQuery.value = {}
-      const { wrapper, store } = mountView()
-      await flushPromises()
-      store.dismissRunningScan = vi.fn()
-
-      wrapper.unmount()
-
-      expect(store.dismissRunningScan).not.toHaveBeenCalled()
-    })
-
-    it('is not shown without one', async () => {
-      routeQuery.value = {}
-      const { wrapper } = mountView()
-      await flushPromises()
-
-      expect(wrapper.find('[data-testid="running-scan-modal"]').exists()).toBe(false)
-    })
   })
 
   it('opens the default folder without scanning when nothing is requested', async () => {

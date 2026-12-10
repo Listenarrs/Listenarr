@@ -58,6 +58,9 @@ export interface JobEntry {
   // The page the job was started from (none for a stale job)
   to?: RouteLocationRaw
   cancelable: boolean
+  // A scan another browser started (this page's start joined it): canceling it stops it there too,
+  // so the page asks first
+  startedElsewhere?: boolean
   // Replaced by a more recent job on the same target, or its results lost: its results are no
   // longer the ones shown
   stale: boolean
@@ -178,6 +181,7 @@ export const useJobsStore = defineStore('jobs', () => {
       startedAt: scanTask.startedAt,
       finishedAt: scanTask.finishedAt ?? undefined,
       cancelable: active,
+      startedElsewhere: !!scanTask.joined,
       stale,
       resultsLost: !!scanTask.resultsGone,
       to: stale ? undefined : folderPage,

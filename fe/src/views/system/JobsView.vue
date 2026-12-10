@@ -130,7 +130,7 @@
           title="Cancel"
           :aria-label="`Cancel ${jobEntry.title}`"
           data-testid="job-cancel"
-          @click="jobsStore.cancel(jobEntry.id)"
+          @click="requestCancel(jobEntry)"
         >
           <PhStop />
         </button>
@@ -158,6 +158,12 @@
     >
       <template #icon><PhGear :size="48" /></template>
     </EmptyState>
+
+    <LibraryImportCancelJoinedModal
+      v-if="cancelAsked"
+      @confirm="confirmCancel"
+      @close="cancelAsked = null"
+    />
   </ListPage>
 </template>
 
@@ -187,6 +193,7 @@ import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 import ListPage from '@/components/ui/list-page/ListPage.vue'
 import DataGrid, { type DataGridColumn } from '@/components/ui/list-page/DataGrid.vue'
 import GridStatusBadge from '@/components/ui/list-page/GridStatusBadge.vue'
+import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/LibraryImportCancelJoinedModal.vue'
 
 // On the mobile card: title and status, description, progress and the cancel or dismiss button,
 // the action, duration and phase, then the details
@@ -249,6 +256,23 @@ const columns: DataGridColumn[] = [
 ]
 
 const jobsStore = useJobsStore()
+
+// A scan another browser started: its cancel stops it there too, so the user confirms first
+const cancelAsked = ref<JobEntry | null>(null)
+
+function requestCancel(jobEntry: JobEntry) {
+  if (jobEntry.startedElsewhere) {
+    cancelAsked.value = jobEntry
+    return
+  }
+  void jobsStore.cancel(jobEntry.id)
+}
+
+function confirmCancel() {
+  const canceledJob = cancelAsked.value
+  cancelAsked.value = null
+  if (canceledJob) void jobsStore.cancel(canceledJob.id)
+}
 
 // The server may have lost a scan's results since (a restart): its job goes stale
 onMounted(() => jobsStore.checkScanResults())

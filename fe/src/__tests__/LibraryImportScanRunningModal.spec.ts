@@ -1,0 +1,84 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import LibraryImportScanRunningModal from '@/components/domain/audiobook/LibraryImportScanRunningModal.vue'
+import type { LibraryImportScanTask } from '@/stores/libraryImport'
+
+const runningScan = (
+  status: LibraryImportScanTask['status'] = 'running',
+): LibraryImportScanTask => ({
+  jobExternalId: 'job-1',
+  rootFolderId: 2,
+  folderName: 'Folder 2',
+  folderPath: '/srv/2',
+  status,
+  startedAt: '2026-10-21T10:40:00Z',
+  finishedAt: null,
+  error: null,
+  itemCount: null,
+})
+
+function mountModal(status: LibraryImportScanTask['status'] = 'running') {
+  return mount(LibraryImportScanRunningModal, {
+    props: { scanTask: runningScan(status), folderName: 'Folder 2', folderPath: '/srv/2' },
+    global: { stubs: { teleport: true } },
+  })
+}
+
+describe('LibraryImportScanRunningModal', () => {
+  it('shows the scan running: its folder, path, start time and status', () => {
+    const wrapper = mountModal()
+
+    const text = wrapper.text()
+    expect(text).toContain('A scan is already running')
+    expect(text).toContain('Folder 2')
+    expect(text).toContain('/srv/2')
+    expect(text).toContain(
+      new Date('2026-10-21T10:40:00Z').toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    )
+    expect(text).toContain('Running')
+  })
+
+  it.each([
+    ['starting', 'Starting'],
+    ['done', 'Done'],
+    ['failed', 'Failed'],
+    ['canceled', 'Canceled'],
+  ] as const)('says the scan is %s as it goes', async (status, shown) => {
+    const wrapper = mountModal(status)
+
+    expect(wrapper.text()).toContain(shown)
+  })
+
+  it('follows its results, or closes', async () => {
+    const wrapper = mountModal()
+    const [close, follow] = wrapper.findAll('.modal-footer button')
+    expect(follow!.text()).toBe('Follow its results')
+    expect(close!.text()).toBe('Close')
+
+    await follow!.trigger('click')
+    await close!.trigger('click')
+
+    expect(wrapper.emitted('follow')).toHaveLength(1)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+})

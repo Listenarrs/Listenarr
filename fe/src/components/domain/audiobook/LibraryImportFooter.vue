@@ -87,7 +87,7 @@
       <!-- Canary's rule (issue #1289 changes it); not over the rows of a failed scan, which the
            failure panel hides -->
       <button
-        v-if="store.hasUnprocessedItems && !store.isProcessing && !scanFailed"
+        v-if="store.hasUnprocessedItems && !store.isProcessing && !unfinishedScan"
         class="btn btn-secondary btn-sm"
         :disabled="isImporting"
         @click="store.startProcessing()"
@@ -119,7 +119,7 @@
       <button
         class="btn btn-primary"
         :disabled="
-          scanFailed ||
+          !!unfinishedScan ||
           store.selectedCount === 0 ||
           store.isProcessing ||
           store.findMatchSearching ||
@@ -153,7 +153,9 @@ const props = defineProps<{
   sourceFolder?: RootFolder
   // The folder shown has a failed latest scan: its failure panel hides the rows, whose books can't
   // be imported unseen
-  scanFailed?: boolean
+  // The folder's latest scan ended without results (its rows are hidden): it failed, or it was
+  // canceled
+  unfinishedScan?: 'failed' | 'canceled' | null
 }>()
 
 const store = useLibraryImportStore()
@@ -214,8 +216,10 @@ const qualityProfileMissing = computed(
 )
 
 const importDisabledReason = computed(() => {
-  if (props.scanFailed)
+  if (props.unfinishedScan === 'failed')
     return 'The last scan of this folder failed: scan it again to import its books'
+  if (props.unfinishedScan === 'canceled')
+    return 'The last scan of this folder was canceled: scan it again to import its books'
   if (!filesystemReadinessStore.filesystemReady) {
     return 'Available after library filesystem initialization completes'
   }
@@ -242,7 +246,7 @@ const usesCopyAndRetainMovePolicy = computed(() => {
 
 // The rows of a failed latest scan are hidden behind its failure: none counts as selected
 const displayImportCount = computed(() => {
-  if (props.scanFailed) return 0
+  if (props.unfinishedScan) return 0
   return isImporting.value ? importingCount.value : store.selectedCount
 })
 

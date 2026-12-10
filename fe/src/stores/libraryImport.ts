@@ -16,24 +16,22 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { defineStore } from 'pinia'
-import { ref, computed, onScopeDispose, watch } from 'vue'
-import { apiService, type UnmatchedScanAlreadyRunning } from '@/services/api'
+import { ref, computed, onScopeDispose } from 'vue'
+import { apiService } from '@/services/api'
 import { getApiValidationError } from '@/services/apiErrors'
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
 import {
   HTTP_BAD_GATEWAY,
-  HTTP_CONFLICT,
   HTTP_GATEWAY_TIMEOUT,
   HTTP_NOT_FOUND,
   HTTP_REQUEST_TIMEOUT,
 } from '@/services/httpStatus'
 import { signalRService } from '@/services/signalr'
+import { SCAN_CANCELED_ELSEWHERE, SCAN_CANCELED_HERE } from '@/utils/libraryImportScanFailure'
 import {
-  loadRunningScanConflict,
   loadScanHistory,
   loadScanTask,
   onScanStateChanged,
-  saveRunningScanConflict,
   saveScanHistory,
   saveScanTask,
   withScanStateLock,
@@ -101,10 +99,11 @@ export interface LibraryImportScanTask {
   // Stale for good: once replaced by a newer scan of its folder, it stays stale even when that scan
   // is erased (utils/libraryImportScanStaleness)
   stale?: boolean
+  // Started by another browser: this page's start joined it (the server answered with its id).
+  // Canceling it stops it for that browser too, so the page asks first
+  joined?: boolean
 }
 
-// A start refused because the folder is already scanned under another id (409)
-const UNMATCHED_SCAN_ALREADY_RUNNING = 'unmatched_scan_already_running'
 // The failure reason of a scan its root folder could not be opened for (UnmatchedScanFailureReason)
 const UNMATCHED_SCAN_FOLDER_INACCESSIBLE = 'folder-inaccessible'
 // The stale scans the session keeps, newest first (a scan replaced by a newer one of its folder, or
@@ -120,12 +119,6 @@ const START_RESEND_WINDOW_MS = 10 * 60_000
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
 // A starting scan the server could not be asked about (the network) is asked about again after this
 const START_RETRY_MS = 5_000
-
-// A start of this page refused: the folder is already scanned under another id (another tab or
-// browser). The page offers to follow that scan, or to cancel it and start a new one
-export interface RunningScanConflict extends UnmatchedScanAlreadyRunning {
-  rootFolderId: number
-}
 
 export interface ImportMatchAssessment extends MatchAssessment {
   scanTitle?: string
@@ -359,13 +352,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   const scanTaskActive = computed(
     () => scanTask.value?.status === 'starting' || scanTask.value?.status === 'running',
   )
-  // The scan running that refused a start (see RunningScanConflict). The user has to choose: it is
-  // saved (every tab of the browser shares it) and offered on Library Import, a reload included,
-  // until a tab answers it, or until another scan starts
-  const runningScanConflict = ref<RunningScanConflict | null>(loadRunningScanConflict())
-  // Saved at once: a reload right after an answer must not bring the offer back
-  watch(runningScanConflict, (conflict) => saveRunningScanConflict(conflict), { flush: 'sync' })
-
   const scanStatus = computed<'idle' | 'scanning' | 'done'>(() => {
     if (scanTaskActive.value && scanTask.value?.rootFolderId === rootFolderId.value)
       return 'scanning'
@@ -405,22 +391,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
   }
 
-  // Scans a folder and shows it. A scan running on another folder is canceled first (the page asks
-  // before); a scan already running on this folder goes on, whichever tab started it. Decided under
-  // the browser-wide lock, from the scans read fresh: two tabs clicking Scan at once give one start
+  // Scans a folder and shows it. One scan at a time: while a scan runs, of this folder or another,
+  // whichever tab or browser started it, nothing starts (the page says a scan is already running).
+  // Decided under the browser-wide lock, from the scans read fresh: two tabs clicking Scan at once
+  // give one start
   async function triggerScan(id: number) {
     _listenToServer()
-    // Set inside the lock: the scan this start replaces, canceled on the server once it is released
-    const replaced: { canceledScan: CanceledScan | null } = { canceledScan: null }
     const startingScan = await withScanStateLock(() => {
       _syncSharedState()
-      runningScanConflict.value = null
       if (scanTaskActive.value) {
-        if (scanTask.value?.rootFolderId === id) {
-          _showFolder(id)
-          return null
-        }
-        replaced.canceledScan = _cancelHere()
+        if (scanTask.value?.rootFolderId === id) _showFolder(id)
+        return null
       }
       const scanSequence = ++currentScanSequence
       _showFolder(id)
@@ -439,42 +420,31 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         itemCount: null,
       })
       // Saved with it current. The previous scans of this folder go stale only once the start is
-      // answered (running, failed or canceled); a start refused with 409 never existed, and leaves
-      // them as they were (see _saveHistory)
+      // answered (running, failed or canceled; see _saveHistory)
       _saveHistory(scanHistory.value)
       return { scanSequence, startingScanTask: scanTask.value! }
     })
-    // The requests go once the lock is released: another tab waits for the decision, not the server
-    if (replaced.canceledScan)
-      await _sendCancel(replaced.canceledScan, { showPreviousResults: false })
+    // The request goes once the lock is released: another tab waits for the decision, not the server
     if (startingScan) await _sendStart(startingScan.scanSequence, startingScan.startingScanTask)
   }
 
   // Asks the server to start the task's scan under its job external id, then follows it. A folder
-  // already scanned under another id refuses it: the page offers that scan (RunningScanConflict).
+  // already scanned (another tab or browser started it): the start joins that scan, which the
+  // answer names, and the page follows it instead.
   async function _sendStart(scanSequence: number, startingScanTask: LibraryImportScanTask) {
     startsInFlight.add(startingScanTask.jobExternalId)
+    let runsAs: string
     try {
-      await apiService.scanUnmatchedFiles(
+      ;({ jobExternalId: runsAs } = await apiService.scanUnmatchedFiles(
         startingScanTask.rootFolderId,
         startingScanTask.jobExternalId,
-      )
+      ))
     } catch (startError) {
       // Refused: nothing was created, nothing to cancel
       if (scanSequence !== currentScanSequence && !_noAnswer(startError))
         _updateScan(startingScanTask.jobExternalId, { cancelPending: false })
       if (scanSequence === currentScanSequence) {
-        const runningScan = _runningScanOf(startError)
-        if (runningScan) {
-          // The page's start never existed on the server: dropped, the scan running offered
-          _clearTask()
-          runningScanConflict.value = {
-            ...runningScan,
-            rootFolderId: startingScanTask.rootFolderId,
-          }
-          if (rootFolderId.value === startingScanTask.rootFolderId)
-            void initFromRootFolder(startingScanTask.rootFolderId)
-        } else if (_noAnswer(startError)) {
+        if (_noAnswer(startError)) {
           // The request may still have reached the server: it stays starting, asked about soon
           _retryStartLater(startingScanTask)
         } else {
@@ -486,7 +456,14 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     } finally {
       startsInFlight.delete(startingScanTask.jobExternalId)
     }
+    const joined = runsAs !== startingScanTask.jobExternalId
     if (scanSequence !== currentScanSequence) {
+      // Joined another browser's scan: this start made no job, and that scan is not this page's to
+      // cancel without asking. Nothing to cancel
+      if (joined) {
+        _updateScan(startingScanTask.jobExternalId, { cancelPending: false })
+        return
+      }
       // Canceled while the start was on its way: the server may have created it since. A cancel
       // the server answered already leaves nothing to send; a scan erased meanwhile (Clear stale)
       // is canceled anyway, or its job would run for nothing
@@ -495,90 +472,16 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         void _sendPendingCancel(startingScanTask.jobExternalId)
       return
     }
-    _setTask({ ...scanTask.value!, status: 'running' })
-    _followScan(scanSequence, startingScanTask.jobExternalId)
-  }
-
-  // The scan running a refused start names (UNMATCHED_SCAN_ALREADY_RUNNING), or null
-  function _runningScanOf(startError: unknown): UnmatchedScanAlreadyRunning | null {
-    const refusal = startError as { status?: number; body?: string } | undefined
-    if (refusal?.status !== HTTP_CONFLICT) return null
-    try {
-      const body = JSON.parse(refusal.body ?? '{}') as Partial<UnmatchedScanAlreadyRunning> & {
-        code?: string
-      }
-      if (body.code !== UNMATCHED_SCAN_ALREADY_RUNNING || !body.jobExternalId) return null
-      return {
-        jobExternalId: body.jobExternalId,
-        status: body.status ?? '',
-        enqueuedAt: body.enqueuedAt ?? '',
-      }
-    } catch {
-      return null
+    if (joined) {
+      // That scan is the page's from now on, under its id; listed once, even if the session held it
+      scanHistory.value = scanHistory.value.filter(
+        (historyScanTask) => historyScanTask.jobExternalId !== runsAs,
+      )
+      _setTask({ ...scanTask.value!, jobExternalId: runsAs, status: 'running', joined: true })
+    } else {
+      _setTask({ ...scanTask.value!, status: 'running' })
     }
-  }
-
-  // The scan running is this page's from now on (it shares it with the tab that started it):
-  // followed as any scan of the page, or, if it already ended, shown as it ended
-  function followRunningScan() {
-    return withScanStateLock(() => {
-      _syncSharedState()
-      _followOfferedScan()
-    })
-  }
-
-  function _followOfferedScan() {
-    const followedScan = runningScanConflict.value
-    if (!followedScan) return
-    runningScanConflict.value = null
-    // Never with a scan of the page running: the offer comes from a refused start, which dropped the
-    // page's own, and another start clears it
-    if (scanTaskActive.value) return
-    _restoreHistory()
-    if (scanTask.value) _archiveTask(scanTask.value)
-    // Already in the session (its cancel failed, and it ran on): it becomes the current scan, never
-    // listed twice
-    const heldScanTask = scanHistory.value.find(
-      (historyScanTask) => historyScanTask.jobExternalId === followedScan.jobExternalId,
-    )
-    if (heldScanTask) scanHistory.value = scanHistory.value.filter((task) => task !== heldScanTask)
-    const scanSequence = ++currentScanSequence
-    _setTask({
-      jobExternalId: followedScan.jobExternalId,
-      rootFolderId: followedScan.rootFolderId,
-      ..._folderLabels(followedScan.rootFolderId),
-      status: 'running',
-      startedAt: followedScan.enqueuedAt || new Date().toISOString(),
-      finishedAt: null,
-      error: null,
-      errorReason: null,
-      itemCount: null,
-    })
-    _saveHistory(scanHistory.value)
-    _followScan(scanSequence, followedScan.jobExternalId)
-  }
-
-  // The scan running is replaced: canceled while it still runs (for its other tabs too), then a new
-  // scan of the folder starts. One that already ended needs no cancel: the new scan makes it stale
-  async function replaceRunningScan({ cancelRunning }: { cancelRunning: boolean }) {
-    const replacedScan = await withScanStateLock(() => {
-      _syncSharedState()
-      const offeredScan = runningScanConflict.value
-      runningScanConflict.value = null
-      return offeredScan
-    })
-    if (!replacedScan) return
-    if (cancelRunning)
-      await apiService.cancelUnmatchedScan(replacedScan.jobExternalId).catch((cancelError) => {
-        // The new start then meets it again, and offers it again
-        logger.debug('[libraryImport] Failed to cancel the scan running:', cancelError)
-      })
-    await triggerScan(replacedScan.rootFolderId)
-  }
-
-  // The scan running is left alone: the folder shows its results
-  function dismissRunningScan() {
-    runningScanConflict.value = null
+    _followScan(scanSequence, runsAs)
   }
 
   // The scans whose start (or the question about it) is on its way: not sent again meanwhile, and a
@@ -671,44 +574,33 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // Stops the running scan on the server and on the page (every tab: it is theirs too). The server
   // may have ended it a moment before: then the scan ends as the server says, with its results or
   // its failure.
-  async function cancelScan({ showPreviousResults = true } = {}) {
+  async function cancelScan() {
     const canceledScan = await withScanStateLock(() => {
       _syncSharedState()
       return _cancelHere()
     })
-    if (canceledScan) await _sendCancel(canceledScan, { showPreviousResults })
+    if (canceledScan)
+      await _endedBeforeCancel(canceledScan.scanSequence, canceledScan.jobExternalId)
   }
 
   interface CanceledScan {
     scanSequence: number
-    canceledScanTask: LibraryImportScanTask
+    jobExternalId: string
   }
 
-  // The page's part of a cancel, under the lock: the scan ends canceled at once
+  // The page's part of a cancel, under the lock: the scan ends canceled at once, by this browser.
+  // The folder then says so, like a failure, rather than showing its previous results
   function _cancelHere(): CanceledScan | null {
     const canceledScanTask = scanTask.value
     if (!canceledScanTask || !scanTaskActive.value) return null
     const scanSequence = ++currentScanSequence
     stopFollowingScan?.()
     stopFollowingScan = null
-    _endTask('canceled')
+    _endTask('canceled', null, SCAN_CANCELED_HERE)
     // Its start not answered yet: canceled at once, and again once the answer comes
     if (canceledScanTask.status === 'starting')
       _updateScan(canceledScanTask.jobExternalId, { cancelPending: true })
-    return { scanSequence, canceledScanTask }
-  }
-
-  // The server's part, once the lock is released
-  async function _sendCancel(
-    { scanSequence, canceledScanTask }: CanceledScan,
-    { showPreviousResults }: { showPreviousResults: boolean },
-  ) {
-    if (await _endedBeforeCancel(scanSequence, canceledScanTask.jobExternalId)) return
-    // A new scan started while the cancel was on its way: the page is that scan's now
-    if (scanSequence !== currentScanSequence) return
-    // The folder shows its previous results again
-    if (showPreviousResults && rootFolderId.value === canceledScanTask.rootFolderId)
-      await initFromRootFolder(canceledScanTask.rootFolderId)
+    return { scanSequence, jobExternalId: canceledScanTask.jobExternalId }
   }
 
   // Asks the server to cancel the job; true when it had already ended, the task then ending as
@@ -857,7 +749,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
           void initFromRootFolder(savedScanTask.rootFolderId)
       }
     }
-    runningScanConflict.value = loadRunningScanConflict()
     _armExpiryTimer()
   }
 
@@ -1077,7 +968,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if (scanOutcome.kind === 'completed') _applyScanResults(scanOutcome.response)
       else if (scanOutcome.kind === 'failed')
         _endTask('failed', scanOutcome.error, scanOutcome.reason)
-      else _endTask('canceled')
+      // Canceled, and not by this browser (its own cancel stops following first)
+      else _endTask('canceled', null, SCAN_CANCELED_ELSEWHERE)
     })
   }
 
@@ -1583,10 +1475,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     resultsLoaded,
     scanStatus,
     scanTask,
-    runningScanConflict,
-    followRunningScan,
-    replaceRunningScan,
-    dismissRunningScan,
     scanHistory,
     scanTaskActive,
     scanWarnings,

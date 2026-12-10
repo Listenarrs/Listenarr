@@ -17,12 +17,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  loadRunningScanConflict,
   loadScanHistory,
   loadScanTask,
   onScanStateChanged,
-  RUNNING_SCAN_CONFLICT_STORAGE_KEY,
-  saveRunningScanConflict,
   saveScanHistory,
   saveScanTask,
   SCAN_HISTORY_STORAGE_KEY,
@@ -62,22 +59,13 @@ describe('libraryImportScanStorage', () => {
   it('keeps the scans in localStorage, shared by every tab', () => {
     saveScanTask(scan('current', { status: 'running', finishedAt: null }))
     saveScanHistory([scan('earlier')])
-    saveRunningScanConflict({
-      jobExternalId: 'other',
-      rootFolderId: 1,
-      status: 'Processing',
-      enqueuedAt: '2026-10-21T10:30:00Z',
-    })
 
     expect(sessionStorage.length).toBe(0)
     expect(loadScanTask()).toMatchObject({ jobExternalId: 'current', status: 'running' })
     expect(loadScanHistory().map((saved) => saved.jobExternalId)).toEqual(['earlier'])
-    expect(loadRunningScanConflict()).toMatchObject({ jobExternalId: 'other', rootFolderId: 1 })
 
     saveScanTask(null)
-    saveRunningScanConflict(null)
     expect(localStorage.getItem(SCAN_TASK_STORAGE_KEY)).toBeNull()
-    expect(localStorage.getItem(RUNNING_SCAN_CONFLICT_STORAGE_KEY)).toBeNull()
   })
 
   // A hand edit or another version: what can't be followed is dropped, not the whole history
@@ -87,11 +75,9 @@ describe('libraryImportScanStorage', () => {
       SCAN_HISTORY_STORAGE_KEY,
       JSON.stringify([scan('kept'), { jobExternalId: 'no-folder' }, scan('', {})]),
     )
-    localStorage.setItem(RUNNING_SCAN_CONFLICT_STORAGE_KEY, '{"jobExternalId":3}')
 
     expect(loadScanTask()).toBeNull()
     expect(loadScanHistory().map((saved) => saved.jobExternalId)).toEqual(['kept'])
-    expect(loadRunningScanConflict()).toBeNull()
   })
 
   // Without Web Locks: one change at a time within the tab, the first run at once

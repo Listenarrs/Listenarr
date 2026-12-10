@@ -40,7 +40,8 @@ const incomingBook = libraryImportUnmatchedFixture({
 const folderSelect = (page: Page) => page.locator('select.folder-select')
 const cancelScanButton = (page: Page) => page.getByTestId('cancel-scan-button')
 const scanningPanel = (page: Page) => page.getByText('Scanning for unmatched audio files...')
-const replaceScanModal = (page: Page) => page.getByTestId('replace-scan-modal')
+const scanRunningModal = (page: Page) => page.getByTestId('scan-running-modal')
+const scanError = (page: Page) => page.getByTestId('scan-error')
 const historyLines = (page: Page) => page.getByTestId('scan-history-item')
 // The cog's button, its name carrying the unread count ('Jobs, 2 unread')
 const cogButton = (page: Page) =>
@@ -101,6 +102,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await cancelScanButton(page).click()
     await api.wait('cancelLibraryImportScan-scan-a')
     await expect(cancelScanButton(page)).toBeDisabled()
+    // Said like a failure, instead of the previous results
+    await expect(scanError(page)).toContainText('Scan canceled')
+    await expect(scanError(page)).toContainText('You canceled this scan')
     await openHistory(page)
     await expect(historyLines(page).first()).toContainText('Incoming')
     await expect(historyLines(page).first()).toContainText('Canceled')
@@ -128,128 +132,57 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(error).toContainText('Folder became unavailable')
   })
 
-  test.describe('a Scan refused: the folder is already scanned (another tab or browser)', () => {
-    const runningScanModal = (page: Page) => page.getByTestId('running-scan-modal')
-    const startedElsewhere = { enqueuedAt: '2026-10-21T10:30:00Z' }
+  // Another browser is scanning the folder: a Scan joins that scan, with no modal, and follows it
+  test.describe('a Scan of a folder another browser is scanning', () => {
+    const cancelJoinedModal = (page: Page) => page.getByTestId('cancel-joined-modal')
 
-    async function refusedScan(page: Page, api: ApiStubs) {
+    async function joinedScan(page: Page, api: ApiStubs) {
       const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
-        startedElsewhere,
+        startedElsewhere: true,
       })
       await openLibraryImport(page, api)
       await page.getByTestId('scan-button').click()
       await api.wait('startLibraryImportScan-elsewhere')
-      await expect(runningScanModal(page)).toContainText('A scan of this folder is already running')
+      await expect(scanningPanel(page)).toBeVisible()
       return scan
     }
 
-    test('is followed: the page shows that scan running, then its results', async ({
-      page,
-      api,
-    }) => {
-      const scan = await refusedScan(page, api)
-      await expect(runningScanModal(page)).toContainText('Incoming')
-      await expect(runningScanModal(page)).toContainText('Running')
-
-      await runningScanModal(page).getByRole('button', { name: 'Follow this scan' }).click()
-
-      await expect(runningScanModal(page)).toHaveCount(0)
-      await expect(scanningPanel(page)).toBeVisible()
+    test('joins it, with no modal, and follows it to its results', async ({ page, api }) => {
+      const scan = await joinedScan(page, api)
+      await expect(scanRunningModal(page)).toHaveCount(0)
       await expect(cancelScanButton(page)).toBeEnabled()
-      expect(api.calls('cancelLibraryImportScan-elsewhere')).toHaveLength(0)
+
       scan.finish([incomingBook])
+
       await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
     })
 
-    // The tabs share the scan: canceled in one, it ends canceled in the other
-    test('followed, ends canceled here when the other tab cancels it', async ({ page, api }) => {
-      const scan = await refusedScan(page, api)
-      await runningScanModal(page).getByRole('button', { name: 'Follow this scan' }).click()
-      await expect(scanningPanel(page)).toBeVisible()
+    test('says it was canceled from another browser when that browser cancels it', async ({
+      page,
+      api,
+    }) => {
+      const scan = await joinedScan(page, api)
 
       scan.cancel()
 
-      await expect(scanningPanel(page)).toHaveCount(0, jobEnd)
-      await openHistory(page)
-      await expect(historyLines(page).first()).toContainText('Canceled')
+      await expect(scanError(page)).toContainText('Scan canceled from another browser', jobEnd)
+      await expect(page.getByTestId('results-header')).toContainText('Scan canceled')
     })
 
-    test('is replaced: canceled, then a new scan of the folder starts', async ({ page, api }) => {
-      await refusedScan(page, api)
-      await api.stubLibraryImportScanJob(incoming.id, 'scan-new')
+    // Canceling it stops it for the browser that started it too: asked first
+    test('asks before canceling it', async ({ page, api }) => {
+      await joinedScan(page, api)
 
-      await runningScanModal(page)
-        .getByRole('button', { name: 'Cancel it and start a new scan' })
-        .click()
+      await cancelScanButton(page).click()
+      await expect(cancelJoinedModal(page)).toContainText('started from another browser')
+      await cancelJoinedModal(page).getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(cancelJoinedModal(page)).toHaveCount(0)
+      expect(api.calls('cancelLibraryImportScan-elsewhere')).toHaveLength(0)
 
-      const canceled = await api.wait('cancelLibraryImportScan-elsewhere')
-      expect(canceled.request.url).toContain('/started-elsewhere-elsewhere/cancel')
-      await api.wait('startLibraryImportScan-scan-new')
-      await expect(runningScanModal(page)).toHaveCount(0)
-      await expect(scanningPanel(page)).toBeVisible()
-    })
-
-    test('says it is done when it ends while open, and Use its results shows them', async ({
-      page,
-      api,
-    }) => {
-      const scan = await refusedScan(page, api)
-
-      scan.finish([incomingBook])
-
-      await expect(runningScanModal(page)).toContainText('This scan is done', jobEnd)
-      await expect(runningScanModal(page)).toContainText('its results will then be stale')
-      await runningScanModal(page).getByRole('button', { name: 'Use its results' }).click()
-      await expect(runningScanModal(page)).toHaveCount(0)
-      await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
-    })
-
-    // The user has to choose: the offer stays on Library Import only, until answered
-    test('is offered again back on the page and after a reload, never elsewhere', async ({
-      page,
-      api,
-    }) => {
-      await refusedScan(page, api)
-
-      await page.goto('/jobs')
-      await expect(page.getByRole('heading', { name: 'Jobs', level: 1 })).toBeVisible()
-      await expect(runningScanModal(page)).toHaveCount(0)
-      await page.goBack()
-      await expect(runningScanModal(page)).toContainText('A scan of this folder is already running')
-      await page.reload()
-      await expect(runningScanModal(page)).toContainText('A scan of this folder is already running')
-
-      // Closed while it runs: the page follows it
-      await runningScanModal(page).getByRole('button', { name: 'Close dialog' }).click()
-      await expect(runningScanModal(page)).toHaveCount(0)
-      await expect(scanningPanel(page)).toBeVisible()
-    })
-
-    // On a phone each answer takes the modal's full width (the footer stacks them)
-    test('shows its answers full width on a phone', async ({ page, api }) => {
-      await page.setViewportSize({ width: 375, height: 740 })
-      await refusedScan(page, api)
-
-      const footer = await runningScanModal(page).locator('.modal-footer').boundingBox()
-      for (const name of ['Follow this scan', 'Cancel it and start a new scan']) {
-        const answer = await runningScanModal(page).getByRole('button', { name }).boundingBox()
-        // The footer's padding on each side, nothing more
-        expect(footer!.width - answer!.width).toBeLessThanOrEqual(PHONE_FOOTER_PADDING * 2)
-      }
-    })
-
-    test('says it is gone once the server no longer knows it, and Cancel closes', async ({
-      page,
-      api,
-    }) => {
-      const scan = await refusedScan(page, api)
-
-      scan.forget()
-
-      await expect(runningScanModal(page)).toContainText('This scan is no longer available', jobEnd)
-      await runningScanModal(page).getByRole('button', { name: 'Cancel', exact: true }).click()
-      await expect(runningScanModal(page)).toHaveCount(0)
-      await expect(scanningPanel(page)).toHaveCount(0)
+      await cancelScanButton(page).click()
+      await cancelJoinedModal(page).getByRole('button', { name: 'Cancel the scan' }).click()
+      await api.wait('cancelLibraryImportScan-elsewhere')
+      await expect(scanError(page)).toContainText('You canceled this scan')
     })
   })
 
@@ -270,9 +203,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await expect(scanningPanel(secondTab)).toBeVisible()
       await expect(cancelScanButton(secondTab)).toBeEnabled()
 
-      // Scan there asks first, as for a scan of this tab; Cancel leaves the scan running
+      // Scan there says a scan is already running, as for a scan of this tab, and starts nothing
       await secondTab.getByTestId('scan-button').click()
-      await replaceScanModal(secondTab).getByRole('button', { name: 'Cancel', exact: true }).click()
+      await scanRunningModal(secondTab).getByRole('button', { name: 'Close', exact: true }).click()
       expect(api.calls('startLibraryImportScan-scan-a')).toHaveLength(1)
 
       // The server's saved results of a folder are those of its last completed scan
@@ -335,7 +268,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     })
   })
 
-  test('Scan while a scan runs shows the pending scan, then keeps or replaces it', async ({
+  // One scan at a time: Scan while one runs says so, starts nothing, and leads to that scan
+  test('Scan while a scan runs says so, starts nothing, and leads to that scan', async ({
     page,
     api,
   }) => {
@@ -349,58 +283,53 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await folderSelect(page).selectOption(String(archive.id))
     await expect(page.getByTestId('scan-button')).toBeEnabled()
     await page.getByTestId('scan-button').click()
-    await expect(replaceScanModal(page)).toContainText(
-      'cancel the pending scan and start a new one',
-    )
-    await expect(replaceScanModal(page)).toContainText('Incoming')
-    await expect(replaceScanModal(page)).toContainText('/incoming')
+    await expect(scanRunningModal(page)).toContainText('A scan is already running')
+    await expect(scanRunningModal(page)).toContainText('Incoming')
+    await expect(scanRunningModal(page)).toContainText('/incoming')
+    await expect(scanRunningModal(page)).toContainText('Running')
 
-    await replaceScanModal(page).getByRole('button', { name: 'Cancel' }).click()
-    await expect(replaceScanModal(page)).toHaveCount(0)
+    await scanRunningModal(page).getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(scanRunningModal(page)).toHaveCount(0)
     await expect(folderSelect(page)).toHaveValue(String(archive.id))
     expect(api.calls('cancelLibraryImportScan-scan-a')).toHaveLength(0)
     expect(api.calls('startLibraryImportScan-scan-b')).toHaveLength(0)
 
     await page.getByTestId('scan-button').click()
-    await replaceScanModal(page).getByRole('button', { name: 'Continue' }).click()
-    await api.wait('cancelLibraryImportScan-scan-a')
-    await api.wait('startLibraryImportScan-scan-b')
+    await scanRunningModal(page).getByRole('button', { name: 'Follow its results' }).click()
+    await expect(scanRunningModal(page)).toHaveCount(0)
+    await expect(folderSelect(page)).toHaveValue(String(incoming.id))
     await expect(scanningPanel(page)).toBeVisible()
-    await openHistory(page)
-    await expect(historyLines(page).nth(0)).toContainText('Archive')
-    await expect(historyLines(page).nth(0)).toContainText('Scanning')
-    await expect(historyLines(page).nth(1)).toContainText('Incoming')
-    await expect(historyLines(page).nth(1)).toContainText('Canceled')
+    expect(api.calls('startLibraryImportScan-scan-b')).toHaveLength(0)
   })
 
-  test('Continue starts the new scan even when the pending one ended meanwhile', async ({
-    page,
-    api,
-  }) => {
+  test('the modal shows the scan as it goes, its end included', async ({ page, api }) => {
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     await page.getByTestId('scan-button').click()
-    await expect(replaceScanModal(page)).toBeVisible()
+    await expect(scanRunningModal(page)).toContainText('Running')
 
     scan.finish([])
-    await expect
-      .poll(
-        () =>
-          page.evaluate(
-            () =>
-              JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
-                ?.status,
-          ),
-        jobEnd,
-      )
-      .toBe('done')
-    // The latest stub answers first: Continue starts the second job
-    await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
-    await replaceScanModal(page).getByRole('button', { name: 'Continue' }).click()
 
-    await api.wait('startLibraryImportScan-scan-a2')
-    expect(api.calls('cancelLibraryImportScan-scan-a')).toHaveLength(0)
+    await expect(scanRunningModal(page)).toContainText('Done', jobEnd)
+  })
+
+  // On a phone each answer takes the modal's full width (the footer stacks them)
+  test("shows the modal's answers full width on a phone", async ({ page, api }) => {
+    await page.setViewportSize({ width: 375, height: 740 })
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    await page.getByTestId('scan-button').click()
+
+    const footer = await scanRunningModal(page).locator('.modal-footer').boundingBox()
+    for (const name of ['Close', 'Follow its results']) {
+      const answer = await scanRunningModal(page)
+        .getByRole('button', { name, exact: true })
+        .boundingBox()
+      // The footer's padding on each side, nothing more
+      expect(footer!.width - answer!.width).toBeLessThanOrEqual(PHONE_FOOTER_PADDING * 2)
+    }
   })
 
   test("a scan's results go to its folder while another folder is shown", async ({ page, api }) => {
@@ -674,7 +603,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(cog.locator('.notification-section-header')).toHaveText(['In progress', 'Stale'])
   })
 
-  test('Settings > Scan for unmatched files asks before replacing a running scan', async ({
+  test('Settings > Scan for unmatched files says a scan is already running', async ({
     page,
     api,
   }) => {
@@ -690,8 +619,10 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       .click()
 
     await expect(page).toHaveURL(/\/library-import/)
-    await expect(replaceScanModal(page)).toContainText('Incoming')
-    await expect(replaceScanModal(page)).toContainText('start a new one of Archive')
+    await expect(scanRunningModal(page)).toContainText('A scan is already running')
+    await expect(scanRunningModal(page)).toContainText('Incoming')
+    await expect(folderSelect(page)).toHaveValue(String(archive.id))
+    expect(api.calls('startLibraryImportScan-scan-a')).toHaveLength(1)
   })
 
   test('the Jobs and notification menus stay on screen on a narrow phone', async ({

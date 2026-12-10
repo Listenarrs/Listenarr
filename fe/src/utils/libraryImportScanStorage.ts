@@ -19,21 +19,15 @@
 // across restarts (a scan whose results expired turns stale, as the store checks). Changes are made
 // one at a time across tabs (withScanStateLock), and every tab hears of another one's
 // (onScanStateChanged).
-import type { LibraryImportScanTask, RunningScanConflict } from '@/stores/libraryImport'
+import type { LibraryImportScanTask } from '@/stores/libraryImport'
 
 export const SCAN_TASK_STORAGE_KEY = 'listenarr.libraryImport.scanTask'
 // The earlier scans, newest first: the Jobs page lists them
 export const SCAN_HISTORY_STORAGE_KEY = 'listenarr.libraryImport.scanHistory'
-// The scan running that refused a start, until a tab answers the offer (RunningScanConflict)
-export const RUNNING_SCAN_CONFLICT_STORAGE_KEY = 'listenarr.libraryImport.runningScanConflict'
 // The browser-wide lock (Web Locks) every change of the scans is made under
 export const SCAN_STATE_LOCK = 'listenarr.libraryImport.scans'
 
-const SCAN_STATE_KEYS = new Set([
-  SCAN_TASK_STORAGE_KEY,
-  SCAN_HISTORY_STORAGE_KEY,
-  RUNNING_SCAN_CONFLICT_STORAGE_KEY,
-])
+const SCAN_STATE_KEYS = new Set([SCAN_TASK_STORAGE_KEY, SCAN_HISTORY_STORAGE_KEY])
 
 const SCAN_TASK_STATUSES: readonly LibraryImportScanTask['status'][] = [
   'starting',
@@ -93,27 +87,6 @@ export function loadScanHistory(): LibraryImportScanTask[] {
 
 export function saveScanHistory(scanHistory: LibraryImportScanTask[]) {
   writeSaved(SCAN_HISTORY_STORAGE_KEY, scanHistory)
-}
-
-export function loadRunningScanConflict(): RunningScanConflict | null {
-  const savedConflict = readSaved(
-    RUNNING_SCAN_CONFLICT_STORAGE_KEY,
-  ) as Partial<RunningScanConflict> | null
-  if (
-    typeof savedConflict?.jobExternalId !== 'string' ||
-    typeof savedConflict.rootFolderId !== 'number'
-  )
-    return null
-  return {
-    jobExternalId: savedConflict.jobExternalId,
-    rootFolderId: savedConflict.rootFolderId,
-    status: typeof savedConflict.status === 'string' ? savedConflict.status : '',
-    enqueuedAt: typeof savedConflict.enqueuedAt === 'string' ? savedConflict.enqueuedAt : '',
-  }
-}
-
-export function saveRunningScanConflict(conflict: RunningScanConflict | null) {
-  writeSaved(RUNNING_SCAN_CONFLICT_STORAGE_KEY, conflict)
 }
 
 // Without Web Locks (an older browser, the tests): the changes of this tab, one at a time. Tabs
