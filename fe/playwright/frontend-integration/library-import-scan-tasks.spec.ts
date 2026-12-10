@@ -66,7 +66,7 @@ async function startScan(page: Page, api: ApiStubs, name: string) {
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')?.status,
+          JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')?.status,
       ),
     )
     .toBe('running')
@@ -253,6 +253,88 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     })
   })
 
+  // Every tab of the browser shares the scans: a scan started in one tab is followed in the others,
+  // which never start a second scan of its folder
+  test.describe('shared by every tab of the browser', () => {
+    test('a tab follows the scan another tab started, and sends no start of its own', async ({
+      page,
+      api,
+    }) => {
+      const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+      await openLibraryImport(page, api)
+      await startScan(page, api, 'scan-a')
+
+      const secondTab = await page.context().newPage()
+      await secondTab.goto(`/library-import?rootFolder=${incoming.id}`)
+      await expect(folderSelect(secondTab)).toHaveValue(String(incoming.id))
+      await expect(scanningPanel(secondTab)).toBeVisible()
+      await expect(cancelScanButton(secondTab)).toBeEnabled()
+
+      // Scan there asks first, as for a scan of this tab; Cancel leaves the scan running
+      await secondTab.getByTestId('scan-button').click()
+      await replaceScanModal(secondTab).getByRole('button', { name: 'Cancel', exact: true }).click()
+      expect(api.calls('startLibraryImportScan-scan-a')).toHaveLength(1)
+
+      // The server's saved results of a folder are those of its last completed scan
+      await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingScanned')
+      scan.finish([incomingBook])
+      await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+      await expect(secondTab.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+      await openHistory(secondTab)
+      await expect(historyLines(secondTab)).toHaveCount(1)
+      await expect(historyLines(secondTab).first()).toContainText('Finished')
+    })
+
+    test('Clear stale in one tab clears the history of the others', async ({ page, api }) => {
+      for (const [name, items] of [
+        ['scan-a', []],
+        ['scan-a2', [incomingBook]],
+      ] as const) {
+        const scan = await api.stubLibraryImportScanJob(incoming.id, name)
+        if (name === 'scan-a') await openLibraryImport(page, api)
+        await startScan(page, api, name)
+        scan.finish([...items])
+        await expect
+          .poll(
+            () =>
+              page.evaluate(
+                () =>
+                  JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
+                    ?.status,
+              ),
+            jobEnd,
+          )
+          .toBe('done')
+      }
+      await openHistory(page)
+      await expect(historyLines(page)).toHaveCount(2)
+
+      const jobsTab = await page.context().newPage()
+      await jobsTab.goto('/jobs')
+      await jobsTab.getByTestId('jobs-clear-stale').click()
+      await expect(jobsTab.getByTestId('job-row')).toHaveCount(1)
+
+      await expect(historyLines(page)).toHaveCount(1)
+    })
+
+    // The browser restarted: no page left open, the scans come back with the next one
+    test('keeps the scans across a browser restart', async ({ page, api }) => {
+      const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+      await openLibraryImport(page, api)
+      await startScan(page, api, 'scan-a')
+      scan.finish([incomingBook])
+      await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+      const context = page.context()
+      await page.close()
+
+      const reopened = await context.newPage()
+      await reopened.goto(`/library-import?rootFolder=${incoming.id}`)
+      await openHistory(reopened)
+      await expect(historyLines(reopened)).toHaveCount(1)
+      await expect(historyLines(reopened).first()).toContainText('Incoming')
+    })
+  })
+
   test('Scan while a scan runs shows the pending scan, then keeps or replaces it', async ({
     page,
     api,
@@ -307,7 +389,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
         () =>
           page.evaluate(
             () =>
-              JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
+              JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
                 ?.status,
           ),
         jobEnd,
@@ -512,7 +594,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
           () =>
             page.evaluate(
               () =>
-                JSON.parse(sessionStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
+                JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
                   ?.status,
             ),
           jobEnd,
