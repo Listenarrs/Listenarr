@@ -84,11 +84,12 @@
     </div>
 
     <div class="footer-center">
+      <!-- Canary's rule (issue #1289 changes it); not over the rows of a failed scan, which the
+           failure panel hides -->
       <button
-        v-if="store.hasUnprocessedItems && !store.isProcessing"
+        v-if="store.hasUnprocessedItems && !store.isProcessing && !scanFailed"
         class="btn btn-secondary btn-sm"
-        :disabled="isImporting || scanFailed"
-        :title="scanFailed ? START_MATCHING_SCAN_FAILED : undefined"
+        :disabled="isImporting"
         @click="store.startProcessing()"
       >
         <PhPlay :size="14" />
@@ -244,9 +245,6 @@ const displayImportCount = computed(() => {
   if (props.scanFailed) return 0
   return isImporting.value ? importingCount.value : store.selectedCount
 })
-
-const START_MATCHING_SCAN_FAILED =
-  'The latest scan of this folder failed: scan again to match its files'
 
 const importButtonLabel = computed(() => {
   const count = displayImportCount.value

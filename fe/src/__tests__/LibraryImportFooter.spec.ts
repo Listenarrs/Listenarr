@@ -262,7 +262,9 @@ describe('LibraryImportFooter', () => {
   })
 
   // The failure panel hides the rows: nothing may be matched or counted among them
-  it('disables Start Matching, saying why, and counts no selection while the latest scan failed', async () => {
+  // Start Matching keeps canary's rule (shown while a row was never searched; issue #1289 changes it):
+  // with the rows hidden behind the failure, it goes too
+  it('hides Start Matching and counts no selection while the latest scan failed', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const store = useLibraryImportStore()
@@ -303,17 +305,13 @@ describe('LibraryImportFooter', () => {
     })
     await flushPromises()
     const startMatching = () =>
-      wrapper.findAll('button').find((button) => button.text().includes('Start Matching'))!
-    expect(startMatching().attributes('disabled')).toBeUndefined()
+      wrapper.findAll('button').find((button) => button.text().includes('Start Matching'))
+    expect(startMatching()).toBeDefined()
     expect(wrapper.find('.selected-label').text()).toBe('1 selected')
 
     await wrapper.setProps({ scanFailed: true })
 
-    // Shown, disabled, saying why: the rows it would match are hidden behind the failure
-    expect(startMatching().attributes('disabled')).toBeDefined()
-    expect(startMatching().attributes('title')).toBe(
-      'The latest scan of this folder failed: scan again to match its files',
-    )
+    expect(startMatching()).toBeUndefined()
     expect(wrapper.find('.selected-label').exists()).toBe(false)
   })
 
