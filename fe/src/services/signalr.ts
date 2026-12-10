@@ -146,10 +146,9 @@ const sanitizeWebSocketUrlForLog = (rawUrl: string): string => {
 type DownloadUpdateCallback = (downloads: Download[]) => void
 type DownloadListCallback = (downloads: Download[]) => void
 type QueueUpdateCallback = (queueSnapshot: QueueSnapshot) => void
-// An unmatched scan ended. jobExternalIds: every UUID its pages named it by (a start joining a running
-// scan adds its own); the server's own id is never sent
+// An unmatched scan ended, named by its job external id (the server's own id is never sent)
 export interface UnmatchedScanCompletePayload {
-  jobExternalIds: string[]
+  jobExternalId: string
   count: number
   error?: string
   canceled?: boolean

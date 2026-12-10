@@ -738,46 +738,58 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(routerReplace).not.toHaveBeenCalled()
   })
 
-  describe('a Scan that joined a scan of the folder already running', () => {
-    const joinedScan = {
-      jobExternalId: 'job-3',
+  describe('a Scan refused: the folder is already scanned under another id', () => {
+    const runningScanConflict = {
+      jobExternalId: 'other-job',
       rootFolderId: 3,
       status: 'Processing',
       enqueuedAt: '2026-10-21T10:30:00Z',
     }
 
-    it('offers to keep following it or to replace it, which the store does', async () => {
+    it('offers to follow it or to replace it, or is closed, which the store does', async () => {
       routeQuery.value = {}
       const { wrapper, store } = mountView()
       await flushPromises()
-      store.keepJoinedScan = vi.fn()
-      store.replaceJoinedScan = vi.fn().mockResolvedValue(undefined)
-      store.scanTask = task(3)
-      store.joinedScan = joinedScan
+      store.followRunningScan = vi.fn()
+      store.replaceRunningScan = vi.fn().mockResolvedValue(undefined)
+      store.dismissRunningScan = vi.fn()
+      store.runningScanConflict = runningScanConflict
       await flushPromises()
 
-      const modal = wrapper.find('[data-testid="joined-scan-modal"]')
+      const modal = wrapper.find('[data-testid="running-scan-modal"]')
       expect(modal.exists()).toBe(true)
       expect(modal.text()).toContain('Folder 3')
-      const [keep, replace] = modal.findAll('.modal-footer button')
-      await keep!.trigger('click')
+      const [follow, replace] = modal.findAll('.modal-footer button')
+      await follow!.trigger('click')
       await replace!.trigger('click')
+      await modal.find('.close-btn').trigger('click')
 
-      expect(store.keepJoinedScan).toHaveBeenCalledTimes(1)
-      expect(store.replaceJoinedScan).toHaveBeenCalledTimes(1)
+      expect(store.followRunningScan).toHaveBeenCalledTimes(1)
+      expect(store.replaceRunningScan).toHaveBeenCalledExactlyOnceWith({ cancelRunning: true })
+      expect(store.dismissRunningScan).toHaveBeenCalledTimes(1)
     })
 
     it('is offered too for a scan Settings asked for', async () => {
       routeQuery.value = { rootFolder: '3', scan: '1' }
       const { wrapper, store } = mountView()
       store.triggerScan = vi.fn(async () => {
-        store.scanTask = task(3)
-        store.joinedScan = joinedScan
+        store.runningScanConflict = runningScanConflict
       })
       await flushPromises()
 
       expect(store.triggerScan).toHaveBeenCalledWith(3)
-      expect(wrapper.find('[data-testid="joined-scan-modal"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="running-scan-modal"]').exists()).toBe(true)
+    })
+
+    it('is forgotten when the page is left', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      store.dismissRunningScan = vi.fn()
+
+      wrapper.unmount()
+
+      expect(store.dismissRunningScan).toHaveBeenCalledTimes(1)
     })
 
     it('is not shown without one', async () => {
@@ -785,7 +797,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       const { wrapper } = mountView()
       await flushPromises()
 
-      expect(wrapper.find('[data-testid="joined-scan-modal"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="running-scan-modal"]').exists()).toBe(false)
     })
   })
 

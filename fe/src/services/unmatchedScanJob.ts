@@ -40,7 +40,7 @@ export function followUnmatchedScanJob(
   let checkAgain = false
 
   const offSignalR = signalRService.onUnmatchedScanComplete((scanCompletionPayload) => {
-    if (scanCompletionPayload.jobExternalIds.includes(jobExternalId)) void check()
+    if (scanCompletionPayload.jobExternalId === jobExternalId) void check()
   })
   let pollTimer: ReturnType<typeof setInterval> | null = null
   function startPolling() {
