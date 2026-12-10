@@ -268,24 +268,25 @@ export const useJobsStore = defineStore('jobs', () => {
 
   // ─── Job log (the Jobs page) ──────────────────────────────────────────────
 
+  // Only stale jobs leave the log (stale scans: a move leaves it once done). A folder's latest scan
+  // is what the folder shows: erasing it would leave results whose scan is gone from the history
+  const staleJobIds = computed(() =>
+    jobs.value.filter((jobEntry) => jobEntry.stale).map((jobEntry) => jobEntry.id),
+  )
+
+  // A stale scan is erased, from its scan history too; any other job stays
   function dismiss(jobId: string) {
     const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
-    if (jobEntry?.kind === 'library-import-scan')
+    if (jobEntry?.kind === 'library-import-scan' && jobEntry.stale)
       libraryImportStore.dismissScan(jobExternalIdOfEntry(jobId))
   }
 
-  // These jobs are removed from the job log (a Library Import scan from its scan history too), the
-  // running ones excepted: the Jobs page clears the jobs it shows. Only scans end in the log (a
-  // move leaves it once done)
-  function clearJobs(jobEntryIds: string[]) {
-    const toClear = new Set(jobEntryIds)
-    const endedScanIds = jobs.value
-      .filter(
-        (jobEntry) =>
-          toClear.has(jobEntry.id) && !jobEntry.active && jobEntry.kind === 'library-import-scan',
-      )
+  // Every stale scan is erased, from its scan history too
+  function clearStaleJobs() {
+    const staleScanIds = jobs.value
+      .filter((jobEntry) => jobEntry.stale && jobEntry.kind === 'library-import-scan')
       .map((jobEntry) => jobExternalIdOfEntry(jobEntry.id))
-    if (endedScanIds.length > 0) libraryImportStore.deleteScans(endedScanIds)
+    if (staleScanIds.length > 0) libraryImportStore.deleteScans(staleScanIds)
   }
 
   async function cancel(jobId: string) {
@@ -306,7 +307,8 @@ export const useJobsStore = defineStore('jobs', () => {
     notificationJobs,
     hasActiveJobs,
     dismiss,
-    clearJobs,
+    staleJobIds,
+    clearStaleJobs,
     cancel,
     dismissNotification,
     clearNotifications,

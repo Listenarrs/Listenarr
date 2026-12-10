@@ -178,7 +178,7 @@ describe('jobs store', () => {
       libraryImport.deleteScans.mockReset()
       const store = useJobsStore()
 
-      store.clearJobs(store.jobs.filter((job) => job.stale).map((job) => job.id))
+      store.clearStaleJobs()
 
       expect(libraryImport.deleteScans).toHaveBeenCalledWith(['old'])
     })
@@ -349,7 +349,7 @@ describe('jobs store', () => {
     expect(store.hasActiveJobs).toBe(true)
   })
 
-  it('dismisses a Library Import scan through its store', () => {
+  it('dismisses a stale Library Import scan through its store', () => {
     libraryImport.scanTask = scanTask({ status: 'done', itemCount: 1 })
     libraryImport.scanHistory = [scanTask({ jobExternalId: 'old', status: 'canceled' })]
     const store = useJobsStore()
@@ -359,18 +359,44 @@ describe('jobs store', () => {
     expect(libraryImport.dismissScan).toHaveBeenCalledWith('old')
   })
 
-  // The Jobs page clears the jobs it shows: those that ended go, a running one stays
-  it('clears the given jobs that ended, and keeps the running ones', () => {
+  // A folder's latest scan is what the folder shows: it stays until it is stale
+  it('never dismisses the latest scan of a folder', () => {
+    libraryImport.scanTask = null
+    libraryImport.scanHistory = [
+      scanTask({ jobExternalId: 'latest', status: 'done', itemCount: 1 }),
+    ]
+    libraryImport.dismissScan.mockReset()
+    const store = useJobsStore()
+
+    store.dismiss('library-import-scan-latest')
+
+    expect(libraryImport.dismissScan).not.toHaveBeenCalled()
+  })
+
+  // Every stale scan goes; each folder's latest scan stays, whatever its state, since it is what
+  // the folder shows
+  it('clears every stale scan and keeps the latest scan of each folder', () => {
     libraryImport.scanTask = scanTask({ jobExternalId: 'running' })
     libraryImport.scanHistory = [
-      scanTask({ jobExternalId: 'ended', rootFolderId: 8, status: 'done', itemCount: 1 }),
-      scanTask({ jobExternalId: 'other', rootFolderId: 9, status: 'done', itemCount: 1 }),
+      scanTask({ jobExternalId: 'done', rootFolderId: 8, status: 'done', itemCount: 1 }),
+      scanTask({ jobExternalId: 'failed', rootFolderId: 9, status: 'failed' }),
+      scanTask({ jobExternalId: 'canceled', rootFolderId: 10, status: 'canceled' }),
+      scanTask({ jobExternalId: 'replaced', status: 'done', itemCount: 1 }),
+      scanTask({
+        jobExternalId: 'gone',
+        rootFolderId: 11,
+        status: 'done',
+        itemCount: 1,
+        resultsGone: true,
+      }),
     ]
     libraryImport.deleteScans.mockReset()
+    const store = useJobsStore()
 
-    useJobsStore().clearJobs(['library-import-scan-ended', 'library-import-scan-running'])
+    expect(store.staleJobIds).toEqual(['library-import-scan-replaced', 'library-import-scan-gone'])
+    store.clearStaleJobs()
 
-    expect(libraryImport.deleteScans).toHaveBeenCalledWith(['ended'])
+    expect(libraryImport.deleteScans).toHaveBeenCalledExactlyOnceWith(['replaced', 'gone'])
   })
 
   it('has the Library Import store check which scans still have their results', () => {
@@ -477,6 +503,8 @@ describe('jobs store', () => {
 
     it('drops from the notifications a job removed from the log', () => {
       endedAndRunning()
+      // Only a stale scan leaves the log
+      libraryImport.scanHistory = [{ ...libraryImport.scanHistory[0]!, stale: true }]
       libraryImport.dismissScan.mockImplementation((jobExternalId: string) => {
         libraryImport.scanHistory = libraryImport.scanHistory.filter(
           (historyScan) => historyScan.jobExternalId !== jobExternalId,

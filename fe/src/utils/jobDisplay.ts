@@ -102,6 +102,9 @@ export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
   }
 }
 
+// Where the jobs read in the cog are kept: the Jobs page marks them read too
+export const JOBS_MENU_READ_STORAGE_KEY = 'listenarr.jobs.read'
+
 export function toMenuSections(jobs: JobEntry[]): HeaderMenuSection[] {
   return groupJobsByPhase(jobs).map((group) => ({
     id: group.phase,

@@ -666,7 +666,8 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(line()[1]!.find('[data-testid="scan-history-link"]').exists()).toBe(false)
   })
 
-  it("no longer shows the reason of a failed scan cleared from the job log on its folder's page", async () => {
+  // A folder's latest scan is what it shows: the Jobs page can't clear it, so its reason stays
+  it("keeps showing the reason of its folder's latest failed scan, which the job log can't clear", async () => {
     routeQuery.value = {}
     const { wrapper, store } = mountView()
     await flushPromises()
@@ -681,7 +682,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     useJobsStore().dismiss(libraryImportScanJobEntryId('scan-failed'))
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="scan-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scan-error"]').exists()).toBe(true)
   })
 
   it('shows the folder being matched when coming back to the page during Start Matching', async () => {

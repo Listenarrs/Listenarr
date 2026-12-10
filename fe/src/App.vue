@@ -140,7 +140,7 @@
           label="Jobs"
           :icon="PhGear"
           :sections="jobMenuSections"
-          read-storage-key="listenarr.jobs.read"
+          :read-storage-key="JOBS_MENU_READ_STORAGE_KEY"
           :footer="{ to: '/jobs', label: 'View jobs' }"
           empty-text="No jobs"
           :icon-spinning="jobsStore.hasActiveJobs"
@@ -577,7 +577,7 @@ import { ref as vueRef, reactive } from 'vue'
 import GlobalToast from '@/components/ui/GlobalToast.vue'
 import HeaderMenu from '@/components/ui/HeaderMenu.vue'
 import type { HeaderMenuItem } from '@/components/ui/HeaderMenu.vue'
-import { toMenuSections } from '@/utils/jobDisplay'
+import { JOBS_MENU_READ_STORAGE_KEY, toMenuSections } from '@/utils/jobDisplay'
 import { useToast } from '@/services/toastService'
 import { logger } from '@/utils/logger'
 import BrandLogo from '@/components/base/BrandLogo.vue'

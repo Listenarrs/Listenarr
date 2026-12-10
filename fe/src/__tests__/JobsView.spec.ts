@@ -23,15 +23,20 @@ import type { JobEntry } from '@/stores/jobs'
 
 const jobsStore = reactive({
   jobs: [] as JobEntry[],
+  notificationJobs: [] as JobEntry[],
+  get staleJobIds() {
+    return this.jobs.filter((jobEntry) => jobEntry.stale).map((jobEntry) => jobEntry.id)
+  },
   dismiss: vi.fn(),
   cancel: vi.fn(async () => undefined),
-  clearJobs: vi.fn(),
+  clearStaleJobs: vi.fn(),
   checkScanResults: vi.fn(),
 })
 
 vi.mock('@/stores/jobs', () => ({ useJobsStore: () => jobsStore }))
 
 import JobsView from '@/views/system/JobsView.vue'
+import { JOBS_MENU_READ_STORAGE_KEY } from '@/utils/jobDisplay'
 
 function job(overrides: Partial<JobEntry> = {}): JobEntry {
   return {
@@ -60,9 +65,11 @@ describe('JobsView', () => {
 
   beforeEach(() => {
     jobsStore.jobs = []
+    jobsStore.notificationJobs = []
     jobsStore.dismiss.mockReset()
     jobsStore.cancel.mockReset()
-    jobsStore.clearJobs.mockReset()
+    jobsStore.clearStaleJobs.mockReset()
+    sessionStorage.clear()
   })
   afterEach(() => {
     wrapper?.unmount()
@@ -205,7 +212,14 @@ describe('JobsView', () => {
   it('cancels a cancelable job, and dismisses one that ended', async () => {
     jobsStore.jobs = [
       job(),
-      job({ id: 'scan-1', status: 'done', active: false, cancelable: false, title: 'Scan done' }),
+      job({
+        id: 'scan-1',
+        status: 'done',
+        active: false,
+        cancelable: false,
+        title: 'Scan done',
+        stale: true,
+      }),
     ]
     const { wrapper: w } = await mountView()
 
@@ -222,7 +236,14 @@ describe('JobsView', () => {
   it('names the job in its Cancel and Dismiss buttons', async () => {
     jobsStore.jobs = [
       job({ title: 'Scan running' }),
-      job({ id: 'scan-1', status: 'done', active: false, cancelable: false, title: 'Scan done' }),
+      job({
+        id: 'scan-1',
+        status: 'done',
+        active: false,
+        cancelable: false,
+        title: 'Scan done',
+        stale: true,
+      }),
     ]
     const { wrapper: w } = await mountView()
 
@@ -234,36 +255,11 @@ describe('JobsView', () => {
     )
   })
 
-  // The page clears what it shows: with a filter, the jobs it hides stay
-  it('clears all the visible jobs that ended, saying so', async () => {
+  // Only stale jobs are cleared, all of them: the filter only changes what is shown
+  it('clears every stale job, those the filter hides too, saying so', async () => {
     jobsStore.jobs = [
-      job({ id: 'run', title: 'Moving Dune' }),
-      job({ id: 'dune', title: 'Moving Dune', status: 'done', active: false, cancelable: false }),
-      job({ id: 'other', title: 'Moving Emma', status: 'done', active: false, cancelable: false }),
-    ]
-    const { wrapper: w } = await mountView()
-    await w.find('input.filter-input').setValue('dune')
-
-    const clear = w.get('[data-testid="jobs-clear"]')
-    expect(clear.text()).toBe('Clear all')
-    expect(clear.attributes('title')).toBe('Clear all visible jobs')
-    expect(clear.attributes('aria-label')).toBe('Clear all visible jobs')
-    await clear.trigger('click')
-
-    expect(jobsStore.clearJobs).toHaveBeenCalledWith(['dune'])
-  })
-
-  it('clears the visible stale jobs, when there are some, saying so', async () => {
-    jobsStore.jobs = [job(), job({ id: 'done', status: 'done', active: false, cancelable: false })]
-    const { wrapper: w } = await mountView()
-    const clearStale = w.get('[data-testid="jobs-clear-stale"]')
-    expect(clearStale.text()).toBe('Clear stale')
-    expect(clearStale.attributes('title')).toBe('Clear all visible stale jobs')
-    expect(clearStale.attributes('aria-label')).toBe('Clear all visible stale jobs')
-    expect(clearStale.attributes('disabled')).toBeDefined()
-
-    jobsStore.jobs = [
-      ...jobsStore.jobs,
+      job(),
+      job({ id: 'done', status: 'done', active: false, cancelable: false }),
       job({
         id: 'old',
         title: 'Old scan',
@@ -281,20 +277,54 @@ describe('JobsView', () => {
         stale: true,
       }),
     ]
-    await w.vm.$nextTick()
+    const { wrapper: w } = await mountView()
     await w.find('input.filter-input').setValue('old')
-    expect(clearStale.attributes('disabled')).toBeUndefined()
+
+    const clearStale = w.get('[data-testid="jobs-clear-stale"]')
+    expect(clearStale.text()).toBe('Clear stale')
+    expect(clearStale.attributes('title')).toBe('Clear all stale jobs')
+    expect(clearStale.attributes('aria-label')).toBe('Clear all stale jobs')
+    expect(w.find('[data-testid="jobs-clear"]').exists()).toBe(false)
     await clearStale.trigger('click')
 
-    expect(jobsStore.clearJobs).toHaveBeenCalledWith(['old'])
+    expect(jobsStore.clearStaleJobs).toHaveBeenCalledTimes(1)
   })
 
-  it('has nothing to clear while every job runs', async () => {
-    jobsStore.jobs = [job()]
+  it('has nothing to clear without a stale job', async () => {
+    jobsStore.jobs = [job(), job({ id: 'done', status: 'done', active: false, cancelable: false })]
     const { wrapper: w } = await mountView()
 
-    expect(w.get('[data-testid="jobs-clear"]').attributes('disabled')).toBeDefined()
     expect(w.get('[data-testid="jobs-clear-stale"]').attributes('disabled')).toBeDefined()
+  })
+
+  // A folder's latest scan is what the folder shows: no Dismiss until it is stale
+  it('offers Dismiss on stale jobs only', async () => {
+    jobsStore.jobs = [
+      job({ id: 'done', status: 'done', active: false, cancelable: false }),
+      job({ id: 'old', status: 'done', active: false, cancelable: false, stale: true }),
+    ]
+    const { wrapper: w } = await mountView()
+
+    const dismissOf = (jobId: string) =>
+      rows(w)
+        .find((row) => row.attributes('data-job-id') === jobId)!
+        .find('[data-testid="job-dismiss"]')
+    expect(dismissOf('done').exists()).toBe(false)
+    expect(dismissOf('old').exists()).toBe(true)
+  })
+
+  // Seen on this page, the jobs are read: the cog stops counting them
+  it('marks the jobs of the cog read, those arriving while it is open too', async () => {
+    jobsStore.notificationJobs = [job()]
+    const { wrapper: w } = await mountView()
+    const read = () => JSON.parse(sessionStorage.getItem(JOBS_MENU_READ_STORAGE_KEY) ?? '[]')
+
+    expect(read()).toHaveLength(1)
+
+    jobsStore.notificationJobs = [job(), job({ id: 'move-1', kind: 'move', title: 'Moving Dune' })]
+    await w.vm.$nextTick()
+
+    expect(read()).toHaveLength(2)
   })
 
   it('filters the jobs on their title and details', async () => {
