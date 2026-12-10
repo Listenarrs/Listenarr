@@ -3,6 +3,7 @@
  * Copyright (C) 2024-2026 Listenarr Contributors
  */
 using Listenarr.Domain.Common;
+using Listenarr.Application.Common;
 using Microsoft.Extensions.Logging;
 namespace Listenarr.Application.Audiobooks.Renaming
 {
@@ -147,7 +148,7 @@ namespace Listenarr.Application.Audiobooks.Renaming
         {
             var folderPattern = settings.FolderNamingPattern;
             var filePattern = isMultiFile ? settings.MultiFileNamingPattern : settings.FileNamingPattern;
-            var variables = BuildNamingVariables(audiobook, folderPattern, filePattern, file.SequenceNumber, isMultiFile);
+            var variables = BuildNamingVariables(audiobook, file.SequenceNumber, isMultiFile);
             var patternHasNumberTokens = !string.IsNullOrWhiteSpace(filePattern)
                 && (filePattern.IndexOf("DiskNumber", StringComparison.OrdinalIgnoreCase) >= 0 || filePattern.IndexOf("ChapterNumber", StringComparison.OrdinalIgnoreCase) >= 0);
 
@@ -178,29 +179,10 @@ namespace Listenarr.Application.Audiobooks.Renaming
             return string.IsNullOrWhiteSpace(basePath) ? NormalizePath(relativePath) : NormalizePath(CombineWithOptionalBase(basePath, relativePath));
         }
 
-        private static Dictionary<string, object> BuildNamingVariables(Audiobook audiobook, string? folderPattern, string? filePattern, int sequenceNumber, bool isMultiFile)
-        {
-            var combinedTitle = audiobook.Title;
-            var narrator = audiobook.Narrators != null ? string.Join(", ", audiobook.Narrators.Where(n => !string.IsNullOrWhiteSpace(n))) : string.Empty;
-
-            return new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
-            {
-                { "Author", audiobook.Authors?.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "Unknown Author" },
-                { "Series", audiobook.Series ?? string.Empty },
-                { "Title", string.IsNullOrWhiteSpace(combinedTitle) ? "Unknown Title" : combinedTitle },
-                { "Subtitle", audiobook.Subtitle ?? string.Empty },
-                { "Edition", audiobook.Edition ?? string.Empty },
-                { "Narrator", narrator },
-                { "Publisher", audiobook.Publisher ?? string.Empty },
-                { "Language", audiobook.Language ?? string.Empty },
-                { "Asin", audiobook.Asin ?? string.Empty },
-                { "SeriesNumber", audiobook.SeriesNumber ?? string.Empty },
-                { "Year", audiobook.PublishYear ?? string.Empty },
-                { "Quality", audiobook.Quality ?? string.Empty },
-                { "DiskNumber", isMultiFile ? sequenceNumber : string.Empty },
-                { "ChapterNumber", isMultiFile ? sequenceNumber : string.Empty }
-            };
-        }
+        private static Dictionary<string, object> BuildNamingVariables(Audiobook audiobook, int sequenceNumber, bool isMultiFile) =>
+            AudiobookNamingTokens.ForBook(audiobook,
+                diskNumber: isMultiFile ? sequenceNumber : null,
+                chapterNumber: isMultiFile ? sequenceNumber : null);
 
         private async Task<List<RootFolder>> LoadRootFoldersAsync()
         {
