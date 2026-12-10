@@ -47,6 +47,28 @@
   }
 }
 
+/* Results reveal (Repair's matches, Library Import's joined scan): the new content comes out of
+   grey while the line saying what happened fades out; timing in utils/resultsReveal.ts */
+@keyframes results-unveil {
+  from {
+    opacity: 0.35;
+    filter: grayscale(1);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+@keyframes results-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 /* Bounce animation - used for attention/emphasis */
 @keyframes bounce {
   0%,
