@@ -587,6 +587,40 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
     })
 
+    // The failure panel hides the rows: the header neither counts them nor says it scanned
+    it('says in the header the scan failed, without counting the rows it hides', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      store.lastScannedAt = '2026-10-21T10:42:00Z'
+      store.items = {
+        '/srv/2/Book.mp3': {
+          id: '/srv/2/Book.mp3',
+          fullPath: '/srv/2/Book.mp3',
+          sourceFiles: ['/srv/2/Book.mp3'],
+          folderPath: '/srv/2',
+          relativePath: 'Book',
+          folderName: 'Book',
+          format: 'MP3',
+          fileCount: 1,
+          selectedMatch: null,
+          hasSearched: false,
+          isSearching: false,
+          selected: false,
+        },
+      } as unknown as typeof store.items
+      await flushPromises()
+      expect(wrapper.get('[data-testid="results-header"]').text()).toContain('1 unmatched')
+
+      store.scanTask = { ...task(2, 'failed'), errorReason: 'folder-unavailable' }
+      await flushPromises()
+
+      const header = wrapper.get('[data-testid="results-header"]').text()
+      expect(header).toContain('Scan failed')
+      expect(header).not.toContain('unmatched')
+      expect(header).not.toContain('Last scanned')
+    })
+
     it('shows the error of an older failed scan kept in the history', async () => {
       routeQuery.value = {}
       const { wrapper, store } = mountView()

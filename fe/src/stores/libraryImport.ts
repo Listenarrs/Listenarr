@@ -460,14 +460,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     const scanSequence = ++currentScanSequence
     _showFolder(id)
     if (scanTask.value) _archiveTask(scanTask.value)
-    const folder = useRootFoldersStore().folders.find((rootFolder) => rootFolder.id === id)
     // The job external id is made here and saved before the request: a reload while it is on its way
     // still finds the scan (the server never runs the same start twice)
     _setTask({
       jobExternalId: randomUuid(),
       rootFolderId: id,
-      folderName: folder ? folder.name || folder.path : null,
-      folderPath: folder ? folder.path : null,
+      ..._folderLabels(id),
       status: 'starting',
       startedAt: new Date().toISOString(),
       finishedAt: null,
@@ -476,8 +474,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       itemCount: null,
     })
     // Saved with it current (the saved history restored first, or saving would replace it). The
-    // previous scans of this folder go stale only once the start is answered: a refused start never
-    // existed, and leaves them as they were (see _saveHistory)
+    // previous scans of this folder go stale only once the start is answered (running, failed or
+    // canceled); a start refused with 409 never existed, and leaves them as they were (see
+    // _saveHistory)
     _restoreHistory()
     _saveHistory(scanHistory.value)
 
@@ -487,7 +486,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // Asks the server to start the task's scan under its job external id, then follows it. A folder
   // already scanned under another id refuses it: the page offers that scan (RunningScanConflict).
   async function _sendStart(scanSequence: number, startingScanTask: LibraryImportScanTask) {
-    startingTask = startingScanTask.jobExternalId
+    startsInFlight.add(startingScanTask.jobExternalId)
     try {
       await apiService.scanUnmatchedFiles(
         startingScanTask.rootFolderId,
@@ -518,7 +517,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       }
       return
     } finally {
-      if (startingTask === startingScanTask.jobExternalId) startingTask = null
+      startsInFlight.delete(startingScanTask.jobExternalId)
     }
     if (scanSequence !== currentScanSequence) {
       // Canceled while the start was on its way: the server may have created it since. A cancel
@@ -563,15 +562,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     if (scanTaskActive.value) return
     _restoreHistory()
     if (scanTask.value) _archiveTask(scanTask.value)
-    const folder = useRootFoldersStore().folders.find(
-      (rootFolder) => rootFolder.id === followedScan.rootFolderId,
+    // Already in the session (its cancel failed, and it ran on): it becomes the current scan, never
+    // listed twice
+    const heldScanTask = scanHistory.value.find(
+      (historyScanTask) => historyScanTask.jobExternalId === followedScan.jobExternalId,
     )
+    if (heldScanTask) scanHistory.value = scanHistory.value.filter((task) => task !== heldScanTask)
     const scanSequence = ++currentScanSequence
     _setTask({
       jobExternalId: followedScan.jobExternalId,
       rootFolderId: followedScan.rootFolderId,
-      folderName: folder ? folder.name || folder.path : null,
-      folderPath: folder ? folder.path : null,
+      ..._folderLabels(followedScan.rootFolderId),
       status: 'running',
       startedAt: followedScan.enqueuedAt || new Date().toISOString(),
       finishedAt: null,
@@ -602,15 +603,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     runningScanConflict.value = null
   }
 
-  // The task whose start request is on its way (not to be sent again meanwhile)
-  let startingTask: string | null = null
+  // The scans whose start (or the question about it) is on its way: not sent again meanwhile, and a
+  // 404 to their cancel says nothing yet. Several at once: a canceled start may still be on its way
+  // when the next one is sent
+  const startsInFlight = new Set<string>()
 
   // A starting scan the server may or may not have received (a reload, or a start that got no
   // answer). Known: follow it. Unknown: send it again under the same UUID, unless it started too long
   // ago to still mean it. The server unreachable: it stays starting, asked again in a few seconds.
   async function _resumeStart(startingScanTask: LibraryImportScanTask) {
     const scanSequence = currentScanSequence
-    startingTask = startingScanTask.jobExternalId
+    startsInFlight.add(startingScanTask.jobExternalId)
     let received = false
     try {
       await apiService.getUnmatchedScanStatus(startingScanTask.jobExternalId)
@@ -618,22 +621,22 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     } catch (statusError) {
       if ((statusError as { status?: number })?.status !== HTTP_NOT_FOUND) {
         logger.debug('[libraryImport] Failed to check a starting scan:', statusError)
-        if (startingTask === startingScanTask.jobExternalId) startingTask = null
+        startsInFlight.delete(startingScanTask.jobExternalId)
         // Only a question: asked again whatever the error
         _retryStartLater(startingScanTask)
         return
       }
     }
     if (scanSequence !== currentScanSequence) {
-      if (startingTask === startingScanTask.jobExternalId) startingTask = null
+      startsInFlight.delete(startingScanTask.jobExternalId)
       return
     }
     if (received) {
-      startingTask = null
+      startsInFlight.delete(startingScanTask.jobExternalId)
       _setTask({ ...scanTask.value!, status: 'running' })
       _followScan(scanSequence, startingScanTask.jobExternalId)
     } else if (Date.now() - Date.parse(startingScanTask.startedAt) > START_RESEND_WINDOW_MS) {
-      startingTask = null
+      startsInFlight.delete(startingScanTask.jobExternalId)
       _endTask('failed', null, 'start-interrupted')
     } else {
       await _sendStart(scanSequence, startingScanTask)
@@ -665,7 +668,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if (
         currentScanTask?.jobExternalId === startingScanTask.jobExternalId &&
         currentScanTask.status === 'starting' &&
-        startingTask !== startingScanTask.jobExternalId
+        !startsInFlight.has(startingScanTask.jobExternalId)
       )
         void _resumeStart(currentScanTask)
     }, START_RETRY_MS)
@@ -868,7 +871,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       }
       // Its start is still on its way: the server may create the job yet, the start's answer
       // sends the cancel again
-      if (startingTask === jobExternalId) return
+      if (startsInFlight.has(jobExternalId)) return
     }
     _updateScan(jobExternalId, { cancelPending: false })
   }
@@ -882,6 +885,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       savedScanTask = null
     }
     if (!_isSavedScan(savedScanTask)) return
+    // A sequence of its own: what an earlier scan of this page still has on its way is ignored
     const scanSequence = ++currentScanSequence
     scanTask.value = savedScanTask
     // A starting scan is resumed by checkScanResults, called next
@@ -943,7 +947,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
 
   function _resumeStartingScan() {
     const currentScanTask = scanTask.value
-    if (currentScanTask?.status === 'starting' && startingTask !== currentScanTask.jobExternalId)
+    if (
+      currentScanTask?.status === 'starting' &&
+      !startsInFlight.has(currentScanTask.jobExternalId)
+    )
       void _resumeStart(currentScanTask)
   }
 
@@ -1100,6 +1107,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       errorReason,
       finishedAt: new Date().toISOString(),
     })
+  }
+
+  // How a scan names its folder (kept: the folder may be renamed or removed later)
+  function _folderLabels(
+    folderId: number,
+  ): Pick<LibraryImportScanTask, 'folderName' | 'folderPath'> {
+    const folder = useRootFoldersStore().folders.find((rootFolder) => rootFolder.id === folderId)
+    return {
+      folderName: folder ? folder.name || folder.path : null,
+      folderPath: folder ? folder.path : null,
+    }
   }
 
   // A scan of the session, current or earlier, by its external id

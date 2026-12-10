@@ -22,7 +22,7 @@
 
 <script setup lang="ts">
 defineProps<{
-  // Activity: downloading, queued, paused, completed, failed, processing, moving, importpending,
+  // Activity: downloading, queued, paused, completed, failed, processing, importpending,
   // importblocked, imported. Jobs: queued, running, done, failed, canceled.
   status: string
   label: string
@@ -74,8 +74,7 @@ defineProps<{
   color: #868e96;
 }
 
-.status-badge.processing,
-.status-badge.moving {
+.status-badge.processing {
   background-color: rgba(190, 75, 219, 0.15);
   color: #be4bdb;
 }

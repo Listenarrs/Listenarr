@@ -107,7 +107,7 @@ describe('groupJobsByPhase', () => {
   it('puts the newest first within each group, whatever the kind of job', () => {
     const groups = groupJobsByPhase([
       ended({ id: 'scan-early', startedAt: '2026-08-08T10:00:00Z' }),
-      ended({ id: 'delete-late', kind: 'delete', startedAt: '2026-08-08T11:00:00Z' }),
+      ended({ id: 'move-late', kind: 'move', startedAt: '2026-08-08T11:00:00Z' }),
       job({ id: 'scan-running', startedAt: '2026-08-08T10:30:00Z' }),
       // A running move knows no start: it is the latest news
       job({ id: 'move', kind: 'move', startedAt: undefined }),
@@ -115,7 +115,7 @@ describe('groupJobsByPhase', () => {
 
     expect(groups.map((group) => group.jobs.map((j) => j.id))).toEqual([
       ['move', 'scan-running'],
-      ['delete-late', 'scan-early'],
+      ['move-late', 'scan-early'],
     ])
   })
 })
