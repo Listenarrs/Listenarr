@@ -90,7 +90,8 @@ export function saveScanHistory(scanHistory: LibraryImportScanTask[]) {
 }
 
 // Without Web Locks (an older browser, the tests): the changes of this tab, one at a time. Tabs
-// could then race, and the server's 409 still catches two starts of a folder
+// could then race: two starts of a folder at once reach the server, which joins the second to the
+// first (one scan runs)
 let pendingChanges: Promise<unknown> = Promise.resolve()
 let changeRunning = false
 

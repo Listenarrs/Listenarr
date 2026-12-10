@@ -313,12 +313,12 @@
 
     <!-- Scan while a scan runs: one at a time, nothing starts; that scan, to follow or leave -->
     <LibraryImportScanRunningModal
-      v-if="scanRunningShown && store.scanTask"
+      v-if="store.scanTask && store.scanTask.jobExternalId === scanRunningShownFor"
       :scan-task="store.scanTask"
       :folder-name="scanTaskFolderName(store.scanTask)"
       :folder-path="store.scanTask.folderPath ?? folderPath(store.scanTask.rootFolderId)"
       @follow="followRunningScan"
-      @close="scanRunningShown = false"
+      @close="scanRunningShownFor = null"
     />
 
     <!-- Cancel of a scan another browser started: asked first -->
@@ -564,34 +564,50 @@ async function onFolderChange() {
   await store.initFromRootFolder(selectedFolderId.value)
 }
 
-// One scan at a time: while one runs, whichever tab or browser started it, Scan says so instead
-const scanRunningShown = ref(false)
+// One scan at a time: while one runs, whichever tab or browser started it, Scan says so instead.
+// The modal belongs to that scan (its id): gone with it, never shown for the next one
+const scanRunningShownFor = ref<string | null>(null)
+
+function showScanRunning() {
+  scanRunningShownFor.value = store.scanTask?.jobExternalId ?? null
+}
+
+watch(
+  () => store.scanTask?.jobExternalId,
+  (currentScanId) => {
+    if (currentScanId !== scanRunningShownFor.value) scanRunningShownFor.value = null
+  },
+)
+
+// Starts the scan; one that started nothing met a scan running (another tab may have started it
+// since the page looked), which the page then shows
+async function scanOrShowRunning(folderId: number) {
+  if (store.scanTaskActive) {
+    showScanRunning()
+    return
+  }
+  const started = await store.triggerScan(folderId)
+  if (!started && store.scanTaskActive) showScanRunning()
+}
 
 async function startScan() {
   if (!selectedFolderId.value) return
   requestedFolderMissing.value = false
-  if (store.scanTaskActive) {
-    scanRunningShown.value = true
-    return
-  }
-  await store.triggerScan(selectedFolderId.value)
+  await scanOrShowRunning(selectedFolderId.value)
 }
 
 // Shows the folder and scans it (a request from the address); while a scan runs, the folder is
 // shown and the page says a scan is already running
 async function scanFolder(folderId: number) {
   selectedFolderId.value = folderId
-  if (store.scanTaskActive) {
-    if (store.rootFolderId !== folderId) void store.initFromRootFolder(folderId)
-    scanRunningShown.value = true
-    return
-  }
-  await store.triggerScan(folderId)
+  if (store.scanTaskActive && store.rootFolderId !== folderId)
+    void store.initFromRootFolder(folderId)
+  await scanOrShowRunning(folderId)
 }
 
 // The running scan's folder shown: where it runs, then its results
 async function followRunningScan() {
-  scanRunningShown.value = false
+  scanRunningShownFor.value = null
   const followedScan = store.scanTask
   if (!followedScan) return
   selectedFolderId.value = followedScan.rootFolderId
@@ -603,6 +619,14 @@ async function followRunningScan() {
 // A scan another browser started (this page's start joined it): canceling it stops it there too,
 // so the user confirms first
 const cancelJoinedAsked = ref(false)
+
+// The scan ended meanwhile (the other browser canceled it, or it finished): nothing left to cancel
+watch(
+  () => store.scanTaskActive,
+  (active) => {
+    if (!active) cancelJoinedAsked.value = false
+  },
+)
 
 function requestCancelScan() {
   if (store.scanTask?.joined) {

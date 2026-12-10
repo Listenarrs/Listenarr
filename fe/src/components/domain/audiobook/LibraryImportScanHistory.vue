@@ -82,6 +82,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatClockTime } from '@/utils/jobDisplay'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { PhCaretDown, PhCaretUp } from '@phosphor-icons/vue'
@@ -124,9 +125,7 @@ function resultOf(historyScanTask: LibraryImportScanTask): string {
   return 'Canceled'
 }
 
-function clock(isoString: string): string {
-  return new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
+const clock = formatClockTime
 
 function timeOf(historyScanTask: LibraryImportScanTask): string {
   return isActive(historyScanTask) || !historyScanTask.finishedAt

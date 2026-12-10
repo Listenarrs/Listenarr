@@ -19,6 +19,5 @@
 // HTTP statuses the page tells apart
 export const HTTP_NOT_FOUND = 404
 export const HTTP_REQUEST_TIMEOUT = 408
-export const HTTP_CONFLICT = 409
 export const HTTP_BAD_GATEWAY = 502
 export const HTTP_GATEWAY_TIMEOUT = 504

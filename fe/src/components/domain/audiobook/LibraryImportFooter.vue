@@ -151,10 +151,8 @@ import type { RootFolder } from '@/types'
 const props = defineProps<{
   folders: RootFolder[]
   sourceFolder?: RootFolder
-  // The folder shown has a failed latest scan: its failure panel hides the rows, whose books can't
-  // be imported unseen
-  // The folder's latest scan ended without results (its rows are hidden): it failed, or it was
-  // canceled
+  // The folder's latest scan ended without results, failed or canceled: its panel hides the rows,
+  // whose books can't be imported unseen
   unfinishedScan?: 'failed' | 'canceled' | null
 }>()
 

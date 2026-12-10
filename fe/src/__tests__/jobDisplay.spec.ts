@@ -50,7 +50,8 @@ const ended = (overrides: Partial<JobEntry> = {}) =>
 describe('jobPhase', () => {
   it('puts a running or queued job in progress', () => {
     expect(jobPhase(job())).toBe('in-progress')
-    expect(jobPhase(job({ status: 'queued', active: false }))).toBe('in-progress')
+    // A queued job is active (a queued move is)
+    expect(jobPhase(job({ status: 'queued' }))).toBe('in-progress')
   })
 
   it('puts a job that ended, whatever its outcome, in finished', () => {

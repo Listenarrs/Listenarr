@@ -59,18 +59,25 @@ async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.
   await expect(folderSelect(page)).toHaveValue(String(folderId))
 }
 
+// The current scan's status, as the page saved it for every tab
+async function waitForScanStatus(page: Page, status: string, timeout?: { timeout: number }) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')?.status,
+        ),
+      timeout,
+    )
+    .toBe(status)
+}
+
 async function startScan(page: Page, api: ApiStubs, name: string) {
   await page.getByTestId('scan-button').click()
   await api.wait(`startLibraryImportScan-${name}`)
   // The start answered: the scan runs
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')?.status,
-      ),
-    )
-    .toBe('running')
+  await waitForScanStatus(page, 'running')
 }
 
 test.describe('Library Import scan tasks (API-stubbed)', () => {
@@ -169,6 +176,19 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await expect(page.getByTestId('results-header')).toContainText('Scan canceled')
     })
 
+    // The Jobs page asks too
+    test('asks before canceling it from the Jobs page', async ({ page, api }) => {
+      await joinedScan(page, api)
+      const jobsTab = await page.context().newPage()
+      await jobsTab.goto('/jobs')
+
+      await jobsTab.getByTestId('job-cancel').click()
+      await expect(cancelJoinedModal(jobsTab)).toContainText('started from another browser')
+      await cancelJoinedModal(jobsTab).getByRole('button', { name: 'Cancel the scan' }).click()
+
+      await api.wait('cancelLibraryImportScan-elsewhere')
+    })
+
     // Canceling it stops it for the browser that started it too: asked first
     test('asks before canceling it', async ({ page, api }) => {
       await joinedScan(page, api)
@@ -227,17 +247,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
         if (name === 'scan-a') await openLibraryImport(page, api)
         await startScan(page, api, name)
         scan.finish([...items])
-        await expect
-          .poll(
-            () =>
-              page.evaluate(
-                () =>
-                  JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
-                    ?.status,
-              ),
-            jobEnd,
-          )
-          .toBe('done')
+        await waitForScanStatus(page, 'done', jobEnd)
       }
       await openHistory(page)
       await expect(historyLines(page)).toHaveCount(2)
@@ -315,7 +325,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
   })
 
   // On a phone each answer takes the modal's full width (the footer stacks them)
-  test("shows the modal's answers full width on a phone", async ({ page, api }) => {
+  // The modal's footer (ConfirmModal's) on a phone, for this modal's answers
+  test("lays the running-scan modal's answers out full width on a phone", async ({ page, api }) => {
     await page.setViewportSize({ width: 375, height: 740 })
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
@@ -518,17 +529,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       if (name === 'scan-b') await folderSelect(page).selectOption(String(archive.id))
       await startScan(page, api, name)
       scan.finish([...items])
-      await expect
-        .poll(
-          () =>
-            page.evaluate(
-              () =>
-                JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')
-                  ?.status,
-            ),
-          jobEnd,
-        )
-        .toBe('done')
+      await waitForScanStatus(page, 'done', jobEnd)
     }
     // The server's saved results of a folder are those of its last completed scan
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingScanned')

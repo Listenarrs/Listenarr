@@ -34,9 +34,9 @@ const runningScan = (
   itemCount: null,
 })
 
-function mountModal(status: LibraryImportScanTask['status'] = 'running') {
+function mountModal(status: LibraryImportScanTask['status'] = 'running', folderPath = '/srv/2') {
   return mount(LibraryImportScanRunningModal, {
-    props: { scanTask: runningScan(status), folderName: 'Folder 2', folderPath: '/srv/2' },
+    props: { scanTask: runningScan(status), folderName: 'Folder 2', folderPath },
     global: { stubs: { teleport: true } },
   })
 }
@@ -67,6 +67,27 @@ describe('LibraryImportScanRunningModal', () => {
     const wrapper = mountModal(status)
 
     expect(wrapper.text()).toContain(shown)
+  })
+
+  // It ended while the modal is open: no longer "running", its results to show
+  it.each(['done', 'failed', 'canceled'] as const)(
+    'says the scan has ended once it is %s, and offers its results',
+    (status) => {
+      const wrapper = mountModal(status)
+
+      expect(wrapper.text()).toContain('This scan has ended')
+      expect(wrapper.text()).not.toContain('A scan is already running')
+      expect(wrapper.text()).not.toContain('cancel it from its folder')
+      expect(wrapper.findAll('.modal-footer button')[1]!.text()).toBe('Show its results')
+    },
+  )
+
+  // A folder removed since, its path not kept: a dash rather than nothing
+  it('shows a dash for a path it does not know', () => {
+    const wrapper = mountModal('running', '')
+
+    const pathTerm = wrapper.findAll('dt').find((term) => term.text() === 'Path')!
+    expect(pathTerm.element.nextElementSibling?.textContent?.trim()).toBe('-')
   })
 
   it('follows its results, or closes', async () => {
