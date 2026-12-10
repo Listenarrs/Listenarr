@@ -321,42 +321,17 @@ describe('jobs store', () => {
     expect(jobs[1]).toMatchObject({ title: 'Moving audiobook', status: 'queued', to: undefined })
   })
 
-  it('lists the visible folder scans, linked to their book', () => {
-    const scans = useScanNotificationsStore()
-    scans.registerManualScan('s1', 42)
-    scans.applyUpdate({ jobId: 'hidden', status: 'Processing' })
-
-    expect(useJobsStore().jobs).toHaveLength(1)
-    expect(useJobsStore().jobs[0]).toMatchObject({
-      id: 'scan-s1',
-      kind: 'folder-scan',
-      title: 'Scan queued: Dune',
-      status: 'queued',
-      active: true,
-      to: { name: 'audiobook-detail', params: { id: '42' } },
-    })
-
-    scans.applyUpdate({ jobId: 's1', status: 'Completed', found: 3, created: 2 })
-    expect(useJobsStore().jobs[0]).toMatchObject({
-      title: 'Scan complete: Dune',
-      message: '3 files found · 2 added',
-      status: 'done',
-      active: false,
-    })
-  })
-
-  it('lists deletes, with a percentage for a bulk delete only', () => {
+  // For now the job log holds Library Import scans and moves; folder scans and deletes toast
+  it('lists no folder scan nor delete', () => {
+    useScanNotificationsStore().registerManualScan('s1', 42)
     const deletes = useLibraryDeleteOperationsStore()
-    const bulk = deletes.beginBulk(4)
+    deletes.beginBulk(4)
     deletes.beginSingle(42, 'Dune')
 
-    const jobs = useJobsStore().jobs
-    const single = jobs.find((job) => job.title === 'Deleting Dune')
-    const many = jobs.find((job) => job.id === bulk)
+    const store = useJobsStore()
 
-    expect(single).toMatchObject({ kind: 'delete', status: 'running', progress: undefined })
-    expect(single?.to).toBeUndefined()
-    expect(many).toMatchObject({ kind: 'delete', status: 'running', progress: 0 })
+    expect(store.jobs).toEqual([])
+    expect(store.hasActiveJobs).toBe(false)
   })
 
   it('knows whether a job is running, for the spinning cog', () => {
@@ -368,50 +343,34 @@ describe('jobs store', () => {
 
     libraryImport.scanTask = scanTask()
     expect(store.hasActiveJobs).toBe(true)
+
+    libraryImport.scanTask = null
+    moveJobs.trackedJobs = [{ jobId: 'm1', status: 'Running', progress: 1 }]
+    expect(store.hasActiveJobs).toBe(true)
   })
 
-  it('dismisses each job through the store it comes from', () => {
-    const scans = useScanNotificationsStore()
-    scans.registerManualScan('s1', 42)
-    scans.applyUpdate({ jobId: 's1', status: 'Completed' })
-    const deletes = useLibraryDeleteOperationsStore()
-    const deleteId = deletes.beginSingle(42, 'Dune')
-    deletes.completeSingle(deleteId)
+  it('dismisses a Library Import scan through its store', () => {
     libraryImport.scanTask = scanTask({ status: 'done', itemCount: 1 })
     libraryImport.scanHistory = [scanTask({ jobExternalId: 'old', status: 'canceled' })]
     const store = useJobsStore()
 
     store.dismiss('library-import-scan-old')
-    store.dismiss('scan-s1')
-    store.dismiss(deleteId)
 
     expect(libraryImport.dismissScan).toHaveBeenCalledWith('old')
-    expect(store.jobs.map((job) => job.id)).toEqual([
-      'library-import-scan-a',
-      'library-import-scan-old',
-    ])
   })
 
-  // The Jobs page clears the jobs it shows: those that ended go, a running one and the others stay
-  it('clears the given jobs that ended, and keeps the running ones and the others', () => {
-    const scans = useScanNotificationsStore()
-    scans.registerManualScan('done', 42)
-    scans.applyUpdate({ jobId: 'done', status: 'Completed' })
-    scans.registerManualScan('other', 42)
-    scans.applyUpdate({ jobId: 'other', status: 'Completed' })
-    scans.registerManualScan('running', 42)
-    libraryImport.scanTask = scanTask({ jobExternalId: 'ended', status: 'done', itemCount: 1 })
+  // The Jobs page clears the jobs it shows: those that ended go, a running one stays
+  it('clears the given jobs that ended, and keeps the running ones', () => {
+    libraryImport.scanTask = scanTask({ jobExternalId: 'running' })
+    libraryImport.scanHistory = [
+      scanTask({ jobExternalId: 'ended', rootFolderId: 8, status: 'done', itemCount: 1 }),
+      scanTask({ jobExternalId: 'other', rootFolderId: 9, status: 'done', itemCount: 1 }),
+    ]
     libraryImport.deleteScans.mockReset()
-    const store = useJobsStore()
 
-    store.clearJobs(['scan-done', 'scan-running', 'library-import-scan-ended'])
+    useJobsStore().clearJobs(['library-import-scan-ended', 'library-import-scan-running'])
 
     expect(libraryImport.deleteScans).toHaveBeenCalledWith(['ended'])
-    expect(store.jobs.map((job) => job.id)).toEqual([
-      'library-import-scan-ended',
-      'scan-running',
-      'scan-other',
-    ])
   })
 
   it('has the Library Import store check which scans still have their results', () => {
@@ -430,16 +389,6 @@ describe('jobs store', () => {
     expect(libraryImport.cancelScan).toHaveBeenCalled()
   })
 
-  it('records when folder scans and deletes finished', () => {
-    const scans = useScanNotificationsStore()
-    scans.registerManualScan('s1', 42)
-    scans.applyUpdate({ jobId: 's1', status: 'Completed' })
-    const deletes = useLibraryDeleteOperationsStore()
-    deletes.completeSingle(deletes.beginSingle(42, 'Dune'))
-
-    for (const job of useJobsStore().jobs) expect(job.finishedAt).toBeTruthy()
-  })
-
   describe('description', () => {
     it('names the root dir a Library Import scan scans', () => {
       libraryImport.scanTask = scanTask({ folderPath: '/media/audiobooks' })
@@ -454,95 +403,90 @@ describe('jobs store', () => {
       expect(saved?.description).toBe('Scan root dir: Audiobooks A')
     })
 
-    it('describes the other jobs', () => {
+    it('describes a move', () => {
       moveJobs.trackedJobs = [
         { jobId: 'm1', audiobookId: 42, status: 'Running', progress: 1, target: '/new' },
       ]
-      useScanNotificationsStore().registerManualScan('s1', 42)
-      const deletes = useLibraryDeleteOperationsStore()
-      deletes.beginSingle(42, 'Dune')
-      const bulk = deletes.beginBulk(3)
 
-      const byId = (id: string) => useJobsStore().jobs.find((job) => job.id === id)?.description
-
-      expect(byId('move-m1')).toBe('Move Dune to /new')
-      expect(byId('scan-s1')).toBe('Scan book folder: Dune')
-      expect(useJobsStore().jobs.find((job) => job.title === 'Deleting Dune')?.description).toBe(
-        'Delete Dune',
+      expect(useJobsStore().jobs.find((job) => job.id === 'move-m1')?.description).toBe(
+        'Move Dune to /new',
       )
-      expect(byId(bulk)).toBe('Delete 3 audiobooks')
     })
   })
 
   describe('job notifications, apart from the job log', () => {
     beforeEach(() => sessionStorage.clear())
 
+    // A running Library Import scan, and an ended one of another folder
     function endedAndRunning() {
-      const scans = useScanNotificationsStore()
-      scans.registerManualScan('ended', 42)
-      scans.applyUpdate({ jobId: 'ended', status: 'Completed' })
-      scans.registerManualScan('running', 42)
+      libraryImport.scanTask = scanTask({ jobExternalId: 'running' })
+      libraryImport.scanHistory = [
+        scanTask({ jobExternalId: 'ended', rootFolderId: 8, status: 'done', itemCount: 1 }),
+      ]
     }
+    const RUNNING = 'library-import-scan-running'
+    const ENDED = 'library-import-scan-ended'
 
     it('lists every job of the log until it is dismissed from the notifications', () => {
       endedAndRunning()
       const store = useJobsStore()
 
-      expect(store.notificationJobs.map((job) => job.id)).toEqual(['scan-running', 'scan-ended'])
+      expect(store.notificationJobs.map((job) => job.id)).toEqual([RUNNING, ENDED])
 
-      store.dismissNotification('scan-ended')
+      store.dismissNotification(ENDED)
 
-      expect(store.notificationJobs.map((job) => job.id)).toEqual(['scan-running'])
-      expect(store.jobs.map((job) => job.id)).toEqual(['scan-running', 'scan-ended'])
+      expect(store.notificationJobs.map((job) => job.id)).toEqual([RUNNING])
+      expect(store.jobs.map((job) => job.id)).toEqual([RUNNING, ENDED])
     })
 
     it('clears the notifications only, and shows a running job again when it ends', () => {
       endedAndRunning()
-      libraryImport.scanTask = scanTask({ status: 'done', itemCount: 1 })
       const store = useJobsStore()
 
       store.clearNotifications()
 
       expect(store.notificationJobs).toEqual([])
-      expect(store.jobs).toHaveLength(3)
+      expect(store.jobs).toHaveLength(2)
       expect(libraryImport.clearFinishedScans).not.toHaveBeenCalled()
 
-      useScanNotificationsStore().applyUpdate({ jobId: 'running', status: 'Completed' })
-      expect(store.notificationJobs.map((job) => job.id)).toEqual(['scan-running'])
+      libraryImport.scanTask = scanTask({ jobExternalId: 'running', status: 'done', itemCount: 1 })
+      expect(store.notificationJobs.map((job) => job.id)).toEqual([RUNNING])
     })
 
     it('hides a running job, which goes on, until it ends', () => {
       endedAndRunning()
       const store = useJobsStore()
 
-      store.dismissNotification('scan-running')
-      expect(store.notificationJobs.map((job) => job.id)).toEqual(['scan-ended'])
-      expect(store.jobs.find((job) => job.id === 'scan-running')?.active).toBe(true)
+      store.dismissNotification(RUNNING)
+      expect(store.notificationJobs.map((job) => job.id)).toEqual([ENDED])
+      expect(store.jobs.find((job) => job.id === RUNNING)?.active).toBe(true)
 
-      useScanNotificationsStore().applyUpdate({ jobId: 'running', status: 'Processing' })
-      expect(store.notificationJobs.map((job) => job.id)).toEqual(['scan-ended'])
-
-      useScanNotificationsStore().applyUpdate({ jobId: 'running', status: 'Completed' })
-      expect(store.notificationJobs.map((job) => job.id)).toEqual(['scan-running', 'scan-ended'])
+      libraryImport.scanTask = scanTask({ jobExternalId: 'running', status: 'done', itemCount: 1 })
+      expect(store.notificationJobs.map((job) => job.id)).toEqual([RUNNING, ENDED])
     })
 
     it('remembers what was hidden after a reload', () => {
       endedAndRunning()
-      useJobsStore().dismissNotification('scan-ended')
+      useJobsStore().dismissNotification(ENDED)
 
       setActivePinia(createPinia())
       endedAndRunning()
 
-      expect(useJobsStore().notificationJobs.map((job) => job.id)).toEqual(['scan-running'])
+      expect(useJobsStore().notificationJobs.map((job) => job.id)).toEqual([RUNNING])
     })
 
     it('drops from the notifications a job removed from the log', () => {
       endedAndRunning()
+      libraryImport.dismissScan.mockImplementation((jobExternalId: string) => {
+        libraryImport.scanHistory = libraryImport.scanHistory.filter(
+          (historyScan) => historyScan.jobExternalId !== jobExternalId,
+        )
+      })
       const store = useJobsStore()
 
-      store.dismiss('scan-ended')
+      store.dismiss(ENDED)
 
-      expect(store.notificationJobs.map((job) => job.id)).toEqual(['scan-running'])
+      expect(store.notificationJobs.map((job) => job.id)).toEqual([RUNNING])
     })
   })
 })

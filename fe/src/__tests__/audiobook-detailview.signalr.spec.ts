@@ -23,6 +23,15 @@ import AudiobookDetailView from '@/views/library/AudiobookDetailView.vue'
 import { useLibraryStore } from '@/stores/library'
 import type { Audiobook } from '@/types'
 
+// A book's folder scan says how it ended in a toast
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn(),
+}))
+vi.mock('@/services/toastService', () => ({ useToast: () => toast }))
+
 // Mock useRoute to provide params for the detail view
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '1' } }),
@@ -117,5 +126,30 @@ describe('AudiobookDetailView SignalR integration', () => {
     expect(fileNames.some((n) => n.includes('oldfile.m4b'))).toBe(false)
 
     spy.mockRestore()
+  })
+
+  it('toasts a completed folder scan of the book, with what it found', async () => {
+    ;(signalRService as unknown).onScanJobUpdate = () => () => {}
+    vi.spyOn(signalRService, 'onAudiobookUpdate').mockImplementation(() => () => {})
+    const store = useLibraryStore()
+    store.audiobooks = [{ id: 1, title: 'Dune', basePath: '/books/dune', files: [] }] as Audiobook[]
+    const wrapper = mount(AudiobookDetailView, { global: { plugins: [pinia] } })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const scans = useScanNotificationsStore()
+
+    scans.registerManualScan('scan-1', 1)
+    await wrapper.vm.$nextTick()
+    scans.applyUpdate({
+      jobId: 'scan-1',
+      audiobookId: 1,
+      status: 'Completed',
+      found: 12,
+      created: 2,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(toast.success).toHaveBeenCalledWith('Scan complete: Dune', '12 files found · 2 added')
+    wrapper.unmount()
   })
 })

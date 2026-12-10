@@ -20,6 +20,15 @@ vi.mock('@/services/api', () => ({
 
 const removeFromLibraryMock = vi.mocked(apiService.removeFromLibrary)
 
+// A delete says how it ended in a toast, from every page (Library, Collection, the book's page)
+const toast = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn(),
+}))
+vi.mock('@/services/toastService', () => ({ useToast: () => toast }))
+
 function audiobook(id: number, title: string): Audiobook {
   return { id, title } as Audiobook
 }
@@ -28,6 +37,7 @@ describe('library delete notification operations', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     removeFromLibraryMock.mockReset()
+    vi.clearAllMocks()
   })
 
   it('tracks an individual deletion while the request is in flight', async () => {
@@ -55,6 +65,10 @@ describe('library delete notification operations', () => {
 
     completeRequest({ message: 'deleted', id: 42 })
     await expect(deletion).resolves.toBe(true)
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+      'Audiobook deleted',
+      'The audiobook was removed from the library.',
+    )
 
     expect(operationsStore.operations[0]).toMatchObject({
       status: 'completed',
@@ -85,6 +99,10 @@ describe('library delete notification operations', () => {
 
     expect(retryAfterBlockedMutation).toHaveBeenCalledWith(blocked)
     expect(removeFromLibraryMock).toHaveBeenCalledTimes(2)
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+      'Audiobook deleted',
+      'The audiobook, its files, and its folder were removed.',
+    )
     expect(operationsStore.operations).toHaveLength(1)
     expect(operationsStore.operations[0]).toMatchObject({
       kind: 'single',
@@ -114,6 +132,32 @@ describe('library delete notification operations', () => {
     expect(removeFromLibraryMock).toHaveBeenCalledTimes(1)
     expect(operationsStore.operations).toHaveLength(0)
     expect(libraryStore.audiobooks.map((book) => book.id)).toEqual([42])
+    // Canceled: nothing to say
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('says a single delete failed, with why', async () => {
+    removeFromLibraryMock.mockRejectedValueOnce(new Error('Delete blocked'))
+    const libraryStore = useLibraryStore()
+    libraryStore.audiobooks = [audiobook(42, 'Dune')]
+
+    await expect(libraryStore.removeFromLibrary(42)).resolves.toBe(false)
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Delete failed: Dune', 'Delete blocked')
+  })
+
+  it('says how many books a bulk delete deleted', async () => {
+    removeFromLibraryMock.mockResolvedValue({ message: 'deleted', id: 0 })
+    const libraryStore = useLibraryStore()
+    libraryStore.audiobooks = [audiobook(1, 'First'), audiobook(2, 'Second'), audiobook(3, 'Third')]
+
+    await libraryStore.bulkRemoveFromLibrary([1, 2, 3])
+
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+      'Deleted 3 audiobooks',
+      'They were removed from the library.',
+    )
   })
 
   it('keeps an interrupted bulk operation failed until every item is processed', () => {
@@ -198,6 +242,10 @@ describe('library delete notification operations', () => {
       error: 'Delete blocked',
     })
     expect(libraryStore.audiobooks.map((book) => book.id)).toEqual([2])
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      'Delete incomplete: 2/3 audiobooks',
+      'Delete blocked',
+    )
   })
 
   it('records when a delete ends', () => {
