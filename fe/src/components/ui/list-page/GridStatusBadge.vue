@@ -58,10 +58,15 @@ defineProps<{
   color: #fa5252;
 }
 
-.status-badge.paused,
-.status-badge.canceled {
+.status-badge.paused {
   background-color: rgba(255, 212, 59, 0.15);
   color: #ffd43b;
+}
+
+/* Canceled is the app's orange, as a canceled search, Repair or a job's Canceled tag */
+.status-badge.canceled {
+  background-color: color-mix(in srgb, var(--status-warning) 15%, transparent);
+  color: var(--status-warning);
 }
 
 .status-badge.queued {

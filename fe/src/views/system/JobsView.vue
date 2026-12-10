@@ -16,7 +16,7 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
 <template>
-  <!-- The session's background jobs (Library Import scans, moves, folder scans, deletes): in
+  <!-- The session's background jobs (Library Import scans and library moves, for now): in
        progress, finished, then stale, under the same columns -->
   <ListPage
     v-model:filter="filterText"
@@ -32,7 +32,7 @@
         class="btn btn-secondary"
         data-testid="jobs-clear-stale"
         :disabled="jobsStore.staleJobIds.length === 0"
-        :title="CLEAR_STALE_LABEL"
+        :title="CLEAR_STALE_TOOLTIP"
         :aria-label="CLEAR_STALE_LABEL"
         @click="jobsStore.clearStaleJobs()"
       >
@@ -294,7 +294,9 @@ const filteredJobs = computed(() => {
 
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
 
-const CLEAR_STALE_LABEL = 'Clear all stale jobs'
+// Its accessible name holds its visible text (voice control); the tooltip says the filter is ignored
+const CLEAR_STALE_LABEL = 'Clear stale jobs'
+const CLEAR_STALE_TOOLTIP = 'Clear all stale jobs, those the filter hides too'
 
 // Seen here, the cog's jobs are read, those arriving while the page is open too
 const cogReadState = useMenuReadState(JOBS_MENU_READ_STORAGE_KEY)

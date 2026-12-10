@@ -31,7 +31,7 @@
     data-testid="running-scan-modal"
     @confirm="emit('replace', { cancelRunning: !endedStatus })"
     @cancel="onLeftAnswer"
-    @close="emit('dismiss')"
+    @close="onClose"
   >
     <div
       class="running-scan"
@@ -90,7 +90,7 @@ const emit = defineEmits<{
   (event: 'follow'): void
   // A new scan of the folder starts, the scan running canceled first if it still runs
   (event: 'replace', choice: { cancelRunning: boolean }): void
-  // Closed: the scan is left alone
+  // Not used: the folder keeps what it showed (the scan failed, was canceled or is gone)
   (event: 'dismiss'): void
 }>()
 
@@ -177,10 +177,12 @@ const leftLabel = computed(() => {
   return endedStatus.value === 'done' ? 'Use its results' : 'Cancel'
 })
 
+// Running or done, the scan can be used: so it is when the answer is the left one or a close
 function onLeftAnswer() {
   if (!endedStatus.value || endedStatus.value === 'done') emit('follow')
   else emit('dismiss')
 }
+const onClose = onLeftAnswer
 
 const statusLabel = computed(() =>
   endedStatus.value

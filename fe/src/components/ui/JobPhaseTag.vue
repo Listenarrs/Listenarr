@@ -57,7 +57,7 @@ const tag = computed(() => jobTag(props.job))
 }
 
 .job-phase-tag--canceled {
-  color: #ffa94d;
+  color: var(--status-warning);
 }
 
 .job-phase-tag--stale {

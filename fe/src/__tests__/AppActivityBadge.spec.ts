@@ -37,8 +37,6 @@ const deleteOperationsMock = vi.hoisted(() => ({
     error?: string
     dismissed?: boolean
   }>,
-  dismiss: vi.fn(),
-  clearFinished: vi.fn(),
 }))
 
 const scanSignalRMock = vi.hoisted(() => ({
@@ -105,7 +103,6 @@ const libraryImportMock = vi.hoisted(() => ({
     scanHistory: ScanTaskMock[]
     restoreScanTask: ReturnType<typeof vi.fn>
     dismissScan: ReturnType<typeof vi.fn>
-    clearFinishedScans: ReturnType<typeof vi.fn>
   },
 }))
 
@@ -122,10 +119,6 @@ vi.mock('@/stores/libraryImport', async () => {
       if (store.scanTask?.jobExternalId === jobExternalId && !store.scanTaskActive)
         store.scanTask = null
       store.scanHistory = store.scanHistory.filter((task) => task.jobExternalId !== jobExternalId)
-    }),
-    clearFinishedScans: vi.fn(() => {
-      if (!store.scanTaskActive) store.scanTask = null
-      store.scanHistory = []
     }),
   })
   libraryImportMock.store = store
@@ -222,8 +215,6 @@ describe('App.vue activity badge', () => {
       enqueuedAt: '2026-08-08T12:00:00Z',
       canRequeue: true,
     }))
-    deleteOperationsMock.dismiss.mockReset()
-    deleteOperationsMock.clearFinished.mockReset()
     if (libraryImportMock.store) {
       libraryImportMock.store.scanTask = null
       libraryImportMock.store.scanHistory = []
@@ -919,7 +910,8 @@ describe('App.vue activity badge', () => {
 
       await w.find(`${JOBS_LIST} .clear-btn`).trigger('click')
       expect(scanItem(w).exists()).toBe(false)
-      expect(libraryImportMock.store!.clearFinishedScans).not.toHaveBeenCalled()
+      // Only hidden: nothing is erased
+      expect(libraryImportMock.store!.dismissScan).not.toHaveBeenCalled()
 
       libraryImportMock.store!.scanTask = scanTask({ status: 'done', itemCount: 2 })
       await w.vm.$nextTick()
