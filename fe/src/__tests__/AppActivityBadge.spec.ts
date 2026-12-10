@@ -292,7 +292,8 @@ describe('App.vue activity badge', () => {
     expect(dropdown.find('.progress-fill').attributes('style')).toContain('width: 42.4%')
   })
 
-  it('updates folder scan progress in one job, with a spinner and no fake percentage', async () => {
+  // A book's folder scan is followed for its book page (and toasts there), not listed as a job
+  it('tracks a folder scan for its book page, out of the jobs menu', async () => {
     const { default: AppComponent } = await import('@/App.vue')
     const router = createRouter({
       history: createMemoryHistory(),
@@ -300,58 +301,22 @@ describe('App.vue activity badge', () => {
     })
     await router.push('/')
     await router.isReady().catch(() => {})
+    const pinia = createPinia()
 
     wrapper = mount(AppComponent, {
       global: {
         stubs: { RouterLink: RouterLinkStub, RouterView: true },
-        plugins: [createPinia(), router],
+        plugins: [pinia, router],
       },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const folderScan = (jobId: string) =>
+      useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
     expect(scanSignalRMock.callback).not.toBeNull()
 
-    scanSignalRMock.callback?.({
-      jobId: 'internal-scan',
-      audiobookId: 42,
-      status: 'Processing',
-    })
-    await wrapper.vm.$nextTick()
-    await wrapper.find(JOBS_BUTTON).trigger('click')
-    expect(wrapper.find(JOBS_LIST).text()).not.toContain('Scanning audiobook folder')
-
-    scanSignalRMock.callback?.({
-      jobId: 'scan-1',
-      audiobookId: 42,
-      status: 'Queued',
-    })
-    await wrapper.vm.$nextTick()
-
-    let scanNotification = wrapper
-      .findAll('.notification-item')
-      .find((item) => item.text().includes('Scan queued: audiobook folder'))
-    expect(scanNotification?.text()).toContain('Waiting to scan folder')
-    expect(scanNotification?.find('.notif-icon .ph-spin').exists()).toBe(true)
-    expect(scanNotification?.find('.progress-fill').exists()).toBe(false)
-    expect(scanNotification?.text()).not.toMatch(/\d+%/)
-    // Dismissing a running job only hides its notification: it goes on
-    expect(scanNotification?.find('.dismiss-btn').exists()).toBe(true)
-
-    scanSignalRMock.callback?.({
-      jobId: 'scan-1',
-      audiobookId: 42,
-      status: 'Processing',
-    })
-    await wrapper.vm.$nextTick()
-
-    scanNotification = wrapper
-      .findAll('.notification-item')
-      .find((item) => item.text().includes('Scanning audiobook folder'))
-    expect(scanNotification?.text()).toContain('Scanning folder')
-    expect(scanNotification?.find('.notif-icon .ph-spin').exists()).toBe(true)
-    expect(scanNotification?.text()).not.toMatch(/\d+%/)
-    // Dismissing a running job only hides its notification: it goes on
-    expect(scanNotification?.find('.dismiss-btn').exists()).toBe(true)
-
+    scanSignalRMock.callback?.({ jobId: 'scan-1', audiobookId: 42, status: 'Queued' })
+    scanSignalRMock.callback?.({ jobId: 'scan-1', audiobookId: 42, status: 'Processing' })
     scanSignalRMock.callback?.({
       jobId: 'scan-1',
       audiobookId: 42,
@@ -360,13 +325,10 @@ describe('App.vue activity badge', () => {
       created: 2,
     })
     await wrapper.vm.$nextTick()
+    await wrapper.find(JOBS_BUTTON).trigger('click')
 
-    scanNotification = wrapper
-      .findAll('.notification-item')
-      .find((item) => item.text().includes('Scan complete: audiobook folder'))
-    expect(scanNotification?.text()).toContain('3 files found · 2 added')
-    expect(scanNotification?.find('.ph-spin').exists()).toBe(false)
-    expect(scanNotification?.find('.dismiss-btn').exists()).toBe(true)
+    expect(folderScan('scan-1')).toMatchObject({ status: 'Completed', found: 3, created: 2 })
+    expect(wrapper.find(JOBS_LIST).text()).not.toContain('Scan')
   })
 
   it('reconciles a missed terminal scan update from the authoritative status endpoint', async () => {
@@ -385,14 +347,18 @@ describe('App.vue activity badge', () => {
     })
     await router.push('/')
     await router.isReady().catch(() => {})
+    const pinia = createPinia()
 
     wrapper = mount(AppComponent, {
       global: {
         stubs: { RouterLink: RouterLinkStub, RouterView: true },
-        plugins: [createPinia(), router],
+        plugins: [pinia, router],
       },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const folderScan = (jobId: string) =>
+      useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
 
     scanSignalRMock.callback?.({
       jobId: 'scan-reconcile',
@@ -403,12 +369,7 @@ describe('App.vue activity badge', () => {
 
     expect(scanJobStatusMock).toHaveBeenCalledWith('scan-reconcile')
 
-    await wrapper.find(JOBS_BUTTON).trigger('click')
-    const dropdown = wrapper.find(JOBS_LIST)
-    expect(dropdown.text()).toContain('Scan complete: audiobook folder')
-    expect(dropdown.text()).toContain('Folder scan completed')
-    expect(dropdown.text()).not.toContain('Waiting to scan folder')
-    expect(dropdown.text()).not.toContain('0 files found')
+    expect(folderScan('scan-reconcile')).toMatchObject({ status: 'Completed' })
   })
 
   it('stops scan status reconciliation while logged out and resumes after re-authentication', async () => {
@@ -467,14 +428,18 @@ describe('App.vue activity badge', () => {
     })
     await router.push('/')
     await router.isReady().catch(() => {})
+    const pinia = createPinia()
 
     wrapper = mount(AppComponent, {
       global: {
         stubs: { RouterLink: RouterLinkStub, RouterView: true },
-        plugins: [createPinia(), router],
+        plugins: [pinia, router],
       },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const folderScan = (jobId: string) =>
+      useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
 
     scanSignalRMock.callback?.({
       jobId: 'scan-lost',
@@ -483,11 +448,10 @@ describe('App.vue activity badge', () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 10))
 
-    await wrapper.find(JOBS_BUTTON).trigger('click')
-    const dropdown = wrapper.find(JOBS_LIST)
-    expect(dropdown.text()).toContain('Scan failed: audiobook folder')
-    expect(dropdown.text()).toContain('Scan status is no longer available')
-    expect(dropdown.text()).not.toContain('Waiting to scan folder')
+    expect(folderScan('scan-lost')).toMatchObject({
+      status: 'Failed',
+      error: expect.stringContaining('Scan status is no longer available'),
+    })
   })
 
   it('does not regress a fast manual scan when completion arrives before queued', async () => {
@@ -498,14 +462,18 @@ describe('App.vue activity badge', () => {
     })
     await router.push('/')
     await router.isReady().catch(() => {})
+    const pinia = createPinia()
 
     wrapper = mount(AppComponent, {
       global: {
         stubs: { RouterLink: RouterLinkStub, RouterView: true },
-        plugins: [createPinia(), router],
+        plugins: [pinia, router],
       },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const folderScan = (jobId: string) =>
+      useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
 
     scanSignalRMock.callback?.({ jobId: 'scan-fast', audiobookId: 42, status: 'Processing' })
     scanSignalRMock.callback?.({
@@ -515,21 +483,14 @@ describe('App.vue activity badge', () => {
       found: 1,
       created: 1,
     })
-    await wrapper.vm.$nextTick()
-    await wrapper.find(JOBS_BUTTON).trigger('click')
-    expect(wrapper.find(JOBS_LIST).text()).not.toContain('scan-fast')
-    expect(wrapper.find(JOBS_LIST).text()).not.toContain('Scan complete')
-
     scanSignalRMock.callback?.({ jobId: 'scan-fast', audiobookId: 42, status: 'Queued' })
     await wrapper.vm.$nextTick()
 
-    const dropdown = wrapper.find(JOBS_LIST)
-    expect(dropdown.text()).toContain('Scan complete: audiobook folder')
-    expect(dropdown.text()).toContain('1 file found · 1 added')
-    expect(dropdown.text()).not.toContain('Scan queued')
+    expect(folderScan('scan-fast')).toMatchObject({ status: 'Completed', found: 1, created: 1 })
   })
 
-  it('shows library delete progress in the jobs menu instead of Activity', async () => {
+  // A delete toasts when it ends: it is not listed as a job
+  it('lists no library delete in the jobs menu', async () => {
     deleteOperationsMock.operations.push({
       id: 'delete-bulk-1',
       kind: 'bulk',
@@ -562,52 +523,7 @@ describe('App.vue activity badge', () => {
 
     await wrapper.find(JOBS_BUTTON).trigger('click')
 
-    const dropdown = wrapper.find(JOBS_LIST)
-    expect(dropdown.text()).toContain('Jobs')
-    expect(dropdown.text()).toContain('Deleting 4 audiobooks')
-    expect(dropdown.text()).toContain('2/4 · Second Book')
-    expect(dropdown.text()).toContain('50%')
-  })
-
-  it('shows a single delete with a spinner and no fake percentage', async () => {
-    deleteOperationsMock.operations.push({
-      id: 'delete-single-1',
-      kind: 'single',
-      title: 'Slow Delete',
-      audiobookId: 42,
-      status: 'deleting',
-      progress: 35,
-      total: 1,
-      processed: 0,
-      deleted: 0,
-      failed: 0,
-      startedAt: '2026-08-08T12:00:00Z',
-    })
-
-    const { default: AppComponent } = await import('@/App.vue')
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push('/')
-    await router.isReady().catch(() => {})
-
-    wrapper = mount(AppComponent, {
-      global: {
-        stubs: { RouterLink: RouterLinkStub, RouterView: true },
-        plugins: [createPinia(), router],
-      },
-    })
-    await new Promise((resolve) => setTimeout(resolve, 20))
-
-    await wrapper.find(JOBS_BUTTON).trigger('click')
-
-    const dropdown = wrapper.find(JOBS_LIST)
-    expect(dropdown.text()).toContain('Deleting Slow Delete')
-    expect(dropdown.text()).toContain('Removing audiobook from library')
-    expect(dropdown.text()).not.toContain('35%')
-    expect(dropdown.find('.notif-icon .ph-spin').exists()).toBe(true)
-    expect(dropdown.find('.progress-fill').exists()).toBe(false)
+    expect(wrapper.find(JOBS_LIST).text()).not.toContain('Deleting')
   })
 
   it('counts active downloads correctly even when statuses are lowercase', async () => {

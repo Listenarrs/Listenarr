@@ -1387,6 +1387,15 @@ watch(
     lastHandledTerminalScanJobId = jobId
 
     if (normalizedStatus === 'completed') {
+      // Folder scans are not listed as jobs for now: the scan says it ended in a toast
+      const found = trackedScanJob.value?.found
+      const created = trackedScanJob.value?.created
+      useToast().success(
+        `Scan complete: ${audiobook.value?.title || 'audiobook folder'}`,
+        found != null
+          ? `${found} file${found === 1 ? '' : 's'} found${created != null ? ` · ${created} added` : ''}`
+          : 'Folder scan completed',
+      )
       await refreshAudiobookAfterScan(jobId)
       return
     }
@@ -1779,21 +1788,8 @@ async function executeDelete() {
       deleteFiles: shouldDeleteFiles,
       deleteFolder: shouldDeleteFolder,
     })
-    if (success) {
-      const toast = useToast()
-      if (shouldDeleteFolder) {
-        toast.success('Audiobook deleted', 'The audiobook, its files, and its folder were removed.')
-      } else if (shouldDeleteFiles) {
-        toast.success('Audiobook deleted', 'The audiobook and its tracked files were removed.')
-      } else {
-        toast.success('Audiobook deleted', 'The audiobook was removed from the library.')
-      }
-      // Navigate back to library after successful deletion
-      router.push('/audiobooks')
-    } else if (success === false) {
-      const toast = useToast()
-      toast.error('Delete failed', libraryStore.error || 'Failed to delete audiobook')
-    }
+    // The library store says how the delete ended, in a toast
+    if (success) router.push('/audiobooks')
   } catch (err) {
     errorTracking.captureException(err as Error, {
       component: 'AudiobookDetailView',
