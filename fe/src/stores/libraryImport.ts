@@ -87,6 +87,9 @@ export interface LibraryImportScanTask {
   // once the answer comes, or at the next restore of the scans (a reload, Library Import or Jobs
   // opened) when no answer came
   cancelPending?: boolean
+  // Stale for good: once replaced by a newer scan of its folder, it stays stale even when that scan
+  // is erased (utils/libraryImportScanStaleness)
+  stale?: boolean
 }
 
 const SCAN_TASK_SESSION_KEY = 'listenarr.libraryImport.scanTask'
@@ -664,7 +667,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // shown
   function latestScanOf(folderId: number): LibraryImportScanTask | null {
     const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
-    return tasks.find((candidateScanTask) => candidateScanTask.rootFolderId === folderId) ?? null
+    const latest = tasks.find((candidateScanTask) => candidateScanTask.rootFolderId === folderId)
+    // A scan once replaced stays stale: not its folder's scan any more, even with its newer one erased
+    return latest && !latest.stale ? latest : null
   }
 
   function _archiveTask(archivedScanTask: LibraryImportScanTask) {
@@ -682,12 +687,19 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   ) {
     const staleIds = staleScanIds([...(currentScanTask ? [currentScanTask] : []), ...historyToSave])
     let staleKept = currentScanTask && staleIds.has(currentScanTask.jobExternalId) ? 1 : 0
-    const history = historyToSave.filter((historyScanTask) => {
-      if (!staleIds.has(historyScanTask.jobExternalId)) return true
-      if (staleKept >= SCAN_JOB_STALE_HISTORY_KEPT) return false
-      staleKept += 1
-      return true
-    })
+    const history = historyToSave
+      .filter((historyScanTask) => {
+        if (!staleIds.has(historyScanTask.jobExternalId)) return true
+        if (staleKept >= SCAN_JOB_STALE_HISTORY_KEPT) return false
+        staleKept += 1
+        return true
+      })
+      // Stale is final: marked, so it stays stale whatever happens to the scan that replaced it
+      .map((historyScanTask) =>
+        staleIds.has(historyScanTask.jobExternalId) && !historyScanTask.stale
+          ? { ...historyScanTask, stale: true }
+          : historyScanTask,
+      )
     scanHistory.value = history
     try {
       sessionStorage.setItem(SCAN_HISTORY_SESSION_KEY, JSON.stringify(history))
@@ -785,7 +797,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if (seen.has(sessionScanTask.rootFolderId)) continue
       seen.add(sessionScanTask.rootFolderId)
       const hasResults = sessionScanTask.status === 'done' && sessionScanTask.itemCount !== 0
-      if (hasResults && !sessionScanTask.resultsGone) watched.push(sessionScanTask)
+      if (hasResults && !sessionScanTask.resultsGone && !sessionScanTask.stale)
+        watched.push(sessionScanTask)
     }
     return watched
   }

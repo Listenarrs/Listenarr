@@ -32,6 +32,7 @@ type ScanTask = {
   error: string | null
   itemCount: number | null
   resultsGone?: boolean
+  stale?: boolean
 }
 
 const libraryImport = reactive({
@@ -156,6 +157,16 @@ describe('jobs store', () => {
         'library-import-scan-b',
         'library-import-scan-a',
       ])
+    })
+
+    // Stale is final: the scan that made it stale gone, it stays stale
+    it('keeps a scan that was stale stale, even now the latest of its folder', () => {
+      libraryImport.scanTask = null
+      libraryImport.scanHistory = [
+        scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2, stale: true }),
+      ]
+
+      expect(useJobsStore().libraryImportJobs[0]).toMatchObject({ stale: true, to: undefined })
     })
 
     it('clears the stale jobs only', () => {
