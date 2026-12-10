@@ -123,4 +123,21 @@ describe('scan notification store', () => {
     })
     expect(store.jobs[0]?.error).toBeUndefined()
   })
+
+  it('keeps active scans through clear and makes terminal scans dismissible', () => {
+    const store = useScanNotificationsStore()
+
+    store.registerManualScan('active', 1)
+    store.registerManualScan('finished', 2)
+    store.applyUpdate({ jobId: 'finished', audiobookId: 2, status: 'Completed' })
+
+    store.dismiss('active')
+    expect(store.jobs.find((job) => job.jobId === 'active')?.dismissed).toBe(false)
+
+    store.dismiss('finished')
+    expect(store.jobs.find((job) => job.jobId === 'finished')?.dismissed).toBe(true)
+
+    store.clearFinished()
+    expect(store.jobs.map((job) => job.jobId)).toEqual(['active'])
+  })
 })

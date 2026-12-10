@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { computed, reactive, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -37,6 +37,8 @@ const deleteOperationsMock = vi.hoisted(() => ({
     error?: string
     dismissed?: boolean
   }>,
+  dismiss: vi.fn(),
+  clearFinished: vi.fn(),
 }))
 
 const scanSignalRMock = vi.hoisted(() => ({
@@ -206,6 +208,8 @@ describe('App.vue activity badge', () => {
     vi.resetModules()
     moveJobsMock.trackedJobs.length = 0
     deleteOperationsMock.operations.length = 0
+    deleteOperationsMock.dismiss.mockReset()
+    deleteOperationsMock.clearFinished.mockReset()
     scanSignalRMock.callback = null
     scanJobStatusMock.mockReset()
     scanJobStatusMock.mockImplementation(async (jobId: string) => ({
@@ -283,8 +287,8 @@ describe('App.vue activity badge', () => {
     expect(dropdown.find('.progress-fill').attributes('style')).toContain('width: 42.4%')
   })
 
-  // A book's folder scan is followed for its book page (and toasts there), not listed as a job
-  it('tracks a folder scan for its book page, out of the jobs menu', async () => {
+  // A book's folder scan is shown under the bell, as on canary, not listed as a job
+  it('shows a folder scan under the bell in one notification, out of the jobs menu', async () => {
     const { default: AppComponent } = await import('@/App.vue')
     const router = createRouter({
       history: createMemoryHistory(),
@@ -306,8 +310,23 @@ describe('App.vue activity badge', () => {
       useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
     expect(scanSignalRMock.callback).not.toBeNull()
 
+    const bellScanItem = () =>
+      wrapper!
+        .findAll(`${BELL_LIST} .notification-item`)
+        .find((menuItem) => menuItem.text().includes('audiobook folder'))
+    await wrapper.find(BELL_BUTTON).trigger('click')
+
     scanSignalRMock.callback?.({ jobId: 'scan-1', audiobookId: 42, status: 'Queued' })
+    await wrapper.vm.$nextTick()
+    expect(bellScanItem()?.text()).toContain('Scan queued: audiobook folder')
+    expect(bellScanItem()?.text()).toContain('Waiting to scan folder')
+    expect(bellScanItem()?.find('.progress-fill').classes()).toContain('indeterminate')
+    expect(bellScanItem()?.find('.dismiss-btn').exists()).toBe(false)
+
     scanSignalRMock.callback?.({ jobId: 'scan-1', audiobookId: 42, status: 'Processing' })
+    await wrapper.vm.$nextTick()
+    expect(bellScanItem()?.text()).toContain('Scanning audiobook folder')
+
     scanSignalRMock.callback?.({
       jobId: 'scan-1',
       audiobookId: 42,
@@ -316,10 +335,55 @@ describe('App.vue activity badge', () => {
       created: 2,
     })
     await wrapper.vm.$nextTick()
-    await wrapper.find(JOBS_BUTTON).trigger('click')
-
+    expect(wrapper.findAll(`${BELL_LIST} .notification-item`)).toHaveLength(1)
+    expect(bellScanItem()?.text()).toContain('Scan complete: audiobook folder')
+    expect(bellScanItem()?.text()).toContain('3 files found · 2 added')
+    expect(bellScanItem()?.find('.progress-fill').exists()).toBe(false)
     expect(folderScan('scan-1')).toMatchObject({ status: 'Completed', found: 3, created: 2 })
+
+    await wrapper.find(JOBS_BUTTON).trigger('click')
     expect(wrapper.find(JOBS_LIST).text()).not.toContain('Scan')
+  })
+
+  it('shows a failed folder scan under the bell, and lets it be dismissed and cleared', async () => {
+    const { default: AppComponent } = await import('@/App.vue')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
+    })
+    await router.push('/')
+    await router.isReady().catch(() => {})
+
+    wrapper = mount(AppComponent, {
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [createPinia(), router],
+      },
+    })
+    await vi.waitFor(() => expect(scanSignalRMock.callback).not.toBeNull())
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    const bellText = () => wrapper!.find(BELL_LIST).text()
+
+    scanSignalRMock.callback?.({ jobId: 'scan-2', audiobookId: 42, status: 'Queued' })
+    scanSignalRMock.callback?.({
+      jobId: 'scan-2',
+      audiobookId: 42,
+      status: 'Failed',
+      error: 'Folder not found',
+    })
+    await wrapper.vm.$nextTick()
+    expect(bellText()).toContain('Scan failed: audiobook folder')
+    expect(bellText()).toContain('Folder not found')
+
+    await wrapper.find(`${BELL_LIST} .dismiss-btn`).trigger('click')
+    expect(bellText()).not.toContain('Scan failed')
+
+    scanSignalRMock.callback?.({ jobId: 'scan-3', audiobookId: 42, status: 'Queued' })
+    scanSignalRMock.callback?.({ jobId: 'scan-3', audiobookId: 42, status: 'Completed' })
+    await wrapper.vm.$nextTick()
+    expect(bellText()).toContain('Scan complete: audiobook folder')
+    await wrapper.find(`${BELL_LIST} .clear-btn`).trigger('click')
+    expect(bellText()).not.toContain('Scan complete')
   })
 
   it('reconciles a missed terminal scan update from the authoritative status endpoint', async () => {
@@ -480,8 +544,8 @@ describe('App.vue activity badge', () => {
     expect(folderScan('scan-fast')).toMatchObject({ status: 'Completed', found: 1, created: 1 })
   })
 
-  // A delete toasts when it ends: it is not listed as a job
-  it('lists no library delete in the jobs menu', async () => {
+  // A delete is shown under the bell, as on canary, not listed as a job
+  it('shows library delete progress under the bell, out of the jobs menu', async () => {
     deleteOperationsMock.operations.push({
       id: 'delete-bulk-1',
       kind: 'bulk',
@@ -512,10 +576,105 @@ describe('App.vue activity badge', () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
 
-    await wrapper.find(JOBS_BUTTON).trigger('click')
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    const bell = wrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Deleting 4 audiobooks')
+    expect(bell.text()).toContain('2/4 · Second Book')
+    expect(bell.text()).toContain('50%')
 
+    await wrapper.find(JOBS_BUTTON).trigger('click')
     expect(wrapper.find(JOBS_LIST).text()).not.toContain('Deleting')
   })
+
+  it('shows a single delete as indeterminate progress without a fake percentage', async () => {
+    deleteOperationsMock.operations.push({
+      id: 'delete-single-1',
+      kind: 'single',
+      title: 'Slow Delete',
+      audiobookId: 42,
+      status: 'deleting',
+      progress: 35,
+      total: 1,
+      processed: 0,
+      deleted: 0,
+      failed: 0,
+      startedAt: '2026-08-08T12:00:00Z',
+    })
+    const { wrapper: bellWrapper } = await mountAppWithDeletes()
+
+    const bell = bellWrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Deleting Slow Delete')
+    expect(bell.text()).toContain('Removing audiobook from library')
+    expect(bell.text()).not.toContain('35%')
+    expect(bell.find('.progress-fill').classes()).toContain('indeterminate')
+  })
+
+  it('says how a failed or incomplete delete ended, and lets it be dismissed or cleared', async () => {
+    deleteOperationsMock.operations.push(
+      {
+        id: 'delete-single-2',
+        kind: 'single',
+        title: 'Locked Book',
+        audiobookId: 7,
+        status: 'failed',
+        progress: 100,
+        total: 1,
+        processed: 1,
+        deleted: 0,
+        failed: 1,
+        error: 'Access denied',
+        startedAt: '2026-08-08T12:00:00Z',
+      },
+      {
+        id: 'delete-bulk-2',
+        kind: 'bulk',
+        title: 'Deleting 3 audiobooks',
+        status: 'failed',
+        progress: 100,
+        total: 3,
+        processed: 3,
+        deleted: 2,
+        failed: 1,
+        startedAt: '2026-08-08T12:01:00Z',
+      },
+    )
+    const { wrapper: bellWrapper } = await mountAppWithDeletes()
+
+    const bell = bellWrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Delete failed: Locked Book')
+    expect(bell.text()).toContain('Access denied')
+    expect(bell.text()).toContain('Delete incomplete: 2/3 audiobooks')
+    expect(bell.text()).toContain('2/3 deleted · 1 failed')
+
+    await bellWrapper
+      .findAll(`${BELL_LIST} .notification-item`)
+      .find((menuItem) => menuItem.text().includes('Locked Book'))!
+      .find('.dismiss-btn')
+      .trigger('click')
+    expect(deleteOperationsMock.dismiss).toHaveBeenCalledWith('delete-single-2')
+
+    await bellWrapper.find(`${BELL_LIST} .clear-btn`).trigger('click')
+    expect(deleteOperationsMock.clearFinished).toHaveBeenCalled()
+  })
+
+  async function mountAppWithDeletes() {
+    const { default: AppComponent } = await import('@/App.vue')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
+    })
+    await router.push('/')
+    await router.isReady().catch(() => {})
+    wrapper = mount(AppComponent, {
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [createPinia(), router],
+      },
+    })
+    await flushPromises()
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    return { wrapper }
+  }
 
   it('counts active downloads correctly even when statuses are lowercase', async () => {
     // replace the downloads mock with one that returns a lowercased status

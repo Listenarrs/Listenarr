@@ -24,8 +24,8 @@ import { staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useLibraryStore } from '@/stores/library'
 
-// For now the job log holds Library Import scans and library moves; folder scans and deletes say
-// how they ended in a toast (they will come back as jobs later)
+// For now the job log holds Library Import scans and library moves; folder scans and deletes stay
+// under the bell, as on canary (they will come back as jobs later)
 export type JobKind = 'library-import-scan' | 'move'
 
 const LIBRARY_IMPORT_SCAN_JOB_PREFIX = 'library-import-scan-'
