@@ -53,6 +53,10 @@ describe('staleScanIds', () => {
       'canceled before its start was answered',
       { status: 'canceled' as const, cancelPending: true },
     ],
+    [
+      'refused or interrupted at its start',
+      { status: 'failed' as const, neverReachedServer: true },
+    ],
   ])('leaves the earlier scans of its folder current while a newer one is %s', (_, newer) => {
     const staleIds = staleScanIds([
       { jobExternalId: 'newer', rootFolderId: 1, ...newer },

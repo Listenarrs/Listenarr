@@ -65,7 +65,7 @@ const FAILURES: Record<string, ScanFailureDescription> = {
 // canceled it)
 export function describeScanFailure(
   task: Pick<LibraryImportScanTask, 'error' | 'errorReason'> &
-    Partial<Pick<LibraryImportScanTask, 'status'>>,
+    Partial<Pick<LibraryImportScanTask, 'status' | 'neverReachedServer'>>,
 ): ScanFailureDescription {
   if (task.status === 'canceled')
     return task.errorReason === SCAN_CANCELED_ELSEWHERE ? CANCELED_ELSEWHERE : CANCELED_HERE
@@ -82,5 +82,8 @@ export function describeScanFailure(
       reason: 'Scan lost',
       description: task.error ?? 'The server no longer knows this scan.',
     }
+  // Refused at its start: the server's own words say what is wrong with the folder
+  if (task.errorReason === 'folder-inaccessible' && task.neverReachedServer && task.error)
+    return { reason: FAILURES['folder-inaccessible']!.reason, description: task.error }
   return FAILURES[task.errorReason ?? ''] ?? FAILURES['scan-failed']!
 }
