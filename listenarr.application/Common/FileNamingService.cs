@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Text.RegularExpressions;
+using System.Globalization;
 using Listenarr.Domain.Common;
 using Microsoft.Extensions.Logging;
 
@@ -229,11 +230,11 @@ namespace Listenarr.Application.Common
                         // For numeric values with format (e.g., {DiskNumber:00})
                         if (value is int intValue)
                         {
-                            renderedValue = intValue.ToString(format);
+                            renderedValue = intValue.ToString(format, CultureInfo.InvariantCulture);
                         }
-                        else if (int.TryParse(value.ToString(), out var parsedInt))
+                        else if (int.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedInt))
                         {
-                            renderedValue = parsedInt.ToString(format);
+                            renderedValue = parsedInt.ToString(format, CultureInfo.InvariantCulture);
                         }
                         else
                         {

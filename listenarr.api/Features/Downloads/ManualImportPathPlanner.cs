@@ -9,6 +9,7 @@
  */
 
 using Listenarr.Api.Dtos.ManualImport;
+using Listenarr.Application.Common;
 using Listenarr.Domain.Common;
 
 namespace Listenarr.Api.Features.Downloads;
@@ -61,7 +62,7 @@ public sealed class ManualImportPathPlanner
             extension = ".m4b";
         }
 
-        var variables = BuildNamingVariables(audiobook, metadata, item, folderPattern, filePattern, isMultiFile, out var stableSuffixNumber);
+        var variables = BuildNamingVariables(audiobook, metadata, item, isMultiFile, out var stableSuffixNumber);
 
         string relativePath;
         string? plannedFolderRelative = null;
@@ -255,36 +256,13 @@ public sealed class ManualImportPathPlanner
         Audiobook audiobook,
         AudioMetadata metadata,
         ManualImportItemDto item,
-        string? folderPattern,
-        string? filePattern,
         bool isMultiFile,
         out int? stableSuffixNumber)
     {
-        var variables = new Dictionary<string, object>();
-
-        var author = audiobook.Authors?.FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(author)) variables["Author"] = author;
-
-        var narrator = audiobook.Narrators != null
-            ? string.Join(", ", audiobook.Narrators.Where(n => !string.IsNullOrWhiteSpace(n)))
-            : string.Empty;
-        if (!string.IsNullOrWhiteSpace(narrator)) variables["Narrator"] = narrator;
-
-        if (!string.IsNullOrWhiteSpace(audiobook.Publisher)) variables["Publisher"] = audiobook.Publisher;
-        if (!string.IsNullOrWhiteSpace(audiobook.Language)) variables["Language"] = audiobook.Language;
-        if (!string.IsNullOrWhiteSpace(audiobook.Asin)) variables["Asin"] = audiobook.Asin;
-        if (!string.IsNullOrWhiteSpace(audiobook.Subtitle)) variables["Subtitle"] = audiobook.Subtitle;
-        if (!string.IsNullOrWhiteSpace(audiobook.Edition)) variables["Edition"] = audiobook.Edition;
-
-        variables["Title"] = !string.IsNullOrWhiteSpace(audiobook.Title) ? audiobook.Title : "Unknown Title";
-
-        if (!string.IsNullOrWhiteSpace(audiobook.Series)) variables["Series"] = audiobook.Series;
-        if (!string.IsNullOrWhiteSpace(audiobook.PublishYear)) variables["Year"] = audiobook.PublishYear;
-
         var effectiveDiskNumber = item.DiskNumberHint
-            ?? (metadata.DiscNumber.HasValue && metadata.DiscNumber.Value > 0 ? metadata.DiscNumber.Value : null);
+            ?? (metadata.DiscNumber is > 0 ? metadata.DiscNumber : null);
         var effectiveChapterNumber = item.ChapterNumberHint
-            ?? (metadata.TrackNumber.HasValue && metadata.TrackNumber.Value > 0 ? metadata.TrackNumber.Value : null);
+            ?? (metadata.TrackNumber is > 0 ? metadata.TrackNumber : null);
 
         if (isMultiFile)
         {
@@ -292,11 +270,8 @@ public sealed class ManualImportPathPlanner
             effectiveChapterNumber ??= effectiveDiskNumber;
         }
 
-        if (effectiveDiskNumber.HasValue && effectiveDiskNumber.Value > 0) variables["DiskNumber"] = effectiveDiskNumber.Value;
-        if (effectiveChapterNumber.HasValue && effectiveChapterNumber.Value > 0) variables["ChapterNumber"] = effectiveChapterNumber.Value;
-
         stableSuffixNumber = effectiveChapterNumber ?? effectiveDiskNumber ?? item.SequenceNumberHint;
-        return variables;
+        return AudiobookNamingTokens.ForBook(audiobook, metadata, effectiveDiskNumber, effectiveChapterNumber);
     }
 
     private static bool PatternAllowsSubfolders(string effectiveFilePattern)
