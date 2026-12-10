@@ -69,7 +69,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             queue.UpdateJob(
                 jobId,
-                "Failed",
+                UnmatchedScanStatus.Failed,
                 error: "The unmatched scan root changed during enumeration.",
                 errorReason: UnmatchedScanFailureReason.FolderChanged);
 

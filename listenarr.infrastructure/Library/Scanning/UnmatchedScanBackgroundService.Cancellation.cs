@@ -21,11 +21,9 @@ namespace Listenarr.Infrastructure.Library.Scanning
 {
     public partial class UnmatchedScanBackgroundService
     {
-        // A job canceled before it failed: the queue keeps Canceled, and so does what is reported
-        private async Task<bool> ReportCanceledFailureAsync(
-            UnmatchedScanJob unmatchedScanJob,
-            Exception scanException,
-            CancellationToken stoppingToken)
+        // A job canceled before it failed: the queue keeps Canceled, and the cancel was announced
+        // when it happened, so there is no failure to report and no second event
+        private bool ReportCanceledFailure(UnmatchedScanJob unmatchedScanJob, Exception scanException)
         {
             if (!string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Canceled, StringComparison.Ordinal)) return false;
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
@@ -33,7 +31,6 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 scanException,
                 "Unmatched scan job {JobId} stopped with an error after being canceled",
                 unmatchedScanJob.Id);
-            await PublishCanceledUnlessAnnouncedAsync(unmatchedScanJob, stoppingToken);
             return true;
         }
 
@@ -65,25 +62,20 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
         }
 
-        // Announces each job canceled while it waited, as soon as it is canceled, until the host stops
-        private async Task AnnounceCanceledWhileQueuedAsync(CancellationToken stoppingToken)
+        // Announces each canceled job, queued or running, as soon as it is canceled: the queue hands
+        // each over once, and this is the only place that announces a cancel. Ends with its token
+        private async Task AnnounceCanceledAsync(CancellationToken stoppingToken)
         {
             try
             {
-                await foreach (var canceledJob in queue.CanceledWhileQueued.ReadAllAsync(stoppingToken))
+                await foreach (var canceledJob in queue.Canceled.ReadAllAsync(stoppingToken))
                     await PublishCanceledAsync(canceledJob, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                // The host stops: nothing left to announce
+                // Stopped: nothing left to announce
             }
         }
-
-        // A job canceled while it waited was announced then: never twice
-        private Task PublishCanceledUnlessAnnouncedAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken stoppingToken) =>
-            unmatchedScanJob.Snapshot().CanceledWhileQueued
-                ? Task.CompletedTask
-                : PublishCanceledAsync(unmatchedScanJob, stoppingToken);
 
         // The page knows a job by its external id: the events name it, never the job's id
         private async Task PublishCanceledAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken stoppingToken)

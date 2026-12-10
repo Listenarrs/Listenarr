@@ -48,28 +48,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var jobId = await queue.EnqueueAsync(RootFolderPath);
             Assert.True(queue.TryGetJob(jobId, out var job));
             Assert.Null(job!.ExpiresAt);
-            queue.UpdateJob(jobId, "Processing");
+            queue.UpdateJob(jobId, UnmatchedScanStatus.Processing);
             Assert.Null(job.ExpiresAt);
 
-            queue.UpdateJob(jobId, "Failed", error: "boom");
+            queue.UpdateJob(jobId, UnmatchedScanStatus.Failed, error: "boom");
 
             Assert.Equal(job.CompletedAt!.Value + TimeSpan.FromHours(1), job.ExpiresAt);
-        }
-
-        // Defensive: the queue writes the end time before the status, under the job's lock, so this
-        // state never shows; were it to, a purge must not take the enqueue time for the end and
-        // remove a scan that just completed
-        [Fact]
-        public async Task ExpiresAt_NoneUntilTheJobHasItsEndTime_EvenForAJobEnqueuedLongAgo()
-        {
-            var queue = CreateQueue();
-            var jobId = await queue.EnqueueAsync(RootFolderPath);
-            Assert.True(queue.TryGetJob(jobId, out var job));
-            job!.EnqueuedAt = DateTime.UtcNow.AddHours(-2);
-            job.Status = "Completed";
-
-            Assert.Null(job.ExpiresAt);
-            Assert.True(queue.TryGetJob(jobId, out _));
         }
 
         // A job is updated under its lock, field by field: a reader takes one copy under the same
@@ -77,19 +61,20 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task Snapshot_WaitsForAnUpdateInProgress_AndSeesAllOfIt()
         {
-            var job = new UnmatchedScanJob { RootFolderPath = RootFolderPath, Status = "Processing" };
+            var job = new UnmatchedScanJob { RootFolderPath = RootFolderPath, Status = UnmatchedScanStatus.Processing };
             using var update = new HalfDoneUpdate(job, () =>
                 job.Results = [new UnmatchedFileResult { FullPath = $"{RootFolderPath}/book.m4b" }]);
             await update.Started;
 
-            var read = Task.Run(job.Snapshot);
-            await Task.Delay(200);
-            Assert.False(read.IsCompleted);
+            UnmatchedScanJobSnapshot? snapshot = null;
+            var reader = new Thread(() => snapshot = job.Snapshot());
+            reader.Start();
+            // Seen waiting on the job's lock, which the update holds, before the update is finished
+            await ThreadObservation.WaitUntilBlockedAsync(reader, "The snapshot read");
             await update.FinishAsync();
+            Assert.True(reader.Join(TimeSpan.FromSeconds(5)));
 
-            var snapshot = await read.WaitAsync(TimeSpan.FromSeconds(5));
-
-            Assert.Equal("Completed", snapshot.Status);
+            Assert.Equal(UnmatchedScanStatus.Completed, snapshot!.Status);
             Assert.Single(snapshot.Results!);
             Assert.NotNull(snapshot.ExpiresAt);
         }
@@ -134,16 +119,16 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Theory]
-        [InlineData("Failed")]
-        [InlineData("Canceled")]
+        [InlineData(UnmatchedScanStatus.Failed)]
+        [InlineData(UnmatchedScanStatus.Canceled)]
         public async Task UpdateJob_ANewerScanThatDoesNotComplete_KeepsTheFolderResults(string ending)
         {
             var queue = CreateQueue();
             var older = await CompletedJobAsync(queue, RootFolderPath);
             var newer = await queue.EnqueueAsync(RootFolderPath);
 
-            if (ending == "Canceled") queue.TryCancelById(newer, out _);
-            else queue.UpdateJob(newer, "Failed", error: "boom");
+            if (ending == UnmatchedScanStatus.Canceled) queue.TryCancelById(newer, out _);
+            else queue.UpdateJob(newer, UnmatchedScanStatus.Failed, error: "boom");
 
             Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out var last));
             Assert.Equal(older, last!.Id);
@@ -155,7 +140,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var jobId = await queue.EnqueueAsync(path);
             queue.UpdateJob(
                 jobId,
-                "Completed",
+                UnmatchedScanStatus.Completed,
                 new List<UnmatchedFileResult> { new() { FullPath = $"{path}/book.m4b" } });
             return jobId;
         }

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Threading.Tasks.Sources;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -51,15 +52,15 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Theory]
-        [InlineData("Queued")]
-        [InlineData("Completed")]
-        [InlineData("Failed")]
+        [InlineData(UnmatchedScanStatus.Queued)]
+        [InlineData(UnmatchedScanStatus.Completed)]
+        [InlineData(UnmatchedScanStatus.Failed)]
         public async Task EnqueueAsync_SameUUIDAndFolderAgain_ReturnsTheSameJobWithoutRunningItTwice(string status)
         {
             var queue = CreateQueue();
             var jobExternalId = Guid.NewGuid();
             var jobId = await queue.EnqueueJobIdAsync(RootFolderPath, jobExternalId);
-            if (status != "Queued") queue.UpdateJob(jobId, status, new List<UnmatchedFileResult>());
+            if (status != UnmatchedScanStatus.Queued) queue.UpdateJob(jobId, status, new List<UnmatchedFileResult>());
 
             var again = await queue.EnqueueAsync(RootFolderPath, jobExternalId);
 
@@ -84,14 +85,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         // A start of a folder already queued or scanned under another external id joins that scan:
         // answered with its external id, no second job, and its own id never names a job
         [Theory]
-        [InlineData("Queued")]
-        [InlineData("Processing")]
+        [InlineData(UnmatchedScanStatus.Queued)]
+        [InlineData(UnmatchedScanStatus.Processing)]
         public async Task EnqueueAsync_AnotherUUIDWhileTheFolderIsScanned_JoinsThatScan(string runningStatus)
         {
             var queue = CreateQueue();
             var runningExternalId = Guid.NewGuid();
             var running = await queue.EnqueueJobIdAsync(RootFolderPath, runningExternalId);
-            if (runningStatus == "Processing") queue.UpdateJob(running, "Processing");
+            if (runningStatus == UnmatchedScanStatus.Processing) queue.UpdateJob(running, UnmatchedScanStatus.Processing);
             var joiningExternalId = Guid.NewGuid();
 
             var runsAs = await queue.EnqueueAsync(RootFolderPath, joiningExternalId);
@@ -105,7 +106,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         public async Task EnqueueAsync_TheFolderScanCanceledMeanwhile_StartsANewJobInsteadOfJoiningIt()
         {
             var startArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var startGoesOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var heldResolution = new ResolutionOnOwnThread();
             var resolutions = 0;
             var resolver = new Mock<IFileSystemSemanticsResolver>();
             resolver
@@ -119,16 +120,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                     if (Interlocked.Increment(ref resolutions) == 1)
                         return ValueTask.FromException<FileSystemSemanticsResolution>(new IOException("no semantics in this test"));
                     startArrived.TrySetResult();
-                    return new ValueTask<FileSystemSemanticsResolution>(
-                        startGoesOn.Task.ContinueWith<FileSystemSemanticsResolution>(
-                            _ => throw new IOException("no semantics in this test"),
-                            TaskScheduler.Default));
+                    return heldResolution.Awaited();
                 });
             var queue = new UnmatchedScanQueueService(NullLogger<UnmatchedScanQueueService>.Instance, resolver.Object);
             // An absolute path on this host: only then does a start resolve the folder's semantics
             var rootFolderPath = FileUtils.GetAbsolutePath("canceled-meanwhile-root");
             var runningJobId = await queue.EnqueueJobIdAsync(rootFolderPath, Guid.NewGuid());
-            queue.UpdateJob(runningJobId, "Processing");
+            queue.UpdateJob(runningJobId, UnmatchedScanStatus.Processing);
             Assert.True(queue.TryGetJob(runningJobId, out var runningJob));
 
             // The new start is past its expiry check, about to look for a running scan of the folder
@@ -151,19 +149,63 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 TaskCreationOptions.LongRunning,
                 TaskScheduler.Default);
             Assert.True(cancelHeld.Wait(TimeSpan.FromSeconds(5)));
-            startGoesOn.SetResult();
-            // Let the start reach the job while the cancel holds it
-            await Task.Delay(StartReachesTheJobMilliseconds);
+            // The start goes on, on a thread of the test's own: it is seen blocked on the job's lock,
+            // held by the cancel, before the cancel goes on (never a guess at how long that takes)
+            var startThread = heldResolution.ContinueOnOwnThread();
+            await ThreadObservation.WaitUntilBlockedAsync(startThread, "The start on the job's lock");
             cancelReleased.Set();
             await cancel.WaitAsync(TimeSpan.FromSeconds(5));
             var runsAs = await start.WaitAsync(TimeSpan.FromSeconds(5));
 
             // Its own new job, never the scan canceled at that moment
             Assert.Equal(startedExternalId, runsAs);
-            Assert.Equal("Canceled", runningJob!.Snapshot().Status);
+            Assert.Equal(UnmatchedScanStatus.Canceled, runningJob!.Snapshot().Status);
         }
 
-        private const int StartReachesTheJobMilliseconds = 300;
+        private static readonly TimeSpan BlockedWithin = TimeSpan.FromSeconds(5);
+
+        // A semantics resolution the test finishes (by failing it) on a thread it owns, once the
+        // start awaits it: the start then goes on, on that thread, whose state the test can read
+        private sealed class ResolutionOnOwnThread : IValueTaskSource<FileSystemSemanticsResolution>, IDisposable
+        {
+            private readonly ManualResetEventSlim _awaited = new();
+            private Action<object?>? _continuation;
+            private object? _continuationState;
+            private volatile bool _failed;
+
+            public ValueTask<FileSystemSemanticsResolution> Awaited() => new(this, 0);
+
+            public ValueTaskSourceStatus GetStatus(short token) =>
+                _failed ? ValueTaskSourceStatus.Faulted : ValueTaskSourceStatus.Pending;
+
+            public FileSystemSemanticsResolution GetResult(short token) =>
+                throw new IOException("no semantics in this test");
+
+            public void OnCompleted(
+                Action<object?> continuation,
+                object? state,
+                short token,
+                ValueTaskSourceOnCompletedFlags flags)
+            {
+                _continuation = continuation;
+                _continuationState = state;
+                _awaited.Set();
+            }
+
+            public Thread ContinueOnOwnThread()
+            {
+                Assert.True(_awaited.Wait(BlockedWithin), "The start never awaited the resolution.");
+                var thread = new Thread(() =>
+                {
+                    _failed = true;
+                    _continuation!(_continuationState);
+                });
+                thread.Start();
+                return thread;
+            }
+
+            public void Dispose() => _awaited.Dispose();
+        }
 
         [Fact]
         public async Task EnqueueAsync_TheEmptyUUID_IsRefused()
@@ -193,15 +235,15 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var queue = CreateQueue();
             var expiredUUID = Guid.NewGuid();
             var expired = await queue.EnqueueJobIdAsync("/library/expired", expiredUUID);
-            queue.UpdateJob(expired, "Completed", new List<UnmatchedFileResult>());
+            queue.UpdateJob(expired, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
             Assert.True(queue.TryGetJob(expired, out var expiredJob));
             expiredJob!.CompletedAt = DateTime.UtcNow.AddHours(-2);
             var replacedUUID = Guid.NewGuid();
             var replaced = await queue.EnqueueJobIdAsync(RootFolderPath, replacedUUID);
-            queue.UpdateJob(replaced, "Completed", new List<UnmatchedFileResult>());
+            queue.UpdateJob(replaced, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
             var newer = await queue.EnqueueAsync(RootFolderPath);
 
-            queue.UpdateJob(newer, "Completed", new List<UnmatchedFileResult>());
+            queue.UpdateJob(newer, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
 
             Assert.False(queue.TryFindJob(expiredUUID, out _));
             Assert.False(queue.TryFindJob(replacedUUID, out _));

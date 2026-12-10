@@ -37,7 +37,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.True(found);
             Assert.NotNull(job);
-            Assert.Equal("Canceled", job.Status);
+            Assert.Equal(UnmatchedScanStatus.Canceled, job.Status);
             Assert.NotNull(job.CompletedAt);
             Assert.True(job.CancellationToken.IsCancellationRequested);
         }
@@ -47,13 +47,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         {
             var queue = CreateQueue();
             var jobId = await queue.EnqueueAsync(RootFolderPath);
-            queue.UpdateJob(jobId, "Processing");
+            queue.UpdateJob(jobId, UnmatchedScanStatus.Processing);
 
             queue.TryCancelById(jobId, out _);
-            queue.UpdateJob(jobId, "Completed", new List<UnmatchedFileResult> { new() { FullPath = "/library/import/book.m4b" } });
+            queue.UpdateJob(jobId, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult> { new() { FullPath = "/library/import/book.m4b" } });
 
             Assert.True(queue.TryGetJob(jobId, out var job));
-            Assert.Equal("Canceled", job!.Status);
+            Assert.Equal(UnmatchedScanStatus.Canceled, job!.Status);
             Assert.Null(job.Results);
             Assert.False(queue.TryGetLastJobForPath(RootFolderPath, out _));
         }
@@ -63,12 +63,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         {
             var queue = CreateQueue();
             var jobId = await queue.EnqueueAsync(RootFolderPath);
-            queue.UpdateJob(jobId, "Completed", new List<UnmatchedFileResult>());
+            queue.UpdateJob(jobId, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
 
             var found = queue.TryCancelById(jobId, out var job);
 
             Assert.True(found);
-            Assert.Equal("Completed", job!.Status);
+            Assert.Equal(UnmatchedScanStatus.Completed, job!.Status);
             Assert.False(job.CancellationToken.IsCancellationRequested);
             Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out _));
         }
@@ -99,24 +99,30 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
 
-        // Canceled while it waits: handed to the worker at once, to announce it (a running one is
-        // announced by the worker when it stops)
+        // Every job it cancels, waiting or running, is handed to the worker at once, to announce it,
+        // and only that once: a job already ended (or already canceled) is handed over by no cancel
         [Theory]
-        [InlineData("Queued", true)]
-        [InlineData("Processing", false)]
-        public async Task TryCancel_AJobStillQueued_IsHandedOverToBeAnnounced(string status, bool announcedAtOnce)
+        [InlineData(UnmatchedScanStatus.Queued, true)]
+        [InlineData(UnmatchedScanStatus.Processing, true)]
+        [InlineData(UnmatchedScanStatus.Completed, false)]
+        [InlineData(UnmatchedScanStatus.Failed, false)]
+        [InlineData(UnmatchedScanStatus.Canceled, false)]
+        public async Task TryCancel_IsHandedOverToBeAnnouncedOnlyForAJobItCancels(string status, bool handedOver)
         {
             var queue = new UnmatchedScanQueueService(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
             var jobId = await queue.EnqueueAsync(RootFolderPath);
-            if (status == "Processing") queue.UpdateJob(jobId, "Processing");
+            if (status == UnmatchedScanStatus.Canceled) queue.TryCancelById(jobId, out _);
+            else if (status != UnmatchedScanStatus.Queued) queue.UpdateJob(jobId, status);
+            // What canceling it first handed over is not under test
+            while (queue.Canceled.TryRead(out _)) { }
 
             Assert.True(queue.TryCancelById(jobId, out var canceledJob));
 
-            Assert.Equal(announcedAtOnce, queue.CanceledWhileQueued.TryRead(out var handedOver));
-            if (announcedAtOnce) Assert.Same(canceledJob, handedOver);
-            Assert.Equal(announcedAtOnce, canceledJob!.Snapshot().CanceledWhileQueued);
+            Assert.Equal(handedOver, queue.Canceled.TryRead(out var announced));
+            if (handedOver) Assert.Same(canceledJob, announced);
+            Assert.False(queue.Canceled.TryRead(out _));
         }
     }
 }

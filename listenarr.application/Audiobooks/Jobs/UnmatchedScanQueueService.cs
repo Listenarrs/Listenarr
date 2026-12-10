@@ -107,12 +107,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         internal void RequestCancellation() => _cancellation.Cancel();
 
-        // Canceled while it waited: the worker announced it at once (see
-        // IUnmatchedScanQueueService.CanceledWhileQueued), and skips it without a second event
-        public bool CanceledWhileQueued { get; internal set; }
-
-        // One consistent copy: the queue updates a job under its lock, field by field, so a reader
-        // without it could see Completed before the results, or Failed before its reason
+        // Status, error, times and the list references are read together under the lock: the queue
+        // updates a job field by field, so a reader without it could see Completed before the
+        // results, or Failed before its reason. The Results and Warnings lists themselves are
+        // shared, not copied: the queue assigns each once and never changes it afterwards
         public UnmatchedScanJobSnapshot Snapshot()
         {
             lock (this)
@@ -127,8 +125,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     ExpiresAt,
                     Results,
                     Warnings,
-                    JobExternalId,
-                    CanceledWhileQueued);
+                    JobExternalId);
             }
         }
     }
@@ -144,8 +141,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         DateTime? ExpiresAt,
         IReadOnlyList<UnmatchedFileResult>? Results,
         IReadOnlyList<string> Warnings,
-        Guid JobExternalId,
-        bool CanceledWhileQueued);
+        Guid JobExternalId);
 
     public interface IUnmatchedScanQueueService
     {
@@ -170,13 +166,14 @@ namespace Listenarr.Application.Audiobooks.Jobs
             string? errorReason = null);
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
         // Cancels a queued or running job (status Canceled), found by its external id only; a finished
-        // one is left as it is
-        // (one job for every page following it: the one that started it and those that joined it)
+        // one is left as it is. One job serves every page following it: the one that started it and
+        // those that joined it
         bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         ChannelReader<UnmatchedScanJob> Reader { get; }
-        // The jobs canceled while they waited: the worker reaches a queued job only after the jobs
-        // before it, so it announces these at once from here (a tab following one would wait)
-        ChannelReader<UnmatchedScanJob> CanceledWhileQueued { get; }
+        // Each job TryCancel cancels, once, as it is canceled: the worker reaches a queued job only
+        // after the jobs before it, and a running one only stops at its next checkpoint, so it
+        // announces the cancel from here at once (a tab following the job would wait)
+        ChannelReader<UnmatchedScanJob> Canceled { get; }
     }
 
     // A job external id already used for another root folder
@@ -190,11 +187,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
     {
 
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
+        // Lock order: _enqueueGate, then a job's lock. Nothing takes them the other way round
         private readonly object _enqueueGate = new();
         private readonly ConcurrentDictionary<Guid, Guid> _jobIdByJobExternalId = new();
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
-        private readonly Channel<UnmatchedScanJob> _canceledWhileQueued = Channel.CreateUnbounded<UnmatchedScanJob>();
+        private readonly Channel<UnmatchedScanJob> _canceled = Channel.CreateUnbounded<UnmatchedScanJob>();
         private readonly ILogger<UnmatchedScanQueueService> _logger;
         private readonly IFileSystemSemanticsResolver _semanticsResolver;
 
@@ -208,7 +206,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         public ChannelReader<UnmatchedScanJob> Reader => _channel.Reader;
 
-        public ChannelReader<UnmatchedScanJob> CanceledWhileQueued => _canceledWhileQueued.Reader;
+        public ChannelReader<UnmatchedScanJob> Canceled => _canceled.Reader;
 
         // Run on every access, not only when a scan starts: otherwise the last scans' results would
         // stay in memory for good once nobody scans again
@@ -356,18 +354,17 @@ namespace Listenarr.Application.Audiobooks.Jobs
             // Purged first, as on any access: an expired job can't be canceled, nor found
             PurgeExpired();
             if (!TryResolve(jobExternalId, out unmatchedScanJob) || unmatchedScanJob == null) return false;
-            bool canceledWhileQueued;
             lock (unmatchedScanJob)
             {
+                // Only an active job is canceled, and once: so it is handed over once, the only
+                // event of its cancel
                 if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status)) return true;
-                canceledWhileQueued = unmatchedScanJob.Status == UnmatchedScanStatus.Queued;
                 unmatchedScanJob.CompletedAt = DateTime.UtcNow;
                 unmatchedScanJob.Status = UnmatchedScanStatus.Canceled;
-                unmatchedScanJob.CanceledWhileQueued = canceledWhileQueued;
                 unmatchedScanJob.RequestCancellation();
             }
             // Unbounded: never full, so never lost
-            if (canceledWhileQueued) _canceledWhileQueued.Writer.TryWrite(unmatchedScanJob);
+            _canceled.Writer.TryWrite(unmatchedScanJob);
             _logger.LogInformation("Canceled unmatched scan job {JobId}", unmatchedScanJob.Id);
             return true;
         }
