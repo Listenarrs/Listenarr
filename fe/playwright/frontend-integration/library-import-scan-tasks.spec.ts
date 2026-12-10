@@ -42,6 +42,9 @@ const cancelScanButton = (page: Page) => page.getByTestId('cancel-scan-button')
 const scanningPanel = (page: Page) => page.getByText('Scanning for unmatched audio files...')
 const replaceScanModal = (page: Page) => page.getByTestId('replace-scan-modal')
 const historyLines = (page: Page) => page.getByTestId('scan-history-item')
+// The cog's button, its name carrying the unread count ('Jobs, 2 unread')
+const cogButton = (page: Page) =>
+  page.getByTestId('jobs-menu').getByRole('button', { name: /^Jobs(, \d+ unread)?$/ })
 
 async function openHistory(page: Page) {
   const toggle = page.getByTestId('scan-history-toggle')
@@ -374,7 +377,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     // Back on another folder, and the scan's link followed before the folder list has arrived
     await api.stubRootFolders(rootFolders, slowFolders)
     await page.goto(`/library-import?rootFolder=${incoming.id}`)
-    await page.getByTestId('jobs-menu').getByRole('button', { name: 'Jobs', exact: true }).click()
+    await cogButton(page).click()
     await page.getByTestId('notification-library-import-scan').getByRole('link').click()
 
     await expect(folderSelect(page)).toHaveValue(String(archive.id), jobEnd)
@@ -395,7 +398,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     scan.finish([incomingBook])
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
-    await page.getByTestId('jobs-menu').getByRole('button', { name: 'Jobs', exact: true }).click()
+    await cogButton(page).click()
     await expect(page.getByTestId('notification-library-import-scan')).toContainText('Incoming')
 
     await page.goto('/jobs')
@@ -437,7 +440,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     // Stale because of the restart: listed under Stale, not counted on the cog
     const cog = page.getByTestId('jobs-menu')
     await expect(cog.locator('.notification-badge')).toHaveCount(0)
-    await cog.getByRole('button', { name: 'Jobs', exact: true }).click()
+    await cogButton(page).click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
   })
 
@@ -454,7 +457,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     const cog = page.getByTestId('jobs-menu')
-    await cog.getByRole('button', { name: 'Jobs', exact: true }).click()
+    await cogButton(page).click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'], {
       timeout: 10_000,
     })
@@ -542,7 +545,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     // The cog lists the stale scan under its own header; replaced during use, it still counts
     const cog = page.getByTestId('jobs-menu')
     await expect(cog.locator('.notification-badge')).toHaveText('2')
-    await cog.getByRole('button', { name: 'Jobs', exact: true }).click()
+    await cogButton(page).click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['In progress', 'Stale'])
     await expect(cog.locator('.notification-badge')).toHaveCount(0)
   })
