@@ -30,7 +30,7 @@ namespace Listenarr.BackendIntegrationTests;
 public sealed class UnmatchedScanStartTests : BackendIntegrationTests
 {
     [Fact]
-    public async Task ScanUnmatched_WithTheBrowsersJobExternalId_RunsOnce_AndIsKnownByThatUUID()
+    public async Task ScanUnmatched_SentTwiceWithTheBrowsersJobExternalId_AnswersThatUUID_NeverAJobId()
     {
         var importRootId = (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
         var path = $"/api/v1/rootfolders/{importRootId}/scan-unmatched";

@@ -28,6 +28,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
     public sealed class UnmatchedScanQueueRetentionTests : BaseTests
     {
         private const string RootFolderPath = "/library/import";
+        // Past the one hour an ended job is kept
+        private const int ExpiredMinutesAgo = 61;
 
         [Fact]
         public async Task TryGetLastJobForPath_AJobThatEndedOverAnHourAgo_IsRemoved()
@@ -54,8 +56,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(job.CompletedAt!.Value + TimeSpan.FromHours(1), job.ExpiresAt);
         }
 
-        // A job is finalised under its lock: status first, then its end time. A purge reading it in
-        // between must not take its enqueue time for its end and remove a scan that just completed
+        // Defensive: the queue writes the end time before the status, under the job's lock, so this
+        // state never shows; were it to, a purge must not take the enqueue time for the end and
+        // remove a scan that just completed
         [Fact]
         public async Task ExpiresAt_NoneUntilTheJobHasItsEndTime_EvenForAJobEnqueuedLongAgo()
         {
@@ -114,8 +117,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.False(queue.TryCancel(job.Snapshot().JobExternalId, out _));
         }
-
-        private const int ExpiredMinutesAgo = 61;
 
         [Fact]
         public async Task UpdateJob_ANewerScanOfTheFolderCompletes_TheOlderJobIsDropped()

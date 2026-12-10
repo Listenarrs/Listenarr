@@ -411,6 +411,70 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         }
     }
 
+    // A tab following a queued scan learns of its cancel at once, not when the worker reaches it
+    // behind a long scan; and only once
+    [Fact]
+    public async Task ExecuteAsync_JobCanceledWhileQueued_IsAnnouncedAtOnceWhileAnotherRuns()
+    {
+        var queue = new UnmatchedScanQueueService(
+            NullLogger<UnmatchedScanQueueService>.Instance,
+            new Mock<IFileSystemSemanticsResolver>().Object);
+        var runningJobId = await queue.EnqueueAsync("/library/running");
+        var queuedJobId = await queue.EnqueueAsync("/library/queued");
+        var afterJobId = await queue.EnqueueAsync("/library/after");
+        var runningStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var afterProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.Is<UnmatchedScanJob>(job => job.Id == runningJobId),
+                It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                runningStarted.TrySetResult();
+                await releaseRunning.Task;
+            });
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.Is<UnmatchedScanJob>(job => job.Id == afterJobId),
+                It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                afterProcessed.TrySetResult();
+                return Task.CompletedTask;
+            });
+        var notifications = new List<string>();
+        var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () => announced.TrySetResult());
+        var service = CreateService(queue, processor, hub);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await runningStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(queue.TryCancelById(queuedJobId, out var canceledJob));
+
+            // Announced while the other scan still runs
+            await announced.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.Equal(canceledJob!.Snapshot().JobExternalId.ToString(), notification.GetProperty("jobExternalId").GetString());
+            Assert.True(notification.GetProperty("canceled").GetBoolean());
+
+            // Reached by the worker afterwards (before the job after it): skipped without a second event
+            releaseRunning.TrySetResult();
+            await afterProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Single(notifications);
+            processor.Verify(candidate => candidate.ProcessJobAsync(
+                It.Is<UnmatchedScanJob>(job => job.Id == queuedJobId),
+                It.IsAny<CancellationToken>()), Times.Never);
+        }
+        finally
+        {
+            // Never left blocked, or stopping the service would wait for it forever
+            releaseRunning.TrySetResult();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task ExecuteAsync_JobCanceledWhileRunning_StaysCanceledAndTheNextJobRuns()
     {
@@ -525,6 +589,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     {
         var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
         queue.SetupGet(candidate => candidate.Reader).Returns(channel.Reader);
+        queue.SetupGet(candidate => candidate.CanceledWhileQueued)
+            .Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
         var update = queue.Setup(candidate => candidate.UpdateJob(
             failedJob.Id,
             "Failed",
@@ -560,7 +626,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
 
     private static Mock<IHubContext<SettingsHub>> CreateHubContext(
         Exception? notificationFailure,
-        List<string>? notifications = null)
+        List<string>? notifications = null,
+        Action? onNotification = null)
     {
         var proxy = new Mock<IClientProxy>(MockBehavior.Strict);
         var send = proxy.Setup(candidate => candidate.SendCoreAsync(
@@ -570,7 +637,10 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         if (notificationFailure == null)
         {
             send.Callback<string, object?[], CancellationToken>((_, arguments, _) =>
-                    notifications?.Add(System.Text.Json.JsonSerializer.Serialize(arguments[0])))
+                {
+                    notifications?.Add(System.Text.Json.JsonSerializer.Serialize(arguments[0]));
+                    onNotification?.Invoke();
+                })
                 .Returns(Task.CompletedTask);
         }
         else
