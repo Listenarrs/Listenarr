@@ -38,6 +38,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Reader =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
+            public System.Threading.Channels.ChannelReader<UnmatchedScanJob> CanceledWhileQueued =>
+                System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
             public Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
                 Task.FromResult(Guid.NewGuid());
             public void UpdateJob(

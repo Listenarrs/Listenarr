@@ -78,7 +78,7 @@ public partial class RootFoldersController
             jobExternalId = jobExternalId.ToString(),
             status = unmatchedScanJobSnapshot.Status,
             error = UnmatchedScanPublicError.FromInternal(unmatchedScanJobSnapshot.Error),
-            errorReason = unmatchedScanJobSnapshot.Status == "Failed"
+            errorReason = unmatchedScanJobSnapshot.Status == UnmatchedScanStatus.Failed
                 ? unmatchedScanJobSnapshot.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
                 : null,
             enqueuedAt = unmatchedScanJobSnapshot.EnqueuedAt,

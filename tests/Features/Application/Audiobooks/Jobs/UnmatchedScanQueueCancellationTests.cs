@@ -98,5 +98,25 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             new(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
+
+        // Canceled while it waits: handed to the worker at once, to announce it (a running one is
+        // announced by the worker when it stops)
+        [Theory]
+        [InlineData("Queued", true)]
+        [InlineData("Processing", false)]
+        public async Task TryCancel_AJobStillQueued_IsHandedOverToBeAnnounced(string status, bool announcedAtOnce)
+        {
+            var queue = new UnmatchedScanQueueService(
+                NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var jobId = await queue.EnqueueAsync(RootFolderPath);
+            if (status == "Processing") queue.UpdateJob(jobId, "Processing");
+
+            Assert.True(queue.TryCancelById(jobId, out var canceledJob));
+
+            Assert.Equal(announcedAtOnce, queue.CanceledWhileQueued.TryRead(out var handedOver));
+            if (announcedAtOnce) Assert.Same(canceledJob, handedOver);
+            Assert.Equal(announcedAtOnce, canceledJob!.Snapshot().CanceledWhileQueued);
+        }
     }
 }

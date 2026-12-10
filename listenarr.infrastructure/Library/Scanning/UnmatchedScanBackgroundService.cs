@@ -34,17 +34,19 @@ namespace Listenarr.Infrastructure.Library.Scanning
             logger.LogInformation("UnmatchedScanBackgroundService waiting for library filesystem initialization");
             await filesystemReadiness.WaitUntilReadyAsync(stoppingToken);
             logger.LogInformation("UnmatchedScanBackgroundService started");
+            // Beside the jobs, one at a time: a cancel of a queued job is announced at once
+            var announcingCanceled = AnnounceCanceledWhileQueuedAsync(stoppingToken);
             try
             {
                 await foreach (var job in queue.Reader.ReadAllAsync(stoppingToken))
                 {
                     if (job.CancellationToken.IsCancellationRequested)
                     {
-                        // Canceled while it waited in the queue: its pages learn it ended, as for a
-                        // job canceled while it ran
+                        // Canceled while it waited in the queue: already announced (see
+                        // AnnounceCanceledWhileQueuedAsync), skipped
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
                         logger.LogInformation("Skipping canceled unmatched scan job {JobId}", job.Id);
-                        await PublishCanceledAsync(job, stoppingToken);
+                        await PublishCanceledUnlessAnnouncedAsync(job, stoppingToken);
                         continue;
                     }
 
@@ -67,7 +69,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         // Canceled while it ran: the queue already holds the Canceled status
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
                         logger.LogInformation("Unmatched scan job {JobId} stopped after being canceled", job.Id);
-                        await PublishCanceledAsync(job, stoppingToken);
+                        await PublishCanceledUnlessAnnouncedAsync(job, stoppingToken);
                     }
                     catch (OperationCanceledException ex)
                     {
@@ -83,6 +85,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
             {
                 logger.LogInformation("UnmatchedScanBackgroundService stopping due to host shutdown");
             }
+            await announcingCanceled;
         }
 
         // Decided from the worker's own job (still read when the queue no longer has it), and after
@@ -90,7 +93,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
         private async Task HandleJobFailureAsync(UnmatchedScanJob unmatchedScanJob, Exception scanException, CancellationToken stoppingToken)
         {
             var unmatchedScanJobId = unmatchedScanJob.Id;
-            if (string.Equals(unmatchedScanJob.Snapshot().Status, "Completed", StringComparison.Ordinal))
+            if (string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Completed, StringComparison.Ordinal))
             {
                 // The processor commits results before publishing its SignalR notification.
                 // A post-completion notification failure must never downgrade a successful scan.
@@ -102,7 +105,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 return;
             }
 
-            if (unmatchedScanJob.Snapshot().Status is not ("Failed" or "Canceled")) RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
+            var statusBeforeFailure = unmatchedScanJob.Snapshot().Status;
+            if (statusBeforeFailure is not (UnmatchedScanStatus.Failed or UnmatchedScanStatus.Canceled))
+            {
+                RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
+            }
             if (await ReportCanceledFailureAsync(unmatchedScanJob, scanException, stoppingToken)) return;
 
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
@@ -156,7 +163,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
         public async Task ProcessJobAsync(UnmatchedScanJob job, CancellationToken cancellationToken)
         {
             _logger.LogInformation("Processing unmatched scan job {JobId} for {Path}", job.Id, job.RootFolderPath);
-            _queue.UpdateJob(job.Id, "Processing");
+            _queue.UpdateJob(job.Id, UnmatchedScanStatus.Processing);
             // A job canceled meanwhile keeps its Canceled status: stop here rather than report it
             job.CancellationToken.ThrowIfCancellationRequested();
 
@@ -164,7 +171,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
 
             _queue.UpdateJob(
                 job.Id,
-                "Completed",
+                UnmatchedScanStatus.Completed,
                 outcome.Results,
                 warnings: outcome.Warnings);
             job.CancellationToken.ThrowIfCancellationRequested();
