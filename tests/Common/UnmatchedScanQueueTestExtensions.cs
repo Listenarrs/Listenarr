@@ -8,8 +8,7 @@ internal static class UnmatchedScanQueueTestExtensions
     public static Task<Guid> EnqueueAsync(this IUnmatchedScanQueueService unmatchedScanQueue, string rootFolderPath) =>
         unmatchedScanQueue.EnqueueAsync(rootFolderPath, Guid.NewGuid());
 
-    // A cancel of the job with this (server) id: the queue cancels a job by one of its external ids
-    // only, so the job's first one is used
+    // A cancel of the job with this (server) id: the queue cancels a job by its external id only
     public static bool TryCancelById(
         this IUnmatchedScanQueueService unmatchedScanQueue,
         Guid unmatchedScanJobId,
@@ -18,6 +17,6 @@ internal static class UnmatchedScanQueueTestExtensions
         unmatchedScanJob = null;
         return unmatchedScanQueue.TryGetJob(unmatchedScanJobId, out var foundUnmatchedScanJob)
             && foundUnmatchedScanJob != null
-            && unmatchedScanQueue.TryCancel(foundUnmatchedScanJob.Snapshot().JobExternalIds[0], out unmatchedScanJob);
+            && unmatchedScanQueue.TryCancel(foundUnmatchedScanJob.Snapshot().JobExternalId, out unmatchedScanJob);
     }
 }

@@ -22,7 +22,7 @@ namespace Listenarr.Api.Features.Library;
 
 /// <summary>
 /// Starts an unmatched scan. JobExternalId: EXTERNAL, made by the client, not by the server, so never the
-/// job's Id nor a trusted identity (see UnmatchedScanJob.JobExternalIds); the same name in the JSON and the
+/// job's Id nor a trusted identity (see UnmatchedScanJob.JobExternalId); the same name in the JSON and the
 /// front end. The UUID the browser makes for the job, saves before sending the request and knows the
 /// job by (status, results, cancel, the completion event); the job's own Id stays on the server.
 /// Required: it is the start's idempotency key, so sending the same start again returns the same job
@@ -38,17 +38,19 @@ public partial class RootFoldersController
         try
         {
             await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobExternalId);
-            // The job's first external id is its creator's: any other start joined it while it ran
-            // (another tab or browser), which the page offers to keep following or to replace
-            if (!_unmatchedQueue.TryFindJob(jobExternalId, out var unmatchedScanJob) || unmatchedScanJob == null)
-                return NotFound(new { message = "Scan job not found" });
-            var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
-            return Ok(new
+            return Ok(new { jobExternalId = jobExternalId.ToString() });
+        }
+        catch (UnmatchedScanAlreadyRunningException alreadyRunning)
+        {
+            // The folder is already scanned (another tab or browser): the page offers to follow
+            // that scan or to replace it
+            return Conflict(new
             {
-                jobExternalId = jobExternalId.ToString(),
-                joined = unmatchedScanJobSnapshot.JobExternalIds[0] != jobExternalId,
-                status = unmatchedScanJobSnapshot.Status,
-                enqueuedAt = unmatchedScanJobSnapshot.EnqueuedAt
+                message = "A scan of this root folder is already running.",
+                code = "unmatched_scan_already_running",
+                jobExternalId = alreadyRunning.RunningScan.JobExternalId.ToString(),
+                status = alreadyRunning.RunningScan.Status,
+                enqueuedAt = alreadyRunning.RunningScan.EnqueuedAt
             });
         }
         catch (UnmatchedScanJobExternalIdConflictException)
@@ -57,14 +59,6 @@ public partial class RootFoldersController
             {
                 message = "This job external id is already used for another root folder.",
                 code = "unmatched_scan_job_external_id_conflict"
-            });
-        }
-        catch (UnmatchedScanTooManyStartsException)
-        {
-            return StatusCode(StatusCodes.Status429TooManyRequests, new
-            {
-                message = "Too many starts joined the scan of this root folder.",
-                code = "unmatched_scan_too_many_starts"
             });
         }
     }

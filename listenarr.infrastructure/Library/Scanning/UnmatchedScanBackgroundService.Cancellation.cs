@@ -65,14 +65,14 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
         }
 
-        // The page knows a job by its UUIDs: the events name them, never the job's id
+        // The page knows a job by its external id: the events name it, never the job's id
         private async Task PublishCanceledAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken stoppingToken)
         {
             try
             {
                 await hubContext.Clients.All.SendAsync(
                     "UnmatchedScanComplete",
-                    new { jobExternalIds = unmatchedScanJob.Snapshot().JobExternalIds, count = 0, canceled = true },
+                    new { jobExternalId = unmatchedScanJob.Snapshot().JobExternalId, count = 0, canceled = true },
                     stoppingToken);
             }
             catch (Exception notificationException) when (

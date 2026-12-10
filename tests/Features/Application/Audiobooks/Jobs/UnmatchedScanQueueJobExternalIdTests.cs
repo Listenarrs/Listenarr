@@ -79,29 +79,32 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(1, QueuedCount(queue));
         }
 
-        [Fact]
-        public async Task EnqueueAsync_UnknownUUIDWhileTheFolderIsScanned_JoinsTheRunningJob_WhichItThenFinds()
+        // A start of a folder already scanned under another external id is refused: the page is told
+        // which scan runs, to follow it or replace it; nothing joins a running job
+        [Theory]
+        [InlineData("Queued")]
+        [InlineData("Processing")]
+        public async Task EnqueueAsync_AnotherUUIDWhileTheFolderIsScanned_IsRefusedWithThatScan(string runningStatus)
         {
             var queue = CreateQueue();
-            var running = await queue.EnqueueAsync(RootFolderPath);
-            queue.UpdateJob(running, "Processing");
-            var jobExternalId = Guid.NewGuid();
+            var runningExternalId = Guid.NewGuid();
+            var running = await queue.EnqueueAsync(RootFolderPath, runningExternalId);
+            if (runningStatus == "Processing") queue.UpdateJob(running, "Processing");
+            var refusedExternalId = Guid.NewGuid();
 
-            var jobId = await queue.EnqueueAsync(RootFolderPath, jobExternalId);
+            var refusal = await Assert.ThrowsAsync<UnmatchedScanAlreadyRunningException>(
+                () => queue.EnqueueAsync(RootFolderPath, refusedExternalId));
 
-            Assert.Equal(running, jobId);
+            Assert.Equal(runningExternalId, refusal.RunningScan.JobExternalId);
+            Assert.Equal(runningStatus, refusal.RunningScan.Status);
+            Assert.True(queue.TryGetJob(running, out var runningJob));
+            Assert.Equal(runningJob!.Snapshot().EnqueuedAt, refusal.RunningScan.EnqueuedAt);
             Assert.Equal(1, QueuedCount(queue));
-            Assert.True(queue.TryFindJob(jobExternalId, out var found));
-            Assert.Equal(running, found!.Id);
-            Assert.True(queue.TryCancel(jobExternalId, out var canceled));
-            Assert.Equal(running, canceled!.Id);
-            Assert.Equal("Canceled", canceled.Status);
+            Assert.False(queue.TryFindJob(refusedExternalId, out _));
         }
 
-        // The running job is canceled while a new start of its folder is on its way: the start reads
-        // the job under its lock, so it never joins it on a status the cancel is changing
         [Fact]
-        public async Task EnqueueAsync_TheFolderScanCanceledMeanwhile_StartsANewJobInsteadOfJoiningIt()
+        public async Task EnqueueAsync_TheFolderScanCanceledMeanwhile_StartsANewJobInsteadOfBeingRefused()
         {
             var startArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var startGoesOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -162,26 +165,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
         private const int StartReachesTheJobMilliseconds = 300;
 
-        // Each start joining a running scan adds its external id: at most 10 per job, so a client
-        // sending starts in a loop can't grow it; the same start sent again still finds its job
-        [Fact]
-        public async Task EnqueueAsync_TheEleventhStartJoiningARunningScan_IsRefused()
-        {
-            var queue = CreateQueue();
-            var firstJobExternalId = Guid.NewGuid();
-            var runningJobId = await queue.EnqueueAsync(RootFolderPath, firstJobExternalId);
-            queue.UpdateJob(runningJobId, "Processing");
-            for (var joiningStart = 1; joiningStart < 10; joiningStart++)
-                Assert.Equal(runningJobId, await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid()));
-
-            await Assert.ThrowsAsync<UnmatchedScanTooManyStartsException>(
-                () => queue.EnqueueAsync(RootFolderPath, Guid.NewGuid()));
-
-            Assert.True(queue.TryGetJob(runningJobId, out var runningJob));
-            Assert.Equal(10, runningJob!.Snapshot().JobExternalIds.Count);
-            Assert.Equal(runningJobId, await queue.EnqueueAsync(RootFolderPath, firstJobExternalId));
-        }
-
         [Fact]
         public async Task EnqueueAsync_TheEmptyUUID_IsRefused()
         {
@@ -225,15 +208,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.False(queue.TryCancel(replacedUUID, out _));
         }
 
-        // Two tabs, or a resend, starting one folder at the same moment under different UUIDs: the
-        // check for a running scan and the creation of the job are one step, so one job runs
+        // Two tabs starting one folder at the same moment under different external ids: the check for
+        // a running scan and the creation of the job are one step, so one job runs and the other
+        // starts are refused with it
         [Fact]
         public async Task EnqueueAsync_StartsOfOneFolderUnderDifferentUUIDsAtOnce_CreateOneJob()
         {
-            for (var round = 0; round < 20; round++)
+            for (var round = 0; round < ConcurrentStartRounds; round++)
             {
-                // As many as one job takes
-                const int starts = UnmatchedScanQueueService.MaxJobExternalIds;
                 var arrived = 0;
                 var together = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var resolver = new Mock<IFileSystemSemanticsResolver>();
@@ -245,7 +227,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                         It.IsAny<CancellationToken>()))
                     .Returns(() =>
                     {
-                        if (Interlocked.Increment(ref arrived) == starts) together.TrySetResult();
+                        if (Interlocked.Increment(ref arrived) == ConcurrentStarts) together.TrySetResult();
                         return new ValueTask<FileSystemSemanticsResolution>(
                             together.Task.ContinueWith<FileSystemSemanticsResolution>(
                                 _ => throw new IOException("no semantics in this test"),
@@ -254,14 +236,31 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 var queue = new UnmatchedScanQueueService(
                     NullLogger<UnmatchedScanQueueService>.Instance,
                     resolver.Object);
+                var startedExternalIds = Enumerable.Range(0, ConcurrentStarts).Select(_ => Guid.NewGuid()).ToArray();
 
-                var ids = await Task.WhenAll(Enumerable.Range(0, starts)
-                    .Select(_ => Task.Run(() => queue.EnqueueAsync(RootFolderPath, Guid.NewGuid()))));
+                var outcomes = await Task.WhenAll(startedExternalIds.Select(startedExternalId => Task.Run(async () =>
+                {
+                    try
+                    {
+                        await queue.EnqueueAsync(RootFolderPath, startedExternalId);
+                        return (Started: startedExternalId, RunningScan: (Guid?)null);
+                    }
+                    catch (UnmatchedScanAlreadyRunningException refusal)
+                    {
+                        return (Started: startedExternalId, RunningScan: (Guid?)refusal.RunningScan.JobExternalId);
+                    }
+                })));
 
-                Assert.Single(ids.Distinct());
+                var created = Assert.Single(outcomes, outcome => outcome.RunningScan == null).Started;
+                Assert.All(
+                    outcomes.Where(outcome => outcome.RunningScan != null),
+                    refused => Assert.Equal(created, refused.RunningScan));
                 Assert.Equal(1, QueuedCount(queue));
             }
         }
+
+        private const int ConcurrentStarts = 16;
+        private const int ConcurrentStartRounds = 20;
 
         private static int QueuedCount(UnmatchedScanQueueService queue)
         {
