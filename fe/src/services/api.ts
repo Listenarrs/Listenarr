@@ -102,11 +102,11 @@ const buildApiRequestUrl = (endpoint: string): string => {
 
 type ErrorWithStatus = Error & { status?: number; body?: string; retryAfter?: number }
 
-// The answer of a Library Import scan start (see scanUnmatchedFiles)
-export interface UnmatchedScanStartAnswer {
+// A Library Import scan start refused because the folder is already scanned under another id
+// (409, code unmatched_scan_already_running): the scan running, started from another tab or browser
+export interface UnmatchedScanAlreadyRunning {
   jobExternalId: string
-  // The start joined a scan of the folder already running (started from another tab or browser)
-  joined: boolean
+  // Queued or Processing
   status: string
   enqueuedAt: string
 }
@@ -1009,13 +1009,13 @@ class ApiService {
 
   // jobExternalId: made by the page and saved first, it names the job for good (status, results, cancel,
   // its end event); the server's own id never leaves the server. Sending the same start again
-  // never runs the scan twice; a folder already being scanned adds the UUID to that scan: joined
-  // says so, with that scan's status and enqueue time.
+  // never runs the scan twice. A folder already scanned under another id refuses it: a 409 whose
+  // body (code unmatched_scan_already_running) is an UnmatchedScanAlreadyRunning.
   async scanUnmatchedFiles(
     rootFolderId: number,
     jobExternalId: string,
-  ): Promise<UnmatchedScanStartAnswer> {
-    return this.request<UnmatchedScanStartAnswer>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
+  ): Promise<{ jobExternalId: string }> {
+    return this.request<{ jobExternalId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
       method: 'POST',
       body: JSON.stringify({ jobExternalId }),
     })

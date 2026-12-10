@@ -16,9 +16,9 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
 <template>
-  <Modal :visible="visible" :size="size" @close="onCancel">
+  <Modal :visible="visible" :size="size" @close="onClose">
     <template #header>
-      <ModalHeader :title="title" @close="onCancel" :icon="icon" :iconLabel="iconLabel" />
+      <ModalHeader :title="title" @close="onClose" :icon="icon" :iconLabel="iconLabel" />
     </template>
 
     <template #default>
@@ -80,6 +80,9 @@ const props = withDefaults(
     danger?: boolean
     // Neither answer can be given meanwhile (its content is changing), closing included
     actionsDisabled?: boolean
+    // The left answer is not a plain cancel (Follow, Use its results): closing the modal emits
+    // close instead of cancel
+    separateClose?: boolean
     icon?: Component | undefined
     iconLabel?: string | undefined
   }>(),
@@ -93,10 +96,11 @@ const props = withDefaults(
     confirming: false,
     danger: false,
     actionsDisabled: false,
+    separateClose: false,
   },
 )
 
-const emit = defineEmits(['confirm', 'cancel'])
+const emit = defineEmits(['confirm', 'cancel', 'close'])
 
 function onConfirm() {
   emit('confirm')
@@ -104,6 +108,10 @@ function onConfirm() {
 function onCancel() {
   if (props.actionsDisabled) return
   emit('cancel')
+}
+function onClose() {
+  if (props.actionsDisabled) return
+  emit(props.separateClose ? 'close' : 'cancel')
 }
 </script>
 
