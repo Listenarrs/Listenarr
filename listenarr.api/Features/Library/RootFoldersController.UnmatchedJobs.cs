@@ -26,7 +26,9 @@ namespace Listenarr.Api.Features.Library;
 /// front end. The UUID the browser makes for the job, saves before sending the request and knows the
 /// job by (status, results, cancel, the completion event); the job's own Id stays on the server.
 /// Required: it is the start's idempotency key, so sending the same start again returns the same job
-/// instead of a second scan.
+/// instead of a second scan. The answer's jobExternalId names the scan the start runs as: this UUID, or,
+/// when the folder is already being scanned (another tab or browser), that scan's UUID, which the page
+/// then follows (this UUID is then recorded nowhere).
 /// </summary>
 public sealed record UnmatchedScanStartRequest(
     [property: JsonPropertyName("jobExternalId")] Guid? JobExternalId);

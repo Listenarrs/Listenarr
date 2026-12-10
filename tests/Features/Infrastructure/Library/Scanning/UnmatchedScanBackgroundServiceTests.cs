@@ -109,12 +109,11 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     }
 
     // The worker decides from its own job, after recording the failure: a cancel can land between
-    // its check and its write (which the cancel then drops), and a canceled job still running an
-    // hour later is removed from the queue
+    // its check and its write (which the cancel then drops). It never reads the job back from the
+    // queue, so a job the queue removed meanwhile is decided the same way
     [Theory]
     [InlineData("canceled before it failed")]
     [InlineData("canceled before the failure is written")]
-    [InlineData("removed from the queue meanwhile")]
     public async Task ExecuteAsync_JobCanceledAroundItsFailure_IsReportedCanceled(string when)
     {
         var first = new UnmatchedScanJob { RootFolderPath = "/library/first", Status = "Processing", JobExternalId = Guid.NewGuid() };
@@ -123,19 +122,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         await channel.Writer.WriteAsync(first);
         await channel.Writer.WriteAsync(second);
         var queue = CreateQueue(channel, first);
-        if (when == "removed from the queue meanwhile")
-        {
-            // The queue no longer has it: the Failed write finds no job and does nothing
-            queue.Setup(candidate => candidate.UpdateJob(
-                    first.Id,
-                    "Failed",
-                    null,
-                    It.IsAny<string?>(),
-                    It.IsAny<List<string>?>(),
-                    It.IsAny<string?>()))
-                .Callback(() => { });
-        }
-        else if (when == "canceled before the failure is written")
+        if (when == "canceled before the failure is written")
         {
             // The cancel lands first: the queue keeps Canceled and drops the Failed write
             queue.Setup(candidate => candidate.UpdateJob(
@@ -474,6 +461,111 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             await service.StopAsync(CancellationToken.None);
         }
     }
+
+    // Canceled just after the worker took it, before it was marked Processing: still a job canceled
+    // while queued, announced once (by the announcer), and the next job runs
+    [Fact]
+    public async Task ExecuteAsync_JobCanceledAfterTheWorkerTookIt_IsAnnouncedOnce()
+    {
+        var queue = new UnmatchedScanQueueService(
+            NullLogger<UnmatchedScanQueueService>.Instance,
+            new Mock<IFileSystemSemanticsResolver>().Object);
+        var takenJobId = await queue.EnqueueAsync("/library/taken");
+        var nextJobId = await queue.EnqueueAsync("/library/next");
+        var nextProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.IsAny<UnmatchedScanJob>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<UnmatchedScanJob, CancellationToken>((job, token) =>
+            {
+                if (job.Id == nextJobId)
+                {
+                    nextProcessed.TrySetResult();
+                    return Task.CompletedTask;
+                }
+
+                // Still Queued: the cancel lands before the processor marks it Processing
+                Assert.True(queue.TryCancelById(takenJobId, out _));
+                token.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            });
+        var notifications = new List<string>();
+        var service = CreateService(queue, processor, CreateHubContext(notificationFailure: null, notifications));
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await nextProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Delay(AnnouncerSettlesMilliseconds);
+
+            var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.True(notification.GetProperty("canceled").GetBoolean());
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    // A cancel announced while the hub fails is logged and skipped: the next cancel is still announced
+    [Fact]
+    public async Task ExecuteAsync_AFailedAnnouncement_IsFollowedByTheNext()
+    {
+        var queue = new UnmatchedScanQueueService(
+            NullLogger<UnmatchedScanQueueService>.Instance,
+            new Mock<IFileSystemSemanticsResolver>().Object);
+        var runningJobId = await queue.EnqueueAsync("/library/running");
+        var firstCanceledId = await queue.EnqueueAsync("/library/first-canceled");
+        var secondCanceledId = await queue.EnqueueAsync("/library/second-canceled");
+        var runningStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.Is<UnmatchedScanJob>(job => job.Id == runningJobId),
+                It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                runningStarted.TrySetResult();
+                await releaseRunning.Task;
+            });
+        var secondAnnounced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var proxy = new Mock<IClientProxy>(MockBehavior.Strict);
+        proxy.SetupSequence(candidate => candidate.SendCoreAsync(
+                "UnmatchedScanComplete",
+                It.IsAny<object?[]>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HubException("hub down"))
+            .Returns(() =>
+            {
+                secondAnnounced.TrySetResult();
+                return Task.CompletedTask;
+            });
+        var clients = new Mock<IHubClients>(MockBehavior.Strict);
+        clients.SetupGet(candidate => candidate.All).Returns(proxy.Object);
+        var hub = new Mock<IHubContext<SettingsHub>>(MockBehavior.Strict);
+        hub.SetupGet(candidate => candidate.Clients).Returns(clients.Object);
+        var service = CreateService(queue, processor, hub);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await runningStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(queue.TryCancelById(firstCanceledId, out _));
+            Assert.True(queue.TryCancelById(secondCanceledId, out _));
+
+            // Announced while the other scan still runs, after the failed one
+            await secondAnnounced.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            releaseRunning.TrySetResult();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    // Long enough for an announcement on its way to be published, were there a second one
+    private const int AnnouncerSettlesMilliseconds = 200;
 
     [Fact]
     public async Task ExecuteAsync_JobCanceledWhileRunning_StaysCanceledAndTheNextJobRuns()

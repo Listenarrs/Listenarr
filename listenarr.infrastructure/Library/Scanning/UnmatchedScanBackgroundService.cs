@@ -42,11 +42,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 {
                     if (job.CancellationToken.IsCancellationRequested)
                     {
-                        // Canceled while it waited in the queue: already announced (see
-                        // AnnounceCanceledWhileQueuedAsync), skipped
+                        // Canceled while it waited in the queue (its token is only canceled with the
+                        // job, under its lock, while Queued): already announced by
+                        // AnnounceCanceledWhileQueuedAsync, so skipped without an event
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
                         logger.LogInformation("Skipping canceled unmatched scan job {JobId}", job.Id);
-                        await PublishCanceledUnlessAnnouncedAsync(job, stoppingToken);
                         continue;
                     }
 
@@ -85,7 +85,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
             {
                 logger.LogInformation("UnmatchedScanBackgroundService stopping due to host shutdown");
             }
-            await announcingCanceled;
+            finally
+            {
+                // On every way out: a fault of the announcer is observed, never lost
+                await announcingCanceled;
+            }
         }
 
         // Decided from the worker's own job (still read when the queue no longer has it), and after

@@ -397,8 +397,9 @@ namespace Listenarr.Api.Features.Library
 
         /// <summary>
         /// Enqueues a background scan of a root folder to find audio files not in the library.
-        /// The body names the job with the browser's UUID (see <see cref="UnmatchedScanStartRequest"/>), which the
-        /// answer and the realtime "UnmatchedScanComplete" event give back.
+        /// The body names the job with the browser's UUID (see <see cref="UnmatchedScanStartRequest"/>). The
+        /// answer gives back the UUID of the scan the start runs as (this one, or the scan of the folder it
+        /// joined), which the realtime "UnmatchedScanComplete" event names too.
         /// </summary>
         [HttpPost("{id}/scan-unmatched")]
         public async Task<IActionResult> ScanUnmatched(int id, [FromBody] UnmatchedScanStartRequest? request = null)
