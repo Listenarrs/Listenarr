@@ -331,6 +331,17 @@
         </dl>
       </template>
     </ConfirmModal>
+
+    <!-- A Scan joined a scan of the folder already running: keep following it, or replace it -->
+    <LibraryImportJoinedScanModal
+      v-if="store.joinedScan"
+      :joined-scan="store.joinedScan"
+      :joined-task="joinedTask"
+      :folder-name="folderName(store.joinedScan.rootFolderId)"
+      :folder-path="folderPath(store.joinedScan.rootFolderId)"
+      @keep="store.keepJoinedScan()"
+      @replace="store.replaceJoinedScan()"
+    />
   </div>
 
   <RootFolderFormModal
@@ -362,6 +373,7 @@ import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import LibraryImportRow from '@/components/domain/audiobook/LibraryImportRow.vue'
 import LibraryImportFooter from '@/components/domain/audiobook/LibraryImportFooter.vue'
+import LibraryImportJoinedScanModal from '@/components/domain/audiobook/LibraryImportJoinedScanModal.vue'
 import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
 import LibraryImportScanError from '@/components/domain/audiobook/LibraryImportScanError.vue'
 import { ConfirmModal } from '@/components/feedback'
@@ -624,6 +636,14 @@ function answerReplaceScan(replace: boolean) {
 // The session's scans, newest first: the current one, then those before it
 const recentScans = computed(() =>
   store.scanTask ? [store.scanTask, ...store.scanHistory] : store.scanHistory,
+)
+
+// The page's task of the scan a Scan joined: running, or how it ended
+const joinedTask = computed(
+  () =>
+    recentScans.value.find(
+      (sessionScanTask) => sessionScanTask.jobExternalId === store.joinedScan?.jobExternalId,
+    ) ?? null,
 )
 
 // The latest scan of the folder shown, when it failed

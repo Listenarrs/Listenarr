@@ -17,7 +17,7 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed, onScopeDispose } from 'vue'
-import { apiService } from '@/services/api'
+import { apiService, type UnmatchedScanStartAnswer } from '@/services/api'
 import { getApiValidationError } from '@/services/apiErrors'
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
 import {
@@ -113,6 +113,15 @@ const SCAN_TASK_STATUSES: readonly LibraryImportScanTask['status'][] = [
   'failed',
   'canceled',
 ]
+
+// A scan already running that a start of this page joined (see joinedScan)
+export interface JoinedScan {
+  jobExternalId: string
+  rootFolderId: number
+  // The server's status when the start joined it: Queued or Processing
+  status: string
+  enqueuedAt: string
+}
 
 export interface ImportMatchAssessment extends MatchAssessment {
   scanTitle?: string
@@ -346,6 +355,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   const scanTaskActive = computed(
     () => scanTask.value?.status === 'starting' || scanTask.value?.status === 'running',
   )
+  // The scan a start of this page joined, already running (started from another tab or browser):
+  // the page offers to keep following it or to replace it. Not saved: offered once, here
+  const joinedScan = ref<JoinedScan | null>(null)
   const scanStatus = computed<'idle' | 'scanning' | 'done'>(() => {
     if (scanTaskActive.value && scanTask.value?.rootFolderId === rootFolderId.value)
       return 'scanning'
@@ -421,8 +433,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   // already being scanned, the server adds the UUID to that scan, which is then the one followed.
   async function _sendStart(scanSequence: number, startingScanTask: LibraryImportScanTask) {
     startingTask = startingScanTask.jobExternalId
+    let startAnswer: UnmatchedScanStartAnswer
     try {
-      await apiService.scanUnmatchedFiles(
+      startAnswer = await apiService.scanUnmatchedFiles(
         startingScanTask.rootFolderId,
         startingScanTask.jobExternalId,
       )
@@ -450,6 +463,29 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
     _setTask({ ...scanTask.value!, status: 'running' })
     _followScan(scanSequence, startingScanTask.jobExternalId)
+    if (startAnswer.joined)
+      joinedScan.value = {
+        jobExternalId: startingScanTask.jobExternalId,
+        rootFolderId: startingScanTask.rootFolderId,
+        status: startAnswer.status,
+        enqueuedAt: startAnswer.enqueuedAt,
+      }
+  }
+
+  // The joined scan is kept: the page goes on following it
+  function keepJoinedScan() {
+    joinedScan.value = null
+  }
+
+  // The joined scan is replaced: canceled while it runs (for its other tabs too), then a new scan of
+  // its folder starts. One that already ended needs no cancel: the new scan makes it stale
+  async function replaceJoinedScan() {
+    const replacedScan = joinedScan.value
+    if (!replacedScan) return
+    joinedScan.value = null
+    if (scanTask.value?.jobExternalId === replacedScan.jobExternalId && scanTaskActive.value)
+      await cancelScan({ showPreviousResults: false })
+    await triggerScan(replacedScan.rootFolderId)
   }
 
   // The task whose start request is on its way (not to be sent again meanwhile)
@@ -1378,6 +1414,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     resultsLoaded,
     scanStatus,
     scanTask,
+    joinedScan,
+    keepJoinedScan,
+    replaceJoinedScan,
     scanHistory,
     scanTaskActive,
     scanWarnings,

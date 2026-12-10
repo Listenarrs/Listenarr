@@ -120,6 +120,69 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(error).toContainText('Folder became unavailable')
   })
 
+  test.describe('a Scan that joined a scan of the folder already running', () => {
+    const joinedScanModal = (page: Page) => page.getByTestId('joined-scan-modal')
+    const joinedAt = '2026-10-21T10:30:00Z'
+
+    test('is offered to keep: the page goes on following it, nothing is canceled', async ({
+      page,
+      api,
+    }) => {
+      await api.stubLibraryImportScanJob(incoming.id, 'scan-a', { joined: true, enqueuedAt: joinedAt })
+      await openLibraryImport(page, api)
+      await startScan(page, api, 'scan-a')
+
+      await expect(joinedScanModal(page)).toContainText('This folder was already being scanned')
+      await expect(joinedScanModal(page)).toContainText('Incoming')
+      await expect(joinedScanModal(page)).toContainText('Running')
+      await joinedScanModal(page).getByRole('button', { name: 'Keep following it' }).click()
+
+      await expect(joinedScanModal(page)).toHaveCount(0)
+      await expect(scanningPanel(page)).toBeVisible()
+      expect(api.calls('cancelLibraryImportScan-scan-a')).toHaveLength(0)
+    })
+
+    test('is replaced: canceled, then a new scan of the folder starts', async ({ page, api }) => {
+      await api.stubLibraryImportScanJob(incoming.id, 'scan-a', { joined: true, enqueuedAt: joinedAt })
+      await openLibraryImport(page, api)
+      await startScan(page, api, 'scan-a')
+      await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+
+      await joinedScanModal(page)
+        .getByRole('button', { name: 'Cancel it and start a new scan' })
+        .click()
+
+      await api.wait('cancelLibraryImportScan-scan-a')
+      const newStart = await api.wait('startLibraryImportScan-scan-a2')
+      const joinedStart = api.calls('startLibraryImportScan-scan-a')[0]!
+      expect((newStart.request.body as { jobExternalId: string }).jobExternalId).not.toBe(
+        (joinedStart.request.body as { jobExternalId: string }).jobExternalId,
+      )
+      await expect(joinedScanModal(page)).toHaveCount(0)
+    })
+
+    test('says it is done when it ends while open, and Close shows its results', async ({
+      page,
+      api,
+    }) => {
+      const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a', {
+        joined: true,
+        enqueuedAt: joinedAt,
+      })
+      await openLibraryImport(page, api)
+      await startScan(page, api, 'scan-a')
+      await expect(joinedScanModal(page)).toContainText('This folder was already being scanned')
+
+      scan.finish([incomingBook])
+
+      await expect(joinedScanModal(page)).toContainText('This scan is done', jobEnd)
+      await expect(joinedScanModal(page)).toContainText('its results will then be stale')
+      await joinedScanModal(page).getByRole('button', { name: 'Close', exact: true }).click()
+      await expect(joinedScanModal(page)).toHaveCount(0)
+      await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
+    })
+  })
+
   test('Scan while a scan runs shows the pending scan, then keeps or replaces it', async ({
     page,
     api,

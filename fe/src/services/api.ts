@@ -102,6 +102,15 @@ const buildApiRequestUrl = (endpoint: string): string => {
 
 type ErrorWithStatus = Error & { status?: number; body?: string; retryAfter?: number }
 
+// The answer of a Library Import scan start (see scanUnmatchedFiles)
+export interface UnmatchedScanStartAnswer {
+  jobExternalId: string
+  // The start joined a scan of the folder already running (started from another tab or browser)
+  joined: boolean
+  status: string
+  enqueuedAt: string
+}
+
 class ApiService {
   private antiforgeryToken: string | null = null
   private antiforgeryTokenSession: string | null = null
@@ -1000,12 +1009,13 @@ class ApiService {
 
   // jobExternalId: made by the page and saved first, it names the job for good (status, results, cancel,
   // its end event); the server's own id never leaves the server. Sending the same start again
-  // never runs the scan twice; a folder already being scanned adds the UUID to that scan.
+  // never runs the scan twice; a folder already being scanned adds the UUID to that scan: joined
+  // says so, with that scan's status and enqueue time.
   async scanUnmatchedFiles(
     rootFolderId: number,
     jobExternalId: string,
-  ): Promise<{ jobExternalId: string }> {
-    return this.request<{ jobExternalId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
+  ): Promise<UnmatchedScanStartAnswer> {
+    return this.request<UnmatchedScanStartAnswer>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
       method: 'POST',
       body: JSON.stringify({ jobExternalId }),
     })
