@@ -125,8 +125,15 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         var queue = CreateQueue(channel, first);
         if (when == "removed from the queue meanwhile")
         {
-            UnmatchedScanJob? gone = null;
-            queue.Setup(candidate => candidate.TryGetJob(first.Id, out gone)).Returns(false);
+            // The queue no longer has it: the Failed write finds no job and does nothing
+            queue.Setup(candidate => candidate.UpdateJob(
+                    first.Id,
+                    "Failed",
+                    null,
+                    It.IsAny<string?>(),
+                    It.IsAny<List<string>?>(),
+                    It.IsAny<string?>()))
+                .Callback(() => { });
         }
         else if (when == "canceled before the failure is written")
         {
@@ -518,11 +525,6 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     {
         var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
         queue.SetupGet(candidate => candidate.Reader).Returns(channel.Reader);
-        UnmatchedScanJob? currentJob = failedJob;
-        queue.Setup(candidate => candidate.TryGetJob(
-                failedJob.Id,
-                out currentJob))
-            .Returns(true);
         var update = queue.Setup(candidate => candidate.UpdateJob(
             failedJob.Id,
             "Failed",

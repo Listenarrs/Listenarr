@@ -40,11 +40,6 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
             public Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
                 Task.FromResult(Guid.NewGuid());
-            public bool TryGetJob(Guid id, out UnmatchedScanJob? job)
-            {
-                job = LastJob;
-                return job != null && job.Id == id;
-            }
             public void UpdateJob(
                 Guid id,
                 string status,
@@ -59,10 +54,14 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 job = LastJob;
                 return job != null && string.Equals(job.RootFolderPath, rootFolderPath, StringComparison.Ordinal);
             }
-            public bool TryFindJob(Guid idOrJobExternalId, out UnmatchedScanJob? job) =>
-                TryGetJob(idOrJobExternalId, out job);
-            public bool TryCancel(Guid idOrJobExternalId, out UnmatchedScanJob? job) =>
-                TryGetJob(idOrJobExternalId, out job);
+            // By the job's external id only, as the queue: a controller asking by the job's Id finds nothing
+            public bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? job)
+            {
+                job = LastJob;
+                return job != null && job.JobExternalId == jobExternalId;
+            }
+            public bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? job) =>
+                TryFindJob(jobExternalId, out job);
         }
 
         private static readonly IUnmatchedScanQueueService _fakeQueue = new FakeUnmatchedQueue();
@@ -630,7 +629,6 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var createdAnswer = JsonSerializer.SerializeToElement(
                 Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(created).Value);
             Assert.Equal(runningExternalId.ToString(), createdAnswer.GetProperty("jobExternalId").GetString());
-            Assert.False(createdAnswer.TryGetProperty("joined", out _));
             var conflict = JsonSerializer.SerializeToElement(
                 Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(refused).Value);
             Assert.Equal("unmatched_scan_already_running", conflict.GetProperty("code").GetString());
@@ -647,6 +645,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             {
                 LastJob = new UnmatchedScanJob
                 {
+                    JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "/library",
                     Status = "Completed",
@@ -663,7 +662,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new AudiobookRepository(db),
                 new LocalFileSystem());
 
-            var result = controller.GetUnmatchedResults(queue.LastJob.Id);
+            var result = controller.GetUnmatchedResults(queue.LastJob.JobExternalId);
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
             var json = JsonSerializer.Serialize(ok.Value);
@@ -684,6 +683,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             {
                 LastJob = new UnmatchedScanJob
                 {
+                    JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "/library",
                     Status = "Processing"
@@ -699,8 +699,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             JsonElement Answer()
             {
                 var result = endpoint == "results"
-                    ? controller.GetUnmatchedResults(queue.LastJob.Id)
-                    : controller.GetUnmatchedJob(queue.LastJob.Id);
+                    ? controller.GetUnmatchedResults(queue.LastJob.JobExternalId)
+                    : controller.GetUnmatchedJob(queue.LastJob.JobExternalId);
                 return JsonSerializer.SerializeToElement(
                     Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
             }
@@ -721,7 +721,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         {
             var queue = new FakeUnmatchedQueue
             {
-                LastJob = new UnmatchedScanJob { Id = Guid.NewGuid(), RootFolderPath = "/library", Status = "Processing" }
+                LastJob = new UnmatchedScanJob { Id = Guid.NewGuid(), JobExternalId = Guid.NewGuid(), RootFolderPath = "/library", Status = "Processing" }
             };
             using var db = CreateDb();
             var controller = new RootFoldersController(
@@ -735,7 +735,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 job.Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }]);
             await update.Started;
 
-            var answer = Task.Run(() => controller.GetUnmatchedResults(job.Id));
+            var answer = Task.Run(() => controller.GetUnmatchedResults(job.JobExternalId));
             await Task.Delay(200);
             Assert.False(answer.IsCompleted);
             await update.FinishAsync();
@@ -753,6 +753,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             {
                 LastJob = new UnmatchedScanJob
                 {
+                    JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "C:\\private\\library",
                     Status = "Failed",
@@ -776,7 +777,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new AudiobookRepository(db),
                 new LocalFileSystem());
 
-            var result = controller.GetUnmatchedResults(queue.LastJob.Id);
+            var result = controller.GetUnmatchedResults(queue.LastJob.JobExternalId);
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
             var json = JsonSerializer.Serialize(ok.Value);
@@ -793,6 +794,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             {
                 LastJob = new UnmatchedScanJob
                 {
+                    JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "/library",
                     Status = "Completed",
@@ -808,9 +810,9 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new LocalFileSystem());
 
             var found = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
-                controller.GetUnmatchedJob(queue.LastJob.Id));
+                controller.GetUnmatchedJob(queue.LastJob.JobExternalId));
             var payload = JsonSerializer.SerializeToElement(found.Value);
-            Assert.Equal(queue.LastJob.Id.ToString(), payload.GetProperty("jobExternalId").GetString());
+            Assert.Equal(queue.LastJob.JobExternalId.ToString(), payload.GetProperty("jobExternalId").GetString());
             Assert.Equal("Completed", payload.GetProperty("status").GetString());
             Assert.False(payload.TryGetProperty("items", out _));
 
@@ -833,6 +835,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             {
                 LastJob = new UnmatchedScanJob
                 {
+                    JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "/library",
                     Status = status,
@@ -849,7 +852,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new AudiobookRepository(db),
                 new LocalFileSystem());
 
-            var result = controller.GetUnmatchedResults(queue.LastJob.Id);
+            var result = controller.GetUnmatchedResults(queue.LastJob.JobExternalId);
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
             var payload = JsonSerializer.SerializeToElement(ok.Value);
@@ -1764,6 +1767,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 {
                     LastJob = new UnmatchedScanJob
                     {
+                        JobExternalId = Guid.NewGuid(),
                         RootFolderPath = rootPath,
                         Status = "Completed",
                         CompletedAt = DateTime.UtcNow,
@@ -1822,6 +1826,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 {
                     LastJob = new UnmatchedScanJob
                     {
+                        JobExternalId = Guid.NewGuid(),
                         RootFolderPath = rootPath,
                         Status = "Completed",
                         CompletedAt = DateTime.UtcNow,

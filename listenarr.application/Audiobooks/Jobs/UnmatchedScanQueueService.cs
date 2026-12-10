@@ -54,8 +54,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 : "The unmatched scan failed. Review the server logs for details.";
     }
 
-    // A job changes only under its lock, and only in the queue (UpdateJob, TryCancel, a start joining
-    // it): the setters are internal so nothing else can write one, half done or not. Read it whole
+    // A job changes only under its lock, and only in the queue (UpdateJob, TryCancel): the setters
+    // are internal so nothing else can write one, half done or not. Read it whole
     // with Snapshot(), never field by field.
     public class UnmatchedScanJob
     {
@@ -140,7 +140,6 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // UnmatchedScanJobExternalIdConflictException. A new id while the folder is queued or
         // scanned: UnmatchedScanAlreadyRunningException, with that scan.
         Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId);
-        bool TryGetJob(Guid id, out UnmatchedScanJob? job);
         // By the job's external id only: what a client sends never finds a job by its Id
         bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         void UpdateJob(
@@ -282,7 +281,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
             return unmatchedScanJob.Id;
         }
 
-        public bool TryGetJob(Guid id, out UnmatchedScanJob? job)
+        // By the job's own Id: for the tests only (the worker holds its job, a client names it by its
+        // external id)
+        internal bool TryGetJob(Guid id, out UnmatchedScanJob? job)
         {
             PurgeExpired();
             return _jobs.TryGetValue(id, out job);
@@ -321,7 +322,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     // previous ones, so their job is dropped (asking about it gives a 404)
                     var hadPreviousUnmatchedScanJob = _lastJobByPath.TryGetValue(job.RootFolderPath, out var previousUnmatchedScanJobId);
                     _lastJobByPath[job.RootFolderPath] = id;
-                    if (hadPreviousUnmatchedScanJob && previousUnmatchedScanJobId != id) _jobs.TryGetValue(previousUnmatchedScanJobId, out replacedUnmatchedScanJob);
+                    if (hadPreviousUnmatchedScanJob && previousUnmatchedScanJobId != id)
+                    {
+                        _jobs.TryGetValue(previousUnmatchedScanJobId, out replacedUnmatchedScanJob);
+                    }
                 }
             }
             // Outside this job's lock: Forget takes the replaced job's
@@ -330,6 +334,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         public bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob)
         {
+            // Purged first, as on any access: an expired job can't be canceled, nor found
+            PurgeExpired();
             if (!TryResolve(jobExternalId, out unmatchedScanJob) || unmatchedScanJob == null) return false;
             lock (unmatchedScanJob)
             {
