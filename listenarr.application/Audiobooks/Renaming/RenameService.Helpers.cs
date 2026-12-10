@@ -156,7 +156,12 @@ namespace Listenarr.Application.Audiobooks.Renaming
             if (string.IsNullOrWhiteSpace(folderPattern))
             {
                 var legacyPattern = string.IsNullOrWhiteSpace(filePattern) ? "{Author}/{Title}/{Title}" : filePattern;
-                relativePath = _fileNamingService.ApplyNamingPattern(legacyPattern, variables, audiobook.TryGetNamingDestination(out _, out var custom) && custom);
+                var legacy = AudiobookDestinationPlanner.SplitLegacyPattern(legacyPattern);
+                var folderRelative = _fileNamingService.ApplyNamingPattern(legacy.DirectoryPattern, variables, false);
+                var fileRelative = _fileNamingService.ApplyNamingPattern(legacy.FilePattern, variables, false);
+                relativePath = isCustomBasePath || string.IsNullOrWhiteSpace(folderRelative)
+                    ? fileRelative
+                    : CombineWithOptionalBase(folderRelative, fileRelative);
             }
             else if (isCustomBasePath)
             {

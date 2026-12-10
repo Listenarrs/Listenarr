@@ -58,27 +58,8 @@ namespace Listenarr.Api.Features.Library
                 return new NotFoundObjectResult(new { message = "Audiobook not found" });
             }
 
-            var explicitPlacement = request.NamingRootPath != null || request.CustomDestinationPath != null;
-            if (request.NamingRootPath != null && request.CustomDestinationPath != null)
-                return new BadRequestObjectResult(new { message = "Specify either namingRootPath or customDestinationPath, not both." });
-            if (explicitPlacement)
-            {
-                var selected = request.NamingRootPath ?? request.CustomDestinationPath!;
-                using var placementScope = _scopeFactory.CreateScope();
-                var roots = await placementScope.ServiceProvider.GetRequiredService<IRootFolderService>().GetAllAsync();
-                var settings = await placementScope.ServiceProvider.GetRequiredService<IConfigurationService>().GetApplicationSettingsAsync();
-                var allowed = FileUtils.GetValidMutationRootsForCurrentOs(roots.Count > 0 ? roots.Select(r => r.Path) : [settings.OutputPath]);
-                if (!FileUtils.TryNormalizeUserProvidedDirectoryPathForCurrentOs(selected, out var normalized, out _, rejectParentTraversal: true)
-                    || !placementScope.ServiceProvider.GetRequiredService<IFileSystem>().TryValidateMutationTarget(normalized, allowed, out normalized, out _))
-                    return new BadRequestObjectResult(new { message = "The selected placement path is invalid or outside configured roots." });
-                var blocker = await placementScope.ServiceProvider.GetRequiredService<ILibraryDestinationMutationGuard>().GetBlockingReasonAsync(normalized, cancellationToken);
-                if (blocker != null) return new ConflictObjectResult(new { message = blocker });
-                request = request.NamingRootPath != null ? request with { NamingRootPath = normalized } : request with { CustomDestinationPath = normalized };
-            }
             var basePathChanges = request.BasePath != null
                 && !await AreEquivalentDestinationsAsync(request.BasePath, existingAudiobook.BasePath, cancellationToken);
-            if (basePathChanges && !explicitPlacement && existingAudiobook.TryGetNamingDestination(out _, out _))
-                return new BadRequestObjectResult(new { message = "A destination change must specify namingRootPath or customDestinationPath." });
 
             int? resolvedQualityProfileId = null;
             if (request.QualityProfileId.HasValue)
@@ -219,8 +200,6 @@ namespace Listenarr.Api.Features.Library
 
         private static bool HasMetadataUpdates(AudiobookUpdateRequest request) =>
             request.Title != null
-            || request.NamingRootPath != null
-            || request.CustomDestinationPath != null
             || request.Subtitle != null
             || request.Authors != null
             || request.ImageUrl != null

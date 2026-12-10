@@ -10,6 +10,7 @@
 
 using System.Text.Json;
 using Listenarr.Application.Common.Exceptions;
+using Listenarr.Domain.Common;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Api.Features.Library
@@ -51,8 +52,10 @@ namespace Listenarr.Api.Features.Library
                         $"Audiobook with ID {id} not found");
                 }
 
-                var newBasePath = Path.Join(rootPath, Listenarr.Application.Common.AudiobookNamingDirectory.Render(
-                    audiobook, settings ?? new ApplicationSettings(), _fileNamingService));
+                var plan = await PlanRootDestinationAsync(audiobook, rootPath, settings, scope.ServiceProvider, cancellationToken);
+                if (plan.Error != null)
+                    return new RootFolderRewriteOutcome(false, null, plan.Error);
+                var newBasePath = plan.Destination!;
                 if (!_fileSystem.TryValidateMutationTarget(
                         newBasePath,
                         [rootPath],
@@ -70,14 +73,6 @@ namespace Listenarr.Api.Features.Library
                     newBasePath,
                     audiobook.BasePath,
                     cancellationToken);
-                using var placementScope = _scopeFactory.CreateScope();
-                var placementRepository = placementScope.ServiceProvider.GetRequiredService<IAudiobookRepository>();
-                var rewrittenBook = await placementRepository.GetByIdAsync(id);
-                if (rewrittenBook != null)
-                {
-                    rewrittenBook.SetNamingRoot(rootPath);
-                    await placementRepository.UpdateAsync(rewrittenBook);
-                }
                 await TryAddBulkUpdateHistoryAsync(
                     audiobook,
                     $"Destination path rewritten to {newBasePath} via bulk update");
@@ -130,14 +125,10 @@ namespace Listenarr.Api.Features.Library
                 }
 
                 var destinationRoot = destinationRootOrPath;
-                var namingPattern = !string.IsNullOrWhiteSpace(settings?.FolderNamingPattern)
-                    ? settings!.FolderNamingPattern
-                    : settings?.FileNamingPattern ?? string.Empty;
-                var destination = LibraryPathPlanner.ComputeAudiobookBaseDirectoryFromPattern(
-                    audiobook,
-                    destinationRoot,
-                    namingPattern,
-                    _fileNamingService);
+                var plan = await PlanRootDestinationAsync(audiobook, destinationRoot, settings, scope.ServiceProvider, cancellationToken);
+                if (plan.Error != null)
+                    return plan;
+                var destination = plan.Destination!;
                 if (!_fileSystem.TryValidateMutationTarget(
                         destination,
                         [destinationRoot],
@@ -167,6 +158,48 @@ namespace Listenarr.Api.Features.Library
                     null,
                     $"Failed to plan physical move for audiobook {id}");
             }
+        }
+
+        private async Task<PhysicalPathChangePlan> PlanRootDestinationAsync(
+            Audiobook audiobook, string targetRoot, ApplicationSettings? settings,
+            IServiceProvider services, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(audiobook.BasePath))
+                return new PhysicalPathChangePlan(Path.Join(targetRoot,
+                    Listenarr.Application.Common.AudiobookDestinationPlanner.Render(
+                        audiobook, settings ?? new ApplicationSettings(), _fileNamingService)), null);
+
+            var roots = await services.GetRequiredService<IRootFolderService>().GetAllAsync();
+            var resolver = services.GetRequiredService<IFileSystemSemanticsResolver>();
+            var candidates = roots.Select(root => (root.Path, root.CaseSensitivityMode)).ToList();
+            if (candidates.Count == 0 && !string.IsNullOrWhiteSpace(settings?.OutputPath))
+                candidates.Add((settings.OutputPath, FileSystemCaseSensitivityMode.Auto));
+
+            foreach (var candidate in candidates.OrderByDescending(root => root.Path.Length))
+            {
+                if (!FileSystemPathIdentity.TryDetectAbsoluteSyntax(candidate.Path, out var syntax)
+                    || !FileSystemPathIdentity.StoredPathMayTouchBoundary(audiobook.BasePath, candidate.Path,
+                        new FileSystemPathSemantics(syntax, FileSystemCaseSensitivity.Insensitive)))
+                    continue;
+                var source = await resolver.ResolveAsync(candidate.Path, candidate.CaseSensitivityMode, ct);
+                if (source.State != PathIdentityState.Valid)
+                    return new PhysicalPathChangePlan(null, "Source root filesystem identity is unavailable.");
+                if (!FileSystemPathIdentity.TryGetRelativePathWithinBase(
+                        candidate.Path, audiobook.BasePath, source.Semantics, out var relative))
+                    continue;
+                var target = await resolver.ResolveAsync(targetRoot, FileSystemCaseSensitivityMode.Auto, ct);
+                if (target.State != PathIdentityState.Valid)
+                    return new PhysicalPathChangePlan(null, "Target root filesystem identity is unavailable.");
+                if (relative.Length == 0)
+                    return new PhysicalPathChangePlan(null, "The audiobook base path is the library root, not an individual book directory.");
+                if (!FileSystemPathIdentity.TryResolveRelativePathWithinBase(targetRoot,
+                        FileSystemPathIdentity.ConvertRelativePathSyntax(relative, source.Semantics.Syntax, target.Semantics.Syntax),
+                        target.Semantics, out var destination))
+                    return new PhysicalPathChangePlan(null, "The existing relative audiobook path is invalid for the target root.");
+                return new PhysicalPathChangePlan(destination, null);
+            }
+
+            return new PhysicalPathChangePlan(null, "The audiobook base path is not inside a configured library root.");
         }
 
         private static string GetActionResultError(IActionResult result)

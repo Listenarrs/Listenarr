@@ -60,7 +60,7 @@ public sealed class AudiobookNamingTokensTests : BaseTests
         Assert.Equal(expectedDirectory, result.AudiobookBasePath);
         Assert.Equal(Path.Join(expectedDirectory, "Book - Subtitle - 07.mp3"), result.DestinationPath);
         Assert.Equal(Path.Join("Author", "Series", "1.5 - Book"),
-            AudiobookNamingDirectory.Render(book, settings, naming));
+            AudiobookDestinationPlanner.Render(book, settings, naming));
     }
 
     [Fact]
