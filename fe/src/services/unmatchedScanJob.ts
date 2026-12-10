@@ -99,7 +99,8 @@ export function followUnmatchedScanJob(
       if ((statusError as { status?: number })?.status === HTTP_NOT_FOUND) {
         end({
           kind: 'failed',
-          error: 'The server no longer knows this scan (it may have restarted). Scan again.',
+          error:
+            'The server no longer has this scan: it restarted, or the results expired or were replaced. Scan again.',
           reason: 'scan-lost',
         })
       }
