@@ -10,7 +10,7 @@ internal static class UnmatchedScanQueueTestExtensions
 
     // A cancel of the job with this (server) id: the queue cancels a job by its external id only
     public static bool TryCancelById(
-        this IUnmatchedScanQueueService unmatchedScanQueue,
+        this UnmatchedScanQueueService unmatchedScanQueue,
         Guid unmatchedScanJobId,
         out UnmatchedScanJob? unmatchedScanJob)
     {

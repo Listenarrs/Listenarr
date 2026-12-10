@@ -104,6 +104,19 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(kept, queue.TryGetJob(jobId, out _));
         }
 
+        // Purged on any access: a cancel of an expired job finds nothing, as its status does
+        [Fact]
+        public async Task TryCancel_AJobPastItsExpiresAt_IsNotFound()
+        {
+            var queue = CreateQueue();
+            var jobId = await CompletedJobAsync(queue, RootFolderPath);
+            var job = EndedAgo(queue, jobId, TimeSpan.FromMinutes(ExpiredMinutesAgo));
+
+            Assert.False(queue.TryCancel(job.Snapshot().JobExternalId, out _));
+        }
+
+        private const int ExpiredMinutesAgo = 61;
+
         [Fact]
         public async Task UpdateJob_ANewerScanOfTheFolderCompletes_TheOlderJobIsDropped()
         {
