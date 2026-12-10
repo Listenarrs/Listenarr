@@ -152,8 +152,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // UnmatchedScanJob.JobExternalId): the UUID the page made for the job and knows it by (the
         // job's Id stays on the server), the start's idempotency key. Known for the same folder: that
         // job, never a second run; known for another folder:
-        // UnmatchedScanJobExternalIdConflictException. A new id while the folder is queued or
-        // scanned: UnmatchedScanAlreadyRunningException, with that scan.
+        // UnmatchedScanJobExternalIdConflictException. A new id while the folder is queued or scanned
+        // joins that scan. Returns the external id of the job the start runs as: its own, or the one
+        // of the scan it joined (which the page then follows); never the job's Id.
         Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId);
         // By the job's external id only: what a client sends never finds a job by its Id
         bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
@@ -179,14 +180,6 @@ namespace Listenarr.Application.Audiobooks.Jobs
         : InvalidOperationException($"The job external id {jobExternalId} is already used for another folder.")
     {
         public Guid JobExternalId { get; } = jobExternalId;
-    }
-
-    // A new start of a folder already queued or scanned under another external id: refused with that
-    // scan, which the page offers to follow or to replace (it may be another tab's)
-    public sealed class UnmatchedScanAlreadyRunningException(UnmatchedScanJobSnapshot runningScan)
-        : InvalidOperationException("A scan of this root folder is already running.")
-    {
-        public UnmatchedScanJobSnapshot RunningScan { get; } = runningScan;
     }
 
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
@@ -262,8 +255,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     && _jobs.TryGetValue(knownUnmatchedScanJobId, out var knownUnmatchedScanJob))
                     return SameFolderJob(knownUnmatchedScanJob, jobExternalId, rootFolderPath, rootSemantics);
 
-                // A queued or running job of the same folder refuses this start, checked under its
-                // lock, so never on a status a cancel or its end is changing
+                // A queued or running job of the same folder (another tab or browser started it): this
+                // start joins it. Checked under its lock, so never on a status a cancel or its end is
+                // changing. The job keeps its one external id: the page follows that one
                 foreach (var candidateJob in _jobs.Values)
                 {
                     if (!AreEquivalentPaths(candidateJob.RootFolderPath, rootFolderPath, rootSemantics)) continue;
@@ -271,10 +265,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     {
                         if (!UnmatchedScanStatus.IsActive(candidateJob.Status)) continue;
                         _logger.LogInformation(
-                            "Refusing a new unmatched scan of {Path}: job {JobId} already scans it",
+                            "A new unmatched scan of {Path} joins job {JobId}, which already scans it",
                             rootFolderPath,
                             candidateJob.Id);
-                        throw new UnmatchedScanAlreadyRunningException(candidateJob.Snapshot());
+                        return candidateJob.JobExternalId;
                     }
                 }
 
@@ -288,7 +282,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
             }
             _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", newUnmatchedScanJob.Id, rootFolderPath);
             await _channel.Writer.WriteAsync(newUnmatchedScanJob);
-            return newUnmatchedScanJob.Id;
+            return jobExternalId;
         }
 
         private static Guid SameFolderJob(
@@ -299,7 +293,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         {
             if (!AreEquivalentPaths(unmatchedScanJob.RootFolderPath, rootFolderPath, rootSemantics))
                 throw new UnmatchedScanJobExternalIdConflictException(jobExternalId);
-            return unmatchedScanJob.Id;
+            return unmatchedScanJob.JobExternalId;
         }
 
         // By the job's own Id: for the tests only (the worker holds its job, a client names it by its
