@@ -37,21 +37,10 @@ public partial class RootFoldersController
     {
         try
         {
-            await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobExternalId);
-            return Ok(new { jobExternalId = jobExternalId.ToString() });
-        }
-        catch (UnmatchedScanAlreadyRunningException alreadyRunning)
-        {
-            // The folder is already scanned (another tab or browser): the page offers to follow
-            // that scan or to replace it
-            return Conflict(new
-            {
-                message = "A scan of this root folder is already running.",
-                code = "unmatched_scan_already_running",
-                jobExternalId = alreadyRunning.RunningScan.JobExternalId.ToString(),
-                status = alreadyRunning.RunningScan.Status,
-                enqueuedAt = alreadyRunning.RunningScan.EnqueuedAt
-            });
+            // Its own job, or the scan of the folder already running that it joined (another tab or
+            // browser started it): the page follows the job the answer names
+            var runsAs = await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobExternalId);
+            return Ok(new { jobExternalId = runsAs.ToString() });
         }
         catch (UnmatchedScanJobExternalIdConflictException)
         {

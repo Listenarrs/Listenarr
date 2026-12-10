@@ -510,7 +510,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         // The same folder under another spelling, on a case-insensitive filesystem, is already scanned:
-        // the second start is refused; on a case-sensitive one they are two folders, two jobs
+        // the second start joins that scan; on a case-sensitive one they are two folders, two jobs
         [Theory]
         [InlineData(FileSystemCaseSensitivity.Sensitive, false)]
         [InlineData(FileSystemCaseSensitivity.Insensitive, true)]
@@ -524,12 +524,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var root = Path.GetFullPath(Path.Join(Path.GetTempPath(), "listenarr-unmatched-queue"));
             var first = Path.Join(root, "CaseRoot");
             var second = Path.Join(root, "caseroot");
+            var firstExternalId = Guid.NewGuid();
 
-            await queue.EnqueueAsync(first);
-            var refusal = await Record.ExceptionAsync(() => queue.EnqueueAsync(second));
+            await queue.EnqueueAsync(first, firstExternalId);
+            var secondRunsAs = await queue.EnqueueAsync(second, Guid.NewGuid());
 
-            Assert.Equal(sameFolder, refusal is UnmatchedScanAlreadyRunningException);
-            if (!sameFolder) Assert.Null(refusal);
+            Assert.Equal(sameFolder, secondRunsAs == firstExternalId);
         }
 
         private static PathIdentitySnapshot CreateHostIdentity(

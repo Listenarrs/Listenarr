@@ -41,7 +41,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> CanceledWhileQueued =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
             public Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
-                Task.FromResult(Guid.NewGuid());
+                Task.FromResult(jobExternalId);
             public void UpdateJob(
                 Guid id,
                 string status,
@@ -459,7 +459,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
             var jobExternalId = Guid.NewGuid();
             queue.Setup(service => service.EnqueueAsync(svc.Store[0].Path, jobExternalId))
-                .ReturnsAsync(Guid.NewGuid());
+                .ReturnsAsync(jobExternalId);
             var storageHealthResolver = new Mock<IRootFolderStorageHealthResolver>(MockBehavior.Strict);
             storageHealthResolver
                 .Setup(resolver => resolver.ResolveAsync(
@@ -492,18 +492,19 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         [Fact]
         public async Task ScanUnmatched_AnswersTheJobExternalId_NeverTheServersId()
         {
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var (controller, folder) = ScanControllerOn(queue);
             var jobExternalId = Guid.NewGuid();
-            var serverId = Guid.NewGuid();
-            var (controller, queue, folder) = ScanController();
-            queue.Setup(service => service.EnqueueAsync(folder.Path, jobExternalId)).ReturnsAsync(serverId);
 
             var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobExternalId));
 
             var answer = JsonSerializer.SerializeToElement(
                 Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
             Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
-            Assert.DoesNotContain(serverId.ToString(), answer.GetRawText(), StringComparison.Ordinal);
-            queue.VerifyAll();
+            Assert.True(queue.TryFindJob(jobExternalId, out var job));
+            Assert.DoesNotContain(job!.Id.ToString(), answer.GetRawText(), StringComparison.Ordinal);
         }
 
         // The page knows its job by its UUID only: the status, results and cancel answers give that
@@ -516,7 +517,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
             var jobExternalId = Guid.NewGuid();
-            var jobId = await queue.EnqueueAsync(FileUtils.GetAbsolutePath("fallback-scan-root"), jobExternalId);
+            var jobId = await queue.EnqueueJobIdAsync(FileUtils.GetAbsolutePath("fallback-scan-root"), jobExternalId);
             var controller = new RootFoldersController(
                 new FakeService(),
                 queue,
@@ -609,35 +610,31 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             return (controller, folder);
         }
 
-        // A start of a folder already scanned under another external id is refused with that scan, so
-        // the page can follow it or replace it; the same start sent again is its own job
+        // A start of a folder already queued or scanned under another external id joins that scan: the
+        // answer names it, for the page to follow; the same start sent again is still its own job
         [Theory]
         [InlineData("Queued")]
         [InlineData("Processing")]
-        public async Task ScanUnmatched_AFolderAlreadyScanned_IsAConflictNamingTheRunningScan(string runningStatus)
+        public async Task ScanUnmatched_AFolderAlreadyScanned_JoinsThatScan(string runningStatus)
         {
             var queue = new UnmatchedScanQueueService(
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
             var (controller, folder) = ScanControllerOn(queue);
             var runningExternalId = Guid.NewGuid();
-            var created = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(runningExternalId));
+            await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(runningExternalId));
             Assert.True(queue.TryFindJob(runningExternalId, out var runningJob));
             if (runningStatus == "Processing") queue.UpdateJob(runningJob!.Id, "Processing");
 
-            var refused = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(Guid.NewGuid()));
+            var joined = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(Guid.NewGuid()));
             var sentAgain = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(runningExternalId));
 
-            var createdAnswer = JsonSerializer.SerializeToElement(
-                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(created).Value);
-            Assert.Equal(runningExternalId.ToString(), createdAnswer.GetProperty("jobExternalId").GetString());
-            var conflict = JsonSerializer.SerializeToElement(
-                Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(refused).Value);
-            Assert.Equal("unmatched_scan_already_running", conflict.GetProperty("code").GetString());
-            Assert.Equal(runningExternalId.ToString(), conflict.GetProperty("jobExternalId").GetString());
-            Assert.Equal(runningStatus, conflict.GetProperty("status").GetString());
-            Assert.Equal(runningJob!.Snapshot().EnqueuedAt, conflict.GetProperty("enqueuedAt").GetDateTime());
-            Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(sentAgain);
+            foreach (var answer in new[] { joined, sentAgain })
+            {
+                var answered = JsonSerializer.SerializeToElement(
+                    Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(answer).Value);
+                Assert.Equal(runningExternalId.ToString(), answered.GetProperty("jobExternalId").GetString());
+            }
         }
 
         [Fact]
