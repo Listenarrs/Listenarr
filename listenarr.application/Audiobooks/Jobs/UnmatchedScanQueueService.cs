@@ -62,7 +62,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public const string Failed = "Failed";
         public const string Canceled = "Canceled";
 
-        // Queued or running: it can still be canceled, and a new start of its folder is refused
+        // Queued or running: it can still be canceled, and a new start of its folder joins it
         public static bool IsActive(string status) => status is Queued or Processing;
     }
 
@@ -96,7 +96,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // trust it as a server identity: any client can send any UUID. Only the answers and events
         // sent to clients name the job by it (jobExternalId, the same name in the JSON and the front
         // end); the server keys its jobs by Id. The id of the start that created the job: a job has
-        // one, nothing joins a running job (a start of a folder already scanned is refused)
+        // one. A start of its folder while it runs joins it and is answered with this id; the joining
+        // start's own id is recorded nowhere
         public Guid JobExternalId { get; init; }
 
         // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
@@ -154,7 +155,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // job, never a second run; known for another folder:
         // UnmatchedScanJobExternalIdConflictException. A new id while the folder is queued or scanned
         // joins that scan. Returns the external id of the job the start runs as: its own, or the one
-        // of the scan it joined (which the page then follows); never the job's Id.
+        // of the scan it joined (which the page then follows); never the job's Id. A joining start's
+        // id is recorded nowhere: sent again once the joined scan ended, it starts a new scan of the
+        // folder (at worst a second scan; the first one's results go stale where they were shown).
         Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId);
         // By the job's external id only: what a client sends never finds a job by its Id
         bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
@@ -168,6 +171,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
         // Cancels a queued or running job (status Canceled), found by its external id only; a finished
         // one is left as it is
+        // (one job for every page following it: the one that started it and those that joined it)
         bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
         ChannelReader<UnmatchedScanJob> Reader { get; }
         // The jobs canceled while they waited: the worker reaches a queued job only after the jobs
