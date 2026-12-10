@@ -315,7 +315,8 @@ export class ApiStubs {
       this.recorded.set(alias, calls)
     }
     const aliasCalls = calls ?? []
-    await this.page.route(url, async (route) => {
+    // On the browser context: every page of a test (several tabs) talks to the same stubbed server
+    await this.page.context().route(url, async (route) => {
       const request = route.request()
       const matches =
         method === undefined ||

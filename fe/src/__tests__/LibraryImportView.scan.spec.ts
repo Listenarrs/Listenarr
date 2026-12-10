@@ -104,6 +104,8 @@ describe('LibraryImportView when the address changes while it is open', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     sessionStorage.clear()
+    // The scans every tab of the browser shares
+    localStorage.clear()
   })
 
   function navigate(query: Record<string, string | undefined>, name = 'library-import') {
@@ -194,6 +196,8 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     sessionStorage.clear()
+    // The scans every tab of the browser shares
+    localStorage.clear()
   })
 
   it('selects the requested folder, scans it once and drops the scan request from the address', async () => {
@@ -379,6 +383,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     routeQuery.value = { rootFolder: '3', scan: '1' }
     const pinia = createPinia()
     setActivePinia(pinia)
+    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(2)))
     useLibraryImportStore().scanTask = task(2)
     const { wrapper, store } = mountView({ keepPinia: pinia })
     await flushPromises()
@@ -400,6 +405,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     routeQuery.value = { rootFolder: '3', scan: '1' }
     const pinia = createPinia()
     setActivePinia(pinia)
+    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(3)))
     useLibraryImportStore().scanTask = task(3)
     const { wrapper, store } = mountView({ keepPinia: pinia })
     await flushPromises()
@@ -414,6 +420,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     setActivePinia(pinia)
     const leftStore = useLibraryImportStore()
     // Folder 3 scanned, then folder 2 picked in the list before leaving
+    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(3, 'done')))
     leftStore.scanTask = task(3, 'done')
     leftStore.rootFolderId = 2
     const { wrapper, store } = mountView({ keepPinia: pinia })
@@ -428,6 +435,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     routeQuery.value = {}
     const pinia = createPinia()
     setActivePinia(pinia)
+    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(3, 'done')))
     useLibraryImportStore().scanTask = task(3, 'done')
     const { wrapper, store } = mountView({ keepPinia: pinia })
     await flushPromises()
@@ -438,7 +446,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
 
   it('brings back the latest scan of the session after a reload, failure included', async () => {
     routeQuery.value = {}
-    sessionStorage.setItem(
+    localStorage.setItem(
       'listenarr.libraryImport.scanTask',
       JSON.stringify({ ...task(3, 'failed'), errorReason: 'folder-unavailable' }),
     )
