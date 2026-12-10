@@ -19,7 +19,7 @@ internal sealed class HalfDoneUpdate : IDisposable
                 lock (job)
                 {
                     job.CompletedAt = DateTime.UtcNow;
-                    job.Status = "Completed";
+                    job.Status = UnmatchedScanStatus.Completed;
                     _started.SetResult();
                     _release.Wait(TimeSpan.FromSeconds(30));
                     finish();

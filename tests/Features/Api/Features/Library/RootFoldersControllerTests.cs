@@ -38,7 +38,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Reader =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
-            public System.Threading.Channels.ChannelReader<UnmatchedScanJob> CanceledWhileQueued =>
+            public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Canceled =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
             public Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
                 Task.FromResult(jobExternalId);
@@ -537,7 +537,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
                 Assert.DoesNotContain(jobId.ToString(), answer.GetRawText(), StringComparison.Ordinal);
             }
-            Assert.Equal("Canceled", canceled.GetProperty("status").GetString());
+            Assert.Equal(UnmatchedScanStatus.Canceled, canceled.GetProperty("status").GetString());
         }
 
         // The job external id is the start's idempotency key: a start without one is refused
@@ -613,8 +613,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         // A start of a folder already queued or scanned under another external id joins that scan: the
         // answer names it, for the page to follow; the same start sent again is still its own job
         [Theory]
-        [InlineData("Queued")]
-        [InlineData("Processing")]
+        [InlineData(UnmatchedScanStatus.Queued)]
+        [InlineData(UnmatchedScanStatus.Processing)]
         public async Task ScanUnmatched_AFolderAlreadyScanned_JoinsThatScan(string runningStatus)
         {
             var queue = new UnmatchedScanQueueService(
@@ -624,7 +624,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var runningExternalId = Guid.NewGuid();
             await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(runningExternalId));
             Assert.True(queue.TryFindJob(runningExternalId, out var runningJob));
-            if (runningStatus == "Processing") queue.UpdateJob(runningJob!.Id, "Processing");
+            if (runningStatus == UnmatchedScanStatus.Processing) queue.UpdateJob(runningJob!.Id, UnmatchedScanStatus.Processing);
 
             var joined = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(Guid.NewGuid()));
             var sentAgain = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(runningExternalId));
@@ -647,7 +647,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "/library",
-                    Status = "Completed",
+                    Status = UnmatchedScanStatus.Completed,
                     EnqueuedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
                     CompletedAt = new DateTime(2026, 1, 2, 3, 6, 7, DateTimeKind.Utc),
                     Results = []
@@ -685,7 +685,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "/library",
-                    Status = "Processing"
+                    Status = UnmatchedScanStatus.Processing
                 }
             };
             using var db = CreateDb();
@@ -706,7 +706,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             Assert.Equal(JsonValueKind.Null, Answer().GetProperty("expiresAt").ValueKind);
 
-            queue.LastJob.Status = "Completed";
+            queue.LastJob.Status = UnmatchedScanStatus.Completed;
             queue.LastJob.CompletedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
 
             Assert.Equal(
@@ -720,7 +720,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         {
             var queue = new FakeUnmatchedQueue
             {
-                LastJob = new UnmatchedScanJob { Id = Guid.NewGuid(), JobExternalId = Guid.NewGuid(), RootFolderPath = "/library", Status = "Processing" }
+                LastJob = new UnmatchedScanJob { Id = Guid.NewGuid(), JobExternalId = Guid.NewGuid(), RootFolderPath = "/library", Status = UnmatchedScanStatus.Processing }
             };
             using var db = CreateDb();
             var controller = new RootFoldersController(
@@ -741,7 +741,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
             var payload = JsonSerializer.SerializeToElement(ok.Value);
-            Assert.Equal("Completed", payload.GetProperty("status").GetString());
+            Assert.Equal(UnmatchedScanStatus.Completed, payload.GetProperty("status").GetString());
             Assert.Equal(1, payload.GetProperty("items").GetArrayLength());
         }
 
@@ -755,7 +755,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "C:\\private\\library",
-                    Status = "Failed",
+                    Status = UnmatchedScanStatus.Failed,
                     Error = "C:\\private\\library failed with worker secret",
                     Warnings = ["One path could not be read and was skipped."],
                     Results =
@@ -796,7 +796,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "/library",
-                    Status = "Completed",
+                    Status = UnmatchedScanStatus.Completed,
                     Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }]
                 }
             };
@@ -812,7 +812,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 controller.GetUnmatchedJob(queue.LastJob.JobExternalId));
             var payload = JsonSerializer.SerializeToElement(found.Value);
             Assert.Equal(queue.LastJob.JobExternalId.ToString(), payload.GetProperty("jobExternalId").GetString());
-            Assert.Equal("Completed", payload.GetProperty("status").GetString());
+            Assert.Equal(UnmatchedScanStatus.Completed, payload.GetProperty("status").GetString());
             Assert.False(payload.TryGetProperty("items", out _));
 
             Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(
@@ -820,11 +820,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Theory]
-        [InlineData("Failed", "folder-changed", "folder-changed")]
+        [InlineData(UnmatchedScanStatus.Failed, "folder-changed", "folder-changed")]
         // A failure recorded without a reason is still a failure the page can explain
-        [InlineData("Failed", null, "scan-failed")]
-        [InlineData("Completed", null, null)]
-        [InlineData("Canceled", null, null)]
+        [InlineData(UnmatchedScanStatus.Failed, null, "scan-failed")]
+        [InlineData(UnmatchedScanStatus.Completed, null, null)]
+        [InlineData(UnmatchedScanStatus.Canceled, null, null)]
         public void GetUnmatchedResults_ReturnsThePublicFailureReason(
             string status,
             string? reason,
@@ -838,7 +838,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     Id = Guid.NewGuid(),
                     RootFolderPath = "/library",
                     Status = status,
-                    Error = status == "Failed" ? "/library: worker secret" : null,
+                    Error = status == UnmatchedScanStatus.Failed ? "/library: worker secret" : null,
                     ErrorReason = reason,
                     Results = []
                 }
@@ -1768,7 +1768,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     {
                         JobExternalId = Guid.NewGuid(),
                         RootFolderPath = rootPath,
-                        Status = "Completed",
+                        Status = UnmatchedScanStatus.Completed,
                         CompletedAt = DateTime.UtcNow,
                         Results =
                         [
@@ -1827,7 +1827,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                     {
                         JobExternalId = Guid.NewGuid(),
                         RootFolderPath = rootPath,
-                        Status = "Completed",
+                        Status = UnmatchedScanStatus.Completed,
                         CompletedAt = DateTime.UtcNow,
                         Results =
                         [

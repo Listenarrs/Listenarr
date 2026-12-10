@@ -65,7 +65,7 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
         var results = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
             pipeline.Controller.GetUnmatchedResults(pipeline.JobId));
         var payload = JsonSerializer.SerializeToElement(results.Value);
-        Assert.Equal("Canceled", payload.GetProperty("status").GetString());
+        Assert.Equal(UnmatchedScanStatus.Canceled, payload.GetProperty("status").GetString());
         Assert.Empty(payload.GetProperty("items").EnumerateArray());
     }
 
@@ -79,7 +79,7 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
         var results = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
             pipeline.Controller.GetUnmatchedResults(pipeline.JobId));
         var payload = JsonSerializer.SerializeToElement(results.Value);
-        Assert.Equal("Completed", payload.GetProperty("status").GetString());
+        Assert.Equal(UnmatchedScanStatus.Completed, payload.GetProperty("status").GetString());
         return payload.GetProperty("items").EnumerateArray().ToList();
     }
 

@@ -34,8 +34,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
             logger.LogInformation("UnmatchedScanBackgroundService waiting for library filesystem initialization");
             await filesystemReadiness.WaitUntilReadyAsync(stoppingToken);
             logger.LogInformation("UnmatchedScanBackgroundService started");
-            // Beside the jobs, one at a time: a cancel of a queued job is announced at once
-            var announcingCanceled = AnnounceCanceledWhileQueuedAsync(stoppingToken);
+            // Beside the jobs, one at a time: every cancel is announced at once. Its own token, since
+            // the worker can leave for a reason other than the host stopping, and the announcer
+            // must then stop with it
+            using var announcerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var announcingCanceled = AnnounceCanceledAsync(announcerStop.Token);
             try
             {
                 await foreach (var job in queue.Reader.ReadAllAsync(stoppingToken))
@@ -43,8 +46,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     if (job.CancellationToken.IsCancellationRequested)
                     {
                         // Canceled while it waited in the queue (its token is only canceled with the
-                        // job, under its lock, while Queued): already announced by
-                        // AnnounceCanceledWhileQueuedAsync, so skipped without an event
+                        // job, under its lock): already announced by AnnounceCanceledAsync, so
+                        // skipped without an event
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
                         logger.LogInformation("Skipping canceled unmatched scan job {JobId}", job.Id);
                         continue;
@@ -66,10 +69,10 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     }
                     catch (OperationCanceledException) when (job.CancellationToken.IsCancellationRequested)
                     {
-                        // Canceled while it ran: the queue already holds the Canceled status
+                        // Canceled while it ran: the queue holds the Canceled status, and the announcer
+                        // announced it when it was canceled, so no event here
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
                         logger.LogInformation("Unmatched scan job {JobId} stopped after being canceled", job.Id);
-                        await PublishCanceledUnlessAnnouncedAsync(job, stoppingToken);
                     }
                     catch (OperationCanceledException ex)
                     {
@@ -87,8 +90,17 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
             finally
             {
-                // On every way out: a fault of the announcer is observed, never lost
-                await announcingCanceled;
+                // On every way out the announcer is stopped, then awaited: a fault of it is observed,
+                // never lost, and it can't keep the worker alive once the loop is left
+                announcerStop.Cancel();
+                try
+                {
+                    await announcingCanceled;
+                }
+                catch (OperationCanceledException)
+                {
+                    // Stopped just above: nothing left to announce
+                }
             }
         }
 
@@ -114,7 +126,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
             {
                 RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
             }
-            if (await ReportCanceledFailureAsync(unmatchedScanJob, scanException, stoppingToken)) return;
+            if (ReportCanceledFailure(unmatchedScanJob, scanException)) return;
 
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
             logger.LogError(scanException, "Unmatched scan job {JobId} failed", unmatchedScanJobId);
