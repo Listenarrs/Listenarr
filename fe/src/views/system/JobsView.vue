@@ -139,7 +139,7 @@
           v-if="jobEntry.cancelable"
           class="btn-icon btn-danger-icon"
           title="Cancel"
-          aria-label="Cancel"
+          :aria-label="`Cancel ${jobEntry.title}`"
           data-testid="job-cancel"
           @click="jobsStore.cancel(jobEntry.id)"
         >
@@ -149,7 +149,7 @@
           v-else-if="!jobEntry.active"
           class="btn-icon btn-danger-icon"
           title="Dismiss"
-          aria-label="Dismiss"
+          :aria-label="`Dismiss ${jobEntry.title}`"
           data-testid="job-dismiss"
           @click="jobsStore.dismiss(jobEntry.id)"
         >
@@ -164,7 +164,7 @@
       :message="
         filterText
           ? 'No job matches this filter.'
-          : 'Scans, moves and deletes started in this session show here while they run and after they end.'
+          : 'Library Import scans and library moves of this session show here while they run and after they end.'
       "
     >
       <template #icon><PhGear :size="48" /></template>

@@ -275,18 +275,17 @@ export const useJobsStore = defineStore('jobs', () => {
   }
 
   // These jobs are removed from the job log (a Library Import scan from its scan history too), the
-  // running ones excepted: the Jobs page clears the jobs it shows
+  // running ones excepted: the Jobs page clears the jobs it shows. Only scans end in the log (a
+  // move leaves it once done)
   function clearJobs(jobEntryIds: string[]) {
     const toClear = new Set(jobEntryIds)
-    const endedJobEntries = jobs.value.filter(
-      (jobEntry) => toClear.has(jobEntry.id) && !jobEntry.active,
-    )
-    const endedScanIds = endedJobEntries
-      .filter((jobEntry) => jobEntry.kind === 'library-import-scan')
+    const endedScanIds = jobs.value
+      .filter(
+        (jobEntry) =>
+          toClear.has(jobEntry.id) && !jobEntry.active && jobEntry.kind === 'library-import-scan',
+      )
       .map((jobEntry) => jobExternalIdOfEntry(jobEntry.id))
     if (endedScanIds.length > 0) libraryImportStore.deleteScans(endedScanIds)
-    for (const jobEntry of endedJobEntries)
-      if (jobEntry.kind !== 'library-import-scan') dismiss(jobEntry.id)
   }
 
   async function cancel(jobId: string) {
