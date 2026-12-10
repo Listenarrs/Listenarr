@@ -738,6 +738,57 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(routerReplace).not.toHaveBeenCalled()
   })
 
+  describe('a Scan that joined a scan of the folder already running', () => {
+    const joinedScan = {
+      jobExternalId: 'job-3',
+      rootFolderId: 3,
+      status: 'Processing',
+      enqueuedAt: '2026-10-21T10:30:00Z',
+    }
+
+    it('offers to keep following it or to replace it, which the store does', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      store.keepJoinedScan = vi.fn()
+      store.replaceJoinedScan = vi.fn().mockResolvedValue(undefined)
+      store.scanTask = task(3)
+      store.joinedScan = joinedScan
+      await flushPromises()
+
+      const modal = wrapper.find('[data-testid="joined-scan-modal"]')
+      expect(modal.exists()).toBe(true)
+      expect(modal.text()).toContain('Folder 3')
+      const [keep, replace] = modal.findAll('.modal-footer button')
+      await keep!.trigger('click')
+      await replace!.trigger('click')
+
+      expect(store.keepJoinedScan).toHaveBeenCalledTimes(1)
+      expect(store.replaceJoinedScan).toHaveBeenCalledTimes(1)
+    })
+
+    it('is offered too for a scan Settings asked for', async () => {
+      routeQuery.value = { rootFolder: '3', scan: '1' }
+      const { wrapper, store } = mountView()
+      store.triggerScan = vi.fn(async () => {
+        store.scanTask = task(3)
+        store.joinedScan = joinedScan
+      })
+      await flushPromises()
+
+      expect(store.triggerScan).toHaveBeenCalledWith(3)
+      expect(wrapper.find('[data-testid="joined-scan-modal"]').exists()).toBe(true)
+    })
+
+    it('is not shown without one', async () => {
+      routeQuery.value = {}
+      const { wrapper } = mountView()
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="joined-scan-modal"]').exists()).toBe(false)
+    })
+  })
+
   it('opens the default folder without scanning when nothing is requested', async () => {
     routeQuery.value = {}
     const { store } = mountView()

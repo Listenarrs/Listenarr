@@ -650,7 +650,14 @@ export class ApiStubs {
       'POST',
       `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
       'startLibraryImportScan',
-      (request) => ({ body: { jobExternalId: jobExternalIdSent(request) } }),
+      (request) => ({
+        body: {
+          jobExternalId: jobExternalIdSent(request),
+          joined: false,
+          status: 'Queued',
+          enqueuedAt: new Date().toISOString(),
+        },
+      }),
     )
     await this.register(
       'GET',
@@ -670,8 +677,14 @@ export class ApiStubs {
    * Aliases end with the stub's name, so several scans can run in one test:
    * `startLibraryImportScan-<name>`, `getLibraryImportScanResults-<name>`,
    * `cancelLibraryImportScan-<name>`, `getLibraryImportScanStatus-<name>`.
+   * `joined`: the start answers that it joined a scan of the folder already running (started from
+   * another tab or browser), running since `enqueuedAt`.
    */
-  async stubLibraryImportScanJob(rootFolderId: number, name: string): Promise<LibraryImportScanJob> {
+  async stubLibraryImportScanJob(
+    rootFolderId: number,
+    name: string,
+    { joined = false, enqueuedAt = new Date().toISOString() } = {},
+  ): Promise<LibraryImportScanJob> {
     let jobExternalId: string | null = null
     let reply: Record<string, unknown> = { status: 'Processing' }
     let forgotten = false
@@ -687,7 +700,9 @@ export class ApiStubs {
           jobExternalId = sent
           this.takenJobExternalIds.add(sent)
         }
-        return sent === jobExternalId ? { body: { jobExternalId } } : null
+        return sent === jobExternalId
+          ? { body: { jobExternalId, joined, status: 'Processing', enqueuedAt } }
+          : null
       },
     )
     await this.register('GET', '**/api/v1/rootfolders/unmatched-results/*', `getLibraryImportScanResults-${name}`, (request) =>
