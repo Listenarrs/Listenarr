@@ -44,4 +44,21 @@ describe('staleScanIds', () => {
 
     expect([...staleScanIds(sessionScans)]).toEqual(['a1'])
   })
+
+  // A scan the server may not have (still starting, or canceled before its start was answered)
+  // replaces nothing: refused or never arrived, it never existed
+  it.each([
+    ['still starting', { status: 'starting' as const }],
+    [
+      'canceled before its start was answered',
+      { status: 'canceled' as const, cancelPending: true },
+    ],
+  ])('leaves the earlier scans of its folder current while a newer one is %s', (_, newer) => {
+    const staleIds = staleScanIds([
+      { jobExternalId: 'newer', rootFolderId: 1, ...newer },
+      { jobExternalId: 'earlier', rootFolderId: 1, status: 'done' },
+    ])
+
+    expect([...staleIds]).toEqual([])
+  })
 })
