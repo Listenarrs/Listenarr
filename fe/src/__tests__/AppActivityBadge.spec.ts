@@ -88,12 +88,21 @@ type ScanTaskMock = {
   jobExternalId: string
   rootFolderId: number
   folderName: string | null
-  status: 'starting' | 'running' | 'done' | 'failed' | 'canceled'
+  status:
+    | 'starting'
+    | 'queued'
+    | 'running'
+    | 'canceling'
+    | 'done'
+    | 'failed'
+    | 'canceled'
+    | 'replaced'
+    | 'expired'
+    | 'invalid'
   startedAt: string
   finishedAt: string | null
   error: string | null
   itemCount: number | null
-  resultsGone?: boolean
 }
 
 // The Library Import store, as far as the bell uses it: its scan task, kept reactive so the
@@ -1203,10 +1212,10 @@ describe('App.vue activity badge', () => {
       sessionStorage.clear()
       const { useLibraryImportStore } = await import('@/stores/libraryImport')
       useLibraryImportStore().scanHistory = [
-        // Replaced by the running scan of the same folder
+        // Replaced by a newer scan of the same folder, the server says
         scanTask({
           jobExternalId: 'scan-old',
-          status: 'done',
+          status: 'replaced',
           itemCount: 2,
           finishedAt: '2026-08-08T10:42:00Z',
         }),
@@ -1214,10 +1223,9 @@ describe('App.vue activity badge', () => {
         scanTask({
           jobExternalId: 'scan-lost',
           rootFolderId: 8,
-          status: 'done',
+          status: 'expired',
           itemCount: 1,
           finishedAt: '2026-08-08T10:41:00Z',
-          resultsGone: true,
         }),
       ]
       try {

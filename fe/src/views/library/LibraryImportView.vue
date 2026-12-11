@@ -373,6 +373,7 @@ import {
 } from '@/utils/libraryImportTable'
 import RootFolderFormModal from '@/components/settings/RootFolderFormModal.vue'
 import type { RootFolder } from '@/types'
+import type { ScanTaskStatus } from '@/utils/libraryImportScanTask'
 
 const COLUMN_WIDTH_STORAGE_KEY = 'listenarr.libraryImport.columnWidths.v1'
 const MAX_COLUMN_WIDTH = 960
@@ -395,6 +396,9 @@ const sortDirection = ref<LibraryImportSortDirection>('asc')
 const columnWidths = ref<LibraryImportColumnWidths>({ ...DEFAULT_LIBRARY_IMPORT_COLUMN_WIDTHS })
 const resizingColumn = ref<LibraryImportResizableColumnKey | null>(null)
 const addRootFolder = ref<boolean>(false)
+
+// The server's states for a scan whose results are gone
+const RESULTS_GONE_STATUSES: readonly ScanTaskStatus[] = ['expired', 'invalid']
 
 const sortOptions: Array<{ value: LibraryImportSortKey; label: string }> = [
   { value: 'folder', label: 'Book' },
@@ -537,17 +541,25 @@ const unfinishedScan = computed(() => {
   return latest?.status === 'failed' || latest?.status === 'canceled' ? latest : null
 })
 
+// The server says the results of the folder's latest scan are gone (they expired, or it has no trace
+// of the job)
 const resultsGoneScan = computed(() => {
   if (store.rootFolderId === null) return null
   const latest = store.latestScanOf(store.rootFolderId)
-  return latest?.status === 'done' && latest.itemCount !== 0 && latest.resultsGone ? latest : null
+  return latest && RESULTS_GONE_STATUSES.includes(latest.status) && latest.itemCount !== 0
+    ? latest
+    : null
 })
 
 // The folder's latest scan found nothing: still true once the server forgot the scan
 const foundNothing = computed(() => {
   if (store.rootFolderId === null) return false
   const latest = store.latestScanOf(store.rootFolderId)
-  return latest?.status === 'done' && latest.itemCount === 0
+  return (
+    !!latest &&
+    (latest.status === 'done' || RESULTS_GONE_STATUSES.includes(latest.status)) &&
+    latest.itemCount === 0
+  )
 })
 
 function folderName(folderId: number | null): string {

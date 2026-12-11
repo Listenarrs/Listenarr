@@ -74,7 +74,8 @@ async function waitForScanStatus(page: Page, status: string, timeout?: { timeout
       () =>
         page.evaluate(
           () =>
-            JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? 'null')?.status,
+            JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask.v2') ?? 'null')
+              ?.status,
         ),
       timeout,
     )

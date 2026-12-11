@@ -51,7 +51,7 @@ const folderPage = (task: LibraryImportScanTask) => ({
 // The job of a scan, as the jobs store gives it: a link to its folder unless the scan is stale or
 // has no results
 function jobOf(task: LibraryImportScanTask, overrides: Partial<JobEntry> = {}): JobEntry {
-  const active = task.status === 'starting' || task.status === 'running'
+  const active = ['starting', 'queued', 'running', 'canceling'].includes(task.status)
   const stale = overrides.stale ?? false
   const disabledReason =
     overrides.action?.disabledReason ??
@@ -182,16 +182,42 @@ describe('LibraryImportScanHistory', () => {
     expect(elsewhere!.text()).toContain('Canceled from another browser')
   })
 
-  it('says a scan was interrupted by a reload', async () => {
-    const interrupted = scan(1, 'failed', { errorReason: 'start-interrupted' })
-    const wrapper = mountHistory([interrupted])
+  it('says the server never answered the start of a scan the page gave up on', async () => {
+    const unanswered = scan(1, 'failed', { errorReason: 'start-unanswered' })
+    const wrapper = mountHistory([unanswered])
 
     await toggle(wrapper).trigger('click')
 
-    expect(lines(wrapper)[0]!.text()).toContain('Failed: Scan interrupted')
+    expect(lines(wrapper)[0]!.text()).toContain('Failed: Scan could not start')
     expect(lines(wrapper)[0]!.get('[data-testid="scan-history-error"]').text()).toContain(
-      'the server never received it',
+      'did not answer the start of this scan',
     )
+  })
+
+  // The job is over for the page: the server's states for a scan that is gone say how
+  it.each([
+    ['replaced', 'Replaced by a newer scan'],
+    ['expired', 'Results expired'],
+    ['invalid', 'No longer on the server'],
+  ] as const)('says what became of a %s scan', async (status, said) => {
+    const wrapper = mountHistory([scan(1, status, { itemCount: 4 })])
+
+    await toggle(wrapper).trigger('click')
+
+    expect(lines(wrapper)[0]!.text()).toContain(said)
+    expect(lines(wrapper)[0]!.text()).not.toContain('Canceled')
+  })
+
+  it.each([
+    ['queued', 'Scanning...'],
+    ['canceling', 'Scanning...'],
+  ] as const)('shows a %s scan as still going', async (status, said) => {
+    const wrapper = mountHistory([scan(1, status)])
+
+    await toggle(wrapper).trigger('click')
+
+    expect(lines(wrapper)[0]!.text()).toContain(said)
+    expect(lines(wrapper)[0]!.text()).toContain('started at')
   })
 
   it('says when there are no scans yet', async () => {

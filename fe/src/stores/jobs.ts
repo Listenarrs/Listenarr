@@ -21,6 +21,7 @@ import type { RouteLocationRaw } from 'vue-router'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
 import { formatClockTime } from '@/utils/jobDisplay'
 import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
+import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useLibraryStore } from '@/stores/library'
 
@@ -66,7 +67,7 @@ export interface JobEntry {
   // Replaced by a more recent job on the same target, or its results lost: its results are no
   // longer the ones shown
   stale: boolean
-  // Why a stale job can't be cleared yet (a scan whose cancel the server has not confirmed:
+  // Why a job can't be cleared yet (a scan whose cancel the server has not answered:
   // erased, its cancel would never be sent again)
   clearBlockedReason?: string
   // Stale because the server lost its results (it restarted, or they expired): known when the
@@ -91,8 +92,8 @@ const HIDDEN_NOTIFICATIONS_SESSION_KEY = 'listenarr.jobs.notifications.hidden'
 
 const STALE_SCAN_REASON =
   'Stale result: this scan was replaced by a more recent scan of the same folder'
-const CANCEL_UNCONFIRMED_REASON =
-  'Its cancel is not confirmed yet: it can be cleared once the server confirms it'
+const CANCEL_UNANSWERED_REASON =
+  'Its cancel is not answered yet: it can be cleared once the server answers it'
 const RESULTS_GONE_REASON =
   'Stale result: the server no longer has the results of this scan (it restarted, or they expired)'
 
@@ -115,9 +116,9 @@ export const useJobsStore = defineStore('jobs', () => {
       : undefined
   }
 
-  // One job per scan kept in this browser, newest first. Only the latest scan of each folder is
-  // current: the older ones are stale once the server has a newer one there
-  // (utils/libraryImportScanStaleness).
+  // One job per scan kept in this browser, newest first. A scan is stale when the server says its
+  // results are gone (replaced, expired, unknown), or when it failed or was canceled and its folder
+  // has a newer scan (utils/libraryImportScanStaleness).
   const libraryImportJobs = computed<JobEntry[]>(() => {
     const sessionScanTasks = [
       ...(libraryImportStore.scanTask ? [libraryImportStore.scanTask] : []),
@@ -130,55 +131,64 @@ export const useJobsStore = defineStore('jobs', () => {
   })
 
   function libraryImportJob(scanTask: LibraryImportScanTask, stale: boolean): JobEntry {
-    // Stale and its results still there: replaced by a newer scan of its folder
-    const isReplaced = stale && !scanTask.resultsGone
     const folder = scanTask.folderName || 'root folder'
-    const active = scanTask.status === 'starting' || scanTask.status === 'running'
+    const active = isActiveScanStatus(scanTask.status)
     const startedAt = formatClockTime(scanTask.startedAt)
-    const shown = active
-      ? {
-          status: 'running' as const,
-          title: `Scanning ${folder} for unmatched files`,
-          message: `Library Import · started at ${startedAt}`,
-          icon: 'ph ph-folder-open',
-        }
-      : scanTask.status === 'done'
+    const unmatchedBooks =
+      scanTask.itemCount === 1 ? '1 unmatched book' : `${scanTask.itemCount ?? 0} unmatched books`
+    // What the job says it is: the page's own requests and the server's states
+    const shown =
+      scanTask.status === 'canceling'
         ? {
-            status: 'done' as const,
-            title: `Scan of ${folder} finished`,
-            message:
-              scanTask.itemCount === 1
-                ? '1 unmatched book'
-                : `${scanTask.itemCount ?? 0} unmatched books`,
-            icon: 'ph ph-check-circle',
+            status: 'running' as const,
+            title: `Canceling the scan of ${folder}`,
+            message: `Library Import · canceling since ${startedAt}`,
+            icon: 'ph ph-folder-open',
           }
-        : scanTask.status === 'failed'
+        : active
           ? {
-              status: 'failed' as const,
-              title: `Scan of ${folder} failed`,
-              message: scanTask.error || 'The scan did not complete',
-              icon: 'ph ph-warning',
+              status: scanTask.status === 'queued' ? ('queued' as const) : ('running' as const),
+              title: `Scanning ${folder} for unmatched files`,
+              message: `Library Import · started at ${startedAt}`,
+              icon: 'ph ph-folder-open',
             }
-          : {
-              status: 'canceled' as const,
-              title: `Scan of ${folder} canceled`,
-              message: 'Library Import',
-              icon: 'ph ph-prohibit',
-            }
+          : scanTask.status === 'failed'
+            ? {
+                status: 'failed' as const,
+                title: `Scan of ${folder} failed`,
+                message: scanTask.error || 'The scan did not complete',
+                icon: 'ph ph-warning',
+              }
+            : scanTask.status === 'canceled'
+              ? {
+                  status: 'canceled' as const,
+                  title: `Scan of ${folder} canceled`,
+                  message: 'Library Import',
+                  icon: 'ph ph-prohibit',
+                }
+              : {
+                  // Done, and the jobs the server no longer holds: they did finish
+                  status: 'done' as const,
+                  title: `Scan of ${folder} finished`,
+                  message: unmatchedBooks,
+                  icon: 'ph ph-check-circle',
+                }
     const folderPage: RouteLocationRaw = {
       name: 'library-import',
       query: { rootFolder: String(scanTask.rootFolderId) },
     }
-    const noResults =
+    const resultsLost = scanTask.status === 'expired' || scanTask.status === 'invalid'
+    // A failed or canceled scan had no results to lose: it says why it has none
+    const disabledReason =
       scanTask.status === 'failed'
         ? 'This scan has no results: it failed'
         : scanTask.status === 'canceled'
           ? 'This scan has no results: it was canceled'
-          : undefined
-    // A failed or canceled scan had no results to lose: it says why it has none
-    const disabledReason = isReplaced
-      ? STALE_SCAN_REASON
-      : (noResults ?? (scanTask.resultsGone ? RESULTS_GONE_REASON : undefined))
+          : scanTask.status === 'replaced'
+            ? STALE_SCAN_REASON
+            : resultsLost
+              ? RESULTS_GONE_REASON
+              : undefined
     return {
       id: libraryImportScanJobEntryId(scanTask.jobExternalId),
       kind: 'library-import-scan',
@@ -187,11 +197,12 @@ export const useJobsStore = defineStore('jobs', () => {
       active,
       startedAt: scanTask.startedAt,
       finishedAt: scanTask.finishedAt ?? undefined,
-      cancelable: active,
+      // The cancel is on its way: asking again would send nothing
+      cancelable: active && scanTask.status !== 'canceling',
       startedElsewhere: !!scanTask.joined,
       stale,
-      clearBlockedReason: clearableScan(scanTask) ? undefined : CANCEL_UNCONFIRMED_REASON,
-      resultsLost: !!scanTask.resultsGone,
+      clearBlockedReason: clearableScan(scanTask) ? undefined : CANCEL_UNANSWERED_REASON,
+      resultsLost,
       to: stale ? undefined : folderPage,
       action: {
         kind: active ? 'follow' : 'results',

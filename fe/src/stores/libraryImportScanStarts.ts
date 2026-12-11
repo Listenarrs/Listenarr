@@ -19,21 +19,42 @@ import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { onScopeDispose } from 'vue'
 import { apiService } from '@/services/api'
 import { HTTP_NOT_FOUND } from '@/services/httpStatus'
-import { SCAN_CANCELED_HERE } from '@/utils/libraryImportScanFailure'
+import type { UnmatchedScanBlockedBy, UnmatchedScanStartAnswer } from '@/types'
+import { endedScanPatch, serverStatusKind } from '@/utils/libraryImportScanServerState'
 import { withScanStateLock } from '@/utils/libraryImportScanStorage'
 import {
   type LibraryImportScanTask,
   noAnswer,
-  START_RESEND_WINDOW_MS,
+  START_MAX_TRIES,
   START_RETRY_MS,
   startRefusal,
-  UNMATCHED_SCAN_JOB_CANCELED,
+  UNMATCHED_SCAN_JOB_ENDED,
+  UNMATCHED_SCAN_START_UNANSWERED,
 } from '@/utils/libraryImportScanTask'
 import { logger } from '@/utils/logger'
 import { randomUuid } from '@/utils/uuid'
 
-// Starting a scan: the start sent under the job external id the page made, a start that got no
-// answer asked about and sent again, a start another tab left picked up
+// How the server ended a job the page tried to start (the body of its 409 unmatched_scan_job_ended)
+interface EndedJobAnswer {
+  status?: string
+  replacedBy?: string
+  errorReason?: string | null
+}
+
+// The server's 409 saying the job id of a start already has an end, or null for any other error
+function endedJobOf(startError: unknown): EndedJobAnswer | null {
+  const failure = startError as { status?: number; body?: string } | undefined
+  if (failure?.status !== 409) return null
+  try {
+    const body = JSON.parse(failure.body ?? '{}') as EndedJobAnswer & { code?: string }
+    return body?.code === UNMATCHED_SCAN_JOB_ENDED ? body : null
+  } catch {
+    return null
+  }
+}
+
+// Starting a scan: the start sent under the job external id the page made; a start that got no
+// answer asked about and sent again, up to 5 tries; a start another tab left picked up
 export function installScanStarts(core: ScanTaskCore) {
   const { scanTask, scanHistory, scanTaskActive } = core
   const { showFolder } = core.context
@@ -61,14 +82,13 @@ export function installScanStarts(core: ScanTaskCore) {
         rootFolderId: id,
         ...core.folderLabels(id),
         status: 'starting',
+        startTries: 0,
         startedAt: new Date().toISOString(),
         finishedAt: null,
         error: null,
         errorReason: null,
         itemCount: null,
       })
-      // Saved with it current. The previous scans of this folder go stale only once the server has
-      // it (replacesEarlierScans)
       core.saveHistory(scanHistory.value)
       return { scanSequence, startingScanTask: scanTask.value! }
     })
@@ -78,53 +98,83 @@ export function installScanStarts(core: ScanTaskCore) {
     return true
   }
 
+  // The scan the page is waiting on another job for: the one it joined, or the one ahead of it
+  function _waitingFor(
+    reason: 'joined' | 'queued',
+    blockedBy: UnmatchedScanBlockedBy | undefined,
+  ): Pick<LibraryImportScanTask, 'waitingForUser'> {
+    return blockedBy ? { waitingForUser: { reason, blockedBy } } : {}
+  }
+
+  // Under the lock: the server answered the start (or asked about it): the scan is what it says, and
+  // followed from now on. It runs, or is queued behind another job, or joined the scan of its folder
+  // already queued or running under another id; the page tells the user the last two
+  function _startAnswered(
+    startedScanTask: LibraryImportScanTask,
+    answer: UnmatchedScanStartAnswer,
+  ) {
+    const followedJobExternalId = answer.jobExternalId
+    const base = { ...startedScanTask, startTries: undefined }
+    if (answer.outcome === 'joined' || followedJobExternalId !== startedScanTask.jobExternalId) {
+      // That scan is the page's from now on, under its id; listed once, even if this browser held
+      // it. The id made at the click is kept: the page may start its own scan under it later
+      scanHistory.value = scanHistory.value.filter(
+        (historyScanTask) => historyScanTask.jobExternalId !== followedJobExternalId,
+      )
+      core.setTask({
+        ...base,
+        jobExternalId: followedJobExternalId,
+        ownJobExternalId: startedScanTask.jobExternalId,
+        status: 'running',
+        joined: true,
+        ..._waitingFor('joined', answer.blockedBy),
+      })
+      core.saveHistory(scanHistory.value)
+    } else if (answer.outcome === 'queued') {
+      core.setTask({ ...base, status: 'queued', ..._waitingFor('queued', answer.blockedBy) })
+    } else {
+      core.setTask({ ...base, status: 'running' })
+    }
+    core.followScan(followedJobExternalId)
+  }
+
   // Asks the server to start the task's scan under its job external id, then follows it. A folder
   // already scanned (another tab or browser started it): the start joins that scan, which the
   // answer names, and the page follows it instead.
   async function _sendStart(scanSequence: number, startingScanTask: LibraryImportScanTask) {
     startsInFlight.add(startingScanTask.jobExternalId)
-    let runsAs: string
+    let answer: UnmatchedScanStartAnswer
     try {
-      ;({ jobExternalId: runsAs } = await apiService.scanUnmatchedFiles(
+      answer = await apiService.scanUnmatchedFiles(
         startingScanTask.rootFolderId,
         startingScanTask.jobExternalId,
-      ))
+      )
     } catch (startError) {
       // Applied under the lock, on the scans read fresh: another tab may have canceled or replaced
       // the scan meanwhile
       await withScanStateLock(() => {
         core.syncSharedState()
-        // No HTTP status counts as no answer here, a page-side error too: a start whose 200 the
-        // page could not read did reach the server, so it is asked about rather than ended
-        const refusal = noAnswer(startError) ? null : startRefusal(startError)
-        // Refused because its scan was canceled first: the server has that cancel, it is final
-        if (refusal?.code === UNMATCHED_SCAN_JOB_CANCELED) {
-          core.patchScan(startingScanTask.jobExternalId, { cancelUnconfirmed: false })
-          if (scanSequence === core.scanSequence)
-            core.endTask('canceled', null, SCAN_CANCELED_HERE, { cancelUnconfirmed: false })
-          return
-        }
         // Canceled meanwhile: its cancel says how it ends, whatever this answer
-        if (scanSequence !== core.scanSequence) return
-        if (!refusal) {
-          // The request may still have reached the server: it stays starting, asked about soon
-          _retryStartLater(startingScanTask)
-        } else {
-          core.endTask('failed', refusal.error, refusal.reason, { neverReachedServer: true })
-        }
+        if (core.disposed || scanSequence !== core.scanSequence) return
+        const failedScanTask = scanTask.value
+        if (
+          failedScanTask?.jobExternalId !== startingScanTask.jobExternalId ||
+          failedScanTask.status !== 'starting'
+        )
+          return
+        if (noAnswer(startError)) _noAnswer(failedScanTask)
+        else _startRefused(failedScanTask, startError)
       })
       return
     } finally {
       startsInFlight.delete(startingScanTask.jobExternalId)
     }
     if (core.disposed) return
-    const joined = runsAs !== startingScanTask.jobExternalId
     await withScanStateLock(() => {
       core.syncSharedState()
       if (core.disposed) return
-      // Canceled while the start was on its way: its cancel, confirmed or still sent until it is,
-      // stops the job this start made (a start that joined another browser's scan made none, and
-      // that scan runs on)
+      // Canceled while the start was on its way: its cancel stops the job this start made (a start
+      // that joined another browser's scan made none, and that scan runs on)
       if (scanSequence !== core.scanSequence) return
       const startedScanTask = scanTask.value
       // Another tab got there first (it followed the scan already)
@@ -133,18 +183,72 @@ export function installScanStarts(core: ScanTaskCore) {
         startedScanTask.status !== 'starting'
       )
         return
-      if (joined) {
-        // That scan is the page's from now on, under its id; listed once, even if this browser held
-        // it
-        scanHistory.value = scanHistory.value.filter(
-          (historyScanTask) => historyScanTask.jobExternalId !== runsAs,
-        )
-        core.setTask({ ...startedScanTask, jobExternalId: runsAs, status: 'running', joined: true })
-      } else {
-        core.setTask({ ...startedScanTask, status: 'running' })
-      }
-      core.followScan(scanSequence, runsAs)
+      _startAnswered(startedScanTask, answer)
     })
+  }
+
+  // Under the lock: the server answered the start with a refusal. Its 409 saying the job already has
+  // an end (a cancel or failure it kept, a purged job) is that end; any other refusal is final: the
+  // scan failed, with the server's own words
+  function _startRefused(failedScanTask: LibraryImportScanTask, startError: unknown) {
+    const ended = endedJobOf(startError)
+    if (ended) {
+      _adoptEndedJob(failedScanTask, ended)
+      return
+    }
+    const refusal = startRefusal(startError)
+    core.endTask('failed', refusal.error, refusal.reason, {
+      startTries: undefined,
+      startRefused: true,
+    })
+  }
+
+  // Under the lock: the job the page tried to start already ended on the server, which says how
+  function _adoptEndedJob(endedScanTask: LibraryImportScanTask, ended: EndedJobAnswer) {
+    const kind = serverStatusKind(ended.status)
+    if (kind === 'completed') {
+      // Its results are fetched by following it, as for any job that completed
+      core.setTask({ ...endedScanTask, startTries: undefined, status: 'running' })
+      core.followScan(endedScanTask.jobExternalId)
+      return
+    }
+    const patch =
+      kind === 'failed'
+        ? endedScanPatch(
+            { kind, error: null, reason: ended.errorReason ?? 'scan-failed' },
+            true,
+            new Date().toISOString(),
+          )
+        : kind === 'canceled' || kind === 'replaced' || kind === 'expired'
+          ? endedScanPatch(
+              kind === 'replaced' ? { kind, replacedBy: ended.replacedBy } : { kind },
+              true,
+              new Date().toISOString(),
+            )
+          : null
+    if (patch) core.setTask({ ...endedScanTask, startTries: undefined, ...patch })
+    else core.endTask('failed', null, 'start-failed', { startTries: undefined })
+  }
+
+  // Under the lock: the start, or the question about it, got no answer at all. After 5 tries in a
+  // row the page gives up: the scan failed, and the server is told once, so a start that reaches it
+  // later ends failed too, not running
+  function _noAnswer(unansweredScanTask: LibraryImportScanTask) {
+    const startTries = (unansweredScanTask.startTries ?? 0) + 1
+    if (startTries < START_MAX_TRIES) {
+      core.setTask({ ...unansweredScanTask, startTries })
+      _retryStartLater(unansweredScanTask)
+      return
+    }
+    core.endTask('failed', null, UNMATCHED_SCAN_START_UNANSWERED, { startTries })
+    apiService
+      .failUnmatchedScan(unansweredScanTask.jobExternalId, UNMATCHED_SCAN_START_UNANSWERED)
+      .catch((failError) =>
+        logger.debug(
+          '[libraryImport] Failed to tell the server the start went unanswered:',
+          failError,
+        ),
+      )
   }
 
   // The scans whose start (or the question about it) is on its way from this tab: not asked about
@@ -152,24 +256,20 @@ export function installScanStarts(core: ScanTaskCore) {
   // next one is sent
   const startsInFlight = new Set<string>()
 
-  // A starting scan the server may or may not have received (a reload, or a start that got no
-  // answer). Known: follow it. Unknown: send it again under the same UUID, unless it started too long
-  // ago to still mean it. The server unreachable: it stays starting, asked again in a few seconds.
+  // A starting scan the server may or may not have received (a reload, another tab's, or a start
+  // that got no answer): asked about before any new start. Known: it is that state. Unknown (404): an
+  // answer, so the tries start over, and the start is sent again under the same UUID. No answer: a
+  // try more, up to 5
   async function _resumeStart(startingScanTask: LibraryImportScanTask) {
     const scanSequence = core.scanSequence
     startsInFlight.add(startingScanTask.jobExternalId)
-    let received = false
+    let statusAnswer: Awaited<ReturnType<typeof apiService.getUnmatchedScanStatus>> | null = null
+    let unknown = false
     try {
-      await apiService.getUnmatchedScanStatus(startingScanTask.jobExternalId)
-      received = true
+      statusAnswer = await apiService.getUnmatchedScanStatus(startingScanTask.jobExternalId)
     } catch (statusError) {
-      if ((statusError as { status?: number })?.status !== HTTP_NOT_FOUND) {
-        logger.debug('[libraryImport] Failed to check a starting scan:', statusError)
-        startsInFlight.delete(startingScanTask.jobExternalId)
-        // Only a question: asked again whatever the error
-        _retryStartLater(startingScanTask)
-        return
-      }
+      unknown = (statusError as { status?: number })?.status === HTTP_NOT_FOUND
+      if (!unknown) logger.debug('[libraryImport] Failed to check a starting scan:', statusError)
     }
     // Decided under the lock, on the scans read fresh: another tab may have followed, canceled or
     // replaced it meanwhile
@@ -185,16 +285,16 @@ export function installScanStarts(core: ScanTaskCore) {
           resumedScanTask.status !== 'starting'
         )
           return false
-        if (received) {
-          core.setTask({ ...resumedScanTask, status: 'running' })
-          core.followScan(scanSequence, startingScanTask.jobExternalId)
+        if (unknown) {
+          core.setTask({ ...resumedScanTask, startTries: 0 })
+          return true
+        }
+        if (!statusAnswer) {
+          _noAnswer(resumedScanTask)
           return false
         }
-        if (Date.now() - Date.parse(startingScanTask.startedAt) > START_RESEND_WINDOW_MS) {
-          core.endTask('failed', null, 'start-interrupted', { neverReachedServer: true })
-          return false
-        }
-        return true
+        _adoptStatus(resumedScanTask, statusAnswer)
+        return false
       })
     } catch (lockError) {
       // Nothing decided: it stays starting, asked about again at the next check
@@ -203,11 +303,37 @@ export function installScanStarts(core: ScanTaskCore) {
       // Not on its way any more, unless sent again just below
       if (!sendAgain) startsInFlight.delete(startingScanTask.jobExternalId)
     }
-    if (sendAgain) await _sendStart(scanSequence, startingScanTask)
+    if (sendAgain) await _sendStart(scanSequence, core.scanOf(startingScanTask.jobExternalId)!)
+  }
+
+  // Under the lock: the server knows the job of a start the page was unsure about, and says what it
+  // is: the scan is that from now on
+  function _adoptStatus(
+    resumedScanTask: LibraryImportScanTask,
+    statusAnswer: Awaited<ReturnType<typeof apiService.getUnmatchedScanStatus>>,
+  ) {
+    const kind = serverStatusKind(statusAnswer.status)
+    if (kind === 'queued' || kind === 'running' || kind === 'completed') {
+      const waiting = kind === 'queued' ? _waitingFor('queued', statusAnswer.blockedBy) : {}
+      core.setTask({
+        ...resumedScanTask,
+        startTries: undefined,
+        // A completed job is fetched by following it
+        status: kind === 'queued' ? 'queued' : 'running',
+        ...waiting,
+      })
+      core.followScan(resumedScanTask.jobExternalId)
+      return
+    }
+    _adoptEndedJob(resumedScanTask, {
+      status: statusAnswer.status,
+      replacedBy: statusAnswer.replacedBy,
+      errorReason: statusAnswer.errorReason,
+    })
   }
 
   // A starting scan the server could not be asked about: asked again in a few seconds, until the
-  // server answers (followed, sent again within the window, or interrupted after it)
+  // server answers or the tries run out
   let startRetryTimer: ReturnType<typeof setTimeout> | null = null
 
   function _retryStartLater(startingScanTask: LibraryImportScanTask) {
@@ -235,6 +361,7 @@ export function installScanStarts(core: ScanTaskCore) {
       void _resumeStart(currentScanTask)
   }
 
+  core.sendStart = _sendStart
   core.resumeStartingScan = _resumeStartingScan
   core.retryStartLater = _retryStartLater
   onScopeDispose(() => {

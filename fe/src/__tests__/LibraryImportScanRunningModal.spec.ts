@@ -60,13 +60,26 @@ describe('LibraryImportScanRunningModal', () => {
 
   it.each([
     ['starting', 'Starting'],
+    ['queued', 'Queued'],
+    ['canceling', 'Canceling'],
     ['done', 'Done'],
     ['failed', 'Failed'],
     ['canceled', 'Canceled'],
+    ['replaced', 'Replaced'],
+    ['expired', 'Expired'],
+    ['invalid', 'No longer on the server'],
   ] as const)('says the scan is %s as it goes', async (status, shown) => {
     const wrapper = mountModal(status)
 
     expect(wrapper.text()).toContain(shown)
+  })
+
+  // A queued scan, or one whose cancel is on its way, is still going: not ended
+  it.each(['queued', 'canceling'] as const)('does not say a %s scan has ended', (status) => {
+    const wrapper = mountModal(status)
+
+    expect(wrapper.text()).toContain('A scan is already running')
+    expect(wrapper.text()).not.toContain('This scan has ended')
   })
 
   // It ended while the modal is open: no longer "running"; its results to show when it has some,
@@ -75,6 +88,9 @@ describe('LibraryImportScanRunningModal', () => {
     ['done', 'Show its results'],
     ['failed', 'Show the folder'],
     ['canceled', 'Show the folder'],
+    ['replaced', 'Show the folder'],
+    ['expired', 'Show the folder'],
+    ['invalid', 'Show the folder'],
   ] as const)('says the scan has ended once it is %s, and offers what it left', (status, offer) => {
     const wrapper = mountModal(status)
 

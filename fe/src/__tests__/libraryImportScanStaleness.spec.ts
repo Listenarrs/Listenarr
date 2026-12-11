@@ -16,53 +16,82 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, expect, it } from 'vitest'
-import { staleScanIds } from '@/utils/libraryImportScanStaleness'
+import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
+import type { ScanTaskStatus } from '@/utils/libraryImportScanTask'
 
-const scan = (jobExternalId: string, rootFolderId: number, resultsGone = false) => ({
+const scan = (jobExternalId: string, rootFolderId: number, status: ScanTaskStatus = 'done') => ({
   jobExternalId,
   rootFolderId,
-  resultsGone,
+  status,
 })
 
 describe('staleScanIds', () => {
-  it('takes the latest scan of each folder for current, and the older ones for stale', () => {
-    // Newest first, as the session lists them
-    const sessionScans = [scan('a2', 1), scan('b1', 2), scan('a1', 1), scan('a0', 1)]
+  // The server says it: these jobs have no results to show any more
+  it.each(['replaced', 'expired', 'invalid'] as const)(
+    'takes a %s scan for stale, even the latest of its folder',
+    (status) => {
+      expect([...staleScanIds([scan('a1', 1, status), scan('b1', 2)])]).toEqual(['a1'])
+    },
+  )
 
-    expect([...staleScanIds(sessionScans)].sort()).toEqual(['a0', 'a1'])
+  // Nothing to lose in an older failed or canceled scan once the folder has a newer one: superseded
+  it.each(['failed', 'canceled'] as const)(
+    'takes an older %s scan of a folder that has a newer scan for stale',
+    (status) => {
+      // Newest first, as the session lists them
+      const sessionScans = [scan('a2', 1), scan('b1', 2), scan('a1', 1, status)]
+
+      expect([...staleScanIds(sessionScans)]).toEqual(['a1'])
+    },
+  )
+
+  it.each(['failed', 'canceled'] as const)(
+    'keeps the latest %s scan of a folder current: it is what the folder shows',
+    (status) => {
+      expect([...staleScanIds([scan('a1', 1, status), scan('b1', 2, status)])]).toEqual([])
+    },
+  )
+
+  // The server still has its results: only the server says otherwise, the page does not infer it
+  it('keeps an older done scan current even when the newer scan of its folder failed', () => {
+    const sessionScans = [scan('a2', 1, 'failed'), scan('a1', 1, 'done')]
+
+    expect([...staleScanIds(sessionScans)]).toEqual([])
   })
 
-  // Stale is final: a scan once stale stays stale, even when the newer scan of its folder is gone
-  it('keeps a scan that was stale stale, even now the latest of its folder', () => {
-    const sessionScans = [{ ...scan('a1', 1), stale: true }, scan('b1', 2)]
+  it('keeps an older done scan current even when the newer scan of its folder is done too', () => {
+    expect([...staleScanIds([scan('a2', 1), scan('a1', 1)])]).toEqual([])
+  })
+
+  // Not over: it can still end any way
+  it.each(['starting', 'queued', 'running', 'canceling'] as const)(
+    'never takes a %s scan for stale',
+    (status) => {
+      expect([...staleScanIds([scan('a2', 1), scan('a1', 1, status)])]).toEqual([])
+    },
+  )
+
+  it('counts a newer scan that is still starting as a newer job of its folder', () => {
+    const sessionScans = [scan('a2', 1, 'starting'), scan('a1', 1, 'failed')]
 
     expect([...staleScanIds(sessionScans)]).toEqual(['a1'])
   })
+})
 
-  it('takes a scan whose results the server lost for stale, even the latest of its folder', () => {
-    const sessionScans = [scan('a1', 1, true), scan('b1', 2)]
-
-    expect([...staleScanIds(sessionScans)]).toEqual(['a1'])
+describe('clearableScan', () => {
+  // Erased, its cancel would never be sent again: the server could run the scan the user canceled
+  it('keeps a scan whose cancel the server has not answered out', () => {
+    expect(clearableScan(scan('a', 1, 'canceling'))).toBe(false)
   })
 
-  // A scan the server may not have (still starting, or canceled before its start was answered)
-  // replaces nothing: refused or never arrived, it never existed
-  it.each([
-    ['still starting', { status: 'starting' as const }],
-    [
-      'canceled before its start was answered',
-      { status: 'canceled' as const, cancelUnconfirmed: true },
-    ],
-    [
-      'refused or interrupted at its start',
-      { status: 'failed' as const, neverReachedServer: true },
-    ],
-  ])('leaves the earlier scans of its folder current while a newer one is %s', (_, newer) => {
-    const staleIds = staleScanIds([
-      { jobExternalId: 'newer', rootFolderId: 1, ...newer },
-      { jobExternalId: 'earlier', rootFolderId: 1, status: 'done' },
-    ])
+  it.each(['done', 'failed', 'canceled', 'replaced', 'expired', 'invalid', 'running'] as const)(
+    'lets a %s scan go',
+    (status) => {
+      expect(clearableScan(scan('a', 1, status))).toBe(true)
+    },
+  )
 
-    expect([...staleIds]).toEqual([])
+  it('lets an unknown scan go: nothing to keep', () => {
+    expect(clearableScan(undefined)).toBe(true)
   })
 })

@@ -18,7 +18,13 @@
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { onScopeDispose } from 'vue'
 import { apiService } from '@/services/api'
+import { scanFailedState } from '@/services/unmatchedScanJob'
 import { SCAN_CANCELED_HERE } from '@/utils/libraryImportScanFailure'
+import {
+  endedScanPatch,
+  type ScanServerState,
+  serverStatusKind,
+} from '@/utils/libraryImportScanServerState'
 import { withScanStateLock } from '@/utils/libraryImportScanStorage'
 import {
   CANCEL_RETRY_DELAYS_MS,
@@ -27,14 +33,14 @@ import {
 } from '@/utils/libraryImportScanTask'
 import { logger } from '@/utils/logger'
 
-// Canceling a scan: the page's part at once, the server's sent until it confirms it
+// Canceling a scan: the page says it is canceling at once, the server's answer says how it ended
 export function installScanCancels(core: ScanTaskCore) {
   const { scanTask, scanTaskActive, scanHistory } = core
 
-  // Stops the running scan on the server and on the page (every tab: it is theirs too). The server
-  // may have ended it a moment before: then the scan ends as the server says, with its results or
-  // its failure. Given a scan (a question asked about it, a Jobs row), only that scan: another one
-  // current by then is left running.
+  // Stops the running scan on the server: the scan is canceling until the server answers, then it is
+  // what the server says (canceled, or ended just before: with its results or its failure). Given a
+  // scan (a question asked about it, a Jobs row), only that scan: another one current by then is
+  // left running.
   async function cancelScan(jobExternalId?: string) {
     const canceledScan = await withScanStateLock(() => {
       core.syncSharedState()
@@ -45,25 +51,47 @@ export function installScanCancels(core: ScanTaskCore) {
     if (canceledScan) await _sendCancel(canceledScan)
   }
 
-  // The page's part of a cancel, under the lock: the scan ends canceled at once, by this browser.
-  // The folder then says so, like a failure, rather than showing its previous results. Gives the
-  // job external id to send the cancel for
+  // The user decided about a scan that waits for another job (Follow it, or Wait): the page settles
+  // nothing for them from now on, and the other job's end is this scan's end
+  function stopWaitingForUser(jobExternalId: string) {
+    return withScanStateLock(() => {
+      core.syncSharedState()
+      const waitingScanTask = scanTask.value
+      if (waitingScanTask?.jobExternalId !== jobExternalId || !waitingScanTask.waitingForUser)
+        return
+      core.setTask({ ...waitingScanTask, waitingForUser: undefined })
+    })
+  }
+
+  // The page's part of a cancel, under the lock. Gives the job external id to send the cancel for
   function _cancelHere(): string | null {
     const canceledScanTask = scanTask.value
-    if (!canceledScanTask || !scanTaskActive.value) return null
+    if (!canceledScanTask || !scanTaskActive.value || canceledScanTask.status === 'canceling')
+      return null
     // What this tab still has on its way for it (its start, a check) is ignored from now on
     ++core.scanSequence
     core.stopFollowingScan?.()
     core.stopFollowingScan = null
-    // Saved unconfirmed before the request goes out. Until the server confirms it, it replaces
-    // nothing (its start may never have reached the server)
+    // The scan it joined is another browser's job: this page's own start never made one, so there
+    // is nothing to cancel on the server, and the scan ends here
+    if (canceledScanTask.waitingForUser?.reason === 'joined') {
+      core.setTask({
+        ...canceledScanTask,
+        status: 'canceled',
+        error: null,
+        errorReason: SCAN_CANCELED_HERE,
+        finishedAt: new Date().toISOString(),
+        waitingForUser: undefined,
+      })
+      return null
+    }
+    // Saved canceling before the request goes out: a tab closed while it is on its way leaves it to
+    // be sent again by the next page. Scan stays blocked until the server answers
     core.setTask({
       ...canceledScanTask,
-      status: 'canceled',
-      error: null,
-      errorReason: SCAN_CANCELED_HERE,
-      finishedAt: new Date().toISOString(),
-      cancelUnconfirmed: true,
+      status: 'canceling',
+      startTries: undefined,
+      waitingForUser: undefined,
     })
     return canceledScanTask.jobExternalId
   }
@@ -71,17 +99,17 @@ export function installScanCancels(core: ScanTaskCore) {
   // The cancels this tab has on their way: not sent again meanwhile
   const cancelsInFlight = new Set<string>()
 
-  // Asks the server to cancel the job, until it accepts: its answer confirms the cancel (the server
-  // canceled the job, or keeps the cancel and will refuse its start). It may have ended just before:
-  // the scan then ends as the server says, with its results or its failure. No answer, or the server
-  // busy: sent again, less and less often; refused (signed out, forbidden, a server error): kept
-  // unconfirmed and sent at the next check (a page opened, a reconnection, the sign-in)
+  // Asks the server to cancel the job, until it answers: its answer says how the job ended. It may
+  // have ended just before: the scan then ends as the server says, with its results or its failure.
+  // No answer, or the server busy: sent again, less and less often; refused (signed out, forbidden,
+  // a server error): kept canceling and sent at the next check (a page opened, a reconnection, the
+  // tab shown again, the sign-in)
   async function _sendCancel(jobExternalId: string) {
     if (cancelsInFlight.has(jobExternalId)) return
     cancelsInFlight.add(jobExternalId)
-    let status: string
+    let serverStatus: string
     try {
-      ;({ status } = await apiService.cancelUnmatchedScan(jobExternalId))
+      ;({ status: serverStatus } = await apiService.cancelUnmatchedScan(jobExternalId))
     } catch (cancelError) {
       logger.debug('[libraryImport] Failed to cancel the scan:', cancelError)
       if (cancelNotAnswered(cancelError)) _retryCancelsLater()
@@ -91,42 +119,51 @@ export function installScanCancels(core: ScanTaskCore) {
       cancelsInFlight.delete(jobExternalId)
     }
     cancelRetryCount = 0
-    await core.updateScan(jobExternalId, { cancelUnconfirmed: false })
-    if (status !== 'Completed' && status !== 'Failed') return
-    try {
-      const unmatchedResults = await apiService.getUnmatchedResults(jobExternalId)
-      await withScanStateLock(() => {
-        core.syncSharedState()
-        // Another scan started meanwhile, or this one was erased: it stays as the page left it
-        const canceledScanTask = scanTask.value
-        if (canceledScanTask?.jobExternalId !== jobExternalId) return
-        if (canceledScanTask.status !== 'canceled') return
-        if (unmatchedResults.status !== 'Completed')
-          core.endTask(
-            'failed',
-            unmatchedResults.error ?? 'Scan failed',
-            unmatchedResults.errorReason ?? 'scan-failed',
-          )
-        else {
-          try {
-            core.applyScanResults(unmatchedResults)
-          } catch (applyError) {
-            // As for a followed scan: it ends failed, rather than canceled with results it has
-            logger.debug('[libraryImport] Failed to apply the canceled scan results:', applyError)
-            core.endTask('failed', SCAN_END_UNREADABLE_MESSAGE, 'scan-failed')
-          }
-        }
-      })
-    } catch (resultsError) {
-      logger.debug('[libraryImport] Failed to read how the canceled scan ended:', resultsError)
-    }
+    await _answered(jobExternalId, serverStatus)
   }
 
-  // The cancels the server has not confirmed yet are sent now (another tab's included: it may have
+  // The scan is what the server's answer to its cancel says. A state the page can't read yet (the
+  // results of a scan that completed) leaves it canceling: the cancel is sent again at the next check
+  async function _answered(jobExternalId: string, serverStatus: string) {
+    const kind = serverStatusKind(serverStatus)
+    let scanState: ScanServerState | null = null
+    try {
+      if (kind === 'completed')
+        scanState = { kind, response: await apiService.getUnmatchedResults(jobExternalId) }
+      else if (kind === 'failed') scanState = await scanFailedState(jobExternalId)
+      else if (kind === 'canceled' || kind === 'replaced' || kind === 'expired')
+        scanState = { kind }
+    } catch (resultsError) {
+      logger.debug('[libraryImport] Failed to read how the canceled scan ended:', resultsError)
+      return
+    }
+    if (!scanState) return
+    const answeredState = scanState
+    await withScanStateLock(() => {
+      core.syncSharedState()
+      // Another scan started meanwhile, or this one was erased: it stays as the page left it
+      if (core.scanOf(jobExternalId)?.status !== 'canceling') return
+      if (answeredState.kind !== 'completed') {
+        const endedPatch = endedScanPatch(answeredState, true, new Date().toISOString())
+        if (endedPatch) core.patchScan(jobExternalId, endedPatch)
+        return
+      }
+      if (scanTask.value?.jobExternalId !== jobExternalId) return
+      try {
+        core.applyScanResults(answeredState.response)
+      } catch (applyError) {
+        // As for a followed scan: it ends failed, rather than canceled with results it has
+        logger.debug('[libraryImport] Failed to apply the canceled scan results:', applyError)
+        core.endTask('failed', SCAN_END_UNREADABLE_MESSAGE, 'scan-failed')
+      }
+    })
+  }
+
+  // The cancels the server has not answered yet are sent now (another tab's included: it may have
   // closed meanwhile)
-  function _sendUnconfirmedCancels() {
+  function _sendPendingCancels() {
     for (const keptScanTask of [scanTask.value, ...scanHistory.value])
-      if (keptScanTask?.cancelUnconfirmed) void _sendCancel(keptScanTask.jobExternalId)
+      if (keptScanTask?.status === 'canceling') void _sendCancel(keptScanTask.jobExternalId)
   }
 
   // The cancels without an answer are sent again later (one timer for them all), waiting longer
@@ -145,15 +182,15 @@ export function installScanCancels(core: ScanTaskCore) {
       if (typeof document !== 'undefined' && document.hidden) return
       void withScanStateLock(() => {
         core.syncSharedState()
-        _sendUnconfirmedCancels()
+        _sendPendingCancels()
       })
     }, retryDelay)
   }
 
-  core.sendUnconfirmedCancels = _sendUnconfirmedCancels
+  core.sendPendingCancels = _sendPendingCancels
   onScopeDispose(() => {
     if (cancelRetryTimer) clearTimeout(cancelRetryTimer)
     cancelRetryTimer = null
   })
-  return { cancelScan }
+  return { cancelScan, stopWaitingForUser }
 }

@@ -90,6 +90,7 @@ import { SCAN_HISTORY_SHOWN, type LibraryImportScanTask } from '@/stores/library
 import { libraryImportScanJobEntryId, type JobEntry } from '@/stores/jobs'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 import { describeScanFailure, SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
+import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
 
 const props = defineProps<{
   // Newest first
@@ -111,7 +112,14 @@ const open = ref(false)
 const shown = computed(() => props.scans.slice(0, SCAN_HISTORY_SHOWN))
 
 function isActive(historyScanTask: LibraryImportScanTask): boolean {
-  return historyScanTask.status === 'starting' || historyScanTask.status === 'running'
+  return isActiveScanStatus(historyScanTask.status)
+}
+
+// What became of the scan the server no longer holds: said in its own words, not as a cancel
+const GONE_RESULTS: Partial<Record<LibraryImportScanTask['status'], string>> = {
+  replaced: 'Replaced by a newer scan',
+  expired: 'Results expired',
+  invalid: 'No longer on the server',
 }
 
 function resultOf(historyScanTask: LibraryImportScanTask): string {
@@ -122,6 +130,8 @@ function resultOf(historyScanTask: LibraryImportScanTask): string {
       : `${historyScanTask.itemCount ?? 0} unmatched books`
   if (historyScanTask.status === 'failed')
     return `Failed: ${describeScanFailure(historyScanTask).reason}`
+  const gone = GONE_RESULTS[historyScanTask.status]
+  if (gone) return gone
   return historyScanTask.errorReason === SCAN_CANCELED_ELSEWHERE
     ? 'Canceled from another browser'
     : 'Canceled'

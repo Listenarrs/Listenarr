@@ -20,70 +20,61 @@ import { onScopeDispose } from 'vue'
 import { apiService } from '@/services/api'
 import { HTTP_NOT_FOUND } from '@/services/httpStatus'
 import { signalRService } from '@/services/signalr'
+import { endedScanPatch, serverStatusKind } from '@/utils/libraryImportScanServerState'
 import { onScanStateChanged, withScanStateLock } from '@/utils/libraryImportScanStorage'
-import { type LibraryImportScanTask, MAX_TIMER_DELAY_MS } from '@/utils/libraryImportScanTask'
+import {
+  EXPIRY_REASK_MS,
+  type LibraryImportScanTask,
+  MAX_TIMER_DELAY_MS,
+} from '@/utils/libraryImportScanTask'
 
-// Keeping the scans in step with the server: which still have their results, their expiry, and
-// the events (a reconnection, a scan another browser ended, the tab shown again)
+// Keeping the done scans in step with the server: it may have replaced or expired their results, or
+// forgotten them. The page asks (it never concludes): at the page load, on a reconnection, when a
+// scan ends, when the tab is shown again, and when a scan's results are due to expire
 export function installScanChecks(core: ScanTaskCore) {
   const { scanTask, scanHistory } = core
 
-  // The scans whose results the page offers, and so watches: the latest finished scan of each
-  // folder while the server is thought to have its results. A failed or canceled scan, or one that
-  // found nothing, has none to lose; an older or gone one is stale and can't change any
-  // more: never asked about.
-  function _watchedScans(): LibraryImportScanTask[] {
-    const seen = new Set<number>()
-    const watched: LibraryImportScanTask[] = []
-    for (const keptScanTask of [
-      ...(scanTask.value ? [scanTask.value] : []),
-      ...scanHistory.value,
-    ]) {
-      if (seen.has(keptScanTask.rootFolderId)) continue
-      seen.add(keptScanTask.rootFolderId)
-      const hasResults = keptScanTask.status === 'done' && keptScanTask.itemCount !== 0
-      if (hasResults && !keptScanTask.resultsGone && !keptScanTask.stale) watched.push(keptScanTask)
-    }
-    return watched
+  // The scans whose results the page offers, and so asks the server about: every done scan, since
+  // whether a newer scan of its folder replaced it is the server's to say. Any other state is final
+  // or still being followed
+  function _doneScans(): LibraryImportScanTask[] {
+    return [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value].filter(
+      (keptScanTask) => keptScanTask.status === 'done',
+    )
   }
 
   let checkedSinceLoad = false
 
-  // The server keeps a scan's results until they expire, it restarts, or a newer scan of the folder
-  // completes (in another tab). The expiry comes with the server's answers and passes without
-  // asking. The first check of a page load asks about every watched scan: the server may have
-  // restarted while the page was closed or reloading, which no reconnection tells. Later checks
-  // ask only about a scan whose expiry is unknown. Called when the scans are restored: app start,
-  // Library Import, Jobs.
+  // The first check of a page load asks about every done scan: the server may have restarted, or
+  // another browser replaced the results, while the page was closed or reloading, which no
+  // reconnection tells. Later checks ask only about a scan whose expiry is unknown. Called when the
+  // scans are restored: app start, Library Import, Jobs.
   function checkScanResults() {
     void withScanStateLock(() => {
       // The scans as every tab has them first: the Jobs page, opened directly, checks before the
       // app has restored them, and the first check is the one that asks about them all
       core.syncSharedState()
-      // Trimmed once both are known: the current scan makes older ones of its folder stale
+      // Trimmed once both are known
       core.saveHistory(scanHistory.value)
-      core.sendUnconfirmedCancels()
+      core.sendPendingCancels()
       _listenToServer()
       core.resumeStartingScan()
-      _expireDueScans()
       const firstCheck = !checkedSinceLoad
       checkedSinceLoad = true
-      for (const watchedScanTask of _watchedScans())
-        if (firstCheck || !watchedScanTask.resultsExpireAt)
-          void _checkResultsOf(watchedScanTask.jobExternalId)
+      for (const doneScanTask of _doneScans())
+        if (firstCheck || !doneScanTask.expiresAt) void _checkDoneScan(doneScanTask.jobExternalId)
       _armExpiryTimer()
     })
   }
 
-  // What the page can't predict (a server restart, another tab's scan) may have removed results
-  function _askAboutWatchedScans() {
-    for (const watchedScanTask of _watchedScans())
-      void _checkResultsOf(watchedScanTask.jobExternalId)
+  // What the page can't predict (a server restart, another browser's scan) may have changed results
+  function _askAboutDoneScans() {
+    for (const doneScanTask of _doneScans()) void _checkDoneScan(doneScanTask.jobExternalId)
   }
 
-  // Set up once for the app: a SignalR reconnection (the server may have restarted), a scan this
-  // browser doesn't know ending (another browser's), and the tab shown again (its timers were held
-  // back)
+  // Set up once for the app: a SignalR reconnection (the server may have restarted), a scan ending
+  // (any: it may have replaced the results of an older one), and the tab shown again (its timers
+  // were held back)
   let listening = false
 
   let connectionLost = false
@@ -102,30 +93,25 @@ export function installScanChecks(core: ScanTaskCore) {
       if (!connectionLost) return
       connectionLost = false
       core.resumeStartingScan()
-      _askAboutWatchedScans()
+      _askAboutDoneScans()
       void withScanStateLock(() => {
         core.syncSharedState()
-        core.sendUnconfirmedCancels()
+        core.sendPendingCancels()
       })
     })
-    const scanEnded = signalRService.onUnmatchedScanComplete(({ jobExternalId }) => {
-      const isSessionJob = [scanTask.value, ...scanHistory.value].some(
-        (keptScanTask) => !!keptScanTask && keptScanTask.jobExternalId === jobExternalId,
-      )
-      if (!isSessionJob) _askAboutWatchedScans()
-    })
+    const scanEnded = signalRService.onUnmatchedScanComplete(() => _askAboutDoneScans())
     // Another tab changed the scans: this one follows
     const otherTabChanged = onScanStateChanged(() => core.syncSharedState())
     stopListening.push(disconnected, connected, scanEnded, otherTabChanged)
     if (typeof document !== 'undefined') {
-      // Its memory may be old (storage events can be missed while hidden), and the cancels it held
-      // back while hidden go now
+      // Its memory may be old (storage events can be missed while hidden), and the cancels held
+      // back while hidden go now. Its sync sets the expiry timer again: a time that passed while
+      // hidden fires at once
       const shown = () => {
         if (document.hidden) return
         void withScanStateLock(() => {
           core.syncSharedState()
-          _expireDueScans()
-          core.sendUnconfirmedCancels()
+          core.sendPendingCancels()
         })
       }
       document.addEventListener('visibilitychange', shown)
@@ -134,37 +120,74 @@ export function installScanChecks(core: ScanTaskCore) {
   }
 
   const checkingResults = new Set<string>()
+  // When a scan was last asked about at its expiry: asking again waits for EXPIRY_REASK_MS
+  const askedAtExpiry = new Map<string, number>()
 
-  async function _checkResultsOf(jobExternalId: string) {
+  async function _checkDoneScan(jobExternalId: string) {
     if (checkingResults.has(jobExternalId)) return
     checkingResults.add(jobExternalId)
     try {
-      const { expiresAt } = await apiService.getUnmatchedScanStatus(jobExternalId)
-      if (expiresAt) await core.updateScan(jobExternalId, { resultsExpireAt: expiresAt })
+      const statusAnswer = await apiService.getUnmatchedScanStatus(jobExternalId)
+      const kind = serverStatusKind(statusAnswer.status)
+      const endedAt = new Date().toISOString()
+      // Completed: still there, and the server says until when. A job still queued or running can't
+      // follow a done one: nothing is concluded from it
+      if (kind === 'completed') {
+        if (statusAnswer.expiresAt)
+          await _updateDoneScan(jobExternalId, { expiresAt: statusAnswer.expiresAt })
+        return
+      }
+      const patch =
+        kind === 'failed'
+          ? endedScanPatch(
+              { kind, error: null, reason: statusAnswer.errorReason ?? 'scan-failed' },
+              false,
+              endedAt,
+            )
+          : kind === 'replaced'
+            ? endedScanPatch({ kind, replacedBy: statusAnswer.replacedBy }, false, endedAt)
+            : kind === 'canceled' || kind === 'expired'
+              ? endedScanPatch({ kind }, false, endedAt)
+              : null
+      if (patch) await _updateDoneScan(jobExternalId, patch)
     } catch (statusError) {
+      // The server has no trace of it
       if ((statusError as { status?: number })?.status === HTTP_NOT_FOUND)
-        await core.updateScan(jobExternalId, { resultsGone: true })
+        await _updateDoneScan(jobExternalId, endedScanPatch({ kind: 'invalid' }, false, '')!)
     } finally {
       checkingResults.delete(jobExternalId)
     }
   }
 
-  // Under the lock, on the scans read fresh
-  function _expireDueScans() {
-    const now = Date.now()
-    for (const watchedScanTask of _watchedScans())
-      if (watchedScanTask.resultsExpireAt && Date.parse(watchedScanTask.resultsExpireAt) <= now)
-        core.patchScan(watchedScanTask.jobExternalId, { resultsGone: true })
-  }
-
-  function _expireDueScansShared() {
+  // Under the lock, on the scans read fresh: only a scan still done is changed (another tab may have
+  // ended or erased it meanwhile). A scan the server replaced shows its folder's results, when that
+  // folder is the one shown: they are the newer scan's now
+  function _updateDoneScan(jobExternalId: string, patch: Partial<LibraryImportScanTask>) {
     return withScanStateLock(() => {
       core.syncSharedState()
-      _expireDueScans()
+      const doneScanTask = core.scanOf(jobExternalId)
+      if (doneScanTask?.status !== 'done') return
+      core.patchScan(jobExternalId, patch)
+      if (
+        patch.status === 'replaced' &&
+        core.context.rootFolderId.value === doneScanTask.rootFolderId
+      )
+        void core.context.loadFolder(doneScanTask.rootFolderId)
     })
   }
 
-  // One timer, for the next expiry among the watched scans; set again whenever the scans change
+  // When to ask about a done scan at its expiry: when the server said it removes it, and not more
+  // than once in EXPIRY_REASK_MS (a server that still has it past its time is not asked in a loop)
+  function _nextAskAt(doneScanTask: LibraryImportScanTask): number {
+    const expiresAt = Date.parse(doneScanTask.expiresAt ?? '')
+    if (!Number.isFinite(expiresAt)) return Infinity
+    return Math.max(
+      expiresAt,
+      (askedAtExpiry.get(doneScanTask.jobExternalId) ?? 0) + EXPIRY_REASK_MS,
+    )
+  }
+
+  // One timer, for the next expiry among the done scans; set again whenever the scans change
   let expiryTimer: ReturnType<typeof setTimeout> | null = null
 
   function _armExpiryTimer() {
@@ -172,21 +195,30 @@ export function installScanChecks(core: ScanTaskCore) {
     expiryTimer = null
     if (core.disposed) return
     // An unreadable expiry is left out rather than disabling the others
-    const nextExpiry = Math.min(
-      ..._watchedScans().map(
-        (watchedScanTask) => Date.parse(watchedScanTask.resultsExpireAt ?? '') || Infinity,
-      ),
-    )
-    if (!Number.isFinite(nextExpiry)) return
+    const nextAsk = Math.min(..._doneScans().map(_nextAskAt))
+    if (!Number.isFinite(nextAsk)) return
     expiryTimer = setTimeout(
       () => {
         expiryTimer = null
-        // Its sync arms the timer again
-        void _expireDueScansShared()
+        void _askAtExpiry()
       },
       // A browser fires a longer delay at once: the timer then just waits again
-      Math.min(Math.max(0, nextExpiry - Date.now()), MAX_TIMER_DELAY_MS),
+      Math.min(Math.max(0, nextAsk - Date.now()), MAX_TIMER_DELAY_MS),
     )
+  }
+
+  // The timer fired: the scans due are asked about. Its sync arms the timer again
+  function _askAtExpiry() {
+    return withScanStateLock(() => {
+      core.syncSharedState()
+      const now = Date.now()
+      for (const doneScanTask of _doneScans())
+        if (_nextAskAt(doneScanTask) <= now) {
+          askedAtExpiry.set(doneScanTask.jobExternalId, now)
+          void _checkDoneScan(doneScanTask.jobExternalId)
+        }
+      _armExpiryTimer()
+    })
   }
 
   core.armExpiryTimer = _armExpiryTimer

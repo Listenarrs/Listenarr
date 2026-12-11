@@ -63,7 +63,7 @@ const task = (
   startedAt: '2026-10-21T10:40:00Z',
   finishedAt: status === 'running' ? null : '2026-10-21T10:42:00Z',
   error: null,
-  itemCount: status === 'done' ? 4 : null,
+  itemCount: ['done', 'replaced', 'expired', 'invalid'].includes(status) ? 4 : null,
 })
 
 const folder = (id: number, isDefault = false) =>
@@ -391,7 +391,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     routeQuery.value = { rootFolder: '3', scan: '1' }
     const pinia = createPinia()
     setActivePinia(pinia)
-    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(runningFolder)))
+    localStorage.setItem('listenarr.libraryImport.scanTask.v2', JSON.stringify(task(runningFolder)))
     useLibraryImportStore().scanTask = task(runningFolder)
     const { wrapper, store } = mountView({ keepPinia: pinia })
     await flushPromises()
@@ -408,7 +408,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     setActivePinia(pinia)
     const leftStore = useLibraryImportStore()
     // Folder 3 scanned, then folder 2 picked in the list before leaving
-    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(3, 'done')))
+    localStorage.setItem('listenarr.libraryImport.scanTask.v2', JSON.stringify(task(3, 'done')))
     leftStore.scanTask = task(3, 'done')
     leftStore.rootFolderId = 2
     const { wrapper, store } = mountView({ keepPinia: pinia })
@@ -423,7 +423,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     routeQuery.value = {}
     const pinia = createPinia()
     setActivePinia(pinia)
-    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(task(3, 'done')))
+    localStorage.setItem('listenarr.libraryImport.scanTask.v2', JSON.stringify(task(3, 'done')))
     useLibraryImportStore().scanTask = task(3, 'done')
     const { wrapper, store } = mountView({ keepPinia: pinia })
     await flushPromises()
@@ -435,7 +435,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
   it('brings back the latest scan of the session after a reload, failure included', async () => {
     routeQuery.value = {}
     localStorage.setItem(
-      'listenarr.libraryImport.scanTask',
+      'listenarr.libraryImport.scanTask.v2',
       JSON.stringify({ ...task(3, 'failed'), errorReason: 'folder-unavailable' }),
     )
     const { wrapper, store } = mountView()
@@ -475,6 +475,30 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       await flushPromises()
       await joinedModal(wrapper).get('.btn-danger').trigger('click')
       await flushPromises()
+      expect(store.cancelScan).toHaveBeenCalledExactlyOnceWith('job-2')
+    })
+
+    // The scan it joined is not the page's job: while it only waits for it, canceling stops nobody's
+    // scan, so there is nothing to ask
+    it('cancels at once, without asking, a joined scan the page still waits for', async () => {
+      routeQuery.value = {}
+      const { wrapper, store } = mountView()
+      await flushPromises()
+      await wrapper.get('select.folder-select').setValue(2)
+      store.scanTask = {
+        ...task(2),
+        joined: true,
+        waitingForUser: {
+          reason: 'joined',
+          blockedBy: { rootFolderPath: '/srv/2', startedAt: '2026-10-21T10:30:00Z' },
+        },
+      }
+      await flushPromises()
+
+      await cancelButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(joinedModal(wrapper).exists()).toBe(false)
       expect(store.cancelScan).toHaveBeenCalledExactlyOnceWith('job-2')
     })
 
@@ -586,23 +610,27 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(wrapper.text()).toContain('No scan results yet')
     })
 
-    it('says the results of the folder’s last scan are no longer available, instead of no results yet', async () => {
-      routeQuery.value = {}
-      const { wrapper, store } = mountView()
-      await flushPromises()
-      store.scanTask = { ...task(2, 'done'), resultsGone: true }
-      await flushPromises()
+    // The server says its results are gone: it expired them, or has no trace of the job
+    it.each(['expired', 'invalid'] as const)(
+      'says the results of the folder’s last scan are no longer available when it is %s, instead of no results yet',
+      async (status) => {
+        routeQuery.value = {}
+        const { wrapper, store } = mountView()
+        await flushPromises()
+        store.scanTask = task(2, status)
+        await flushPromises()
 
-      const gone = wrapper.get('[data-testid="results-gone"]')
-      expect(gone.text()).toContain('Results no longer available')
-      expect(gone.text()).toContain('Scan again to see them.')
-      expect(wrapper.text()).not.toContain('No scan results yet')
-      expect(wrapper.text()).not.toContain('All files are in your library')
+        const gone = wrapper.get('[data-testid="results-gone"]')
+        expect(gone.text()).toContain('Results no longer available')
+        expect(gone.text()).toContain('Scan again to see them.')
+        expect(wrapper.text()).not.toContain('No scan results yet')
+        expect(wrapper.text()).not.toContain('All files are in your library')
 
-      await wrapper.get('select.folder-select').setValue(3)
-      await flushPromises()
-      expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
-    })
+        await wrapper.get('select.folder-select').setValue(3)
+        await flushPromises()
+        expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
+      },
+    )
 
     it('keeps saying all files are in the library after a scan that found nothing, once the server forgot it', async () => {
       routeQuery.value = {}
@@ -616,6 +644,20 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(wrapper.text()).not.toContain('No scan results yet')
       expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
     })
+
+    it.each(['expired', 'invalid'] as const)(
+      'keeps saying all files are in the library after a scan that found nothing and became %s',
+      async (status) => {
+        routeQuery.value = {}
+        const { wrapper, store } = mountView()
+        await flushPromises()
+        store.scanTask = { ...task(2, status), itemCount: 0 }
+        await flushPromises()
+
+        expect(wrapper.text()).toContain('All files are in your library')
+        expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
+      },
+    )
 
     it('keeps the rows already shown when their results are no longer on the server', async () => {
       routeQuery.value = {}
@@ -642,7 +684,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       await flushPromises()
       expect(store.itemList).toHaveLength(1)
 
-      store.scanTask = { ...task(2, 'done'), resultsGone: true }
+      store.scanTask = task(2, 'expired')
       await flushPromises()
 
       expect(store.itemList).toHaveLength(1)
@@ -774,8 +816,9 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     await flushPromises()
     expect(phase(0)).toBe('Finished')
 
-    // A newer scan of the same folder: the older one goes stale and loses its link
-    store.scanHistory = [store.scanTask]
+    // A newer scan of the same folder, and the server says the older one was replaced: it goes
+    // stale and loses its link
+    store.scanHistory = [{ ...store.scanTask, status: 'replaced' }]
     store.scanTask = { ...task(3), jobExternalId: 'scan-b' }
     await flushPromises()
     expect(phase(0)).toBe('In progress')

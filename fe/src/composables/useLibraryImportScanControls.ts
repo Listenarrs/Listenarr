@@ -170,7 +170,9 @@ export function useLibraryImportScanControls({
   function requestCancelScan() {
     const canceledScan = store.scanTask
     if (!canceledScan) return
-    if (canceledScan.joined) {
+    // Still waiting for it: the scan it joined is another browser's, and canceling here stops no
+    // one's job but this page's own start, so nothing to ask
+    if (canceledScan.joined && !canceledScan.waitingForUser) {
       cancelJoinedAskedFor.value = canceledScan.jobExternalId
       return
     }

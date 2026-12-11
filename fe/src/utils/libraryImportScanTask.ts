@@ -24,64 +24,132 @@ import {
   NETWORK_ERROR_MESSAGE,
 } from '@/services/httpStatus'
 
+// What a scan is, from the page's point of view: the server's state for its job (queued, running,
+// done, failed, canceled, replaced, expired), the page's own requests still waiting for an answer
+// (starting, canceling), or the server not knowing the job any more (invalid).
+export const SCAN_TASK_STATUSES = [
+  // The page's start has not been answered yet (its tries counted in startTries)
+  'starting',
+  // The server's Queued: another job is active ahead of it
+  'queued',
+  // The server's Processing
+  'running',
+  // The page's cancel has not been answered yet
+  'canceling',
+  // The server's Completed: its results are still the folder's latest, as far as the server says
+  'done',
+  // The server's Failed, or the page's own final verdict on its request: the start was refused, or
+  // never answered (start-unanswered)
+  'failed',
+  // The server's Canceled
+  'canceled',
+  // The server's Replaced (replacedBy): a newer scan of the folder completed
+  'replaced',
+  // The server's Expired: the hour it keeps a finished job passed
+  'expired',
+  // A 404 to a job the page had as queued, running or done: the server has no trace of it
+  'invalid',
+] as const
+
+export type ScanTaskStatus = (typeof SCAN_TASK_STATUSES)[number]
+
+// Why a scan waits for another job: the scan of its folder it joined, or the job ahead of it in the
+// queue (any folder). blockedBy is what the server said of that job
+export interface ScanWaitingForUser {
+  reason: 'joined' | 'queued'
+  blockedBy: { rootFolderPath: string; startedAt: string }
+}
+
+// How a scan that waited for another job settled by itself, for the page to tell the user
+export type ScanResolvedAutomatically =
+  | 'joined'
+  | 'started-after-wait'
+  | 'started-after-joined-scan-ended'
+
+export const SCAN_RESOLUTIONS: readonly ScanResolvedAutomatically[] = [
+  'joined',
+  'started-after-wait',
+  'started-after-joined-scan-ended',
+]
+
 // A scan of one root folder, from its start to its end. Kept in this browser (every tab, across
 // restarts), so the page shows it again after a reload, finished or not.
 export interface LibraryImportScanTask {
   // The UUID the page makes for the job when the scan starts and knows it by for good (start,
   // status, results, cancel, its end event); the server's own id never leaves the server. Saved
   // before the start is sent, so a reload or a lost answer still finds the job. Also the scan's key
-  // in the scan lists. A start that joined another browser's scan takes that scan's id.
+  // in the scan lists. While this page waits for a scan it joined, it is that scan's id.
   jobExternalId: string
+  // The id made at the click, kept while the page waits after a join: its own start goes out under
+  // it if the joined scan ends without results
+  ownJobExternalId?: string
   rootFolderId: number
   // The folder's name (or path) when the scan started, so it can be named on any page
   folderName: string | null
-  // The folder's path when the scan started (a scan saved before paths were kept has none)
+  // The folder's path when the scan started
   folderPath?: string | null
-  status: 'starting' | 'running' | 'done' | 'failed' | 'canceled'
+  status: ScanTaskStatus
+  // Consecutive tries of the start that got no answer at all, while starting
+  startTries?: number
   startedAt: string
   finishedAt: string | null
   error: string | null
-  // Why it failed (see utils/libraryImportScanFailure); a scan saved before reasons were kept has none
+  // Why it failed (see utils/libraryImportScanFailure)
   errorReason?: string | null
   itemCount: number | null
-  // The server no longer has this scan's results (it restarted, the job expired, or a newer scan
-  // completed on the folder): stale, never asked about again (a scan only replaced is marked stale)
-  resultsGone?: boolean
-  // When the server removes a finished scan's job (the time it gave)
-  resultsExpireAt?: string | null
-  // Canceled by this browser, the server not having confirmed the cancel yet: saved with the cancel
-  // before its request goes out, and sent again until the server answers it (a closed tab leaves it
-  // to the next page). The server keeps a cancel that arrives before its start and refuses that
-  // start, so a confirmed cancel is final, whatever the order the two requests arrived in
-  cancelUnconfirmed?: boolean
-  // Stale for good: once replaced by a newer scan of its folder, it stays stale even when that scan
-  // is erased (utils/libraryImportScanStaleness)
-  stale?: boolean
+  // When the server removes a done scan's job (the time it gave)
+  expiresAt?: string | null
+  // The newer scan that replaced it, when the server said Replaced
+  replacedBy?: string
   // Started by another browser: this page's start joined it (the server answered with its id).
   // Canceling it stops it for that browser too, so the page asks first
   joined?: boolean
-  // Its start never reached the server (refused, or interrupted): the server never had it, so it
-  // replaces nothing (utils/libraryImportScanStaleness)
-  neverReachedServer?: boolean
+  // Waits for another job; cleared when the user decides, or the other job ends
+  waitingForUser?: ScanWaitingForUser
+  // Settled by itself once the other job ended (not by the user)
+  resolvedAutomatically?: ScanResolvedAutomatically
+  // The folder could not be scanned at the start, and the server said why in its own words: kept
+  // in error rather than described by the page
+  startRefused?: boolean
+}
+
+// The statuses of a scan that is not over: this browser runs one scan at a time, Scan is blocked
+// while it is
+const ACTIVE_STATUSES: readonly ScanTaskStatus[] = ['starting', 'queued', 'running', 'canceling']
+// The statuses followed on the server (polled for their state)
+const FOLLOWED_STATUSES: readonly ScanTaskStatus[] = ['queued', 'running']
+
+export function isActiveScanStatus(status: ScanTaskStatus | undefined): boolean {
+  return !!status && ACTIVE_STATUSES.includes(status)
+}
+
+export function isFollowedScanStatus(status: ScanTaskStatus | undefined): boolean {
+  return !!status && FOLLOWED_STATUSES.includes(status)
 }
 
 // The failure reason of a scan its root folder could not be opened for (UnmatchedScanFailureReason)
 export const UNMATCHED_SCAN_FOLDER_INACCESSIBLE = 'folder-inaccessible'
-// The server's refusal of a start whose scan was canceled before the start reached it
-export const UNMATCHED_SCAN_JOB_CANCELED = 'unmatched_scan_job_canceled'
-// The stale scans the browser keeps, newest first (a scan replaced by a newer one of its folder, or
-// whose results the server no longer has): the Jobs page lists them, under Stale. Older stale scans
-// are erased. The latest scan of a folder counts only once stale itself (its results gone); the
-// current scan, stale or not, is never erased.
+// The failure reason the page gives a start the server never answered (and tells the server)
+export const UNMATCHED_SCAN_START_UNANSWERED = 'start-unanswered'
+// The server's refusal of a start whose job id it already has an end for (a cancel or a failure that
+// came first, a purged job): its answer says how the job ended
+export const UNMATCHED_SCAN_JOB_ENDED = 'unmatched_scan_job_ended'
+// The stale scans the browser keeps, newest first (what the server says is gone: replaced, expired,
+// unknown; and the failed or canceled scans a newer scan of their folder superseded): the Jobs page
+// lists them, under Stale. Older stale scans are erased; the current scan is never erased.
 export const SCAN_JOB_STALE_HISTORY_KEPT = 50
 // The scans the Library Import scan history shows
 export const SCAN_HISTORY_SHOWN = 10
-// A scan reloaded while starting, that the server never received, is sent again within this time
-export const START_RESEND_WINDOW_MS = 10 * 60_000
 // The longest delay a browser timer holds (a longer one fires at once)
 export const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
-// A starting scan the server could not be asked about (the network) is asked about again after this
+// A done scan the server still has past the time it gave is asked about again after this, not in a
+// loop
+export const EXPIRY_REASK_MS = 60_000
+// A start gives up after this many consecutive tries that got no answer at all
+export const START_MAX_TRIES = 5
+// A start that got no answer is asked about after this, and a followed scan is asked every so often
 export const START_RETRY_MS = 5_000
+export const SCAN_POLL_INTERVAL_MS = 5_000
 // How long a cancel that got no answer waits before it is sent again: longer each time, reset by any
 // answer (a server that keeps failing is not asked every few seconds for good)
 export const CANCEL_RETRY_DELAYS_MS = [5_000, 10_000, 30_000, 60_000]
@@ -92,16 +160,21 @@ export const START_FAILED_MESSAGE =
 export const SCAN_END_UNREADABLE_MESSAGE =
   'The server sent an answer about this scan the page could not read.'
 
-// No answer from the server itself: none at all (the network), or one lost on the way (a proxy's
-// 502 or 504, a timeout): the start may have reached it. A 503 or 429 says it was not processed,
-// and other statuses are the server's own refusal.
+// No answer from the server itself: none at all (the network, an error of the page's own), or one
+// lost on the way or not processed (a proxy's 502 or 504, a timeout, a 503 or 429): the start may
+// or may not have reached it, so the page asks about it. Other statuses are the server's own
+// refusal.
 export function noAnswer(requestError: unknown): boolean {
   const httpStatus = (requestError as { status?: unknown })?.status
   return (
     typeof httpStatus !== 'number' ||
-    httpStatus === HTTP_BAD_GATEWAY ||
-    httpStatus === HTTP_GATEWAY_TIMEOUT ||
-    httpStatus === HTTP_REQUEST_TIMEOUT
+    [
+      HTTP_BAD_GATEWAY,
+      HTTP_GATEWAY_TIMEOUT,
+      HTTP_REQUEST_TIMEOUT,
+      HTTP_SERVICE_UNAVAILABLE,
+      HTTP_TOO_MANY_REQUESTS,
+    ].includes(httpStatus)
   )
 }
 
