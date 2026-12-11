@@ -846,20 +846,22 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
                 Assert.False(File.Exists(Path.Join(target, "book.m4b")));
                 Assert.False(File.Exists(Path.Join(target, "cover.jpg")));
                 Assert.Equal(source, (await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id))!.BasePath);
-                return;
             }
-            Assert.True(
-                completed.Status == MoveJobStatus.Completed,
-                completed.Error ?? $"Unexpected move status: {completed.Status}");
-            Assert.False(File.Exists(coverPath));
-            Assert.True(File.Exists(Path.Join(target, "book.m4b")));
-            Assert.Equal("cover", await File.ReadAllTextAsync(Path.Join(target, "cover.jpg")));
-            var persistedFiles = await _audiobookFileRepository
-                .GetByAudiobookIdAsync(audiobook.Id);
-            Assert.Single(persistedFiles);
-            Assert.Equal(
-                Path.Join(target, "book.m4b"),
-                persistedFiles[0].CanonicalPath ?? persistedFiles[0].Path);
+            else
+            {
+                Assert.True(
+                    completed.Status == MoveJobStatus.Completed,
+                    completed.Error ?? $"Unexpected move status: {completed.Status}");
+                Assert.False(File.Exists(coverPath));
+                Assert.True(File.Exists(Path.Join(target, "book.m4b")));
+                Assert.Equal("cover", await File.ReadAllTextAsync(Path.Join(target, "cover.jpg")));
+                var persistedFiles = await _audiobookFileRepository
+                    .GetByAudiobookIdAsync(audiobook.Id);
+                Assert.Single(persistedFiles);
+                Assert.Equal(
+                    Path.Join(target, "book.m4b"),
+                    persistedFiles[0].CanonicalPath ?? persistedFiles[0].Path);
+            }
         }
 
         [Fact]

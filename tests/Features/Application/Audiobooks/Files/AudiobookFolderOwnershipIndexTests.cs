@@ -1,11 +1,12 @@
 using System.Diagnostics;
 using Xunit.Abstractions;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Application.Audiobooks.Files;
 
 [Trait("Name", "AudiobookFolderOwnershipIndexTests")]
 [Trait("Category", "Application")]
-public sealed class AudiobookFolderOwnershipIndexTests(ITestOutputHelper output)
+public sealed class AudiobookFolderOwnershipIndexTests(ITestOutputHelper output) : BaseTests
 {
     [Theory]
     [InlineData(100)]
