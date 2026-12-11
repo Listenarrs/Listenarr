@@ -44,6 +44,14 @@ public partial class RootFoldersController
             var runsAs = await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobExternalId);
             return Ok(new { jobExternalId = runsAs.ToString() });
         }
+        catch (UnmatchedScanJobCanceledException)
+        {
+            return Conflict(new
+            {
+                message = "This scan was canceled before it started",
+                code = "unmatched_scan_job_canceled"
+            });
+        }
         catch (UnmatchedScanJobExternalIdConflictException)
         {
             return Conflict(new
@@ -103,15 +111,12 @@ public partial class RootFoldersController
     /// <summary>
     /// Cancels a queued or running unmatched scan job, found by its job external id. A queued job is
     /// skipped; a running one stops at its next checkpoint. A job that already finished keeps its
-    /// status.
+    /// status. An id no job has yet (the cancel arrived before its start) is canceled for good: always
+    /// 200 with the status, and a start with that id is refused with a 409.
     /// </summary>
     [HttpPost("unmatched-jobs/{jobExternalId}/cancel")]
     public IActionResult CancelUnmatchedScan(Guid jobExternalId)
     {
-        if (!_unmatchedQueue.TryCancel(jobExternalId, out var canceledUnmatchedScanJob) || canceledUnmatchedScanJob == null)
-            return NotFound(new { message = "Scan job not found" });
-
-        var canceledUnmatchedScanJobSnapshot = canceledUnmatchedScanJob.Snapshot();
-        return Ok(new { jobExternalId = jobExternalId.ToString(), status = canceledUnmatchedScanJobSnapshot.Status });
+        return Ok(new { jobExternalId = jobExternalId.ToString(), status = _unmatchedQueue.Cancel(jobExternalId) });
     }
 }

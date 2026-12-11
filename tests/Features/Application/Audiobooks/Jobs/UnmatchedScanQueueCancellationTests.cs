@@ -28,7 +28,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         private const string RootFolderPath = "/library/import";
 
         [Fact]
-        public async Task TryCancel_QueuedJob_IsCanceledAndSignalsItsToken()
+        public async Task Cancel_QueuedJob_IsCanceledAndSignalsItsToken()
         {
             var queue = CreateQueue();
             var jobId = await queue.EnqueueAsync(RootFolderPath);
@@ -43,7 +43,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Fact]
-        public async Task TryCancel_RunningJob_LateResultsDoNotReplaceTheCancellation()
+        public async Task Cancel_RunningJob_LateResultsDoNotReplaceTheCancellation()
         {
             var queue = CreateQueue();
             var jobId = await queue.EnqueueAsync(RootFolderPath);
@@ -59,7 +59,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Fact]
-        public async Task TryCancel_FinishedJob_KeepsItsStatus()
+        public async Task Cancel_FinishedJob_KeepsItsStatus()
         {
             var queue = CreateQueue();
             var jobId = await queue.EnqueueAsync(RootFolderPath);
@@ -73,13 +73,44 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out _));
         }
 
-        [Fact]
-        public void TryCancel_UnknownJob_ReturnsFalse()
+        // An ended job answers its real status, whatever it is: a cancel never rewrites it
+        [Theory]
+        [InlineData(UnmatchedScanStatus.Completed)]
+        [InlineData(UnmatchedScanStatus.Failed)]
+        public async Task Cancel_AnEndedJob_AnswersItsRealStatus(string status)
         {
             var queue = CreateQueue();
+            var jobExternalId = Guid.NewGuid();
+            var jobId = await queue.EnqueueJobIdAsync(RootFolderPath, jobExternalId);
+            queue.UpdateJob(jobId, status, new List<UnmatchedFileResult>());
 
-            Assert.False(queue.TryCancel(Guid.NewGuid(), out var job));
-            Assert.Null(job);
+            Assert.Equal(status, queue.Cancel(jobExternalId));
+
+            // Nothing was remembered: sending the same start again returns the job, it is not refused
+            Assert.Equal(jobExternalId, await queue.EnqueueAsync(RootFolderPath, jobExternalId));
+        }
+
+        [Fact]
+        public async Task Cancel_AKnownActiveJob_AnswersCanceled()
+        {
+            var queue = CreateQueue();
+            var jobExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync(RootFolderPath, jobExternalId);
+
+            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(jobExternalId));
+            Assert.True(queue.Canceled.TryRead(out _));
+        }
+
+        [Fact]
+        public async Task EnqueueAsync_ACanceledJobsExternalIdAgain_ReturnsThatJobNotARefusal()
+        {
+            var queue = CreateQueue();
+            var jobExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync(RootFolderPath, jobExternalId);
+            queue.Cancel(jobExternalId);
+
+            // The job is known under that id: the idempotent retry still gets it
+            Assert.Equal(jobExternalId, await queue.EnqueueAsync(RootFolderPath, jobExternalId));
         }
 
         [Fact]
@@ -107,7 +138,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [InlineData(UnmatchedScanStatus.Completed, false)]
         [InlineData(UnmatchedScanStatus.Failed, false)]
         [InlineData(UnmatchedScanStatus.Canceled, false)]
-        public async Task TryCancel_IsHandedOverToBeAnnouncedOnlyForAJobItCancels(string status, bool handedOver)
+        public async Task Cancel_IsHandedOverToBeAnnouncedOnlyForAJobItCancels(string status, bool handedOver)
         {
             var queue = new UnmatchedScanQueueService(
                 NullLogger<UnmatchedScanQueueService>.Instance,

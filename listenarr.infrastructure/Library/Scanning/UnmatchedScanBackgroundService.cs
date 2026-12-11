@@ -127,6 +127,17 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
             }
             if (ReportCanceledFailure(unmatchedScanJob, scanException)) return;
+            // RecordFailure swallows a failed status update: the page is told of a failure only when
+            // the job really says Failed, never while it still reads Processing
+            if (!string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Failed, StringComparison.Ordinal))
+            {
+                metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
+                logger.LogError(
+                    scanException,
+                    "Unmatched scan job {JobId} failed, but its failed status was not recorded: no failure is announced",
+                    unmatchedScanJobId);
+                return;
+            }
 
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
             logger.LogError(scanException, "Unmatched scan job {JobId} failed", unmatchedScanJobId);

@@ -45,7 +45,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.NotEqual(jobExternalId, jobId);
             // The server's id never leaves it: what clients send never finds a job by it
             Assert.False(queue.TryFindJob(jobId, out _));
-            Assert.False(queue.TryCancel(jobId, out _));
+            // A cancel by it is a cancel of an id no job has: the job is left as it is
+            queue.Cancel(jobId);
+            Assert.Equal(UnmatchedScanStatus.Queued, byExternalId.Snapshot().Status);
             Assert.False(queue.TryGetJob(jobExternalId, out _));
             Assert.True(queue.Reader.TryRead(out var queued));
             Assert.Equal(jobId, queued.Id);
@@ -142,7 +144,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                     {
                         cancelHeld.Set();
                         cancelReleased.Wait(TimeSpan.FromSeconds(30));
-                        Assert.True(queue.TryCancelById(runningJobId, out _));
+                        // What a cancel does to the job under its lock (the queue's own Cancel takes the
+                        // start's gate first, so it can't run while this holds the job's lock)
+                        runningJob.CompletedAt = DateTime.UtcNow;
+                        runningJob.Status = UnmatchedScanStatus.Canceled;
                     }
                 },
                 CancellationToken.None,
@@ -151,8 +156,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.True(cancelHeld.Wait(TimeSpan.FromSeconds(5)));
             // The start goes on, on a thread of the test's own: it is seen blocked on the job's lock,
             // held by the cancel, before the cancel goes on (never a guess at how long that takes)
+            var contentionBefore = Monitor.LockContentionCount;
             var startThread = heldResolution.ContinueOnOwnThread();
-            await ThreadObservation.WaitUntilBlockedAsync(startThread, "The start on the job's lock");
+            await ThreadObservation.WaitUntilBlockedOnALockAsync(startThread, contentionBefore, "The start on the job's lock");
             cancelReleased.Set();
             await cancel.WaitAsync(TimeSpan.FromSeconds(5));
             var runsAs = await start.WaitAsync(TimeSpan.FromSeconds(5));
@@ -162,12 +168,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(UnmatchedScanStatus.Canceled, runningJob!.Snapshot().Status);
         }
 
-        private static readonly TimeSpan BlockedWithin = TimeSpan.FromSeconds(5);
-
         // A semantics resolution the test finishes (by failing it) on a thread it owns, once the
         // start awaits it: the start then goes on, on that thread, whose state the test can read
         private sealed class ResolutionOnOwnThread : IValueTaskSource<FileSystemSemanticsResolution>, IDisposable
         {
+            private static readonly TimeSpan AwaitedWithin = TimeSpan.FromSeconds(5);
+
             private readonly ManualResetEventSlim _awaited = new();
             private Action<object?>? _continuation;
             private object? _continuationState;
@@ -194,7 +200,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             public Thread ContinueOnOwnThread()
             {
-                Assert.True(_awaited.Wait(BlockedWithin), "The start never awaited the resolution.");
+                Assert.True(_awaited.Wait(AwaitedWithin), "The start never awaited the resolution.");
                 var thread = new Thread(() =>
                 {
                     _failed = true;
@@ -247,7 +253,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.False(queue.TryFindJob(expiredUUID, out _));
             Assert.False(queue.TryFindJob(replacedUUID, out _));
-            Assert.False(queue.TryCancel(replacedUUID, out _));
+            // An id no job has: a cancel by it is remembered, no job comes back
+            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(replacedUUID));
+            Assert.False(queue.TryFindJob(replacedUUID, out _));
         }
 
         // Two browsers starting one folder at the same moment under different external ids: the check

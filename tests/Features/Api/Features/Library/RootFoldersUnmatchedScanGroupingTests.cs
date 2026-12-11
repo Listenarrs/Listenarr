@@ -50,7 +50,7 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
     {
         var pipeline = await BuildScanPipelineAsync("Canceled Scan", ["Some Book.m4b"]);
 
-        Assert.True(pipeline.Queue.TryCancel(pipeline.JobId, out _));
+        Assert.Equal(UnmatchedScanStatus.Canceled, pipeline.Queue.Cancel(pipeline.JobId));
 
         // Not the job's own token: only the processor's job-cancellation checkpoints can stop it here
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
