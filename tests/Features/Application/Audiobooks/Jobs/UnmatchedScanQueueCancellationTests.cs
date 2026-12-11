@@ -58,21 +58,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.False(queue.TryGetLastJobForPath(RootFolderPath, out _));
         }
 
-        [Fact]
-        public async Task Cancel_FinishedJob_KeepsItsStatus()
-        {
-            var queue = CreateQueue();
-            var jobId = await queue.EnqueueAsync(RootFolderPath);
-            queue.UpdateJob(jobId, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
-
-            var found = queue.TryCancelById(jobId, out var job);
-
-            Assert.True(found);
-            Assert.Equal(UnmatchedScanStatus.Completed, job!.Status);
-            Assert.False(job.CancellationToken.IsCancellationRequested);
-            Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out _));
-        }
-
         // An ended job answers its real status, whatever it is: a cancel never rewrites it
         [Theory]
         [InlineData(UnmatchedScanStatus.Completed)]
@@ -85,6 +70,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             queue.UpdateJob(jobId, status, new List<UnmatchedFileResult>());
 
             Assert.Equal(status, queue.Cancel(jobExternalId));
+            Assert.True(queue.TryGetJob(jobId, out var job));
+            Assert.False(job!.CancellationToken.IsCancellationRequested);
+            Assert.False(queue.Canceled.TryRead(out _));
+            // A completed scan stays its folder's results
+            if (status == UnmatchedScanStatus.Completed)
+                Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out _));
 
             // Nothing was remembered: sending the same start again returns the job, it is not refused
             Assert.Equal(jobExternalId, await queue.EnqueueAsync(RootFolderPath, jobExternalId));

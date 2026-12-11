@@ -66,7 +66,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public static bool IsActive(string status) => status is Queued or Processing;
     }
 
-    // A job changes only under its lock, and only in the queue (UpdateJob, Cancel): the setters
+    // A job changes only under its lock, and only in the queue (UpdateJob, Cancel, ForceFailed): the setters
     // are internal so nothing else can write one, half done or not. Read it whole
     // with Snapshot(), never field by field.
     public class UnmatchedScanJob
@@ -199,8 +199,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         private readonly Channel<UnmatchedScanJob> _canceled = Channel.CreateUnbounded<UnmatchedScanJob>();
         // External ids canceled before their job existed, and when. Guarded by _enqueueGate: the
         // cancel's look-up and its record, and a start's check, are each one step with the creation.
-        // The queue is in time order (the clock only moves forward), so the oldest is at the front:
-        // the purge and the cap both take from there, and the set answers "is it canceled" at once
+        // The queue is in the order the cancels came, so the oldest is at the front: the purge and the
+        // cap both take from there, and the set answers "is it canceled" at once. A clock set back
+        // only delays the purge of the entries behind it (the cap still bounds them)
         private readonly Queue<(Guid JobExternalId, DateTime CanceledAt)> _canceledBeforeStartByAge = new();
         private readonly HashSet<Guid> _canceledBeforeStart = new();
         private readonly ILogger<UnmatchedScanQueueService> _logger;
