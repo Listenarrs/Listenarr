@@ -27,6 +27,7 @@ import {
   HTTP_REQUEST_TIMEOUT,
   HTTP_SERVICE_UNAVAILABLE,
   HTTP_TOO_MANY_REQUESTS,
+  NETWORK_ERROR_MESSAGE,
 } from '@/services/httpStatus'
 import { signalRService } from '@/services/signalr'
 import { SCAN_CANCELED_ELSEWHERE, SCAN_CANCELED_HERE } from '@/utils/libraryImportScanFailure'
@@ -127,8 +128,9 @@ const START_RESEND_WINDOW_MS = 10 * 60_000
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
 // A starting scan the server could not be asked about (the network) is asked about again after this
 const START_RETRY_MS = 5_000
-// A cancel that got no answer is sent again after this
-const CANCEL_RETRY_MS = 5_000
+// How long a cancel that got no answer waits before it is sent again: longer each time, reset by any
+// answer (a server that keeps failing is not asked every few seconds for good)
+const CANCEL_RETRY_DELAYS_MS = [5_000, 10_000, 30_000, 60_000]
 // Why a scan could not start, when the server's answer gave no message of its own
 const START_FAILED_MESSAGE =
   'The server could not start the scan. Try again, or check the server logs.'
@@ -540,29 +542,37 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
     // Decided under the lock, on the scans read fresh: another tab may have followed, canceled or
     // replaced it meanwhile
-    const sendAgain = await withScanStateLock(() => {
-      _syncSharedState()
-      const resumedScanTask = scanTask.value
-      if (
-        disposed ||
-        scanSequence !== currentScanSequence ||
-        resumedScanTask?.jobExternalId !== startingScanTask.jobExternalId ||
-        resumedScanTask.status !== 'starting'
-      )
-        return false
-      if (received) {
-        _setTask({ ...resumedScanTask, status: 'running' })
-        _followScan(scanSequence, startingScanTask.jobExternalId)
-        return false
-      }
-      if (Date.now() - Date.parse(startingScanTask.startedAt) > START_RESEND_WINDOW_MS) {
-        _endTask('failed', null, 'start-interrupted', { neverReachedServer: true })
-        return false
-      }
-      return true
-    })
+    let sendAgain = false
+    try {
+      sendAgain = await withScanStateLock(() => {
+        _syncSharedState()
+        const resumedScanTask = scanTask.value
+        if (
+          disposed ||
+          scanSequence !== currentScanSequence ||
+          resumedScanTask?.jobExternalId !== startingScanTask.jobExternalId ||
+          resumedScanTask.status !== 'starting'
+        )
+          return false
+        if (received) {
+          _setTask({ ...resumedScanTask, status: 'running' })
+          _followScan(scanSequence, startingScanTask.jobExternalId)
+          return false
+        }
+        if (Date.now() - Date.parse(startingScanTask.startedAt) > START_RESEND_WINDOW_MS) {
+          _endTask('failed', null, 'start-interrupted', { neverReachedServer: true })
+          return false
+        }
+        return true
+      })
+    } catch (lockError) {
+      // Nothing decided: it stays starting, asked about again at the next check
+      logger.debug('[libraryImport] Failed to decide about a starting scan:', lockError)
+    } finally {
+      // Not on its way any more, unless sent again just below
+      if (!sendAgain) startsInFlight.delete(startingScanTask.jobExternalId)
+    }
     if (sendAgain) await _sendStart(scanSequence, startingScanTask)
-    else startsInFlight.delete(startingScanTask.jobExternalId)
   }
 
   // No answer from the server itself: none at all (the network), or one lost on the way (a proxy's
@@ -578,15 +588,19 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     )
   }
 
-  // Worth sending again: no answer, or the server busy (503, 429). Any other status is the
-  // server's final word, which sending again would only repeat
-  function _transientFailure(requestError: unknown): boolean {
-    const httpStatus = (requestError as { status?: unknown })?.status
-    return (
-      _noAnswer(requestError) ||
-      httpStatus === HTTP_SERVICE_UNAVAILABLE ||
-      httpStatus === HTTP_TOO_MANY_REQUESTS
-    )
+  // A cancel worth sending again soon: no answer (the network, a proxy's 502 or 504, a timeout), or
+  // the server busy (503, 429). A refusal (signed out, forbidden, a server error) would only be
+  // refused again: it waits for the next check. An error of the page's own is no reason at all
+  function _cancelNotAnswered(cancelError: unknown): boolean {
+    const failure = cancelError as { status?: unknown; message?: unknown } | undefined
+    if (typeof failure?.status !== 'number') return failure?.message === NETWORK_ERROR_MESSAGE
+    return [
+      HTTP_REQUEST_TIMEOUT,
+      HTTP_TOO_MANY_REQUESTS,
+      HTTP_BAD_GATEWAY,
+      HTTP_SERVICE_UNAVAILABLE,
+      HTTP_GATEWAY_TIMEOUT,
+    ].includes(failure.status)
   }
 
   // A starting scan the server could not be asked about: asked again in a few seconds, until the
@@ -635,16 +649,13 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         return null
       return _cancelHere()
     })
-    if (canceledScan) await _sendCancel(canceledScan.jobExternalId)
-  }
-
-  interface CanceledScan {
-    jobExternalId: string
+    if (canceledScan) await _sendCancel(canceledScan)
   }
 
   // The page's part of a cancel, under the lock: the scan ends canceled at once, by this browser.
-  // The folder then says so, like a failure, rather than showing its previous results
-  function _cancelHere(): CanceledScan | null {
+  // The folder then says so, like a failure, rather than showing its previous results. Gives the
+  // job external id to send the cancel for
+  function _cancelHere(): string | null {
     const canceledScanTask = scanTask.value
     if (!canceledScanTask || !scanTaskActive.value) return null
     // What this tab still has on its way for it (its start, a check) is ignored from now on
@@ -661,16 +672,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       finishedAt: new Date().toISOString(),
       cancelUnconfirmed: true,
     })
-    return { jobExternalId: canceledScanTask.jobExternalId }
+    return canceledScanTask.jobExternalId
   }
 
   // The cancels this tab has on their way: not sent again meanwhile
   const cancelsInFlight = new Set<string>()
 
-  // Asks the server to cancel the job, until it answers: every answer confirms the cancel (the server
+  // Asks the server to cancel the job, until it accepts: its answer confirms the cancel (the server
   // canceled the job, or keeps the cancel and will refuse its start). It may have ended just before:
   // the scan then ends as the server says, with its results or its failure. No answer, or the server
-  // busy: sent again in a few seconds; refused for good (signed out, forbidden): no more sent
+  // busy: sent again, less and less often; refused (signed out, forbidden, a server error): kept
+  // unconfirmed and sent at the next check (a page opened, a reconnection, the sign-in)
   async function _sendCancel(jobExternalId: string) {
     if (cancelsInFlight.has(jobExternalId)) return
     cancelsInFlight.add(jobExternalId)
@@ -679,12 +691,13 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       ;({ status } = await apiService.cancelUnmatchedScan(jobExternalId))
     } catch (cancelError) {
       logger.debug('[libraryImport] Failed to cancel the scan:', cancelError)
-      if (_transientFailure(cancelError)) _retryCancelsLater()
-      else await _updateScan(jobExternalId, { cancelUnconfirmed: false })
+      if (_cancelNotAnswered(cancelError)) _retryCancelsLater()
+      else cancelRetryCount = 0
       return
     } finally {
       cancelsInFlight.delete(jobExternalId)
     }
+    cancelRetryCount = 0
     await _updateScan(jobExternalId, { cancelUnconfirmed: false })
     if (status !== 'Completed' && status !== 'Failed') return
     try {
@@ -695,13 +708,21 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         const canceledScanTask = scanTask.value
         if (canceledScanTask?.jobExternalId !== jobExternalId) return
         if (canceledScanTask.status !== 'canceled') return
-        if (unmatchedResults.status === 'Completed') _applyScanResults(unmatchedResults)
-        else
+        if (unmatchedResults.status !== 'Completed')
           _endTask(
             'failed',
             unmatchedResults.error ?? 'Scan failed',
             unmatchedResults.errorReason ?? 'scan-failed',
           )
+        else {
+          try {
+            _applyScanResults(unmatchedResults)
+          } catch (applyError) {
+            // As for a followed scan: it ends failed, rather than canceled with results it has
+            logger.debug('[libraryImport] Failed to apply the canceled scan results:', applyError)
+            _endTask('failed', SCAN_END_UNREADABLE_MESSAGE, 'scan-failed')
+          }
+        }
       })
     } catch (resultsError) {
       logger.debug('[libraryImport] Failed to read how the canceled scan ended:', resultsError)
@@ -795,6 +816,14 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       stopFollowingScan = null
       const scanSequence = ++currentScanSequence
       scanTask.value = savedScanTask
+      // A scan of the folder shown already done (this tab missed the steps in between): its
+      // results loaded
+      if (
+        shownScanTask &&
+        savedScanTask?.status === 'done' &&
+        rootFolderId.value === savedScanTask.rootFolderId
+      )
+        void initFromRootFolder(savedScanTask.rootFolderId)
       if (savedScanTask?.status === 'running')
         _followScan(scanSequence, savedScanTask.jobExternalId)
       // Its start on its way from another tab, which may close before the answer: picked up here
@@ -825,12 +854,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _armExpiryTimer()
   }
 
-  // The app's start (and tests) call it after a reload: the same as checkScanResults, which restores
-  // the scans kept in this browser (a running one followed again) before asking the server about them
-  function restoreScanTask() {
-    checkScanResults()
-  }
-
   // The cancels the server has not confirmed yet are sent now (another tab's included: it may have
   // closed meanwhile)
   function _sendUnconfirmedCancels() {
@@ -838,17 +861,23 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       if (keptScanTask?.cancelUnconfirmed) void _sendCancel(keptScanTask.jobExternalId)
   }
 
-  // The cancels without an answer are sent again in a few seconds (one timer for them all)
+  // The cancels without an answer are sent again later (one timer for them all), waiting longer
+  // after each failure. A hidden tab sends nothing: shown again, it sends what is left
   let cancelRetryTimer: ReturnType<typeof setTimeout> | null = null
+  let cancelRetryCount = 0
   function _retryCancelsLater() {
     if (cancelRetryTimer || disposed) return
+    const retryDelay =
+      CANCEL_RETRY_DELAYS_MS[Math.min(cancelRetryCount, CANCEL_RETRY_DELAYS_MS.length - 1)]
+    cancelRetryCount += 1
     cancelRetryTimer = setTimeout(() => {
       cancelRetryTimer = null
+      if (typeof document !== 'undefined' && document.hidden) return
       void withScanStateLock(() => {
         _syncSharedState()
         _sendUnconfirmedCancels()
       })
-    }, CANCEL_RETRY_MS)
+    }, retryDelay)
   }
 
   // The scans whose results the page offers, and so watches: the latest finished scan of each
@@ -914,7 +943,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   }
 
   // Set up once for the app: a SignalR reconnection (the server may have restarted), a scan this
-  // this browser doesn't know ending (another browser's), and the tab shown again (its timers were held back)
+  // browser doesn't know ending (another browser's), and the tab shown again (its timers were held
+  // back)
   let listening = false
   let connectionLost = false
   const stopListening: Array<() => void> = []
@@ -930,6 +960,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       connectionLost = false
       _resumeStartingScan()
       _askAboutWatchedScans()
+      void withScanStateLock(() => {
+        _syncSharedState()
+        _sendUnconfirmedCancels()
+      })
     })
     const scanEnded = signalRService.onUnmatchedScanComplete(({ jobExternalId }) => {
       const isSessionJob = [scanTask.value, ...scanHistory.value].some(
@@ -941,9 +975,15 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     const otherTabChanged = onScanStateChanged(() => _syncSharedState())
     stopListening.push(disconnected, connected, scanEnded, otherTabChanged)
     if (typeof document !== 'undefined') {
-      // Its memory may be old: storage events can be missed while hidden
+      // Its memory may be old (storage events can be missed while hidden), and the cancels it held
+      // back while hidden go now
       const shown = () => {
-        if (!document.hidden) void _expireDueScansShared()
+        if (document.hidden) return
+        void withScanStateLock(() => {
+          _syncSharedState()
+          _expireDueScans()
+          _sendUnconfirmedCancels()
+        })
       }
       document.addEventListener('visibilitychange', shown)
       stopListening.push(() => document.removeEventListener('visibilitychange', shown))
@@ -1102,6 +1142,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _setTask({
       ...finishedScanTask,
       status: 'done',
+      // A cancel that came too late: done, not canceled
+      error: null,
+      errorReason: null,
       finishedAt,
       itemCount,
       resultsExpireAt: unmatchedResults.expiresAt ?? null,
@@ -1617,7 +1660,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     deleteScans,
     latestScanOf,
     checkScanResults,
-    restoreScanTask,
     startProcessing,
     stopProcessing,
     processNext,

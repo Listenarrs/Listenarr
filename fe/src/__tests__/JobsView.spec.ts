@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type VueWrapper, flushPromises } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { JobEntry } from '@/stores/jobs'
@@ -205,7 +205,7 @@ describe('JobsView', () => {
     const { wrapper: w, router } = await mountView()
 
     await rows(w)[0]!.find('a.title-link').trigger('click')
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushPromises()
 
     expect(router.currentRoute.value.fullPath).toBe('/library-import?rootFolder=7')
   })
@@ -344,6 +344,28 @@ describe('JobsView', () => {
     expect(dismissOf('old').exists()).toBe(true)
   })
 
+  // A stale scan whose cancel the server has not confirmed: its Dismiss is disabled, saying why
+  it('disables Dismiss on a stale job that cannot be cleared yet, saying why', async () => {
+    const reason = 'Its cancel is not confirmed yet: it can be cleared once the server confirms it'
+    jobsStore.jobs = [
+      job({
+        id: 'unsent',
+        status: 'canceled',
+        active: false,
+        cancelable: false,
+        stale: true,
+        clearBlockedReason: reason,
+      }),
+    ]
+    const { wrapper: w } = await mountView()
+
+    const dismiss = rows(w)[0]!.get('[data-testid="job-dismiss"]')
+    expect(dismiss.attributes('disabled')).toBeDefined()
+    expect(dismiss.attributes('title')).toBe(reason)
+    await dismiss.trigger('click')
+    expect(jobsStore.dismiss).not.toHaveBeenCalled()
+  })
+
   // Seen on this page, the jobs are read: the cog stops counting them
   it('marks the jobs of the cog read, those arriving while it is open too', async () => {
     jobsStore.notificationJobs = [job()]
@@ -414,7 +436,7 @@ describe('JobsView', () => {
 
       expect(actionButton(rows(w)[1]!).text()).toBe('See job results')
       await actionButton(rows(w)[1]!).trigger('click')
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
 
       expect(router.currentRoute.value.fullPath).toBe('/library-import?rootFolder=9')
     })

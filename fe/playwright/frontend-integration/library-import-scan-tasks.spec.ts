@@ -30,6 +30,8 @@ function heldFolderList() {
   return { held, release }
 }
 const signedIn = { authenticated: true, name: 'admin' }
+// How often a followed scan is asked about while SignalR is not connected (services/unmatchedScanJob)
+const SCAN_POLL_MS = 2_500
 // The modal footer's side padding (2rem)
 const PHONE_FOOTER_PADDING = 32
 
@@ -119,6 +121,23 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await openHistory(page)
     await expect(historyLines(page).first()).toContainText('Incoming')
     await expect(historyLines(page).first()).toContainText('Canceled')
+  })
+
+  // The server had completed the scan just before the cancel reached it: its results are shown
+  test('a cancel that comes too late shows the results of the scan it was sent for', async ({
+    page,
+    api,
+  }) => {
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    await expect(cancelScanButton(page)).toBeEnabled()
+    scan.finishUnseen([incomingBook])
+
+    await cancelScanButton(page).click()
+
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+    await expect(scanError(page)).toHaveCount(0)
   })
 
   test("a failed scan shows its reason in place of the folder's results", async ({ page, api }) => {
@@ -503,19 +522,23 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
+    // The page's clock, moved by the test: the expiry passes when the test says, never early
+    await page.clock.install()
     await api.stubAccount(signedIn)
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    // The server keeps the job two more seconds
-    scan.finish([incomingBook], { expiresAt: new Date(Date.now() + 2_000).toISOString() })
+    // The server keeps the job one more minute
+    const pageNow = await page.evaluate(() => Date.now())
+    scan.finish([incomingBook], { expiresAt: new Date(pageNow + 60_000).toISOString() })
+    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     const cog = page.getByTestId('jobs-menu')
     await cogButton(page).click()
-    await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'], {
-      timeout: 10_000,
-    })
+    await expect(cog.locator('.notification-section-header')).toHaveText(['Finished'])
+    await page.clock.runFor(60_000)
+    await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
 
     // Known from the server's answer: nothing was asked, and the rows found stay
     expect(api.calls('getLibraryImportScanStatus-scan-a')).toHaveLength(0)

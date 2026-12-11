@@ -66,6 +66,9 @@ export interface JobEntry {
   // Replaced by a more recent job on the same target, or its results lost: its results are no
   // longer the ones shown
   stale: boolean
+  // Why a stale job can't be cleared yet (a scan whose cancel the server has not confirmed:
+  // erased, its cancel would never be sent again)
+  clearBlockedReason?: string
   // Stale because the server lost its results (it restarted, or they expired): known when the
   // session comes back, so not news for the job notifications
   resultsLost?: boolean
@@ -88,6 +91,8 @@ const HIDDEN_NOTIFICATIONS_SESSION_KEY = 'listenarr.jobs.notifications.hidden'
 
 const STALE_SCAN_REASON =
   'Stale result: this scan was replaced by a more recent scan of the same folder'
+const CANCEL_UNCONFIRMED_REASON =
+  'Its cancel is not confirmed yet: it can be cleared once the server confirms it'
 const RESULTS_GONE_REASON =
   'Stale result: the server no longer has the results of this scan (it restarted, or they expired)'
 
@@ -185,6 +190,7 @@ export const useJobsStore = defineStore('jobs', () => {
       cancelable: active,
       startedElsewhere: !!scanTask.joined,
       stale,
+      clearBlockedReason: scanTask.cancelUnconfirmed ? CANCEL_UNCONFIRMED_REASON : undefined,
       resultsLost: !!scanTask.resultsGone,
       to: stale ? undefined : folderPage,
       action: {
@@ -278,21 +284,20 @@ export const useJobsStore = defineStore('jobs', () => {
 
   // Only stale jobs leave the log (stale scans: a move leaves it once done). A folder's latest scan
   // is what the folder shows: erasing it would leave results whose scan is gone from the history
-  const staleJobIds = computed(() =>
-    jobs.value.filter((jobEntry) => jobEntry.stale).map((jobEntry) => jobEntry.id),
-  )
+  const clearable = (jobEntry: JobEntry) => jobEntry.stale && !jobEntry.clearBlockedReason
+  const staleJobIds = computed(() => jobs.value.filter(clearable).map((jobEntry) => jobEntry.id))
 
   // A stale scan is erased, from its scan history too; any other job stays
   function dismiss(jobId: string) {
     const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
-    if (jobEntry?.kind === 'library-import-scan' && jobEntry.stale)
+    if (jobEntry?.kind === 'library-import-scan' && clearable(jobEntry))
       libraryImportStore.dismissScan(jobExternalIdOfEntry(jobId))
   }
 
   // Every stale scan is erased, from its scan history too
   function clearStaleJobs() {
     const staleJobScanIds = jobs.value
-      .filter((jobEntry) => jobEntry.stale && jobEntry.kind === 'library-import-scan')
+      .filter((jobEntry) => clearable(jobEntry) && jobEntry.kind === 'library-import-scan')
       .map((jobEntry) => jobExternalIdOfEntry(jobEntry.id))
     if (staleJobScanIds.length > 0) libraryImportStore.deleteScans(staleJobScanIds)
   }

@@ -241,6 +241,11 @@ export type LibraryImportScanJob = {
   forget: () => void
   /** Canceled by someone else (another tab sharing the scan). */
   cancel: () => void
+  /**
+   * Completed on the server, the page not knowing yet: its answers still say it runs, until a cancel
+   * reaches it, which then finds it completed (the cancel came too late).
+   */
+  finishUnseen: (items: LibraryImportUnmatchedFile[]) => void
 }
 type ReplySource = ApiReply | ((request: RecordedRequest) => ApiReply)
 /** A reply, or `null` when the request is not this stub's: the stub registered before it answers. */
@@ -694,6 +699,8 @@ export class ApiStubs {
   ): Promise<LibraryImportScanJob> {
     let jobExternalId: string | null = startedElsewhere ? `started-elsewhere-${name}` : null
     let reply: Record<string, unknown> = { status: 'Processing' }
+    // Completed, its answers still saying it runs until a cancel finds it so (finishUnseen)
+    let unseenEnd: Record<string, unknown> | null = null
     let forgotten = false
     const notFound = { statusCode: 404, body: { message: 'Scan job not found' } }
     const isOwn = (request: RecordedRequest) =>
@@ -737,8 +744,15 @@ export class ApiStubs {
       `cancelLibraryImportScan-${name}`,
       (request) => {
         if (jobExternalId === null || !request.url.endsWith(`/${jobExternalId}/cancel`)) return null
-        reply = { status: 'Canceled' }
-        return { body: { jobExternalId, status: 'Canceled' } }
+        if (unseenEnd) {
+          reply = unseenEnd
+          unseenEnd = null
+        }
+        // As the server: a running job is canceled; one that ended keeps its status, and one it no
+        // longer knows is kept canceled (its start would be refused)
+        if (forgotten) return { body: { jobExternalId, status: 'Canceled' } }
+        if (reply.status === 'Processing') reply = { status: 'Canceled' }
+        return { body: { jobExternalId, status: reply.status } }
       },
     )
     return {
@@ -757,6 +771,13 @@ export class ApiStubs {
       },
       cancel: () => {
         reply = { status: 'Canceled' }
+      },
+      finishUnseen: (items) => {
+        unseenEnd = {
+          status: 'Completed',
+          items,
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        }
       },
     }
   }
@@ -795,6 +816,19 @@ export class ApiStubs {
       statusCode: 501,
       body: { message: 'No mutation stub was configured.' },
     })
+    // As the server: a cancel of a scan it doesn't know (its start still on its way) is kept, and
+    // answered canceled
+    await this.register(
+      'POST',
+      '**/api/v1/rootfolders/unmatched-jobs/*/cancel',
+      'cancelUnknownLibraryImportScan',
+      (request) => ({
+        body: {
+          jobExternalId: new URL(request.url).pathname.split('/').at(-2),
+          status: 'Canceled',
+        },
+      }),
+    )
   }
 
   stubDownloads(downloads: DownloadsResponse = [], alias = 'getDownloads') {

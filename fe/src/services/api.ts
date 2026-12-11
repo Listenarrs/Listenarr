@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { NETWORK_ERROR_MESSAGE } from '@/services/httpStatus'
 import type {
   SearchResult,
   Download,
@@ -158,7 +159,7 @@ class ApiService {
       resp = await fetch(url, config)
     } catch (err) {
       logger.error('[ApiService] Network error', err)
-      throw new Error('Network error')
+      throw new Error(NETWORK_ERROR_MESSAGE)
     }
 
     if (resp.status === 401) {
@@ -209,7 +210,7 @@ class ApiService {
             resp = await fetch(url, retryConfig)
           } catch (err) {
             logger.error('[ApiService] Network error during CSRF retry', err)
-            throw new Error('Network error')
+            throw new Error(NETWORK_ERROR_MESSAGE)
           }
 
           if (resp.status === 401) {

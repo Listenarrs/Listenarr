@@ -462,7 +462,7 @@ onMounted(async () => {
   requestedFolderMissing.value = missing
 
   // After a reload, the session's latest scan (running, finished, failed or canceled)
-  store.restoreScanTask()
+  store.checkScanResults()
 
   if (scanRequested && requestedFolder) {
     // The requested folder itself, whatever the list shows by then

@@ -1329,7 +1329,7 @@ onMounted(async () => {
     // show progress even when the Activity page is not mounted.
     moveJobsStore.start()
     // The session's Library Import scan, followed again from any page for the notification list
-    libraryImportStore.restoreScanTask()
+    libraryImportStore.checkScanResults()
 
     // Hydrate the app once, then keep it current from SignalR updates.
     await Promise.all([downloadsStore.loadDownloads(), syncLibrarySnapshot()])
