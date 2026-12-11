@@ -337,8 +337,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import {
   PhSpinner,
   PhMagnifyingGlass,
@@ -352,6 +351,7 @@ import {
   PhClockCounterClockwise,
 } from '@phosphor-icons/vue'
 import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useLibraryImportScanControls } from '@/composables/useLibraryImportScanControls'
 import { useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
@@ -380,10 +380,8 @@ const MOBILE_TABLE_BREAKPOINT = 720
 
 const store = useLibraryImportStore()
 const jobsStore = useJobsStore()
-const route = useRoute()
 // The address named a root folder that doesn't exist (any more)
 const requestedFolderMissing = ref(false)
-const router = useRouter()
 const rootFoldersStore = useRootFoldersStore()
 const configStore = useConfigurationStore()
 const filesystemReadinessStore = useFilesystemReadinessStore()
@@ -444,6 +442,18 @@ let resizeState: {
 // saved folder name
 const folderListReady = ref(false)
 
+const {
+  readAddressRequest,
+  showFolderInAddress,
+  scanRunningShownFor,
+  startScan,
+  scanFolder,
+  followRunningScan,
+  cancelJoinedAskedFor,
+  requestCancelScan,
+  confirmCancelJoined,
+} = useLibraryImportScanControls({ selectedFolderId, requestedFolderMissing, folderListReady })
+
 // Set when the page is left, so its opening (which awaits) stops there
 let pageLeft = false
 
@@ -502,55 +512,6 @@ onMounted(async () => {
   }
 })
 
-// What the address asks for: a folder, and maybe a scan of it. A request that can't be met (a
-// folder removed since) or must happen once (a scan) is then taken out of the address, so a reload
-// doesn't ask again.
-function readAddressRequest() {
-  const requestedId = Number(route.query.rootFolder)
-  const requestedFolder = rootFoldersStore.folders.find((f) => f.id === requestedId) ?? null
-  // An old link may name a folder removed since: open as usual on the default one, and say so
-  const missing = route.query.rootFolder !== undefined && !requestedFolder
-  const scanRequested = requestedFolder !== null && route.query.scan === '1'
-  if (missing) {
-    void router.replace({ query: { ...route.query, rootFolder: undefined, scan: undefined } })
-  } else if (route.query.scan === '1') {
-    void router.replace({ query: { ...route.query, scan: undefined } })
-  }
-  return { requestedFolder, missing, scanRequested }
-}
-
-// Another folder asked for while the page is open (a job's link, the address edited): the router
-// keeps the page, so it shows that folder itself. The address names the folder shown (see
-// showFolderInAddress), so a request for it changes nothing.
-watch(
-  () => [route.name, route.query.rootFolder, route.query.scan] as const,
-  async ([routeName, requestedRootFolder, scanRequest]) => {
-    if (!folderListReady.value || routeName !== 'library-import') return
-    // A scan asked for no folder: nothing to scan, taken out of the address
-    if (requestedRootFolder === undefined) {
-      if (scanRequest === '1') void router.replace({ query: { ...route.query, scan: undefined } })
-      return
-    }
-    const { requestedFolder, missing, scanRequested } = readAddressRequest()
-    requestedFolderMissing.value = missing
-    if (!requestedFolder) return
-    if (scanRequested) {
-      await scanFolder(requestedFolder.id)
-      return
-    }
-    if (selectedFolderId.value === requestedFolder.id && store.rootFolderId === requestedFolder.id)
-      return
-    selectedFolderId.value = requestedFolder.id
-    await store.initFromRootFolder(requestedFolder.id)
-  },
-)
-
-// The address names the folder shown, so a link to another folder always changes it
-function showFolderInAddress(folderId: number) {
-  if (route.query.rootFolder === String(folderId)) return
-  void router.replace({ query: { ...route.query, rootFolder: String(folderId) } })
-}
-
 onBeforeUnmount(() => {
   pageLeft = true
   stopResize()
@@ -562,88 +523,6 @@ async function onFolderChange() {
   if (!selectedFolderId.value) return
   showFolderInAddress(selectedFolderId.value)
   await store.initFromRootFolder(selectedFolderId.value)
-}
-
-// One scan at a time: while one runs, whichever tab or browser started it, Scan says so instead.
-// The modal belongs to that scan (its id): gone with it, never shown for the next one
-const scanRunningShownFor = ref<string | null>(null)
-
-function showScanRunning() {
-  scanRunningShownFor.value = store.scanTask?.jobExternalId ?? null
-}
-
-watch(
-  () => store.scanTask?.jobExternalId,
-  (currentScanId) => {
-    if (currentScanId !== scanRunningShownFor.value) scanRunningShownFor.value = null
-  },
-)
-
-// Starts the scan; one that started nothing met a scan running (another tab may have started it
-// since the page looked), which the page then shows
-async function scanOrShowRunning(folderId: number) {
-  if (store.scanTaskActive) {
-    showScanRunning()
-    return
-  }
-  const started = await store.triggerScan(folderId)
-  if (!started && store.scanTaskActive) showScanRunning()
-}
-
-async function startScan() {
-  if (!selectedFolderId.value) return
-  requestedFolderMissing.value = false
-  await scanOrShowRunning(selectedFolderId.value)
-}
-
-// Shows the folder and scans it (a request from the address); while a scan runs, the folder is
-// shown and the page says a scan is already running
-async function scanFolder(folderId: number) {
-  selectedFolderId.value = folderId
-  if (store.scanTaskActive && store.rootFolderId !== folderId)
-    void store.initFromRootFolder(folderId)
-  await scanOrShowRunning(folderId)
-}
-
-// The running scan's folder shown: where it runs, then its results
-async function followRunningScan() {
-  scanRunningShownFor.value = null
-  const followedScan = store.scanTask
-  if (!followedScan) return
-  selectedFolderId.value = followedScan.rootFolderId
-  showFolderInAddress(followedScan.rootFolderId)
-  if (store.rootFolderId !== followedScan.rootFolderId)
-    await store.initFromRootFolder(followedScan.rootFolderId)
-}
-
-// A scan another browser started (this page's start joined it): canceling it stops it there too,
-// so the user confirms first. The question belongs to that scan: it goes when another scan replaces
-// it, and its answer cancels that scan or nothing
-const cancelJoinedAskedFor = ref<string | null>(null)
-
-// The scan ended meanwhile (the other browser canceled it, or it finished), or another one replaced
-// it: nothing left to ask about
-watch(
-  () => [store.scanTask?.jobExternalId, store.scanTaskActive] as const,
-  ([currentScanId, active]) => {
-    if (!active || currentScanId !== cancelJoinedAskedFor.value) cancelJoinedAskedFor.value = null
-  },
-)
-
-function requestCancelScan() {
-  const canceledScan = store.scanTask
-  if (!canceledScan) return
-  if (canceledScan.joined) {
-    cancelJoinedAskedFor.value = canceledScan.jobExternalId
-    return
-  }
-  void store.cancelScan(canceledScan.jobExternalId)
-}
-
-function confirmCancelJoined() {
-  const canceledScanId = cancelJoinedAskedFor.value
-  cancelJoinedAskedFor.value = null
-  if (canceledScanId) void store.cancelScan(canceledScanId)
 }
 
 // The session's scans, newest first: the current one, then those before it
