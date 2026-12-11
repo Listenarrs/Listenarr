@@ -51,6 +51,9 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 string? errorReason = null)
             {
             }
+            public void ForceFailed(Guid unmatchedScanJobId, string error, string errorReason)
+            {
+            }
             public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job)
             {
                 job = LastJob;

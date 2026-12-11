@@ -127,8 +127,12 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
             }
             if (ReportCanceledFailure(unmatchedScanJob, scanException)) return;
-            // RecordFailure swallows a failed status update: the page is told of a failure only when
-            // the job really says Failed, never while it still reads Processing
+            // RecordFailure swallows a failed status update: the job would stay active for good (every
+            // later start of its folder would join it), so the queue is made to fail it directly
+            if (!string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Failed, StringComparison.Ordinal))
+                queue.ForceFailed(unmatchedScanJobId, scanException.Message, UnmatchedScanFailure.ReasonOf(scanException));
+            // The page is told of a failure only when the job really says Failed (a job the queue
+            // no longer holds can't be failed)
             if (!string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Failed, StringComparison.Ordinal))
             {
                 metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");

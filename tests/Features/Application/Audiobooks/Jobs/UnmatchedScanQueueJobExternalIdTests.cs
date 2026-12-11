@@ -15,7 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-using System.Threading.Tasks.Sources;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -107,8 +106,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task EnqueueAsync_TheFolderScanCanceledMeanwhile_StartsANewJobInsteadOfJoiningIt()
         {
-            var startArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var heldResolution = new ResolutionOnOwnThread();
+            using var startArrived = new ManualResetEventSlim();
+            using var resolutionReleased = new ManualResetEventSlim();
             var resolutions = 0;
             var resolver = new Mock<IFileSystemSemanticsResolver>();
             resolver
@@ -118,11 +117,15 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                     It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {
-                    // The first start (the running job) goes through; the second waits for the test
+                    // The first start (the running job) goes through. The second is held on its own
+                    // thread, then answered there at once: the rest of its start runs on that thread,
+                    // which the test watches (an answer finished from elsewhere could let the start go
+                    // on, on another thread)
                     if (Interlocked.Increment(ref resolutions) == 1)
                         return ValueTask.FromException<FileSystemSemanticsResolution>(new IOException("no semantics in this test"));
-                    startArrived.TrySetResult();
-                    return heldResolution.Awaited();
+                    startArrived.Set();
+                    resolutionReleased.Wait(HeldAtMost);
+                    return ValueTask.FromException<FileSystemSemanticsResolution>(new IOException("no semantics in this test"));
                 });
             var queue = new UnmatchedScanQueueService(NullLogger<UnmatchedScanQueueService>.Instance, resolver.Object);
             // An absolute path on this host: only then does a start resolve the folder's semantics
@@ -131,10 +134,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             queue.UpdateJob(runningJobId, UnmatchedScanStatus.Processing);
             Assert.True(queue.TryGetJob(runningJobId, out var runningJob));
 
-            // The new start is past its expiry check, about to look for a running scan of the folder
+            // The new start, on a thread of the test's own, is past its expiry check, about to look
+            // for a running scan of the folder
             var startedExternalId = Guid.NewGuid();
-            var start = Task.Run(() => queue.EnqueueAsync(rootFolderPath, startedExternalId));
-            await startArrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var startReturned = new TaskCompletionSource<Task<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startThread = new Thread(() => startReturned.SetResult(queue.EnqueueAsync(rootFolderPath, startedExternalId)));
+            startThread.Start();
+            Assert.True(startArrived.Wait(HeldAtMost), "The start never asked for the folder's semantics.");
             using var cancelHeld = new ManualResetEventSlim();
             using var cancelReleased = new ManualResetEventSlim();
             var cancel = Task.Factory.StartNew(
@@ -153,64 +159,23 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 CancellationToken.None,
                 TaskCreationOptions.LongRunning,
                 TaskScheduler.Default);
-            Assert.True(cancelHeld.Wait(TimeSpan.FromSeconds(5)));
-            // The start goes on, on a thread of the test's own: it is seen blocked on the job's lock,
-            // held by the cancel, before the cancel goes on (never a guess at how long that takes)
-            var startThread = heldResolution.ContinueOnOwnThread();
+            Assert.True(cancelHeld.Wait(HeldAtMost));
+            // The start goes on: it is seen blocked on the job's lock, held by the cancel, before the
+            // cancel goes on (never a guess at how long that takes)
+            resolutionReleased.Set();
             await ThreadObservation.WaitUntilBlockedAsync(startThread, "The start on the job's lock");
             cancelReleased.Set();
-            await cancel.WaitAsync(TimeSpan.FromSeconds(5));
-            var runsAs = await start.WaitAsync(TimeSpan.FromSeconds(5));
+            await cancel.WaitAsync(HeldAtMost);
+            var start = await startReturned.Task.WaitAsync(HeldAtMost);
+            var runsAs = await start.WaitAsync(HeldAtMost);
 
             // Its own new job, never the scan canceled at that moment
             Assert.Equal(startedExternalId, runsAs);
             Assert.Equal(UnmatchedScanStatus.Canceled, runningJob!.Snapshot().Status);
         }
 
-        // A semantics resolution the test finishes (by failing it) on a thread it owns, once the
-        // start awaits it: the start then goes on, on that thread, whose state the test can read
-        private sealed class ResolutionOnOwnThread : IValueTaskSource<FileSystemSemanticsResolution>, IDisposable
-        {
-            private static readonly TimeSpan AwaitedWithin = TimeSpan.FromSeconds(5);
-
-            private readonly ManualResetEventSlim _awaited = new();
-            private Action<object?>? _continuation;
-            private object? _continuationState;
-            private volatile bool _failed;
-
-            public ValueTask<FileSystemSemanticsResolution> Awaited() => new(this, 0);
-
-            public ValueTaskSourceStatus GetStatus(short token) =>
-                _failed ? ValueTaskSourceStatus.Faulted : ValueTaskSourceStatus.Pending;
-
-            public FileSystemSemanticsResolution GetResult(short token) =>
-                throw new IOException("no semantics in this test");
-
-            public void OnCompleted(
-                Action<object?> continuation,
-                object? state,
-                short token,
-                ValueTaskSourceOnCompletedFlags flags)
-            {
-                _continuation = continuation;
-                _continuationState = state;
-                _awaited.Set();
-            }
-
-            public Thread ContinueOnOwnThread()
-            {
-                Assert.True(_awaited.Wait(AwaitedWithin), "The start never awaited the resolution.");
-                var thread = new Thread(() =>
-                {
-                    _failed = true;
-                    _continuation!(_continuationState);
-                });
-                thread.Start();
-                return thread;
-            }
-
-            public void Dispose() => _awaited.Dispose();
-        }
+        // How long the test waits for each step of the race it sets up
+        private static readonly TimeSpan HeldAtMost = TimeSpan.FromSeconds(5);
 
         [Fact]
         public async Task EnqueueAsync_TheEmptyUUID_IsRefused()

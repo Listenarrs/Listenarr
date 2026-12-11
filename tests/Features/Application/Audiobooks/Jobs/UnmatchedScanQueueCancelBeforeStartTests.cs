@@ -65,13 +65,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(UnmatchedScanStatus.Queued, runningJob!.Snapshot().Status);
         }
 
-        // Whichever of the two gets the gate first, the cancel stands: a job that exists is canceled
-        // (and its token signaled), one that does not is never made
+        // A smoke test of the real interleaving, not a proof: whichever of the two gets the gate
+        // first, the cancel stands (a job that exists is canceled and its token signaled, one that
+        // does not is never made). Each order is covered deterministically by the tests above
         [Fact]
         public async Task CancelAndEnqueueAsync_OfTheSameIdAtTheSameTime_NeverLeaveARunningJob()
         {
-            var jobsCanceled = 0;
-            var startsRefused = 0;
             for (var iteration = 0; iteration < RaceIterations; iteration++)
             {
                 var queue = CreateQueue(new MovableClock());
@@ -105,17 +104,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                     var snapshot = job!.Snapshot();
                     Assert.Equal(UnmatchedScanStatus.Canceled, snapshot.Status);
                     Assert.True(job.CancellationToken.IsCancellationRequested);
-                    jobsCanceled++;
                 }
                 else
                 {
                     Assert.False(queue.TryFindJob(jobExternalId, out _));
-                    startsRefused++;
                 }
             }
-
-            // Every iteration ended one way or the other: no third outcome
-            Assert.Equal(RaceIterations, jobsCanceled + startsRefused);
         }
 
         [Theory]
@@ -155,6 +149,71 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 () => queue.EnqueueAsync(RootFolderPath, ids[1]));
             await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
                 () => queue.EnqueueAsync(RootFolderPath, ids[CancelsRemembered]));
+        }
+
+        [Fact]
+        public async Task Cancel_OfAnEmptyId_AnswersCanceledWithoutTakingARememberedSlot()
+        {
+            var clock = new MovableClock();
+            var queue = CreateQueue(clock);
+            var ids = Enumerable.Range(0, CancelsRemembered).Select(_ => Guid.NewGuid()).ToList();
+            foreach (var id in ids)
+            {
+                queue.Cancel(id);
+                clock.Advance(TimeSpan.FromMilliseconds(1));
+            }
+
+            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(Guid.Empty));
+
+            // The cap was not reached by the empty id: the oldest cancel still stands
+            await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+                () => queue.EnqueueAsync(RootFolderPath, ids[0]));
+        }
+
+        [Fact]
+        public async Task Cancel_AfterSomeCancelsExpired_ForgetsOnlyTheExpiredOnes()
+        {
+            var clock = new MovableClock();
+            var queue = CreateQueue(clock);
+            var old = Guid.NewGuid();
+            var recent = Guid.NewGuid();
+            queue.Cancel(old);
+            clock.Advance(TimeSpan.FromMinutes(40));
+            queue.Cancel(recent);
+            clock.Advance(TimeSpan.FromMinutes(30));
+
+            Assert.Equal(old, await queue.EnqueueAsync(RootFolderPath, old));
+            await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+                () => queue.EnqueueAsync(OtherFolderPath, recent));
+        }
+
+        [Fact]
+        public async Task Cancel_OfAJobThatExpired_AnswersCanceledAndRefusesItsLaterStart()
+        {
+            var clock = new MovableClock();
+            var queue = CreateQueue(clock);
+            var jobExternalId = await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid());
+            Assert.True(queue.Reader.TryRead(out var job));
+            queue.UpdateJob(job!.Id, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
+            clock.Advance(UnmatchedScanJob.RetainedFor + TimeSpan.FromMinutes(1));
+
+            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(jobExternalId));
+
+            await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+                () => queue.EnqueueAsync(RootFolderPath, jobExternalId));
+        }
+
+        [Fact]
+        public async Task EnqueueAsync_StampsTheJobWithTheQueuesClock()
+        {
+            var clock = new MovableClock();
+            clock.Advance(TimeSpan.FromDays(-30));
+            var queue = CreateQueue(clock);
+
+            var jobExternalId = await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid());
+
+            Assert.True(queue.TryFindJob(jobExternalId, out var job));
+            Assert.Equal(clock.GetUtcNow().UtcDateTime, job!.Snapshot().EnqueuedAt);
         }
 
         private static UnmatchedScanQueueService CreateQueue(TimeProvider clock) =>

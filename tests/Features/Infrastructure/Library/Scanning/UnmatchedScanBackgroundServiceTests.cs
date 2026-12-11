@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Listenarr.Tests.Common;
 using Microsoft.AspNetCore.SignalR;
@@ -9,6 +10,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Scanning;
 [Trait("Category", "BackgroundWorkers")]
 public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
 {
+    private const string FailedFolderPath = "/library/failed";
+
     [Fact]
     public async Task ExecuteAsync_NonFatalProcessorFailure_ContinuesWithLaterJobs()
     {
@@ -86,7 +89,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 secondProcessed.TrySetResult();
                 return Task.CompletedTask;
             });
-        var notifications = new List<string>();
+        var notifications = new ConcurrentQueue<string>();
         var hub = CreateHubContext(notificationFailure: null, notifications);
         var service = CreateService(queue, processor, hub);
 
@@ -152,7 +155,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 secondProcessed.TrySetResult();
                 return Task.CompletedTask;
             });
-        var notifications = new List<string>();
+        var notifications = new ConcurrentQueue<string>();
         var hub = CreateHubContext(notificationFailure: null, notifications);
         var service = CreateService(queue, processor, hub);
 
@@ -316,28 +319,46 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         }
     }
 
-    // RecordFailure swallows a failed status update, leaving the job Processing: the page is not told
-    // of a failure the server never recorded
+    // RecordFailure swallows a failed status update: the job must still end Failed (never stay
+    // Processing, where every later start of its folder would join it for good), and the page is
+    // told once
     [Fact]
-    public async Task ExecuteAsync_FailedStatusNotRecorded_SendsNoFailedEvent()
+    public async Task ExecuteAsync_FailedStatusNotRecorded_ForcesTheJobFailedAndSendsOneFailedEvent()
     {
-        var first = new UnmatchedScanJob { RootFolderPath = "/library/first", JobExternalId = Guid.NewGuid(), Status = UnmatchedScanStatus.Processing };
-        var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
-        var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
-        await channel.Writer.WriteAsync(first);
-        await channel.Writer.WriteAsync(second);
-        var queue = CreateQueue(channel, first, new InvalidOperationException("status store unavailable"));
-        var processor = CreateFirstFailureProcessor(first, second, out var secondProcessed);
-        var notifications = new List<string>();
-        var hub = CreateHubContext(notificationFailure: null, notifications);
+        var realQueue = new UnmatchedScanQueueService(
+            NullLogger<UnmatchedScanQueueService>.Instance,
+            new Mock<IFileSystemSemanticsResolver>().Object);
+        var queue = new FailedWriteRefusingQueue(realQueue);
+        var failedJobExternalId = Guid.NewGuid();
+        await queue.EnqueueAsync(FailedFolderPath, failedJobExternalId);
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.IsAny<UnmatchedScanJob>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<UnmatchedScanJob, CancellationToken>((job, _) =>
+            {
+                queue.UpdateJob(job.Id, UnmatchedScanStatus.Processing);
+                return Task.FromException(new InvalidOperationException("scan failed"));
+            });
+        var notifications = new ConcurrentQueue<string>();
+        var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () => announced.TrySetResult());
         var service = CreateService(queue, processor, hub);
 
         await service.StartAsync(CancellationToken.None);
         try
         {
-            await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal(UnmatchedScanStatus.Processing, first.Snapshot().Status);
-            Assert.Empty(notifications);
+            await announced.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(realQueue.TryFindJob(failedJobExternalId, out var failedJob));
+            var snapshot = failedJob!.Snapshot();
+            Assert.Equal(UnmatchedScanStatus.Failed, snapshot.Status);
+            Assert.Equal(UnmatchedScanFailureReason.ScanFailed, snapshot.ErrorReason);
+            Assert.NotNull(snapshot.CompletedAt);
+            var restartedJobExternalId = Guid.NewGuid();
+            Assert.Equal(
+                restartedJobExternalId,
+                await queue.EnqueueAsync(FailedFolderPath, restartedJobExternalId));
+            Assert.Single(notifications);
         }
         finally
         {
@@ -399,7 +420,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 nextProcessed.TrySetResult();
                 return Task.CompletedTask;
             });
-        var notifications = new List<string>();
+        var notifications = new ConcurrentQueue<string>();
         var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var service = CreateService(
             queue,
@@ -460,7 +481,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 afterProcessed.TrySetResult();
                 return Task.CompletedTask;
             });
-        var notifications = new List<string>();
+        var notifications = new ConcurrentQueue<string>();
         var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () => announced.TrySetResult());
         var service = CreateService(queue, processor, hub);
@@ -521,7 +542,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 token.ThrowIfCancellationRequested();
                 return Task.CompletedTask;
             });
-        var notifications = new List<string>();
+        var notifications = new ConcurrentQueue<string>();
         var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var service = CreateService(
             queue,
@@ -629,7 +650,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 runningStarted.TrySetResult();
                 await Task.Delay(Timeout.Infinite, token);
             });
-        var notifications = new List<string>();
+        var notifications = new ConcurrentQueue<string>();
         var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () => announced.TrySetResult());
         var service = CreateService(queue, processor, hub);
@@ -689,7 +710,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
                 await releaseRunning.Task;
                 token.ThrowIfCancellationRequested();
             });
-        var notifications = new List<string>();
+        var notifications = new ConcurrentQueue<string>();
         var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () => announced.TrySetResult());
         var service = CreateService(queue, processor, hub);
@@ -741,6 +762,42 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         finally
         {
             await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    // The real queue, except that the Failed write of a job is refused: what a failing status
+    // store does to the worker
+    private sealed class FailedWriteRefusingQueue(UnmatchedScanQueueService inner) : IUnmatchedScanQueueService
+    {
+        public ChannelReader<UnmatchedScanJob> Reader => inner.Reader;
+
+        public ChannelReader<UnmatchedScanJob> Canceled => inner.Canceled;
+
+        public Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
+            inner.EnqueueAsync(rootFolderPath, jobExternalId);
+
+        public bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob) =>
+            inner.TryFindJob(jobExternalId, out unmatchedScanJob);
+
+        public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job) =>
+            inner.TryGetLastJobForPath(rootFolderPath, out job);
+
+        public string Cancel(Guid jobExternalId) => inner.Cancel(jobExternalId);
+
+        public void ForceFailed(Guid unmatchedScanJobId, string error, string errorReason) =>
+            inner.ForceFailed(unmatchedScanJobId, error, errorReason);
+
+        public void UpdateJob(
+            Guid id,
+            string status,
+            List<UnmatchedFileResult>? results = null,
+            string? error = null,
+            List<string>? warnings = null,
+            string? errorReason = null)
+        {
+            if (status == UnmatchedScanStatus.Failed)
+                throw new InvalidOperationException("status store unavailable");
+            inner.UpdateJob(id, status, results, error, warnings, errorReason);
         }
     }
 
@@ -816,6 +873,13 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         if (statusFailure != null)
         {
             update.Throws(statusFailure);
+            queue.Setup(candidate => candidate.ForceFailed(failedJob.Id, It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<Guid, string, string>((_, error, errorReason) =>
+                {
+                    failedJob.Status = UnmatchedScanStatus.Failed;
+                    failedJob.Error = error;
+                    failedJob.ErrorReason = errorReason;
+                });
         }
         else
         {
@@ -841,7 +905,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
 
     private static Mock<IHubContext<SettingsHub>> CreateHubContext(
         Exception? notificationFailure,
-        List<string>? notifications = null,
+        ConcurrentQueue<string>? notifications = null,
         Action? onNotification = null)
     {
         var proxy = new Mock<IClientProxy>(MockBehavior.Strict);
@@ -853,7 +917,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         {
             send.Callback<string, object?[], CancellationToken>((_, arguments, _) =>
                 {
-                    notifications?.Add(System.Text.Json.JsonSerializer.Serialize(arguments[0]));
+                    notifications?.Enqueue(System.Text.Json.JsonSerializer.Serialize(arguments[0]));
                     onNotification?.Invoke();
                 })
                 .Returns(Task.CompletedTask);
