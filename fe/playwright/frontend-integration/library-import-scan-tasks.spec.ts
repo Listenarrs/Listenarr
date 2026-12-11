@@ -329,7 +329,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
   })
 
   // On a phone each answer takes the modal's full width (the footer stacks them)
-  // The modal's footer (ConfirmModal's) on a phone, for this modal's answers
   test("lays the running-scan modal's answers out full width on a phone", async ({ page, api }) => {
     await page.setViewportSize({ width: 375, height: 740 })
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a')

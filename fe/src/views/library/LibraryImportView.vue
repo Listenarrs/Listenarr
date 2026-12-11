@@ -621,11 +621,12 @@ async function followRunningScan() {
 // it, and its answer cancels that scan or nothing
 const cancelJoinedAskedFor = ref<string | null>(null)
 
-// The scan ended meanwhile (the other browser canceled it, or it finished): nothing left to cancel
+// The scan ended meanwhile (the other browser canceled it, or it finished), or another one replaced
+// it: nothing left to ask about
 watch(
-  () => store.scanTaskActive,
-  (active) => {
-    if (!active) cancelJoinedAskedFor.value = null
+  () => [store.scanTask?.jobExternalId, store.scanTaskActive] as const,
+  ([currentScanId, active]) => {
+    if (!active || currentScanId !== cancelJoinedAskedFor.value) cancelJoinedAskedFor.value = null
   },
 )
 

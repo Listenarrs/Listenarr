@@ -153,7 +153,6 @@
           label="Notifications"
           :icon="PhBell"
           :items="visibleNotifications"
-          read-storage-key="listenarr.notifications.read"
           :footer="{ to: '/activity', label: 'View activity' }"
           empty-text="No recent activity"
           test-id="notifications-menu"
@@ -1017,7 +1016,7 @@ const hasActiveVisibleScan = () =>
   auth.user.authenticated &&
   scanNotificationsStore.jobs.some((job) => {
     const status = job.status.toLowerCase()
-    return job.visible && (status === 'queued' || status === 'processing')
+    return job.visible && !job.dismissed && (status === 'queued' || status === 'processing')
   })
 
 const stopScanStatusReconciliation = () => {
@@ -1032,7 +1031,7 @@ const reconcileActiveScanStatuses = async () => {
 
   const activeJobs = scanNotificationsStore.jobs.filter((job) => {
     const status = job.status.toLowerCase()
-    return job.visible && (status === 'queued' || status === 'processing')
+    return job.visible && !job.dismissed && (status === 'queued' || status === 'processing')
   })
   if (activeJobs.length === 0) {
     stopScanStatusReconciliation()
@@ -1095,7 +1094,9 @@ const syncScanStatusReconciliation = () => {
 
 watch(
   () =>
-    scanNotificationsStore.jobs.map((job) => `${job.jobId}:${job.status}:${job.visible}`).join('|'),
+    scanNotificationsStore.jobs
+      .map((job) => `${job.jobId}:${job.status}:${job.visible}:${job.dismissed === true}`)
+      .join('|'),
   syncScanStatusReconciliation,
   { flush: 'post' },
 )

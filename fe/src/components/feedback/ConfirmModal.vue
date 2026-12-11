@@ -32,12 +32,7 @@
     <template #footer>
       <ModalFooter>
         <template #left>
-          <button
-            type="button"
-            class="cancel-button btn"
-            :disabled="actionsDisabled"
-            @click="onCancel"
-          >
+          <button type="button" class="cancel-button btn" @click="onCancel">
             <PhX />
             {{ cancelLabel }}
           </button>
@@ -47,7 +42,7 @@
           type="button"
           class="btn"
           :class="danger ? 'btn-danger' : 'btn-primary'"
-          :disabled="confirming || actionsDisabled"
+          :disabled="confirming"
           @click="onConfirm"
         >
           <PhSpinner v-if="confirming" class="ph-spin" />
@@ -64,10 +59,10 @@ import { PhCheck, PhSpinner, PhX } from '@phosphor-icons/vue'
 import { Modal, ModalHeader, ModalBody, ModalFooter } from '@/components/feedback'
 import type { Component } from 'vue'
 
-// The confirm button while confirming, as the shared footer says it
-const CONFIRMING_LABEL = 'Saving...'
+// The confirm button while confirming (a search, a delete: not only a save)
+const CONFIRMING_LABEL = 'Working...'
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     visible?: boolean
     title?: string
@@ -78,8 +73,6 @@ const props = withDefaults(
     confirming?: boolean
     // The confirm destroys or stops something: shown as a danger action
     danger?: boolean
-    // Neither answer can be given meanwhile (its content is changing), closing included
-    actionsDisabled?: boolean
     icon?: Component | undefined
     iconLabel?: string | undefined
   }>(),
@@ -92,7 +85,6 @@ const props = withDefaults(
     size: 'sm',
     confirming: false,
     danger: false,
-    actionsDisabled: false,
   },
 )
 
@@ -102,7 +94,6 @@ function onConfirm() {
   emit('confirm')
 }
 function onCancel() {
-  if (props.actionsDisabled) return
   emit('cancel')
 }
 </script>

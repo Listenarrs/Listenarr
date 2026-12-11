@@ -425,6 +425,12 @@ describe('App.vue activity badge', () => {
     expect(scanJobStatusMock).toHaveBeenCalledWith('scan-reconcile')
 
     expect(folderScan('scan-reconcile')).toMatchObject({ status: 'Completed' })
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    const bell = wrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Scan complete: audiobook folder')
+    expect(bell.text()).toContain('Folder scan completed')
+    expect(bell.text()).not.toContain('Waiting to scan folder')
+    expect(bell.text()).not.toContain('0 files found')
   })
 
   it('stops scan status reconciliation while logged out and resumes after re-authentication', async () => {
@@ -507,6 +513,11 @@ describe('App.vue activity badge', () => {
       status: 'Failed',
       error: expect.stringContaining('Scan status is no longer available'),
     })
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    const bell = wrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Scan failed: audiobook folder')
+    expect(bell.text()).toContain('Scan status is no longer available')
+    expect(bell.text()).not.toContain('Waiting to scan folder')
   })
 
   it('does not regress a fast manual scan when completion arrives before queued', async () => {
@@ -538,10 +549,44 @@ describe('App.vue activity badge', () => {
       found: 1,
       created: 1,
     })
+    await wrapper.vm.$nextTick()
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    expect(wrapper.find(BELL_LIST).text()).not.toContain('scan-fast')
+    expect(wrapper.find(BELL_LIST).text()).not.toContain('Scan complete')
+
     scanSignalRMock.callback?.({ jobId: 'scan-fast', audiobookId: 42, status: 'Queued' })
     await wrapper.vm.$nextTick()
 
     expect(folderScan('scan-fast')).toMatchObject({ status: 'Completed', found: 1, created: 1 })
+    const bell = wrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Scan complete: audiobook folder')
+    expect(bell.text()).toContain('1 file found · 1 added')
+    expect(bell.text()).not.toContain('Scan queued')
+  })
+
+  // As on canary, the bell counts what it lists, and opening it reads nothing away (the cog counts
+  // the jobs not read yet)
+  it('counts every notification the bell lists, opened or not', async () => {
+    deleteOperationsMock.operations.push({
+      id: 'delete-single-3',
+      kind: 'single',
+      title: 'Slow Delete',
+      audiobookId: 42,
+      status: 'deleting',
+      progress: 0,
+      total: 1,
+      processed: 0,
+      deleted: 0,
+      failed: 0,
+      startedAt: '2026-08-08T12:00:00Z',
+    })
+    const { wrapper: bellWrapper } = await mountAppWithDeletes()
+    const badge = () => bellWrapper.find(`${BELL_BUTTON} .notification-badge`)
+
+    expect(badge().text()).toBe('1')
+    await bellWrapper.find(BELL_BUTTON).trigger('click')
+    expect(bellWrapper.find(BELL_LIST).exists()).toBe(false)
+    expect(badge().text()).toBe('1')
   })
 
   // A delete is shown under the bell, as on canary, not listed as a job
