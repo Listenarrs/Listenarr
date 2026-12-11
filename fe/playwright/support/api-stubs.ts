@@ -685,7 +685,9 @@ export class ApiStubs {
   /**
    * A Library Import scan the test ends itself: the job reports `Processing` until `finish` or `fail`,
    * and the cancel endpoint marks it `Canceled`. The page names a scan with a UUID it makes: the stub
-   * takes the first new one sent to start a scan of its folder, and answers for that UUID only.
+   * takes the first new one sent to start a scan of its folder, and answers for that UUID only. Of
+   * several stubs of one folder, the one registered last sees a start first (routes answer newest
+   * first), so it takes the first start.
    * Aliases end with the stub's name, so several scans can run in one test:
    * `startLibraryImportScan-<name>`, `getLibraryImportScanResults-<name>`,
    * `cancelLibraryImportScan-<name>`, `getLibraryImportScanStatus-<name>`.

@@ -20,7 +20,7 @@ import { computed, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
 import { formatClockTime } from '@/utils/jobDisplay'
-import { staleScanIds } from '@/utils/libraryImportScanStaleness'
+import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useLibraryStore } from '@/stores/library'
 
@@ -190,7 +190,7 @@ export const useJobsStore = defineStore('jobs', () => {
       cancelable: active,
       startedElsewhere: !!scanTask.joined,
       stale,
-      clearBlockedReason: scanTask.cancelUnconfirmed ? CANCEL_UNCONFIRMED_REASON : undefined,
+      clearBlockedReason: clearableScan(scanTask) ? undefined : CANCEL_UNCONFIRMED_REASON,
       resultsLost: !!scanTask.resultsGone,
       to: stale ? undefined : folderPage,
       action: {

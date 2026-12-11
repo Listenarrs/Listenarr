@@ -7,9 +7,9 @@ import {
   type ApiStubs,
 } from '../support/test.js'
 
-// Library Import scans as tasks of the folder that started them (#1078, PR 1): Cancel Scan, replacing a
-// running scan, a failed scan's reason, the scan history, results kept to their folder, reload, the cog
-// menu and System > Jobs.
+// Library Import scans as tasks of the folder that started them: Cancel Scan, one scan at a time
+// (joining a scan already running), a failed or canceled scan's reason, the scan history, results kept
+// to their folder, several tabs, reload, the cog menu and System > Jobs.
 const incoming = { id: 1, name: 'Incoming', path: '/incoming' }
 const archive = { id: 2, name: 'Archive', path: '/archive' }
 // The page follows a job by polling it every 2.5 s (SignalR only speeds it up)
@@ -32,6 +32,8 @@ function heldFolderList() {
 const signedIn = { authenticated: true, name: 'admin' }
 // How often a followed scan is asked about while SignalR is not connected (services/unmatchedScanJob)
 const SCAN_POLL_MS = 2_500
+// How long the expiry test's server keeps a scan's results: longer than the test can run on its own
+const RESULTS_KEPT_MS = 10 * 60_000
 // The modal footer's side padding (2rem)
 const PHONE_FOOTER_PADDING = 32
 
@@ -522,22 +524,23 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
-    // The page's clock, moved by the test: the expiry passes when the test says, never early
+    // The page's clock, moved by the test, so the expiry passes without waiting for it. It also runs
+    // on its own: the expiry is set far enough ahead that it can't pass before the test moves it
     await page.clock.install()
     await api.stubAccount(signedIn)
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    // The server keeps the job one more minute
+    // The server keeps the job ten more minutes
     const pageNow = await page.evaluate(() => Date.now())
-    scan.finish([incomingBook], { expiresAt: new Date(pageNow + 60_000).toISOString() })
+    scan.finish([incomingBook], { expiresAt: new Date(pageNow + RESULTS_KEPT_MS).toISOString() })
     await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     const cog = page.getByTestId('jobs-menu')
     await cogButton(page).click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['Finished'])
-    await page.clock.runFor(60_000)
+    await page.clock.runFor(RESULTS_KEPT_MS)
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
 
     // Known from the server's answer: nothing was asked, and the rows found stay
@@ -637,6 +640,23 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     // The cog lists the stale scan under its own header
     await cogButton(page).click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['In progress', 'Stale'])
+  })
+
+  // The address asks for a scan: the folder is scanned, not loaded first (its saved results would
+  // be shown, then replaced), even once the scan request is taken out of the address
+  test('a scan the address asks for loads nothing of the folder before its results', async ({
+    page,
+    api,
+  }) => {
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await page.goto(`/library-import?rootFolder=${incoming.id}&scan=1`)
+    await api.wait('startLibraryImportScan-scan-a')
+    await expect(page).not.toHaveURL(/scan=1/)
+    await expect(folderSelect(page)).toHaveValue(String(incoming.id))
+    scan.finish([incomingBook])
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+
+    expect(api.calls('savedIncoming')).toHaveLength(0)
   })
 
   test('Settings > Scan for unmatched files says a scan is already running', async ({

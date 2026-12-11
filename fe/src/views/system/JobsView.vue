@@ -132,17 +132,22 @@
         >
           <PhStop />
         </button>
-        <button
+        <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
+        <span
           v-else-if="jobEntry.stale"
-          class="btn-icon btn-danger-icon"
+          class="job-dismiss-wrap"
           :title="jobEntry.clearBlockedReason ?? 'Dismiss'"
-          :aria-label="`Dismiss ${jobEntry.title}`"
-          :disabled="!!jobEntry.clearBlockedReason"
-          data-testid="job-dismiss"
-          @click="jobsStore.dismiss(jobEntry.id)"
         >
-          <PhX />
-        </button>
+          <button
+            class="btn-icon btn-danger-icon"
+            :aria-label="`Dismiss ${jobEntry.title}`"
+            :disabled="!!jobEntry.clearBlockedReason"
+            data-testid="job-dismiss"
+            @click="jobsStore.dismiss(jobEntry.id)"
+          >
+            <PhX />
+          </button>
+        </span>
       </template>
     </DataGrid>
 
@@ -358,7 +363,8 @@ onMounted(() => jobsStore.checkScanResults())
 </script>
 
 <style scoped>
-.job-action-wrap {
+.job-action-wrap,
+.job-dismiss-wrap {
   display: inline-flex;
 }
 

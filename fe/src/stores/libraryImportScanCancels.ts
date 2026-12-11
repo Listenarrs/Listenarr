@@ -150,7 +150,6 @@ export function installScanCancels(core: ScanTaskCore) {
     }, retryDelay)
   }
 
-  core.sendCancel = _sendCancel
   core.sendUnconfirmedCancels = _sendUnconfirmedCancels
   onScopeDispose(() => {
     if (cancelRetryTimer) clearTimeout(cancelRetryTimer)

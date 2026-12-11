@@ -57,3 +57,9 @@ export function staleScanIds(sessionScans: readonly StalenessOfScan[]): Set<stri
   }
   return staleIds
 }
+
+// Whether a scan can be erased (Clear stale, Dismiss, the trim of the history): not while the server
+// has not confirmed its cancel, which erasing would never send again
+export function clearableScan(sessionScan: StalenessOfScan | undefined): boolean {
+  return !sessionScan?.cancelUnconfirmed
+}

@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import type { LibraryImportScanTask } from '@/stores/libraryImport'
+import type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
 
 export interface ScanFailureDescription {
   reason: string

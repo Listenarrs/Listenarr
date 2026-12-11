@@ -91,7 +91,8 @@ export function installScanChecks(core: ScanTaskCore) {
   const stopListening: Array<() => void> = []
 
   function _listenToServer() {
-    if (listening) return
+    // Disposed: nothing would remove what it set up now
+    if (listening || core.disposed) return
     listening = true
     const disconnected = signalRService.onDisconnected(() => {
       connectionLost = true
@@ -189,7 +190,6 @@ export function installScanChecks(core: ScanTaskCore) {
   }
 
   core.armExpiryTimer = _armExpiryTimer
-  core.expireDueScans = _expireDueScans
   core.listenToServer = _listenToServer
   onScopeDispose(() => {
     for (const stop of stopListening.splice(0)) stop()

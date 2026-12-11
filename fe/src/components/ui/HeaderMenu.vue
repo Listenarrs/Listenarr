@@ -198,12 +198,12 @@ function formatTime(timestamp: string) {
   }
 }
 
-// Icon class names to Phosphor components, when one exists
 // Each item's icon component, worked out once per list rather than twice per item and render
 const iconComponents = computed<Record<string, Component | null>>(() =>
   Object.fromEntries(allItems.value.map((menuItem) => [menuItem.id, iconComponent(menuItem.icon)])),
 )
 
+// Icon class names to Phosphor components, when one exists
 function iconComponent(icon?: string): Component | null {
   switch (icon) {
     case 'ph ph-file-remove':

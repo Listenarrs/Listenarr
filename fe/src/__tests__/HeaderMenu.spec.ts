@@ -210,6 +210,24 @@ describe('HeaderMenu', () => {
     })
   })
 
+  // Without a read key (the bell, as on canary): every item listed counts, opened or not
+  describe('without a read key', () => {
+    it('counts every item it lists, and opening it reads nothing', async () => {
+      const { wrapper: w } = await mountMenu(
+        [item(), item({ id: 'job-2', title: 'Other', active: false })],
+        { readStorageKey: undefined },
+      )
+      expect(badge(w)).toBe('2')
+      expect(w.find('.nav-btn').attributes('aria-label')).toBe('Jobs, 2')
+
+      await open(w)
+      await open(w)
+
+      expect(badge(w)).toBe('2')
+      expect(sessionStorage.length).toBe(0)
+    })
+  })
+
   describe('unread count', () => {
     it('does not count an item that asks not to be', async () => {
       const { wrapper: w } = await mountMenu([

@@ -94,6 +94,8 @@ export function installScanStarts(core: ScanTaskCore) {
       // the scan meanwhile
       await withScanStateLock(() => {
         core.syncSharedState()
+        // No HTTP status counts as no answer here, a page-side error too: a start whose 200 the
+        // page could not read did reach the server, so it is asked about rather than ended
         const refusal = noAnswer(startError) ? null : startRefusal(startError)
         // Refused because its scan was canceled first: the server has that cancel, it is final
         if (refusal?.code === UNMATCHED_SCAN_JOB_CANCELED) {

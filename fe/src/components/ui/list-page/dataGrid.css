@@ -187,9 +187,14 @@
   transition: all 0.2s;
 }
 
-.data-grid .btn-danger-icon:hover {
+.data-grid .btn-danger-icon:hover:not(:disabled) {
   background: rgba(250, 82, 82, 0.15);
   color: #fa5252;
+}
+
+.data-grid .btn-danger-icon:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .data-grid .btn-danger-icon svg {

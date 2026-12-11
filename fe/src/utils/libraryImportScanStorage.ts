@@ -19,7 +19,7 @@
 // across restarts (a scan whose results expired turns stale, as the store checks). Changes are made
 // one at a time across tabs (withScanStateLock), and every tab hears of another one's
 // (onScanStateChanged).
-import type { LibraryImportScanTask } from '@/stores/libraryImport'
+import type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
 
 export const SCAN_TASK_STORAGE_KEY = 'listenarr.libraryImport.scanTask'
 // The earlier scans, newest first: the Jobs page lists them

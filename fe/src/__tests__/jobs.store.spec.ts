@@ -201,6 +201,8 @@ describe('jobs store', () => {
       ).toBe('Its cancel is not confirmed yet: it can be cleared once the server confirms it')
       store.clearStaleJobs()
       expect(libraryImport.deleteScans).toHaveBeenCalledWith(['old'])
+      store.dismiss('library-import-scan-unsent')
+      expect(libraryImport.dismissScan).not.toHaveBeenCalled()
     })
 
     it('says when a scan was started from another browser', () => {

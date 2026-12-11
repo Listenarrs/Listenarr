@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
-import { staleScanIds } from '@/utils/libraryImportScanStaleness'
+import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { saveScanHistory, withScanStateLock } from '@/utils/libraryImportScanStorage'
 import {
   type LibraryImportScanTask,
@@ -44,7 +44,7 @@ export function installScanHistory(core: ScanTaskCore) {
 
   function _eraseScans(jobExternalIds: string[]) {
     const toErase = new Set(
-      jobExternalIds.filter((jobExternalId) => !core.scanOf(jobExternalId)?.cancelUnconfirmed),
+      jobExternalIds.filter((jobExternalId) => clearableScan(core.scanOf(jobExternalId))),
     )
     const currentScanTask = scanTask.value
     const currentErased =
@@ -84,7 +84,7 @@ export function installScanHistory(core: ScanTaskCore) {
         return true
       }
       // Kept beyond the cap until its cancel is confirmed: erased, it would never be sent again
-      return !!historyScanTask.cancelUnconfirmed
+      return !clearableScan(historyScanTask)
     })
     // Stale is final: marked, so it stays stale whatever happens to the scan that replaced it
     const markedHistory = history.map((historyScanTask) =>
@@ -98,6 +98,5 @@ export function installScanHistory(core: ScanTaskCore) {
   }
 
   core.saveHistory = _saveHistory
-  core.eraseScans = _eraseScans
   return { dismissScan, deleteScans, latestScanOf }
 }
