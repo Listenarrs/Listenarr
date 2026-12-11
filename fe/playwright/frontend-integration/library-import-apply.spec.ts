@@ -10,6 +10,7 @@ import {
 const rootFolderId = 1
 const audiobookId = 301
 const asin = 'B000000301'
+const basePath = '/library/Edgar Rice Burroughs/A Princess of Mars'
 
 test.describe('Library Import apply flow (API-stubbed)', () => {
   test.beforeEach(async ({ api }) => {
@@ -56,6 +57,7 @@ test.describe('Library Import apply flow (API-stubbed)', () => {
         title: 'A Princess of Mars',
         authors: ['Edgar Rice Burroughs'],
         asin,
+        basePath,
       }),
     )
     await api.stubManualImport({
@@ -90,8 +92,9 @@ test.describe('Library Import apply flow (API-stubbed)', () => {
     expect(added.request.body).toMatchObject({
       monitored: true,
       autoSearch: false,
-      destinationPath: '/library',
+      destinationRoot: '/library',
     })
+    expect(added.request.body).not.toHaveProperty('destinationPath')
     expect(added.request.body.searchResult).toMatchObject({ asin, title: 'A Princess of Mars', region: 'us' })
     const imported = await api.wait('importManualFiles')
     expect(imported.request.body).toEqual({
@@ -104,6 +107,7 @@ test.describe('Library Import apply flow (API-stubbed)', () => {
         {
           fullPath: '/incoming/Edgar Rice Burroughs/Barsoom/A Princess of Mars.m4b',
           matchedAudiobookId: audiobookId,
+          expectedBasePath: basePath,
         },
       ],
     })

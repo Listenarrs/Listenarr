@@ -394,6 +394,7 @@ test.describe('Review scenarios (API-stubbed)', () => {
   test('R08: selects and imports a search result without an ASIN', async ({ page, api }) => {
     const rootFolderId = 1
     const importedAudiobookId = 408
+    const basePath = '/library/Nobody Known/Unpublished Notes 1987'
     const importItem = libraryImportUnmatchedFixture({
       fullPath: '/incoming/Author/Unpublished Notes 1987/01.m4b',
       sourceFiles: ['/incoming/Author/Unpublished Notes 1987/01.m4b'],
@@ -427,6 +428,7 @@ test.describe('Review scenarios (API-stubbed)', () => {
         id: importedAudiobookId,
         title: openLibraryResult.title,
         authors: ['Nobody Known'],
+        basePath,
       }),
     )
     await api.stubManualImport({ importedCount: 1, totalCount: 1, results: [{ success: true }] })
@@ -458,7 +460,7 @@ test.describe('Review scenarios (API-stubbed)', () => {
     expect(addRequest.body.searchResult).not.toHaveProperty('asin')
     const { request: importRequest } = await api.wait('importManualFiles')
     expect(importRequest.body.items).toEqual([
-      { fullPath: importItem.fullPath, matchedAudiobookId: importedAudiobookId },
+      { fullPath: importItem.fullPath, matchedAudiobookId: importedAudiobookId, expectedBasePath: basePath },
     ])
     await expect(page.getByText('Import complete').first()).toBeVisible()
   })
