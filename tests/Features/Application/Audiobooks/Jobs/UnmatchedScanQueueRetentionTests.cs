@@ -93,20 +93,20 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(kept, queue.TryGetJob(jobId, out _));
         }
 
-        // Purged on any access: a cancel of an expired job finds no job, as its status does: it is
-        // then a cancel of an id no job has, and that stands
+        // Purged on any access: a cancel of an expired job finds no job, as its status does, but a
+        // record: the page is answered what became of the job, nothing is canceled
         [Fact]
-        public async Task Cancel_AJobPastItsExpiresAt_FindsNoJobAndIsCanceledBeforeStart()
+        public async Task Cancel_AJobPastItsExpiresAt_FindsNoJobAndAnswersItsRecord()
         {
             var queue = CreateQueue();
             var jobId = await CompletedJobAsync(queue, RootFolderPath);
             var job = EndedAgo(queue, jobId, TimeSpan.FromMinutes(ExpiredMinutesAgo));
             var jobExternalId = job.Snapshot().JobExternalId;
 
-            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(jobExternalId));
+            Assert.Equal(UnmatchedScanStatus.Expired, queue.Cancel(jobExternalId));
 
             Assert.False(queue.TryFindJob(jobExternalId, out _));
-            Assert.False(queue.Canceled.TryRead(out _));
+            Assert.False(queue.Stopped.TryRead(out _));
         }
 
         [Fact]

@@ -72,13 +72,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(status, queue.Cancel(jobExternalId));
             Assert.True(queue.TryGetJob(jobId, out var job));
             Assert.False(job!.CancellationToken.IsCancellationRequested);
-            Assert.False(queue.Canceled.TryRead(out _));
+            Assert.False(queue.Stopped.TryRead(out _));
             // A completed scan stays its folder's results
             if (status == UnmatchedScanStatus.Completed)
                 Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out _));
 
             // Nothing was remembered: sending the same start again returns the job, it is not refused
-            Assert.Equal(jobExternalId, await queue.EnqueueAsync(RootFolderPath, jobExternalId));
+            Assert.Equal(jobExternalId, (await queue.EnqueueAsync(RootFolderPath, jobExternalId)).JobExternalId);
         }
 
         [Fact]
@@ -89,7 +89,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             await queue.EnqueueAsync(RootFolderPath, jobExternalId);
 
             Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(jobExternalId));
-            Assert.True(queue.Canceled.TryRead(out _));
+            Assert.True(queue.Stopped.TryRead(out _));
         }
 
         [Fact]
@@ -101,7 +101,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             queue.Cancel(jobExternalId);
 
             // The job is known under that id: the idempotent retry still gets it
-            Assert.Equal(jobExternalId, await queue.EnqueueAsync(RootFolderPath, jobExternalId));
+            Assert.Equal(jobExternalId, (await queue.EnqueueAsync(RootFolderPath, jobExternalId)).JobExternalId);
         }
 
         [Fact]
@@ -138,13 +138,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             if (status == UnmatchedScanStatus.Canceled) queue.TryCancelById(jobId, out _);
             else if (status != UnmatchedScanStatus.Queued) queue.UpdateJob(jobId, status);
             // What canceling it first handed over is not under test
-            while (queue.Canceled.TryRead(out _)) { }
+            while (queue.Stopped.TryRead(out _)) { }
 
             Assert.True(queue.TryCancelById(jobId, out var canceledJob));
 
-            Assert.Equal(handedOver, queue.Canceled.TryRead(out var announced));
+            Assert.Equal(handedOver, queue.Stopped.TryRead(out var announced));
             if (handedOver) Assert.Same(canceledJob, announced);
-            Assert.False(queue.Canceled.TryRead(out _));
+            Assert.False(queue.Stopped.TryRead(out _));
         }
     }
 }

@@ -38,7 +38,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var queue = CreateQueue();
             var jobExternalId = Guid.NewGuid();
 
-            var runsAs = await queue.EnqueueAsync(RootFolderPath, jobExternalId);
+            var runsAs = (await queue.EnqueueAsync(RootFolderPath, jobExternalId)).JobExternalId;
 
             // Answered with the job's external id, never its id
             Assert.Equal(jobExternalId, runsAs);
@@ -66,7 +66,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var jobId = await queue.EnqueueJobIdAsync(RootFolderPath, jobExternalId);
             if (status != UnmatchedScanStatus.Queued) queue.UpdateJob(jobId, status, new List<UnmatchedFileResult>());
 
-            var again = await queue.EnqueueAsync(RootFolderPath, jobExternalId);
+            var again = (await queue.EnqueueAsync(RootFolderPath, jobExternalId)).JobExternalId;
 
             Assert.Equal(jobExternalId, again);
             Assert.Equal(1, QueuedCount(queue));
@@ -99,7 +99,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             if (runningStatus == UnmatchedScanStatus.Processing) queue.UpdateJob(running, UnmatchedScanStatus.Processing);
             var joiningExternalId = Guid.NewGuid();
 
-            var runsAs = await queue.EnqueueAsync(RootFolderPath, joiningExternalId);
+            var runsAs = (await queue.EnqueueAsync(RootFolderPath, joiningExternalId)).JobExternalId;
 
             Assert.Equal(runningExternalId, runsAs);
             Assert.Equal(1, QueuedCount(queue));
@@ -143,7 +143,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             // The new start, on a thread of the test's own, is past its expiry check, about to look
             // for a running scan of the folder
             var startedExternalId = Guid.NewGuid();
-            var startReturned = new TaskCompletionSource<Task<Guid>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var startReturned = new TaskCompletionSource<Task<UnmatchedScanStartResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var startThread = new Thread(() => startReturned.SetResult(queue.EnqueueAsync(rootFolderPath, startedExternalId)));
             startThread.Start();
             Assert.True(startArrived.Wait(HeldAtMost), "The start never asked for the folder's semantics.");
@@ -175,7 +175,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             cancelReleased.Set();
             await cancel.WaitAsync(HeldAtMost);
             var start = await startReturned.Task.WaitAsync(HeldAtMost);
-            var runsAs = await start.WaitAsync(HeldAtMost);
+            var runsAs = (await start.WaitAsync(HeldAtMost)).JobExternalId;
 
             // Its own new job, never the scan canceled at that moment
             Assert.Equal(startedExternalId, runsAs);
@@ -225,8 +225,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.False(queue.TryFindJob(expiredUUID, out _));
             Assert.False(queue.TryFindJob(replacedUUID, out _));
-            // An id no job has: a cancel by it is remembered, no job comes back
-            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(replacedUUID));
+            // An id the server has a record of: a cancel by it answers that record, no job comes back
+            Assert.Equal(UnmatchedScanStatus.Replaced, queue.Cancel(replacedUUID));
             Assert.False(queue.TryFindJob(replacedUUID, out _));
         }
 
@@ -263,7 +263,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 var runsAs = await Task.WhenAll(startedExternalIds.Select(startedExternalId =>
                     Task.Run(() => queue.EnqueueAsync(AbsoluteRootFolderPath, startedExternalId))));
 
-                var oneJob = Assert.Single(runsAs.Distinct());
+                var oneJob = Assert.Single(runsAs.Select(answer => answer.JobExternalId).Distinct());
                 Assert.Contains(oneJob, startedExternalIds);
                 Assert.Equal(1, QueuedCount(queue));
             }

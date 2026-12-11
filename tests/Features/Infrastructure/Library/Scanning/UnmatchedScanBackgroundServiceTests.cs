@@ -363,7 +363,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             var restartedJobExternalId = Guid.NewGuid();
             Assert.Equal(
                 restartedJobExternalId,
-                await queue.EnqueueAsync(FailedFolderPath, restartedJobExternalId));
+                (await queue.EnqueueAsync(FailedFolderPath, restartedJobExternalId)).JobExternalId);
             await restartAnnounced.Task.WaitAsync(TimeSpan.FromSeconds(5));
             // One event for the job whose Failed write failed, the other for the job that restarted it
             Assert.Single(notifications, notification => notification.Contains(failedJobExternalId.ToString()));
@@ -750,6 +750,131 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         }
     }
 
+    // The page gives up on a start and fails its job (the server's answer to it never came): a tab
+    // following a queued scan learns that it Failed at once, and only once
+    [Fact]
+    public async Task ExecuteAsync_JobFailedByThePageWhileQueued_IsAnnouncedAtOnceAsFailedAndOnlyOnce()
+    {
+        var queue = new UnmatchedScanQueueService(
+            NullLogger<UnmatchedScanQueueService>.Instance,
+            new Mock<IFileSystemSemanticsResolver>().Object);
+        var runningJobId = await queue.EnqueueAsync("/library/running");
+        var queuedExternalId = Guid.NewGuid();
+        var queuedJobId = await queue.EnqueueJobIdAsync("/library/queued", queuedExternalId);
+        var afterJobId = await queue.EnqueueAsync("/library/after");
+        var runningStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var afterProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.Is<UnmatchedScanJob>(job => job.Id == runningJobId),
+                It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                runningStarted.TrySetResult();
+                await releaseRunning.Task;
+            });
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.Is<UnmatchedScanJob>(job => job.Id == afterJobId),
+                It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                afterProcessed.TrySetResult();
+                return Task.CompletedTask;
+            });
+        var notifications = new ConcurrentQueue<string>();
+        var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () => announced.TrySetResult());
+        var service = CreateService(queue, processor, hub);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await runningStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(UnmatchedScanStatus.Failed, queue.Fail(queuedExternalId, UnmatchedScanFailureReason.StartUnanswered));
+
+            // Announced while the other scan still runs, as a failure the page can name
+            await announced.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.Equal(queuedExternalId.ToString(), notification.GetProperty("jobExternalId").GetString());
+            Assert.Equal(UnmatchedScanFailureReason.StartUnanswered, notification.GetProperty("errorReason").GetString());
+            Assert.Equal(UnmatchedScanPublicError.FromInternal("any"), notification.GetProperty("error").GetString());
+            Assert.False(notification.TryGetProperty("canceled", out _));
+
+            // Reached by the worker afterwards: skipped without a second event
+            releaseRunning.TrySetResult();
+            await afterProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Single(notifications);
+            processor.Verify(candidate => candidate.ProcessJobAsync(
+                It.Is<UnmatchedScanJob>(job => job.Id == queuedJobId),
+                It.IsAny<CancellationToken>()), Times.Never);
+        }
+        finally
+        {
+            releaseRunning.TrySetResult();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    // The scan that was failed by the page may still end with an error of its own once released (an
+    // enumeration can't be interrupted): the worker sends no second failure for it
+    [Fact]
+    public async Task ExecuteAsync_JobFailedByThePageWhileRunning_IsAnnouncedOnce_WhateverTheProcessorThrowsAfterwards()
+    {
+        var queue = new UnmatchedScanQueueService(
+            NullLogger<UnmatchedScanQueueService>.Instance,
+            new Mock<IFileSystemSemanticsResolver>().Object);
+        var runningExternalId = Guid.NewGuid();
+        var runningJobId = await queue.EnqueueJobIdAsync("/library/running", runningExternalId);
+        var nextJobId = await queue.EnqueueAsync("/library/next");
+        var runningStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nextProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var processor = new Mock<IUnmatchedScanProcessor>(MockBehavior.Strict);
+        processor.Setup(candidate => candidate.ProcessJobAsync(
+                It.IsAny<UnmatchedScanJob>(),
+                It.IsAny<CancellationToken>()))
+            .Returns<UnmatchedScanJob, CancellationToken>(async (job, _) =>
+            {
+                if (job.Id == nextJobId)
+                {
+                    nextProcessed.TrySetResult();
+                    return;
+                }
+
+                queue.UpdateJob(job.Id, UnmatchedScanStatus.Processing);
+                runningStarted.TrySetResult();
+                await releaseRunning.Task;
+                // Not a cancellation: the folder failed under the scan, after the page failed the job
+                throw new IOException("/library/running: input/output error");
+            });
+        var notifications = new ConcurrentQueue<string>();
+        var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () => announced.TrySetResult());
+        var service = CreateService(queue, processor, hub);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await runningStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            queue.Fail(runningExternalId, UnmatchedScanFailureReason.StartUnanswered);
+            await announced.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            releaseRunning.TrySetResult();
+            await nextProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
+            Assert.Equal(UnmatchedScanFailureReason.StartUnanswered, notification.GetProperty("errorReason").GetString());
+            Assert.True(queue.TryGetJob(runningJobId, out var job));
+            Assert.Equal(UnmatchedScanFailureReason.StartUnanswered, job!.Snapshot().ErrorReason);
+        }
+        finally
+        {
+            releaseRunning.TrySetResult();
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
     // The worker leaves its loop for a reason other than the host stopping (here the queue
     // completes): it ends, instead of waiting for a host stop that only the announcer is waiting for
     [Fact]
@@ -780,10 +905,17 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     {
         public ChannelReader<UnmatchedScanJob> Reader => inner.Reader;
 
-        public ChannelReader<UnmatchedScanJob> Canceled => inner.Canceled;
+        public ChannelReader<UnmatchedScanJob> Stopped => inner.Stopped;
 
-        public Task<Guid> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
+        public Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
             inner.EnqueueAsync(rootFolderPath, jobExternalId);
+
+        public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record) =>
+            inner.TryFindRecord(jobExternalId, out record);
+
+        public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job) => inner.FindBlocker(job);
+
+        public string Fail(Guid jobExternalId, string reason) => inner.Fail(jobExternalId, reason);
 
         public bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob) =>
             inner.TryFindJob(jobExternalId, out unmatchedScanJob);
@@ -870,7 +1002,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     {
         var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
         queue.SetupGet(candidate => candidate.Reader).Returns(channel.Reader);
-        queue.SetupGet(candidate => candidate.Canceled)
+        queue.SetupGet(candidate => candidate.Stopped)
             .Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
         var update = queue.Setup(candidate => candidate.UpdateJob(
             failedJob.Id,

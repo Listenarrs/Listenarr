@@ -21,11 +21,13 @@ namespace Listenarr.Infrastructure.Library.Scanning
 {
     public partial class UnmatchedScanBackgroundService
     {
-        // A job canceled before it failed: the queue keeps Canceled, and the cancel was announced
-        // when it happened, so there is no failure to report and no second event
+        // A job stopped before it failed: the queue keeps Canceled (or the Failed the page gave it), and
+        // the stop was announced when it happened, so there is no failure to report and no second
+        // event. Its token is canceled only by that stop, under the job's lock
         private bool ReportCanceledFailure(UnmatchedScanJob unmatchedScanJob, Exception scanException)
         {
-            if (!string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Canceled, StringComparison.Ordinal)) return false;
+            if (!unmatchedScanJob.CancellationToken.IsCancellationRequested
+                && !string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Canceled, StringComparison.Ordinal)) return false;
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
             logger.LogInformation(
                 scanException,
@@ -62,14 +64,15 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
         }
 
-        // Announces each canceled job, queued or running, as soon as it is canceled: the queue hands
-        // each over once, and this is the only place that announces a cancel. Ends with its token
-        private async Task AnnounceCanceledAsync(CancellationToken stoppingToken)
+        // Announces each job stopped from outside (canceled by the user, failed by the page), queued or
+        // running, as soon as it is stopped: the queue hands each over once, and this is the only place
+        // that announces such a stop. Ends with its token
+        private async Task AnnounceStoppedAsync(CancellationToken stoppingToken)
         {
             try
             {
-                await foreach (var canceledJob in queue.Canceled.ReadAllAsync(stoppingToken))
-                    await PublishCanceledAsync(canceledJob, stoppingToken);
+                await foreach (var stoppedJob in queue.Stopped.ReadAllAsync(stoppingToken))
+                    await PublishStoppedAsync(stoppedJob, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -78,14 +81,22 @@ namespace Listenarr.Infrastructure.Library.Scanning
         }
 
         // The page knows a job by its external id: the events name it, never the job's id
-        private async Task PublishCanceledAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken stoppingToken)
+        private async Task PublishStoppedAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken stoppingToken)
         {
             try
             {
-                await hubContext.Clients.All.SendAsync(
-                    "UnmatchedScanComplete",
-                    new { jobExternalId = unmatchedScanJob.JobExternalId, count = 0, canceled = true },
-                    stoppingToken);
+                var stopped = unmatchedScanJob.Snapshot();
+                // A job the page failed is announced as the failure it is, with the reason it gave; any other stop is a cancel
+                object notification = stopped.Status == UnmatchedScanStatus.Failed
+                    ? new
+                    {
+                        jobExternalId = unmatchedScanJob.JobExternalId,
+                        count = 0,
+                        error = UnmatchedScanPublicError.FromInternal(stopped.Error),
+                        errorReason = stopped.ErrorReason
+                    }
+                    : new { jobExternalId = unmatchedScanJob.JobExternalId, count = 0, canceled = true };
+                await hubContext.Clients.All.SendAsync("UnmatchedScanComplete", notification, stoppingToken);
             }
             catch (Exception notificationException) when (
                 notificationException is OperationCanceledException
@@ -94,7 +105,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
             {
                 logger.LogWarning(
                     notificationException,
-                    "Unmatched scan job {JobId} was canceled, but its notification could not be published",
+                    "Unmatched scan job {JobId} was stopped, but its notification could not be published",
                     unmatchedScanJob.Id);
             }
         }

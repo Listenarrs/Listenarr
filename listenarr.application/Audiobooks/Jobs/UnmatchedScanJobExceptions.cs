@@ -24,10 +24,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public Guid JobExternalId { get; } = jobExternalId;
     }
 
-    // A start whose job external id was canceled before the job existed: the user's cancel stands
-    public sealed class UnmatchedScanJobCanceledException(Guid jobExternalId)
-        : InvalidOperationException($"The job external id {jobExternalId} was canceled before its scan started.")
+    // A start whose job external id the server has a record of (it was canceled, failed, replaced or
+    // expired): that outcome stands, so no job is made nor joined
+    public sealed class UnmatchedScanJobEndedException(Guid jobExternalId, UnmatchedScanJobRecord record)
+        : InvalidOperationException($"The job external id {jobExternalId} already ended: {record.Status}.")
     {
         public Guid JobExternalId { get; } = jobExternalId;
+        public UnmatchedScanJobRecord Record { get; } = record;
     }
 }

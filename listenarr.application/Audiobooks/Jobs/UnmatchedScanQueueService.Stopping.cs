@@ -1,0 +1,87 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+using Microsoft.Extensions.Logging;
+
+namespace Listenarr.Application.Audiobooks.Jobs
+{
+    // The ways a job is stopped from outside: the user's cancel, and the page's fail
+    public partial class UnmatchedScanQueueService
+    {
+        // What the page's fail leaves as the job's own error: never shown (the answers say a generic text)
+        private const string FailedByPageError = "The page reported that the start of this scan was never answered.";
+
+        public string Cancel(Guid jobExternalId)
+        {
+            // Purged first, as on any access: an expired job can't be canceled, nor found
+            PurgeExpired();
+            return StopOrRecord(jobExternalId, UnmatchedScanStatus.Canceled, null, null);
+        }
+
+        public string Fail(Guid jobExternalId, string reason)
+        {
+            PurgeExpired();
+            return StopOrRecord(jobExternalId, UnmatchedScanStatus.Failed, FailedByPageError, reason);
+        }
+
+        // A cancel and a fail are the same step with a different end: an active job is stopped, an ended
+        // one answers its status, an id with a record answers the record, an id the server knows nothing
+        // of is recorded (the start it was meant for is then refused)
+        private string StopOrRecord(Guid jobExternalId, string status, string? error, string? errorReason)
+        {
+            UnmatchedScanJob? unmatchedScanJob;
+            // Under the gate, as a start: a start that creates the job meanwhile is either seen here
+            // (and its job stopped below) or finds this record, never runs past it
+            lock (_enqueueGate)
+            {
+                if (!TryResolve(jobExternalId, out unmatchedScanJob) || unmatchedScanJob == null)
+                {
+                    // Already ended some way (replaced, expired, failed): that stands, nothing is changed
+                    if (_records.TryGet(jobExternalId, out var record) && record != null) return record.Status;
+                    RecordBeforeStart(jobExternalId, status, errorReason);
+                    return status;
+                }
+            }
+
+            lock (unmatchedScanJob)
+            {
+                // Only an active job is stopped, and once: so it is handed over once, the only
+                // event of its stop
+                if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status)) return unmatchedScanJob.Status;
+                // The hour of retention starts now, although a scan that can't be interrupted (a
+                // directory listing) may still run past it: the worker's late writes are dropped
+                // (UpdateJob ignores a job the queue no longer has, and one stopped here)
+                unmatchedScanJob.CompletedAt = UtcNow;
+                unmatchedScanJob.Status = status;
+                unmatchedScanJob.Error = error;
+                unmatchedScanJob.ErrorReason = errorReason;
+                unmatchedScanJob.RequestCancellation();
+            }
+            // Unbounded: never full, so never lost
+            _stopped.Writer.TryWrite(unmatchedScanJob);
+            _logger.LogInformation("Stopped unmatched scan job {JobId} as {Status}", unmatchedScanJob.Id, status);
+            return status;
+        }
+
+        // Called under _enqueueGate. Nothing is announced: there is no job to tell the page about
+        private void RecordBeforeStart(Guid jobExternalId, string status, string? errorReason)
+        {
+            _records.Add(jobExternalId, new UnmatchedScanJobRecord(status, null, errorReason, UtcNow));
+            _logger.LogInformation("Recorded unmatched scan {JobExternalId} as {Status} before its job existed", jobExternalId, status);
+        }
+    }
+}

@@ -34,11 +34,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
             logger.LogInformation("UnmatchedScanBackgroundService waiting for library filesystem initialization");
             await filesystemReadiness.WaitUntilReadyAsync(stoppingToken);
             logger.LogInformation("UnmatchedScanBackgroundService started");
-            // Beside the jobs, one at a time: every cancel is announced at once. Its own token, since
+            // Beside the jobs, one at a time: every cancel or fail from outside is announced at once. Its own token, since
             // the worker can leave for a reason other than the host stopping, and the announcer
             // must then stop with it
             using var announcerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            var announcingCanceled = AnnounceCanceledAsync(announcerStop.Token);
+            var announcingStopped = AnnounceStoppedAsync(announcerStop.Token);
             try
             {
                 await foreach (var job in queue.Reader.ReadAllAsync(stoppingToken))
@@ -46,7 +46,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     if (job.CancellationToken.IsCancellationRequested)
                     {
                         // Canceled while it waited in the queue (its token is only canceled with the
-                        // job, under its lock): already announced by AnnounceCanceledAsync, so
+                        // job, under its lock): already announced by AnnounceStoppedAsync, so
                         // skipped without an event
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
                         logger.LogInformation("Skipping canceled unmatched scan job {JobId}", job.Id);
@@ -95,7 +95,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 announcerStop.Cancel();
                 try
                 {
-                    await announcingCanceled;
+                    await announcingStopped;
                 }
                 catch (OperationCanceledException)
                 {

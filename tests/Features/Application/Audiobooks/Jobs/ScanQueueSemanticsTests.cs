@@ -529,7 +529,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             await queue.EnqueueAsync(first, firstExternalId);
             var secondRunsAs = await queue.EnqueueAsync(second, Guid.NewGuid());
 
-            Assert.Equal(sameFolder, secondRunsAs == firstExternalId);
+            Assert.Equal(sameFolder, secondRunsAs.JobExternalId == firstExternalId);
         }
 
         private static PathIdentitySnapshot CreateHostIdentity(

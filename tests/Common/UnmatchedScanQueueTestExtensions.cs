@@ -15,7 +15,7 @@ internal static class UnmatchedScanQueueTestExtensions
         string rootFolderPath,
         Guid jobExternalId)
     {
-        var runsAs = await unmatchedScanQueue.EnqueueAsync(rootFolderPath, jobExternalId);
+        var runsAs = (await unmatchedScanQueue.EnqueueAsync(rootFolderPath, jobExternalId)).JobExternalId;
         Assert.True(unmatchedScanQueue.TryFindJob(runsAs, out var unmatchedScanJob));
         return unmatchedScanJob!.Id;
     }

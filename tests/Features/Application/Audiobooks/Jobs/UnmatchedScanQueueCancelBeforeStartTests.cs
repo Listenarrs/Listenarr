@@ -29,7 +29,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
     {
         private const string RootFolderPath = "/library/import";
         private const string OtherFolderPath = "/library/other";
-        private const int CancelsRemembered = 1000;
+        private const int CancelsRemembered = UnmatchedScanJobRecords.MaxRecords;
         private const int RaceIterations = 300;
 
         [Fact]
@@ -41,7 +41,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(jobExternalId));
 
             Assert.False(queue.TryFindJob(jobExternalId, out _));
-            Assert.False(queue.Canceled.TryRead(out _));
+            Assert.False(queue.Stopped.TryRead(out _));
             Assert.False(queue.Reader.TryRead(out _));
         }
 
@@ -50,15 +50,16 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         {
             var queue = CreateQueue(new MovableClock());
             // Another start of the same folder runs: the refused one must not join it
-            var running = await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid());
+            var running = (await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid())).JobExternalId;
             Assert.True(queue.Reader.TryRead(out _));
             var canceledBeforeStart = Guid.NewGuid();
             queue.Cancel(canceledBeforeStart);
 
-            var refusal = await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+            var refusal = await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
                 () => queue.EnqueueAsync(RootFolderPath, canceledBeforeStart));
 
             Assert.Equal(canceledBeforeStart, refusal.JobExternalId);
+            Assert.Equal(UnmatchedScanStatus.Canceled, refusal.Record.Status);
             Assert.False(queue.TryFindJob(canceledBeforeStart, out _));
             Assert.False(queue.Reader.TryRead(out _));
             Assert.True(queue.TryFindJob(running, out var runningJob));
@@ -90,7 +91,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                         await queue.EnqueueAsync(RootFolderPath, jobExternalId);
                         return true;
                     }
-                    catch (UnmatchedScanJobCanceledException)
+                    catch (UnmatchedScanJobEndedException)
                     {
                         return false;
                     }
@@ -113,9 +114,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Theory]
-        [InlineData(59, true)]
-        [InlineData(61, false)]
-        public async Task EnqueueAsync_TheCancelIsRememberedForAnHour(int minutesLater, bool refused)
+        [InlineData(23 * 60 + 59, true)]
+        [InlineData(24 * 60 + 1, false)]
+        public async Task EnqueueAsync_TheCancelIsRememberedForADay(int minutesLater, bool refused)
         {
             var clock = new MovableClock();
             var queue = CreateQueue(clock);
@@ -124,10 +125,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             clock.Advance(TimeSpan.FromMinutes(minutesLater));
 
             if (refused)
-                await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+                await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
                     () => queue.EnqueueAsync(RootFolderPath, jobExternalId));
             else
-                Assert.Equal(jobExternalId, await queue.EnqueueAsync(RootFolderPath, jobExternalId));
+                Assert.Equal(jobExternalId, (await queue.EnqueueAsync(RootFolderPath, jobExternalId)).JobExternalId);
         }
 
         [Fact]
@@ -144,10 +145,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             }
 
             // The first one was dropped to make room for the 1001st: its start runs
-            Assert.Equal(ids[0], await queue.EnqueueAsync(OtherFolderPath, ids[0]));
-            await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+            Assert.Equal(ids[0], (await queue.EnqueueAsync(OtherFolderPath, ids[0])).JobExternalId);
+            await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
                 () => queue.EnqueueAsync(RootFolderPath, ids[1]));
-            await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+            await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
                 () => queue.EnqueueAsync(RootFolderPath, ids[CancelsRemembered]));
         }
 
@@ -166,7 +167,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(Guid.Empty));
 
             // The cap was not reached by the empty id: the oldest cancel still stands
-            await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+            await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
                 () => queue.EnqueueAsync(RootFolderPath, ids[0]));
         }
 
@@ -178,29 +179,30 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var old = Guid.NewGuid();
             var recent = Guid.NewGuid();
             queue.Cancel(old);
-            clock.Advance(TimeSpan.FromMinutes(40));
+            clock.Advance(TimeSpan.FromHours(20));
             queue.Cancel(recent);
-            clock.Advance(TimeSpan.FromMinutes(30));
+            clock.Advance(TimeSpan.FromHours(5));
 
-            Assert.Equal(old, await queue.EnqueueAsync(RootFolderPath, old));
-            await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+            Assert.Equal(old, (await queue.EnqueueAsync(RootFolderPath, old)).JobExternalId);
+            await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
                 () => queue.EnqueueAsync(OtherFolderPath, recent));
         }
 
         [Fact]
-        public async Task Cancel_OfAJobThatExpired_AnswersCanceledAndRefusesItsLaterStart()
+        public async Task Cancel_OfAJobThatExpired_AnswersExpiredAndRefusesItsLaterStart()
         {
             var clock = new MovableClock();
             var queue = CreateQueue(clock);
-            var jobExternalId = await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid());
+            var jobExternalId = (await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid())).JobExternalId;
             Assert.True(queue.Reader.TryRead(out var job));
             queue.UpdateJob(job!.Id, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
             clock.Advance(UnmatchedScanJob.RetainedFor + TimeSpan.FromMinutes(1));
 
-            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(jobExternalId));
+            Assert.Equal(UnmatchedScanStatus.Expired, queue.Cancel(jobExternalId));
 
-            await Assert.ThrowsAsync<UnmatchedScanJobCanceledException>(
+            var refusal = await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
                 () => queue.EnqueueAsync(RootFolderPath, jobExternalId));
+            Assert.Equal(UnmatchedScanStatus.Expired, refusal.Record.Status);
         }
 
         [Fact]
@@ -210,7 +212,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             clock.Advance(TimeSpan.FromDays(-30));
             var queue = CreateQueue(clock);
 
-            var jobExternalId = await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid());
+            var jobExternalId = (await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid())).JobExternalId;
 
             Assert.True(queue.TryFindJob(jobExternalId, out var job));
             Assert.Equal(clock.GetUtcNow().UtcDateTime, job!.Snapshot().EnqueuedAt);

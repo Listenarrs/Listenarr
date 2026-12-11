@@ -25,6 +25,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public const string FolderChanged = "folder-changed";
         public const string FolderUnavailable = "folder-unavailable";
         public const string ScanFailed = "scan-failed";
+        // Sent by the page, never found by the server: its start was not answered after every try
+        public const string StartUnanswered = "start-unanswered";
+
+        // The reasons a page may report with a fail
+        public static bool IsReportedByPage(string? reason) => reason == StartUnanswered;
     }
 
     public sealed class UnmatchedScanFailureException : InvalidOperationException
