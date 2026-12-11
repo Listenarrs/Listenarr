@@ -74,7 +74,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Renaming
             var (service, db, _) = BuildService(settings);
             db.Audiobooks.Add(new Audiobook
             {
-                Id = 101, Title = "Book", Authors = ["Author"], BasePath = bookPath,
+                Id = 101,
+                Title = "Book",
+                Authors = ["Author"],
+                BasePath = bookPath,
                 Files = [new AudiobookFile
                 {
                     Id = 1011, AudiobookId = 101,

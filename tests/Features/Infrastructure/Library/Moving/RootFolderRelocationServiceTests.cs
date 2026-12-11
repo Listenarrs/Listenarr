@@ -50,10 +50,15 @@ public sealed partial class RootFolderRelocationServiceTests : BaseTests
         int rootId;
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            var root = new RootFolder { Name = "Scale", Path = source,
+            var root = new RootFolder
+            {
+                Name = "Scale",
+                Path = source,
                 ResolvedCaseSensitivity = semantics.CaseSensitivity,
                 PathIdentityState = PathIdentityState.Valid,
-                DirectoryObjectIdentityVersion = rootIdentity.Version, DirectoryObjectIdentity = rootIdentity.Value };
+                DirectoryObjectIdentityVersion = rootIdentity.Version,
+                DirectoryObjectIdentity = rootIdentity.Value
+            };
             db.RootFolders.Add(root);
             await db.SaveChangesAsync();
             rootId = root.Id;

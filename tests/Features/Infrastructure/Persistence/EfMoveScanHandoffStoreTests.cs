@@ -53,30 +53,40 @@ public sealed class EfMoveScanHandoffStoreTests : BaseTests
             await db.SaveChangesAsync();
             var relocation = new RootFolderRelocation
             {
-                RootFolderId = root.Id, ActiveRootFolderId = root.Id,
-                SourcePath = source, TargetPath = target, DesiredName = "Library",
+                RootFolderId = root.Id,
+                ActiveRootFolderId = root.Id,
+                SourcePath = source,
+                TargetPath = target,
+                DesiredName = "Library",
                 Status = RootFolderRelocationStatus.Running
             };
             db.RootFolderRelocations.Add(relocation);
             var move = new MoveJob
             {
-                AudiobookId = 42, RelocationId = relocation.Id,
+                AudiobookId = 42,
+                RelocationId = relocation.Id,
                 SourcePath = Path.Join(source, "Book", "Chapters"),
                 RequestedPath = physicalTarget,
                 PlacementSourcePath = Path.Join(source, "Book"),
                 PlacementTargetPath = logicalTarget,
-                Status = MoveJobStatus.Completed, Phase = MoveJobPhase.RecordingCompletion
+                Status = MoveJobStatus.Completed,
+                Phase = MoveJobPhase.RecordingCompletion
             };
             SetPathIdentities(move);
             db.MoveJobs.Add(move);
             db.MoveJobEntries.Add(new MoveJobEntry
             {
-                MoveJobId = move.Id, RelativePath = "book.m4b",
-                EntryType = MoveJobEntryType.File, Length = 1, Sha256 = new string('A', 64)
+                MoveJobId = move.Id,
+                RelativePath = "book.m4b",
+                EntryType = MoveJobEntryType.File,
+                Length = 1,
+                Sha256 = new string('A', 64)
             });
             var handoff = new MoveScanHandoff
             {
-                MoveJobId = move.Id, AudiobookId = move.AudiobookId, TargetPath = physicalTarget
+                MoveJobId = move.Id,
+                AudiobookId = move.AudiobookId,
+                TargetPath = physicalTarget
             };
             db.MoveScanHandoffs.Add(handoff);
             await db.SaveChangesAsync();

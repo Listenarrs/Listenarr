@@ -36,8 +36,11 @@ public sealed class AudiobookNamingTokensTests : BaseTests
         var root = FileService.GetTempDirectory("canonical-naming");
         var book = new Audiobook
         {
-            Title = "Book", Authors = ["Author", "Coauthor"], Subtitle = "Subtitle",
-            Series = "Series", SeriesNumber = "1.5"
+            Title = "Book",
+            Authors = ["Author", "Coauthor"],
+            Subtitle = "Subtitle",
+            Series = "Series",
+            SeriesNumber = "1.5"
         };
         var settings = new ApplicationSettings
         {
@@ -47,14 +50,19 @@ public sealed class AudiobookNamingTokensTests : BaseTests
         };
         var media = new AudioMetadata
         {
-            Title = "Incorrect title", Artist = "Wrong author", Subtitle = "Wrong subtitle",
-            Series = "Wrong series", SeriesPosition = 9, TrackNumber = 7
+            Title = "Incorrect title",
+            Artist = "Wrong author",
+            Subtitle = "Wrong subtitle",
+            Series = "Wrong series",
+            SeriesPosition = 9,
+            TrackNumber = 7
         };
         var naming = _provider.GetRequiredService<IFileNamingService>();
         var planner = new ManualImportPathPlanner(naming);
         var result = await planner.GeneratePathAsync(book, media, new ManualImportItemDto
         {
-            FullPath = Path.Join(root, "incoming.mp3"), ChapterNumberHint = 7
+            FullPath = Path.Join(root, "incoming.mp3"),
+            ChapterNumberHint = 7
         }, root, [], settings, FileSystemPathSemantics.CurrentHostDefault, true);
         var expectedDirectory = Path.Join(root, "Author", "Series", "1.5 - Book");
         Assert.Equal(expectedDirectory, result.AudiobookBasePath);

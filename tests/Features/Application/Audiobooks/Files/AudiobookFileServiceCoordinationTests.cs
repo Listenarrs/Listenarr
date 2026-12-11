@@ -20,7 +20,8 @@ public sealed class AudiobookFileServiceCoordinationTests : BaseTests
         Directory.CreateDirectory(nested);
         var audiobook = await _audiobookRepository.AddAsync(new Audiobook
         {
-            Title = "Established placement", BasePath = logical
+            Title = "Established placement",
+            BasePath = logical
         });
         var lease = new Mock<IAudiobookFileRegistrationLease>(MockBehavior.Strict);
         lease.SetupGet(candidate => candidate.PublicPath).Returns(Path.Join(nested, "book.m4b"));
@@ -46,7 +47,8 @@ public sealed class AudiobookFileServiceCoordinationTests : BaseTests
         var newer = Path.Join(root, "New Book");
         var audiobook = await _audiobookRepository.AddAsync(new Audiobook
         {
-            Title = "Stale placement", BasePath = newer
+            Title = "Stale placement",
+            BasePath = newer
         });
         var stale = new Audiobook { Id = audiobook.Id, Title = audiobook.Title, BasePath = original };
         var lease = new Mock<IAudiobookFileRegistrationLease>(MockBehavior.Strict);
