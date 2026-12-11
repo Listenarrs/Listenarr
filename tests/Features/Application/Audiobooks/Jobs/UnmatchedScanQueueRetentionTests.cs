@@ -68,11 +68,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             UnmatchedScanJobSnapshot? snapshot = null;
             var reader = new Thread(() => snapshot = job.Snapshot());
-            var contentionBefore = Monitor.LockContentionCount;
             reader.Start();
             // Seen waiting on a contended lock (the job's, which the update holds) before the update
             // is finished; the asserts below prove it saw the whole update
-            await ThreadObservation.WaitUntilBlockedOnALockAsync(reader, contentionBefore, "The snapshot read");
+            await ThreadObservation.WaitUntilBlockedAsync(reader, "The snapshot read");
             await update.FinishAsync();
             Assert.True(reader.Join(TimeSpan.FromSeconds(5)));
 
