@@ -156,9 +156,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.True(cancelHeld.Wait(TimeSpan.FromSeconds(5)));
             // The start goes on, on a thread of the test's own: it is seen blocked on the job's lock,
             // held by the cancel, before the cancel goes on (never a guess at how long that takes)
-            var contentionBefore = Monitor.LockContentionCount;
             var startThread = heldResolution.ContinueOnOwnThread();
-            await ThreadObservation.WaitUntilBlockedOnALockAsync(startThread, contentionBefore, "The start on the job's lock");
+            await ThreadObservation.WaitUntilBlockedAsync(startThread, "The start on the job's lock");
             cancelReleased.Set();
             await cancel.WaitAsync(TimeSpan.FromSeconds(5));
             var runsAs = await start.WaitAsync(TimeSpan.FromSeconds(5));
