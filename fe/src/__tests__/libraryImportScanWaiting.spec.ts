@@ -16,10 +16,12 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getActivePinia } from 'pinia'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
+import { START_RETRY_MS } from '@/utils/libraryImportScanTask'
 import {
   completed,
   disposeStores,
+  getUnmatchedScanStatus,
   httpError,
   newStore,
   queued,
@@ -31,6 +33,7 @@ import {
   scanEnds,
   scanUnmatchedFiles,
   serverSays,
+  twoTabs,
 } from './support/libraryImportScanHarness'
 
 vi.mock(
@@ -48,6 +51,9 @@ vi.mock(
 )
 
 const BLOCKED_BY = { rootFolderPath: '/srv/other', startedAt: '2026-10-21T10:30:00Z' }
+
+// The job that comes ahead of the page's own once the first one ended
+const NEXT_BLOCKED_BY = { rootFolderPath: '/srv/third', startedAt: '2026-10-21T10:35:00Z' }
 
 // The server's answer to the click: the scan of the folder under another id (joined), or the page's
 // own job behind another folder's (queued)
@@ -240,6 +246,32 @@ describe('a Library Import scan that waits for another job', () => {
       expect(store.scanTask?.resolvedAutomatically).toBeUndefined()
     })
 
+    it('names the job ahead of it as the server says now, saved for every tab, while it stays queued', async () => {
+      serverSays(queued)
+      const store = await waitingStore('queued')
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
+
+      serverSays((jobExternalId) => ({ ...queued(jobExternalId), blockedBy: NEXT_BLOCKED_BY }))
+      scanEnds('job-1')
+
+      await vi.waitFor(() =>
+        expect(store.scanTask?.waitingForUser?.blockedBy).toEqual(NEXT_BLOCKED_BY),
+      )
+      expect(savedTask().waitingForUser).toEqual({ reason: 'queued', blockedBy: NEXT_BLOCKED_BY })
+    })
+
+    // The scan it joined is the one the modal names, whatever job it waits behind in turn
+    it('keeps naming the scan it joined while that scan is queued behind another job', async () => {
+      serverSays((jobExternalId) => ({ ...queued(jobExternalId), blockedBy: NEXT_BLOCKED_BY }))
+      const store = await waitingStore('joined')
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
+
+      scanEnds('other-job')
+      await Promise.resolve()
+
+      expect(store.scanTask?.waitingForUser?.blockedBy).toEqual(BLOCKED_BY)
+    })
+
     it('stays waiting while it is queued', async () => {
       serverSays(queued)
       const store = await waitingStore('queued')
@@ -249,6 +281,62 @@ describe('a Library Import scan that waits for another job', () => {
       await Promise.resolve()
 
       expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' })
+    })
+  })
+
+  // The toast "needs your attention" is for the tab whose start was answered, once: another tab,
+  // or this one after a reload, only shows the scan
+  describe('the tab that got the answer', () => {
+    it.each(['joined', 'queued'] as const)(
+      'is the only one that knows the scan was put in waiting (%s)',
+      async (reason) => {
+        serverSays(queued)
+        scanUnmatchedFiles.mockResolvedValueOnce({
+          jobExternalId: reason === 'joined' ? 'other-job' : 'job-1',
+          outcome: reason,
+          blockedBy: BLOCKED_BY,
+        })
+        const { firstTab, secondTab } = await twoTabs()
+
+        await firstTab.triggerScan(1)
+        secondTab.checkScanResults()
+
+        expect(firstTab.waitingAnsweredFor).toBe(firstTab.scanTask?.jobExternalId)
+        expect(secondTab.scanTask?.waitingForUser).toMatchObject({ reason })
+        expect(secondTab.waitingAnsweredFor).toBeNull()
+      },
+    )
+
+    it('is no tab after a reload', async () => {
+      serverSays(queued)
+      const closedTab = await waitingStore('joined')
+      closedTab.$dispose()
+      setActivePinia(createPinia())
+
+      const reloaded = await newStore()
+      reloaded.checkScanResults()
+
+      expect(reloaded.scanTask?.waitingForUser).toBeDefined()
+      expect(reloaded.waitingAnsweredFor).toBeNull()
+    })
+
+    it('knows a scan its start did not answer at once, found waiting by the follow-up question', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+      scanUnmatchedFiles.mockRejectedValueOnce(httpError(503))
+      getUnmatchedScanStatus.mockResolvedValue({
+        jobExternalId: 'job-1',
+        status: 'Queued',
+        blockedBy: BLOCKED_BY,
+      })
+      const store = await newStore()
+      await store.triggerScan(1)
+
+      await vi.advanceTimersByTimeAsync(START_RETRY_MS)
+
+      await vi.waitFor(() =>
+        expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' }),
+      )
+      expect(store.waitingAnsweredFor).toBe('job-1')
     })
   })
 

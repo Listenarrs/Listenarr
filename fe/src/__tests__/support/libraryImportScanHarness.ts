@@ -94,8 +94,8 @@ export type ServerAnswer = {
 // what replaced it), the results endpoint says all of it
 export function serverSays(answer: (jobExternalId: string) => ServerAnswer) {
   getUnmatchedScanStatus.mockImplementation(async (jobExternalId: string) => {
-    const { status, expiresAt, replacedBy } = answer(jobExternalId)
-    return { jobExternalId, status, expiresAt, replacedBy }
+    const { status, expiresAt, replacedBy, blockedBy } = answer(jobExternalId)
+    return { jobExternalId, status, expiresAt, replacedBy, blockedBy }
   })
   getUnmatchedResults.mockImplementation(async (jobExternalId: string) => answer(jobExternalId))
 }

@@ -187,6 +187,16 @@ describe('JobsView', () => {
     expect(rows(w)[1]!.find('.status-badge').classes()).toContain('failed')
   })
 
+  it('shows a job waiting for the user under In progress, as "Waiting for you", with its link', async () => {
+    jobsStore.jobs = [job({ id: 'wait', status: 'waiting' })]
+    const { wrapper: w } = await mountView()
+
+    expect(w.find('[data-testid="jobs-section"]').text()).toContain('In progress')
+    expect(rows(w)[0]!.find('.status-badge').text()).toBe('Waiting for you')
+    expect(rows(w)[0]!.find('.status-badge').classes()).toContain('waiting')
+    expect(rows(w)[0]!.find('a.title-link').attributes('href')).toBe('/library-import?rootFolder=7')
+  })
+
   it('shows a spinner for a running job, and a progress bar when it knows a percentage', async () => {
     jobsStore.jobs = [
       job(),

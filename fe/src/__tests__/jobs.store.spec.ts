@@ -41,6 +41,11 @@ type ScanTask = {
   finishedAt: string | null
   error: string | null
   itemCount: number | null
+  waitingForUser?: {
+    reason: 'joined' | 'queued'
+    blockedBy: { rootFolderPath: string; startedAt: string }
+  }
+  resolvedAutomatically?: 'joined' | 'started-after-wait' | 'started-after-joined-scan-ended'
 }
 
 const libraryImport = reactive({
@@ -95,6 +100,62 @@ describe('jobs store', () => {
     libraryImport.cancelScan.mockReset()
     moveJobs.trackedJobs = []
     library.audiobooks = [{ id: 42, title: 'Dune' }]
+  })
+
+  describe('the Library Import scan that waits for the user', () => {
+    const waiting = {
+      reason: 'joined' as const,
+      blockedBy: { rootFolderPath: '/srv/other', startedAt: '2026-08-08T10:30:00Z' },
+    }
+
+    it('is an in-progress job "waiting for you" that leads to its folder, where the question is', () => {
+      libraryImport.scanTask = scanTask({ status: 'running', waitingForUser: waiting })
+
+      const [job] = useJobsStore().jobs
+
+      const folderPage = { name: 'library-import', query: { rootFolder: '7' } }
+      expect(job).toMatchObject({
+        status: 'waiting',
+        active: true,
+        cancelable: true,
+        to: folderPage,
+        action: { kind: 'follow', to: folderPage },
+      })
+      expect(job.message).toContain('Waiting for you')
+      expect(job.message).toContain('/srv/other')
+    })
+
+    it('is a plain running job once the user decided', () => {
+      libraryImport.scanTask = scanTask({ status: 'running' })
+
+      expect(useJobsStore().jobs[0].status).toBe('running')
+    })
+  })
+
+  describe('a Library Import scan the page settled by itself', () => {
+    it.each([
+      ['joined', "Settled automatically: joined the other scan's results"],
+      ['started-after-wait', 'Settled automatically: started after the other scan'],
+      [
+        'started-after-joined-scan-ended',
+        'Settled automatically: the other scan ended without results, started your own',
+      ],
+    ] as const)('says so in its details (%s)', (resolvedAutomatically, sentence) => {
+      libraryImport.scanTask = scanTask({
+        status: 'done',
+        finishedAt: '2026-08-08T10:42:00Z',
+        itemCount: 2,
+        resolvedAutomatically,
+      })
+
+      expect(useJobsStore().jobs[0].message).toContain(sentence)
+    })
+
+    it('says nothing of it for a scan the user decided', () => {
+      libraryImport.scanTask = scanTask({ status: 'done', itemCount: 2 })
+
+      expect(useJobsStore().jobs[0].message).not.toContain('Settled automatically')
+    })
   })
 
   describe('the Library Import scan', () => {

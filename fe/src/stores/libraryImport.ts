@@ -329,6 +329,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     scanHistory,
     scanTaskActive,
     scanStatus,
+    waitingAnsweredFor,
     triggerScan,
     cancelScan,
     stopWaitingForUser,
@@ -789,6 +790,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     hasUnprocessedItems,
     processedCount,
     matchedCount,
+    // The scan this tab's start answer put in waiting (not saved)
+    waitingAnsweredFor,
     // Actions
     initFromRootFolder,
     triggerScan,

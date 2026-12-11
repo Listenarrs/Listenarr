@@ -24,6 +24,7 @@ import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import type { UnmatchedFilesResponse } from '@/types'
 import { type ScanServerState, endedScanPatch } from '@/utils/libraryImportScanServerState'
+import { announceSettledScan } from '@/utils/libraryImportScanNotices'
 import {
   loadScanHistory,
   loadScanTask,
@@ -60,6 +61,8 @@ export interface ScanTaskCore {
   scanTask: Ref<LibraryImportScanTask | null>
   scanHistory: Ref<LibraryImportScanTask[]>
   scanTaskActive: ComputedRef<boolean>
+  // The scan this tab's own start answer put in waiting (see waitingAnsweredFor below)
+  waitingAnsweredFor: Ref<string | null>
   // Only the latest scan may write its task: what a tab still has on its way for an earlier one is
   // ignored
   scanSequence: number
@@ -114,6 +117,11 @@ export function createScanTasks(context: ScanTaskContext) {
   const scanHistory = ref<LibraryImportScanTask[]>([])
 
   const scanTaskActive = computed(() => isActiveScanStatus(scanTask.value?.status))
+
+  // The scan this tab's own start answer put in waiting for the user (joined or queued): only this
+  // tab tells the user so beyond the page itself (a toast, once). Never saved: another tab, or this
+  // one after a reload, finds the scan waiting without having been the one answered
+  const waitingAnsweredFor = ref<string | null>(null)
 
   const scanStatus = computed<'idle' | 'scanning' | 'done'>(() => {
     if (scanTaskActive.value && scanTask.value?.rootFolderId === rootFolderId.value)
@@ -233,7 +241,19 @@ export function createScanTasks(context: ScanTaskContext) {
   ): { patch: Partial<LibraryImportScanTask>; startOwn: boolean } {
     const waiting = waitingScanTask.waitingForUser
     const settled = { waitingForUser: undefined }
-    if (!waiting || scanState.kind === 'queued') return { patch: {}, startOwn: false }
+    if (!waiting) return { patch: {}, startOwn: false }
+    if (scanState.kind === 'queued') {
+      // The job ahead of a queued scan may change while it waits: the page names the current one.
+      // A joined scan keeps naming the joined scan, which is what the user is asked about
+      const { blockedBy } = scanState
+      return {
+        patch:
+          waiting.reason === 'queued' && blockedBy
+            ? { waitingForUser: { ...waiting, blockedBy } }
+            : {},
+        startOwn: false,
+      }
+    }
     if (waiting.reason === 'queued') {
       // Its turn came: the job ahead of it is over, and this one runs
       const started = scanState.kind === 'running' || scanState.kind === 'completed'
@@ -270,6 +290,11 @@ export function createScanTasks(context: ScanTaskContext) {
     const ended = scanState.kind !== 'queued' && scanState.kind !== 'running'
     if (ended) core.stopFollowingScan = null
     const settling = _settleWaiting(followedScanTask, scanState)
+    const resolution =
+      settling.patch.resolvedAutomatically ??
+      (settling.startOwn ? 'started-after-joined-scan-ended' : undefined)
+    if (resolution)
+      announceSettledScan(followedScanTask.folderName, resolution, scanState.kind === 'canceled')
     if (scanState.kind === 'queued' || scanState.kind === 'running') {
       _setTask({ ...followedScanTask, ...settling.patch, status: scanState.kind })
       return null
@@ -380,6 +405,7 @@ export function createScanTasks(context: ScanTaskContext) {
     scanTask,
     scanHistory,
     scanTaskActive,
+    waitingAnsweredFor,
     scanSequence: 0,
     stopFollowingScan: null,
     disposed: false,
@@ -405,6 +431,7 @@ export function createScanTasks(context: ScanTaskContext) {
     scanHistory,
     scanTaskActive,
     scanStatus,
+    waitingAnsweredFor,
     ...installScanStarts(core),
     ...installScanCancels(core),
     ...installScanChecks(core),

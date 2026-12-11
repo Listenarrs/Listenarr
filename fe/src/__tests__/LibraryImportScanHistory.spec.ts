@@ -109,6 +109,36 @@ describe('LibraryImportScanHistory', () => {
     expect(lines(wrapper)).toHaveLength(0)
   })
 
+  it('says a scan the page settled by itself was, and a scan being canceled is canceling', async () => {
+    const wrapper = mountHistory([
+      scan(1, 'done', { resolvedAutomatically: 'started-after-wait' }),
+      scan(2, 'canceling'),
+    ])
+
+    await toggle(wrapper).trigger('click')
+
+    expect(lines(wrapper)[0]!.text()).toContain(
+      'Settled automatically: started after the other scan',
+    )
+    expect(lines(wrapper)[1]!.text()).toContain('Canceling…')
+    expect(lines(wrapper)[1]!.text()).not.toContain('Scanning...')
+  })
+
+  it('says a scan that waits for the user waits', async () => {
+    const wrapper = mountHistory([
+      scan(1, 'running', {
+        waitingForUser: {
+          reason: 'queued',
+          blockedBy: { rootFolderPath: '/srv/9', startedAt: '2026-10-21T10:30:00Z' },
+        },
+      }),
+    ])
+
+    await toggle(wrapper).trigger('click')
+
+    expect(lines(wrapper)[0]!.text()).toContain('Waiting for your choice')
+  })
+
   it('opens on a click, offering to hide them, and closes on the next', async () => {
     const wrapper = mountHistory([scan(1)])
 
@@ -210,7 +240,7 @@ describe('LibraryImportScanHistory', () => {
 
   it.each([
     ['queued', 'Scanning...'],
-    ['canceling', 'Scanning...'],
+    ['canceling', 'Canceling…'],
   ] as const)('shows a %s scan as still going', async (status, said) => {
     const wrapper = mountHistory([scan(1, status)])
 

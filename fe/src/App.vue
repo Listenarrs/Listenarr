@@ -562,6 +562,7 @@ import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useScanNotificationsStore } from '@/stores/scanNotifications'
 import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
 import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useScanWaitingNotice } from '@/composables/useScanWaitingNotice'
 import { useJobsStore } from '@/stores/jobs'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import { useAuthStore } from '@/stores/auth'
@@ -599,6 +600,8 @@ const moveJobsStore = useMoveJobsStore()
 const scanNotificationsStore = useScanNotificationsStore()
 const deleteOperationsStore = useLibraryDeleteOperationsStore()
 const libraryImportStore = useLibraryImportStore()
+// A Library Import scan waiting for the user's choice, away from Library Import: a toast
+useScanWaitingNotice()
 const jobsStore = useJobsStore()
 const filesystemReadinessStore = useFilesystemReadinessStore()
 const auth = useAuthStore()

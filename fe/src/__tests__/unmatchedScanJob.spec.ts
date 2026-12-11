@@ -157,6 +157,24 @@ describe('following an unmatched scan job', () => {
       expect(onState).toHaveBeenCalledExactlyOnceWith({ kind: 'queued', blockedBy })
     })
 
+    it('reports a queued job again when the job blocking it changes, and not when it does not', async () => {
+      const onState = vi.fn()
+      const firstBlocker = { rootFolderPath: '/srv/other', startedAt: '2026-10-21T10:40:00Z' }
+      const nextBlocker = { rootFolderPath: '/srv/third', startedAt: '2026-10-21T10:45:00Z' }
+      getUnmatchedScanStatus.mockResolvedValue(status('Queued', { blockedBy: firstBlocker }))
+      followUnmatchedScanJob('job-1', onState)
+      await settle()
+      await vi.advanceTimersByTimeAsync(5_000)
+      getUnmatchedScanStatus.mockResolvedValue(status('Queued', { blockedBy: { ...nextBlocker } }))
+      await vi.advanceTimersByTimeAsync(5_000)
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(onState.mock.calls).toEqual([
+        [{ kind: 'queued', blockedBy: firstBlocker }],
+        [{ kind: 'queued', blockedBy: nextBlocker }],
+      ])
+    })
+
     it('fetches the results once when it completed, reports them and stops', async () => {
       const onState = vi.fn()
       getUnmatchedScanStatus.mockResolvedValue(status('Completed'))

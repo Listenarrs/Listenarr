@@ -106,6 +106,14 @@ export function installScanStarts(core: ScanTaskCore) {
     return blockedBy ? { waitingForUser: { reason, blockedBy } } : {}
   }
 
+  // This tab got the answer that put the scan in waiting: its job id is noted (not saved)
+  function _noteWaitingAnswered(
+    jobExternalId: string,
+    blockedBy: UnmatchedScanBlockedBy | undefined,
+  ) {
+    if (blockedBy) core.waitingAnsweredFor.value = jobExternalId
+  }
+
   // Under the lock: the server answered the start (or asked about it): the scan is what it says, and
   // followed from now on. It runs, or is queued behind another job, or joined the scan of its folder
   // already queued or running under another id; the page tells the user the last two
@@ -130,8 +138,10 @@ export function installScanStarts(core: ScanTaskCore) {
         ..._waitingFor('joined', answer.blockedBy),
       })
       core.saveHistory(scanHistory.value)
+      _noteWaitingAnswered(followedJobExternalId, answer.blockedBy)
     } else if (answer.outcome === 'queued') {
       core.setTask({ ...base, status: 'queued', ..._waitingFor('queued', answer.blockedBy) })
+      _noteWaitingAnswered(followedJobExternalId, answer.blockedBy)
     } else {
       core.setTask({ ...base, status: 'running' })
     }
@@ -322,6 +332,8 @@ export function installScanStarts(core: ScanTaskCore) {
         status: kind === 'queued' ? 'queued' : 'running',
         ...waiting,
       })
+      if (kind === 'queued')
+        _noteWaitingAnswered(resumedScanTask.jobExternalId, statusAnswer.blockedBy)
       core.followScan(resumedScanTask.jobExternalId)
       return
     }
