@@ -18,57 +18,91 @@
 import { apiService } from '@/services/api'
 import { signalRService } from '@/services/signalr'
 import { HTTP_NOT_FOUND } from '@/services/httpStatus'
-import type { UnmatchedFilesResponse } from '@/types'
+import type { UnmatchedScanStatusAnswer } from '@/types'
+import { type ScanServerState, serverStatusKind } from '@/utils/libraryImportScanServerState'
+import { SCAN_POLL_INTERVAL_MS } from '@/utils/libraryImportScanTask'
 
-export type UnmatchedScanJobOutcome =
-  | { kind: 'completed'; response: UnmatchedFilesResponse }
-  | { kind: 'failed'; error: string; reason: string }
-  | { kind: 'canceled' }
+// Why a scan failed when the server did not say
+const UNKNOWN_FAILURE_REASON = 'scan-failed'
 
-const POLL_INTERVAL_MS = 2500
+// How a failed job failed: its status says it for a job the server no longer holds, the results of
+// a held one do. Unreadable, it still failed
+export async function scanFailedState(
+  jobExternalId: string,
+  statusErrorReason?: string | null,
+): Promise<Extract<ScanServerState, { kind: 'failed' }>> {
+  if (statusErrorReason) return { kind: 'failed', error: null, reason: statusErrorReason }
+  try {
+    const unmatchedResults = await apiService.getUnmatchedResults(jobExternalId)
+    return {
+      kind: 'failed',
+      error: unmatchedResults.error ?? null,
+      reason: unmatchedResults.errorReason ?? UNKNOWN_FAILURE_REASON,
+    }
+  } catch {
+    return { kind: 'failed', error: null, reason: UNKNOWN_FAILURE_REASON }
+  }
+}
 
-// Follows one unmatched scan job until it ends: its SignalR event asks for its status at once. An
-// event is only missed while SignalR is disconnected: polling runs then, and a reconnection asks at
-// once (a server restart lost the job: 404). The outcome is reported once. Returns a function that stops
-// following the job (the job itself goes on: canceling it is a separate call).
+// Follows one unmatched scan job until it ends. The page asks the server for its status every few
+// seconds whatever SignalR does (an event can be missed while the connection looks fine), and at
+// once on the job's own end event and on a reconnection. It reports what the server says each time
+// it changes: queued, running, and then how the job ended (its results when it completed). Returns a
+// function that stops following the job (the job itself goes on: canceling it is a separate call).
 export function followUnmatchedScanJob(
   jobExternalId: string,
-  onEnd: (scanOutcome: UnmatchedScanJobOutcome) => void,
+  onState: (scanState: ScanServerState) => void,
 ): () => void {
   let stopped = false
   let checking = false
   let checkAgain = false
+  let lastReported: string | null = null
 
   const offSignalR = signalRService.onUnmatchedScanComplete((scanCompletionPayload) => {
     if (scanCompletionPayload.jobExternalId === jobExternalId) void check()
   })
-  let pollTimer: ReturnType<typeof setInterval> | null = null
-  function startPolling() {
-    if (!pollTimer && !stopped)
-      pollTimer = setInterval(() => void check({ pollTick: true }), POLL_INTERVAL_MS)
-  }
-  function stopPolling() {
-    if (pollTimer) clearInterval(pollTimer)
-    pollTimer = null
-  }
-  const offConnected = signalRService.onConnected(() => {
-    stopPolling()
-    void check()
-  })
-  const offDisconnected = signalRService.onDisconnected(startPolling)
-  if (!signalRService.isConnected) startPolling()
+  const offConnected = signalRService.onConnected(() => void check())
+  const pollTimer = setInterval(() => void check({ pollTick: true }), SCAN_POLL_INTERVAL_MS)
 
   function stop() {
     stopped = true
     offSignalR()
     offConnected()
-    offDisconnected()
-    stopPolling()
+    clearInterval(pollTimer)
   }
 
-  function end(scanOutcome: UnmatchedScanJobOutcome) {
-    stop()
-    onEnd(scanOutcome)
+  // A job still on the server is reported when its state changes, not at every poll
+  function report(scanState: ScanServerState) {
+    const ended = scanState.kind !== 'queued' && scanState.kind !== 'running'
+    if (ended) stop()
+    else if (lastReported === scanState.kind) return
+    lastReported = scanState.kind
+    onState(scanState)
+  }
+
+  async function stateOf(statusAnswer: UnmatchedScanStatusAnswer): Promise<ScanServerState | null> {
+    switch (serverStatusKind(statusAnswer.status)) {
+      case 'queued':
+        return statusAnswer.blockedBy
+          ? { kind: 'queued', blockedBy: statusAnswer.blockedBy }
+          : { kind: 'queued' }
+      case 'running':
+        return { kind: 'running' }
+      case 'completed':
+        // Fetched once, when the server says it completed; a failed fetch is asked again at the
+        // next poll
+        return { kind: 'completed', response: await apiService.getUnmatchedResults(jobExternalId) }
+      case 'failed':
+        return scanFailedState(jobExternalId, statusAnswer.errorReason)
+      case 'canceled':
+        return { kind: 'canceled' }
+      case 'replaced':
+        return { kind: 'replaced', replacedBy: statusAnswer.replacedBy }
+      case 'expired':
+        return { kind: 'expired' }
+      default:
+        return null
+    }
   }
 
   // pollTick: asked by the poll interval, which a check in flight already answers; an event or a
@@ -81,32 +115,14 @@ export function followUnmatchedScanJob(
     }
     checking = true
     try {
-      const unmatchedResults = await apiService.getUnmatchedResults(jobExternalId)
+      const scanState = await stateOf(await apiService.getUnmatchedScanStatus(jobExternalId))
       if (stopped) return
-      if (unmatchedResults.status === 'Completed')
-        end({ kind: 'completed', response: unmatchedResults })
-      else if (unmatchedResults.status === 'Failed')
-        end({
-          kind: 'failed',
-          error: unmatchedResults.error ?? 'Scan failed',
-          reason: unmatchedResults.errorReason ?? 'scan-failed',
-        })
-      else if (unmatchedResults.status === 'Canceled') end({ kind: 'canceled' })
-      // Still running, and SignalR is there: its end event will tell
-      else if (signalRService.isConnected) stopPolling()
+      if (scanState) report(scanState)
     } catch (statusError) {
       if (stopped) return
-      if ((statusError as { status?: number })?.status === HTTP_NOT_FOUND) {
-        end({
-          kind: 'failed',
-          error:
-            'The server no longer has this scan: it restarted, or the results expired or were replaced. Scan again.',
-          reason: 'scan-lost',
-        })
-      }
-      // Anything else is transient, but no event may come again for it (the one that asked was
-      // this job's end): polling asks until the server answers
-      else startPolling()
+      // The server has no trace of it. Anything else is transient: the next poll asks again
+      if ((statusError as { status?: number })?.status === HTTP_NOT_FOUND)
+        report({ kind: 'invalid' })
     } finally {
       checking = false
     }

@@ -15,7 +15,10 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
+import {
+  type LibraryImportScanTask,
+  UNMATCHED_SCAN_START_UNANSWERED,
+} from '@/utils/libraryImportScanTask'
 
 export interface ScanFailureDescription {
   reason: string
@@ -38,8 +41,7 @@ const CANCELED_ELSEWHERE: ScanFailureDescription = {
 }
 
 // The server's reasons (UnmatchedScanFailureReason), and the page's own: a scan that could not
-// start or that the server no longer knows (described by the error the page got), and one the
-// server never received (a reload or the network interrupted its start)
+// start (described by the error the page got), and one whose start the server never answered
 const FAILURES: Record<string, ScanFailureDescription> = {
   'folder-inaccessible': {
     reason: 'Folder not accessible',
@@ -65,25 +67,20 @@ const FAILURES: Record<string, ScanFailureDescription> = {
 // canceled it)
 export function describeScanFailure(
   task: Pick<LibraryImportScanTask, 'error' | 'errorReason'> &
-    Partial<Pick<LibraryImportScanTask, 'status' | 'neverReachedServer'>>,
+    Partial<Pick<LibraryImportScanTask, 'status' | 'startRefused'>>,
 ): ScanFailureDescription {
   if (task.status === 'canceled')
     return task.errorReason === SCAN_CANCELED_ELSEWHERE ? CANCELED_ELSEWHERE : CANCELED_HERE
   if (task.errorReason === 'start-failed')
     return { reason: 'Scan could not start', description: task.error ?? 'The request failed.' }
-  if (task.errorReason === 'start-interrupted')
+  if (task.errorReason === UNMATCHED_SCAN_START_UNANSWERED)
     return {
-      reason: 'Scan interrupted',
+      reason: 'Scan could not start',
       description:
-        'The page was reloaded, or the network failed, while the scan was starting, and the server never received it. Scan again to see the results.',
-    }
-  if (task.errorReason === 'scan-lost')
-    return {
-      reason: 'Scan lost',
-      description: task.error ?? 'The server no longer knows this scan.',
+        'The server did not answer the start of this scan, even after several tries. Scan again once the connection is back.',
     }
   // Refused at its start: the server's own words say what is wrong with the folder
-  if (task.errorReason === 'folder-inaccessible' && task.neverReachedServer && task.error)
+  if (task.errorReason === 'folder-inaccessible' && task.startRefused && task.error)
     return { reason: FAILURES['folder-inaccessible']!.reason, description: task.error }
   return FAILURES[task.errorReason ?? ''] ?? FAILURES['scan-failed']!
 }

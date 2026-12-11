@@ -61,6 +61,9 @@ import type {
   AudiobookExternalIdentifier,
   AudiobookExternalIdentifierInput,
   UnmatchedFilesResponse,
+  UnmatchedScanServerStatus,
+  UnmatchedScanStartAnswer,
+  UnmatchedScanStatusAnswer,
   SavedUnmatchedResponse,
   RenamePreview,
   RenameOperation,
@@ -1007,8 +1010,8 @@ class ApiService {
   async scanUnmatchedFiles(
     rootFolderId: number,
     jobExternalId: string,
-  ): Promise<{ jobExternalId: string }> {
-    return this.request<{ jobExternalId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
+  ): Promise<UnmatchedScanStartAnswer> {
+    return this.request<UnmatchedScanStartAnswer>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
       method: 'POST',
       body: JSON.stringify({ jobExternalId }),
     })
@@ -1018,22 +1021,30 @@ class ApiService {
     return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobExternalId}`)
   }
 
-  // The status of an unmatched scan job, without its results (404 once the server no longer has it,
-  // or before its start arrived)
-  async getUnmatchedScanStatus(
-    jobExternalId: string,
-  ): Promise<{ jobExternalId: string; status: string; expiresAt?: string | null }> {
-    return this.request<{ jobExternalId: string; status: string; expiresAt?: string | null }>(
-      `/rootfolders/unmatched-jobs/${jobExternalId}`,
-    )
+  // The status of an unmatched scan job, without its results (404 once the server has no trace of
+  // it, or before its start arrived)
+  async getUnmatchedScanStatus(jobExternalId: string): Promise<UnmatchedScanStatusAnswer> {
+    return this.request<UnmatchedScanStatusAnswer>(`/rootfolders/unmatched-jobs/${jobExternalId}`)
   }
 
   async cancelUnmatchedScan(
     jobExternalId: string,
-  ): Promise<{ jobExternalId: string; status: string }> {
-    return this.request<{ jobExternalId: string; status: string }>(
+  ): Promise<{ jobExternalId: string; status: UnmatchedScanServerStatus }> {
+    return this.request<{ jobExternalId: string; status: UnmatchedScanServerStatus }>(
       `/rootfolders/unmatched-jobs/${jobExternalId}/cancel`,
       { method: 'POST' },
+    )
+  }
+
+  // The page's start got no answer 5 times: the job must end failed, not canceled, even when the
+  // start reaches the server later. The reason is a code the server knows (start-unanswered)
+  async failUnmatchedScan(
+    jobExternalId: string,
+    reason: string,
+  ): Promise<{ jobExternalId: string; status: UnmatchedScanServerStatus }> {
+    return this.request<{ jobExternalId: string; status: UnmatchedScanServerStatus }>(
+      `/rootfolders/unmatched-jobs/${jobExternalId}/fail`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
     )
   }
 

@@ -26,13 +26,21 @@ type ScanTask = {
   rootFolderId: number
   folderName: string | null
   folderPath?: string | null
-  status: 'starting' | 'running' | 'done' | 'failed' | 'canceled'
+  status:
+    | 'starting'
+    | 'queued'
+    | 'running'
+    | 'canceling'
+    | 'done'
+    | 'failed'
+    | 'canceled'
+    | 'replaced'
+    | 'expired'
+    | 'invalid'
   startedAt: string
   finishedAt: string | null
   error: string | null
   itemCount: number | null
-  resultsGone?: boolean
-  stale?: boolean
 }
 
 const libraryImport = reactive({
@@ -161,20 +169,45 @@ describe('jobs store', () => {
       ])
     })
 
-    // Stale is final: the scan that made it stale gone, it stays stale
-    it('keeps a scan that was stale stale, even now the latest of its folder', () => {
-      libraryImport.scanTask = null
-      libraryImport.scanHistory = [
-        scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2, stale: true }),
-      ]
+    // The server says its results are gone: stale, whatever else the folder has
+    it.each([
+      [
+        'replaced',
+        'Stale result: this scan was replaced by a more recent scan of the same folder',
+        false,
+      ],
+      [
+        'expired',
+        'Stale result: the server no longer has the results of this scan (it restarted, or they expired)',
+        true,
+      ],
+      [
+        'invalid',
+        'Stale result: the server no longer has the results of this scan (it restarted, or they expired)',
+        true,
+      ],
+    ] as const)('takes a %s scan for stale, with no way to its results', (status, reason, lost) => {
+      libraryImport.scanTask = scanTask({ jobExternalId: 'old', status, itemCount: 2 })
 
-      expect(useJobsStore().libraryImportJobs[0]).toMatchObject({ stale: true, to: undefined })
+      expect(useJobsStore().libraryImportJobs[0]).toMatchObject({
+        status: 'done',
+        stale: true,
+        resultsLost: lost,
+        to: undefined,
+        active: false,
+        action: {
+          kind: 'results',
+          label: 'See job results',
+          to: undefined,
+          disabledReason: reason,
+        },
+      })
     })
 
     it('clears the stale jobs only', () => {
       libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'done', itemCount: 1 })
       libraryImport.scanHistory = [
-        scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2 }),
+        scanTask({ jobExternalId: 'old', status: 'replaced', itemCount: 2 }),
         scanTask({ jobExternalId: 'other', rootFolderId: 9, status: 'done', itemCount: 0 }),
       ]
       libraryImport.deleteScans.mockReset()
@@ -185,12 +218,12 @@ describe('jobs store', () => {
       expect(libraryImport.deleteScans).toHaveBeenCalledWith(['old'])
     })
 
-    // Erased, its cancel would never be sent again: it stays until the server confirms it
-    it('keeps a stale scan whose cancel is unconfirmed out of what can be cleared, saying why', () => {
+    // Erased, its cancel would never be sent again: it stays until the server answers it
+    it('keeps a scan whose cancel is not answered out of what can be cleared, saying why', () => {
       libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'done', itemCount: 1 })
       libraryImport.scanHistory = [
-        scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2 }),
-        scanTask({ jobExternalId: 'unsent', status: 'canceled', cancelUnconfirmed: true }),
+        scanTask({ jobExternalId: 'old', status: 'replaced', itemCount: 2 }),
+        scanTask({ jobExternalId: 'unsent', status: 'canceling' }),
       ]
       libraryImport.deleteScans.mockReset()
       const store = useJobsStore()
@@ -198,7 +231,7 @@ describe('jobs store', () => {
       expect(store.staleJobIds).toEqual(['library-import-scan-old'])
       expect(
         store.jobs.find((job) => job.id === 'library-import-scan-unsent')?.clearBlockedReason,
-      ).toBe('Its cancel is not confirmed yet: it can be cleared once the server confirms it')
+      ).toBe('Its cancel is not answered yet: it can be cleared once the server answers it')
       store.clearStaleJobs()
       expect(libraryImport.deleteScans).toHaveBeenCalledWith(['old'])
       store.dismiss('library-import-scan-unsent')
@@ -232,49 +265,61 @@ describe('jobs store', () => {
       )
     })
 
-    // Only once the server has the newer scan: still starting, it may never reach the server
-    it('makes an older scan of a folder stale once a newer one runs there, not while it starts', () => {
-      libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'starting' })
-      libraryImport.scanHistory = [scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2 })]
-      expect(useJobsStore().jobs[1]).toMatchObject({ stale: false })
+    // Nothing to lose in an older failed or canceled scan once its folder has a newer one
+    it.each([
+      ['failed', 'This scan has no results: it failed'],
+      ['canceled', 'This scan has no results: it was canceled'],
+    ] as const)(
+      'makes an older %s scan of a folder stale once a newer scan is there',
+      (status, reason) => {
+        libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'starting' })
+        libraryImport.scanHistory = [scanTask({ jobExternalId: 'old', status })]
 
-      libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'running' })
-      const [newer, older] = useJobsStore().jobs
+        const [newer, older] = useJobsStore().jobs
 
-      expect(newer).toMatchObject({
-        stale: false,
-        action: { kind: 'follow', label: 'Follow job progress' },
-      })
-      expect(older!.resultsLost).toBeFalsy()
-      expect(older).toMatchObject({
-        stale: true,
-        to: undefined,
-        action: {
-          kind: 'results',
-          label: 'See job results',
+        expect(newer).toMatchObject({ stale: false, action: { kind: 'follow' } })
+        expect(older).toMatchObject({
+          stale: true,
           to: undefined,
-          disabledReason:
-            'Stale result: this scan was replaced by a more recent scan of the same folder',
-        },
+          action: { kind: 'results', to: undefined, disabledReason: reason },
+        })
+      },
+    )
+
+    // The server still has its results: only the server says otherwise, the page does not infer it
+    it('keeps an older done scan current, whatever the newer scan of its folder does', () => {
+      libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'failed' })
+      libraryImport.scanHistory = [scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2 })]
+
+      const older = useJobsStore().jobs[1]
+
+      expect(older).toMatchObject({
+        stale: false,
+        to: { name: 'library-import', query: { rootFolder: '7' } },
       })
     })
 
-    it('makes a scan whose results the server lost stale, with no way to its results', () => {
-      libraryImport.scanTask = scanTask({ status: 'done', itemCount: 2, resultsGone: true })
+    it('shows a queued scan as queued, and cancelable', () => {
+      libraryImport.scanTask = scanTask({ status: 'queued' })
 
-      const [job] = useJobsStore().jobs
+      expect(useJobsStore().jobs[0]).toMatchObject({
+        status: 'queued',
+        title: 'Scanning Audiobooks A for unmatched files',
+        active: true,
+        cancelable: true,
+        action: { kind: 'follow' },
+      })
+    })
 
-      expect(job).toMatchObject({
-        stale: true,
-        resultsLost: true,
-        to: undefined,
-        action: {
-          kind: 'results',
-          label: 'See job results',
-          to: undefined,
-          disabledReason:
-            'Stale result: the server no longer has the results of this scan (it restarted, or they expired)',
-        },
+    // The cancel is on its way: running until the server answers, and not cancelable again
+    it('shows a canceling scan as still active, and not cancelable', () => {
+      libraryImport.scanTask = scanTask({ status: 'canceling' })
+
+      expect(useJobsStore().jobs[0]).toMatchObject({
+        status: 'running',
+        title: 'Canceling the scan of Audiobooks A',
+        active: true,
+        cancelable: false,
       })
     })
 
@@ -424,22 +469,21 @@ describe('jobs store', () => {
       scanTask({ jobExternalId: 'done', rootFolderId: 8, status: 'done', itemCount: 1 }),
       scanTask({ jobExternalId: 'failed', rootFolderId: 9, status: 'failed' }),
       scanTask({ jobExternalId: 'canceled', rootFolderId: 10, status: 'canceled' }),
-      scanTask({ jobExternalId: 'replaced', status: 'done', itemCount: 1 }),
-      scanTask({
-        jobExternalId: 'gone',
-        rootFolderId: 11,
-        status: 'done',
-        itemCount: 1,
-        resultsGone: true,
-      }),
+      scanTask({ jobExternalId: 'replaced', status: 'replaced', itemCount: 1 }),
+      scanTask({ jobExternalId: 'gone', rootFolderId: 11, status: 'expired', itemCount: 1 }),
+      scanTask({ jobExternalId: 'lost', rootFolderId: 12, status: 'invalid', itemCount: 1 }),
     ]
     libraryImport.deleteScans.mockReset()
     const store = useJobsStore()
 
-    expect(store.staleJobIds).toEqual(['library-import-scan-replaced', 'library-import-scan-gone'])
+    expect(store.staleJobIds).toEqual([
+      'library-import-scan-replaced',
+      'library-import-scan-gone',
+      'library-import-scan-lost',
+    ])
     store.clearStaleJobs()
 
-    expect(libraryImport.deleteScans).toHaveBeenCalledExactlyOnceWith(['replaced', 'gone'])
+    expect(libraryImport.deleteScans).toHaveBeenCalledExactlyOnceWith(['replaced', 'gone', 'lost'])
   })
 
   it('has the Library Import store check which scans still have their results', () => {
@@ -549,7 +593,7 @@ describe('jobs store', () => {
     it('drops from the notifications a job removed from the log', () => {
       endedAndRunning()
       // Only a stale scan leaves the log
-      libraryImport.scanHistory = [{ ...libraryImport.scanHistory[0]!, stale: true }]
+      libraryImport.scanHistory = [{ ...libraryImport.scanHistory[0]!, status: 'expired' }]
       libraryImport.dismissScan.mockImplementation((jobExternalId: string) => {
         libraryImport.scanHistory = libraryImport.scanHistory.filter(
           (historyScan) => historyScan.jobExternalId !== jobExternalId,

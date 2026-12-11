@@ -80,6 +80,93 @@ describe('libraryImportScanStorage', () => {
     expect(loadScanHistory().map((saved) => saved.jobExternalId)).toEqual(['kept'])
   })
 
+  // The model changed (statuses and fields): what an earlier version saved lives under other keys,
+  // which this one never reads, so it cannot be mistaken for a scan of the new model
+  it('ignores the scans an earlier version saved under its own keys', () => {
+    localStorage.setItem('listenarr.libraryImport.scanTask', JSON.stringify(scan('old-current')))
+    localStorage.setItem('listenarr.libraryImport.scanHistory', JSON.stringify([scan('old-past')]))
+
+    expect(loadScanTask()).toBeNull()
+    expect(loadScanHistory()).toEqual([])
+    expect(SCAN_TASK_STORAGE_KEY).toMatch(/\.v2$/)
+    expect(SCAN_HISTORY_STORAGE_KEY).toMatch(/\.v2$/)
+  })
+
+  it.each([
+    'starting',
+    'queued',
+    'running',
+    'canceling',
+    'done',
+    'failed',
+    'canceled',
+    'replaced',
+    'expired',
+    'invalid',
+  ] as const)('reads a saved scan that is %s', (status) => {
+    saveScanTask(scan('saved', { status }))
+
+    expect(loadScanTask()).toMatchObject({ jobExternalId: 'saved', status })
+  })
+
+  it('keeps what a scan waiting for another job saved', () => {
+    const waiting = scan('saved', {
+      status: 'queued',
+      ownJobExternalId: 'own',
+      startTries: 2,
+      expiresAt: '2026-10-21T11:42:00Z',
+      replacedBy: 'newer',
+      waitingForUser: {
+        reason: 'joined',
+        blockedBy: { rootFolderPath: '/srv/1', startedAt: '2026-10-21T10:30:00Z' },
+      },
+      resolvedAutomatically: 'started-after-wait',
+    })
+    saveScanTask(waiting)
+
+    expect(loadScanTask()).toEqual(waiting)
+  })
+
+  // A hand edit or a bug: a scan that cannot be followed, or whose retry count would loop, is dropped
+  it.each([
+    ['an unknown status', { status: 'paused' }],
+    ['a folder that is not a number', { rootFolderId: '1' }],
+    ['a negative start count', { status: 'starting', startTries: -1 }],
+    ['a start count that is not a whole number', { status: 'starting', startTries: 1.5 }],
+    ['an own job id that is not text', { ownJobExternalId: 7 }],
+    ['an expiry that is not text', { expiresAt: 7 }],
+    [
+      'a waiting reason it does not know',
+      {
+        waitingForUser: {
+          reason: 'bored',
+          blockedBy: { rootFolderPath: '/srv/1', startedAt: '2026-10-21T10:30:00Z' },
+        },
+      },
+    ],
+    [
+      'a waiting scan whose blocking folder is not text',
+      {
+        waitingForUser: {
+          reason: 'queued',
+          blockedBy: { rootFolderPath: 7, startedAt: '2026-10-21T10:30:00Z' },
+        },
+      },
+    ],
+    [
+      'a waiting scan whose blocking job has no start time',
+      { waitingForUser: { reason: 'queued', blockedBy: { rootFolderPath: '/srv/1' } } },
+    ],
+    ['an automatic resolution it does not know', { resolvedAutomatically: 'by-magic' }],
+  ])('drops a saved scan with %s', (_, broken) => {
+    localStorage.setItem(
+      SCAN_HISTORY_STORAGE_KEY,
+      JSON.stringify([scan('kept'), scan('broken', broken as Partial<LibraryImportScanTask>)]),
+    )
+
+    expect(loadScanHistory().map((saved) => saved.jobExternalId)).toEqual(['kept'])
+  })
+
   // A hand edit, or two saves racing in an older version: one scan per job, the newest kept
   it('keeps one scan per job external id', () => {
     localStorage.setItem(

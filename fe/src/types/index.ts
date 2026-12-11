@@ -1223,9 +1223,45 @@ export interface UnmatchedFileItem {
   duration?: string
 }
 
+// What the server says a scan job is (UnmatchedScanStatus). Replaced and Expired are for jobs it no
+// longer holds: a newer scan of the folder completed, or the hour a finished job is kept passed
+export type UnmatchedScanServerStatus =
+  | 'Queued'
+  | 'Processing'
+  | 'Completed'
+  | 'Failed'
+  | 'Canceled'
+  | 'Replaced'
+  | 'Expired'
+
+// The job a queued or joined scan waits for
+export interface UnmatchedScanBlockedBy {
+  rootFolderPath: string
+  startedAt: string
+}
+
+// How a start went: its own new job running next (started), behind another active job (queued), or
+// the scan of the same folder already queued or running under another id (joined)
+export interface UnmatchedScanStartAnswer {
+  jobExternalId: string
+  outcome: 'started' | 'queued' | 'joined'
+  blockedBy?: UnmatchedScanBlockedBy
+}
+
+export interface UnmatchedScanStatusAnswer {
+  jobExternalId: string
+  status: UnmatchedScanServerStatus
+  expiresAt?: string | null
+  blockedBy?: UnmatchedScanBlockedBy
+  // A job the server no longer holds: the newer scan that replaced it, and why it failed
+  replacedBy?: string
+  errorReason?: string | null
+}
+
 export interface UnmatchedFilesResponse {
   jobExternalId: string
-  status: 'Queued' | 'Processing' | 'Completed' | 'Failed' | 'Canceled'
+  status: UnmatchedScanServerStatus
+  replacedBy?: string
   error?: string
   // Why a failed scan failed: folder-inaccessible, folder-changed, folder-unavailable, scan-failed
   errorReason?: string | null

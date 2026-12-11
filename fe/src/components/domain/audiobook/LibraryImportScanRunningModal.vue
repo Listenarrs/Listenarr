@@ -57,6 +57,7 @@ import { computed } from 'vue'
 import { ConfirmModal } from '@/components/feedback'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
 import { formatClockTime } from '@/utils/jobDisplay'
+import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
 
 const props = defineProps<{
   // The scan of the page, kept up to date: it may end while the modal is open
@@ -73,10 +74,15 @@ const emit = defineEmits<{
 
 const STATUS_LABELS: Record<LibraryImportScanTask['status'], string> = {
   starting: 'Starting',
+  queued: 'Queued',
   running: 'Running',
+  canceling: 'Canceling',
   done: 'Done',
   failed: 'Failed',
   canceled: 'Canceled',
+  replaced: 'Replaced',
+  expired: 'Expired',
+  invalid: 'No longer on the server',
 }
 
 const statusLabel = computed(() => STATUS_LABELS[props.scanTask.status])
@@ -84,9 +90,7 @@ const statusLabel = computed(() => STATUS_LABELS[props.scanTask.status])
 // A folder removed since, its path not kept
 const UNKNOWN_PATH = '-'
 
-const ended = computed(
-  () => props.scanTask.status !== 'starting' && props.scanTask.status !== 'running',
-)
+const ended = computed(() => !isActiveScanStatus(props.scanTask.status))
 
 // Only a scan that finished has results; a failed or canceled one has its folder to show
 const hasResults = computed(() => props.scanTask.status === 'done')

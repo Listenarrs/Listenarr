@@ -15,51 +15,41 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import type { ScanTaskStatus } from '@/utils/libraryImportScanTask'
 
 // What tells a Library Import scan of the session stale
 export interface StalenessOfScan {
   jobExternalId: string
   rootFolderId: number
-  status?: string
-  resultsGone?: boolean
-  // Found stale before: stale is final, whatever happens to the scan that replaced it
-  stale?: boolean
-  // Canceled, the server not having confirmed the cancel yet
-  cancelUnconfirmed?: boolean
-  // Its start never reached the server (refused, or interrupted)
-  neverReachedServer?: boolean
+  status?: ScanTaskStatus
 }
 
-// Whether a scan replaces the earlier scans of its folder: only once the server has it. Still
-// starting, or canceled until the server confirms the cancel, it may never have reached the
-// server; refused or interrupted at its start, it never did: it never existed there
-export function replacesEarlierScans(sessionScan: StalenessOfScan): boolean {
-  return (
-    sessionScan.status !== 'starting' &&
-    !sessionScan.cancelUnconfirmed &&
-    !sessionScan.neverReachedServer
-  )
-}
+// The server's states that mean the job's results are gone for good
+const GONE_STATUSES: readonly ScanTaskStatus[] = ['replaced', 'expired', 'invalid']
+// An older scan with these ends has no results to lose: a newer scan of its folder supersedes it
+const SUPERSEDABLE_STATUSES: readonly ScanTaskStatus[] = ['failed', 'canceled']
 
-// The stale scans of the session, given newest first (the current one, then the history): a scan
-// replaced by a newer one of its folder, or whose results the server no longer has, or found stale
-// before (stale is final: erasing the scan that replaced it brings it back to nothing). The latest
-// scan of each folder is current otherwise, whatever its state (running, finished, failed,
-// canceled).
+// The stale scans of the session, given newest first (the current one, then the history): the ones
+// the server says are gone (replaced, expired, unknown), and the older failed or canceled scans of a
+// folder that has a newer scan. An older done scan stays current until the server says otherwise,
+// whatever became of the newer scan: it still has its results.
 export function staleScanIds(sessionScans: readonly StalenessOfScan[]): Set<string> {
   const foldersSeen = new Set<number>()
   const staleIds = new Set<string>()
   for (const sessionScan of sessionScans) {
-    const replaced = foldersSeen.has(sessionScan.rootFolderId)
-    if (replacesEarlierScans(sessionScan)) foldersSeen.add(sessionScan.rootFolderId)
-    if (replaced || sessionScan.resultsGone || sessionScan.stale)
-      staleIds.add(sessionScan.jobExternalId)
+    const superseded =
+      foldersSeen.has(sessionScan.rootFolderId) &&
+      !!sessionScan.status &&
+      SUPERSEDABLE_STATUSES.includes(sessionScan.status)
+    foldersSeen.add(sessionScan.rootFolderId)
+    const gone = !!sessionScan.status && GONE_STATUSES.includes(sessionScan.status)
+    if (superseded || gone) staleIds.add(sessionScan.jobExternalId)
   }
   return staleIds
 }
 
 // Whether a scan can be erased (Clear stale, Dismiss, the trim of the history): not while the server
-// has not confirmed its cancel, which erasing would never send again
+// has not answered its cancel, which erasing would never send again
 export function clearableScan(sessionScan: StalenessOfScan | undefined): boolean {
-  return !sessionScan?.cancelUnconfirmed
+  return sessionScan?.status !== 'canceling'
 }

@@ -34,7 +34,7 @@ export function installScanHistory(core: ScanTaskCore) {
   }
 
   // Erases these scans, from the job log and the scan history alike. A running one stays, and so does
-  // one whose cancel the server has not confirmed: erased, it would never be sent again
+  // one whose cancel the server has not answered: erased, it would never be sent again
   function deleteScans(jobExternalIds: string[]) {
     return withScanStateLock(() => {
       core.syncSharedState()
@@ -63,9 +63,7 @@ export function installScanHistory(core: ScanTaskCore) {
   // shown
   function latestScanOf(folderId: number): LibraryImportScanTask | null {
     const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
-    const latest = tasks.find((candidateScanTask) => candidateScanTask.rootFolderId === folderId)
-    // A scan once replaced stays stale: not its folder's scan any more, even with its newer one erased
-    return latest && !latest.stale ? latest : null
+    return tasks.find((candidateScanTask) => candidateScanTask.rootFolderId === folderId) ?? null
   }
 
   // Saved trimmed: the stale scans beyond SCAN_JOB_STALE_HISTORY_KEPT are erased, the current scan
@@ -74,7 +72,6 @@ export function installScanHistory(core: ScanTaskCore) {
     historyToSave: LibraryImportScanTask[],
     currentScanTask: LibraryImportScanTask | null = scanTask.value,
   ) {
-    // A scan the server may not have yet replaces nothing (replacesEarlierScans)
     const staleIds = staleScanIds([...(currentScanTask ? [currentScanTask] : []), ...historyToSave])
     let staleKept = currentScanTask && staleIds.has(currentScanTask.jobExternalId) ? 1 : 0
     const history = historyToSave.filter((historyScanTask) => {
@@ -83,17 +80,10 @@ export function installScanHistory(core: ScanTaskCore) {
         staleKept += 1
         return true
       }
-      // Kept beyond the cap until its cancel is confirmed: erased, it would never be sent again
-      return !clearableScan(historyScanTask)
+      return false
     })
-    // Stale is final: marked, so it stays stale whatever happens to the scan that replaced it
-    const markedHistory = history.map((historyScanTask) =>
-      staleIds.has(historyScanTask.jobExternalId) && !historyScanTask.stale
-        ? { ...historyScanTask, stale: true }
-        : historyScanTask,
-    )
-    scanHistory.value = markedHistory
-    saveScanHistory(markedHistory)
+    scanHistory.value = history
+    saveScanHistory(history)
     core.armExpiryTimer()
   }
 

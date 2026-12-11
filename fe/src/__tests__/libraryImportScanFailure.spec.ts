@@ -26,7 +26,7 @@ describe('describeScanFailure', () => {
         status: 'failed',
         error: 'This folder is not currently available.',
         errorReason: 'folder-inaccessible',
-        neverReachedServer: true,
+        startRefused: true,
       }),
     ).toEqual({
       reason: 'Folder not accessible',
@@ -43,5 +43,31 @@ describe('describeScanFailure', () => {
         errorReason: 'folder-inaccessible',
       }).description,
     ).toContain('Check that it exists')
+  })
+
+  // Five tries and no answer: the page gave up, and said so to the server
+  it('says the server never answered a start the page gave up on', () => {
+    expect(
+      describeScanFailure({
+        status: 'failed',
+        error: null,
+        errorReason: 'start-unanswered',
+      }),
+    ).toEqual({
+      reason: 'Scan could not start',
+      description:
+        'The server did not answer the start of this scan, even after several tries. Scan again once the connection is back.',
+    })
+  })
+
+  // The words of the server's own refusal are the ones to show, whatever the folder
+  it("gives the server's message when it refused the start for another reason", () => {
+    expect(
+      describeScanFailure({
+        status: 'failed',
+        error: 'Database is busy',
+        errorReason: 'start-failed',
+      }),
+    ).toEqual({ reason: 'Scan could not start', description: 'Database is busy' })
   })
 })
