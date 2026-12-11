@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMenuReadState } from '@/composables/useMenuReadState'
 
 const READ_KEY = 'listenarr.test.shared-read'
@@ -34,6 +34,22 @@ describe('useMenuReadState', () => {
 
     expect(cog.unreadCount(items)).toBe(0)
     expect(JSON.parse(sessionStorage.getItem(READ_KEY) ?? '[]')).toHaveLength(1)
+  })
+
+  // Storage full or blocked: what was read stays read for the page, whoever uses the key next
+  it('keeps what was read when it could not be saved, for every later user of the key', () => {
+    const blockedKey = 'listenarr.test.blocked-read'
+    const failingSave = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    const items = [{ id: 'job-1', title: 'Scan' }]
+    try {
+      useMenuReadState(blockedKey).markRead(items)
+
+      expect(useMenuReadState(blockedKey).unreadCount(items)).toBe(0)
+    } finally {
+      failingSave.mockRestore()
+    }
   })
 
   it('leaves out of the count an item that asks not to be counted', () => {

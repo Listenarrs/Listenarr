@@ -19,5 +19,7 @@
 // HTTP statuses the page tells apart
 export const HTTP_NOT_FOUND = 404
 export const HTTP_REQUEST_TIMEOUT = 408
+export const HTTP_TOO_MANY_REQUESTS = 429
 export const HTTP_BAD_GATEWAY = 502
+export const HTTP_SERVICE_UNAVAILABLE = 503
 export const HTTP_GATEWAY_TIMEOUT = 504

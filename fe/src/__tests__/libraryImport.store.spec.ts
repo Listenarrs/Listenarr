@@ -490,8 +490,12 @@ describe('library import store', () => {
     const running = (jobExternalId: string) => ({ jobExternalId, status: 'Processing', items: [] })
     function deferred<T>() {
       let resolve!: (value: T) => void
-      const promise = new Promise<T>((r) => (resolve = r))
-      return { promise, resolve }
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<T>((settle, fail) => {
+        resolve = settle
+        reject = fail
+      })
+      return { promise, resolve, reject }
     }
     async function newStore() {
       const { useLibraryImportStore } = await import('@/stores/libraryImport')
@@ -647,7 +651,7 @@ describe('library import store', () => {
         expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'folder-changed' })
       })
 
-      it('keeps it canceled, its cancel unsent, when the server cannot be reached', async () => {
+      it('keeps it canceled, its cancel unconfirmed, when the server cannot be reached', async () => {
         const store = await newStore()
         nextJobExternalIds('job-1')
         getUnmatchedResults.mockResolvedValue(running('job-1'))
@@ -656,7 +660,47 @@ describe('library import store', () => {
 
         await store.cancelScan()
 
-        expect(store.scanTask).toMatchObject({ status: 'canceled', cancelUnsent: true })
+        expect(store.scanTask).toMatchObject({ status: 'canceled', cancelUnconfirmed: true })
+      })
+
+      // Saved before the request goes out: a tab closed while it is on its way leaves it to be sent
+      // again by the next page
+      it('saves the cancel as unconfirmed before its request goes out', async () => {
+        const store = await newStore()
+        nextJobExternalIds('job-1')
+        getUnmatchedResults.mockResolvedValue(running('job-1'))
+        await store.triggerScan(1)
+        const cancel = deferred<{ status: string }>()
+        cancelUnmatchedScan.mockReturnValueOnce(cancel.promise)
+
+        const canceling = store.cancelScan()
+        await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledOnce())
+
+        expect(
+          JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? '{}'),
+        ).toMatchObject({ status: 'canceled', cancelUnconfirmed: true })
+        cancel.resolve({ status: 'Canceled' })
+        await canceling
+        expect(store.scanTask?.cancelUnconfirmed).toBeFalsy()
+      })
+
+      // A refusal for good (signed out, forbidden): sending it again would never succeed
+      it('stops sending a cancel the server refuses for good', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+        const store = await newStore()
+        nextJobExternalIds('job-1')
+        getUnmatchedResults.mockResolvedValue(running('job-1'))
+        await store.triggerScan(1)
+        cancelUnmatchedScan.mockRejectedValue(
+          Object.assign(new Error('Forbidden'), { status: 403 }),
+        )
+
+        await store.cancelScan()
+        await vi.advanceTimersByTimeAsync(20_000)
+
+        expect(cancelUnmatchedScan).toHaveBeenCalledOnce()
+        expect(store.scanTask).toMatchObject({ status: 'canceled' })
+        expect(store.scanTask?.cancelUnconfirmed).toBeFalsy()
       })
 
       it('sends a cancel that got no answer again in a few seconds, until the server answers it', async () => {
@@ -674,10 +718,10 @@ describe('library import store', () => {
 
         expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2)
         expect(store.scanTask).toMatchObject({ status: 'canceled' })
-        expect(store.scanTask?.cancelUnsent).toBeFalsy()
+        expect(store.scanTask?.cancelUnconfirmed).toBeFalsy()
       })
 
-      it('sends a cancel left unsent by an earlier page when the scans are restored', async () => {
+      it('sends a cancel left unconfirmed by an earlier page when the scans are restored', async () => {
         localStorage.setItem(
           'listenarr.libraryImport.scanTask',
           JSON.stringify({
@@ -690,14 +734,14 @@ describe('library import store', () => {
             error: null,
             errorReason: 'canceled-here',
             itemCount: null,
-            cancelUnsent: true,
+            cancelUnconfirmed: true,
           }),
         )
         const store = await newStore()
 
         store.restoreScanTask()
 
-        await vi.waitFor(() => expect(store.scanTask?.cancelUnsent).toBeFalsy())
+        await vi.waitFor(() => expect(store.scanTask?.cancelUnconfirmed).toBeFalsy())
         expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-1')
       })
     })
@@ -849,96 +893,6 @@ describe('library import store', () => {
       })
     })
 
-    // A check meanwhile (a reconnection, another page) gets a 404 too: the start has not reached the
-    // server yet, so the cancel stays pending, and is sent once the start is answered
-    it('keeps a cancel pending through a 404 while its start is on its way', async () => {
-      const store = await newStore()
-      const start = deferred<{ jobExternalId: string }>()
-      scanUnmatchedFiles.mockReturnValue(start.promise)
-      cancelUnmatchedScan.mockRejectedValue(
-        Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
-      )
-
-      const scan = store.triggerScan(1)
-      await store.cancelScan()
-      store.checkScanResults()
-      await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2))
-      cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
-      start.resolve({ jobExternalId: 'job-1' })
-      await scan
-
-      await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledTimes(3))
-      expect(cancelUnmatchedScan).toHaveBeenLastCalledWith('job-1')
-    })
-
-    // Two starts on their way at once: a check meanwhile must not take the first one's start as
-    // answered because a second one started since
-    it('keeps a cancel pending through a 404 while another start followed it', async () => {
-      const store = await newStore()
-      const firstStart = deferred<{ jobExternalId: string }>()
-      scanUnmatchedFiles
-        .mockReturnValueOnce(firstStart.promise)
-        .mockReturnValueOnce(new Promise(() => undefined))
-      cancelUnmatchedScan.mockRejectedValue(
-        Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
-      )
-
-      const first = store.triggerScan(1)
-      await store.cancelScan()
-      void store.triggerScan(2)
-      await vi.waitFor(() => expect(scanUnmatchedFiles).toHaveBeenCalledTimes(2))
-      store.checkScanResults()
-      await vi.waitFor(() =>
-        expect(cancelUnmatchedScan.mock.calls.filter(([id]) => id === 'job-1').length).toBe(2),
-      )
-      cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
-      firstStart.resolve({ jobExternalId: 'job-1' })
-      await first
-
-      await vi.waitFor(() =>
-        expect(cancelUnmatchedScan.mock.calls.filter(([id]) => id === 'job-1').length).toBe(3),
-      )
-    })
-
-    // Erased (Clear stale) before its start was answered: the job its start creates is canceled
-    it('cancels the job of a scan erased before its start was answered', async () => {
-      const store = await newStore()
-      const start = deferred<{ jobExternalId: string }>()
-      scanUnmatchedFiles.mockReturnValue(start.promise)
-      cancelUnmatchedScan.mockRejectedValueOnce(
-        Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
-      )
-
-      const scan = store.triggerScan(1)
-      await store.cancelScan()
-      store.deleteScans(['job-1'])
-      cancelUnmatchedScan.mockClear()
-      cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
-      start.resolve({ jobExternalId: 'job-1' })
-      await scan
-
-      await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('job-1'))
-    })
-
-    // Canceled, then erased from the Jobs page while its cancel was on its way: the server's answer
-    // (it had just completed) is not written onto a scan that is gone
-    it('writes no result onto a scan erased while its cancel was on its way', async () => {
-      const store = await newStore()
-      getUnmatchedResults.mockResolvedValueOnce(running('job-1'))
-      await store.triggerScan(1)
-      const cancel = deferred<{ status: string }>()
-      cancelUnmatchedScan.mockReturnValueOnce(cancel.promise)
-
-      const canceling = store.cancelScan()
-      store.dismissScan('job-1')
-      getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
-      cancel.resolve({ status: 'Completed' })
-      await canceling
-
-      expect(store.scanTask).toBeNull()
-      expect(localStorage.getItem('listenarr.libraryImport.scanTask')).toBeNull()
-    })
-
     // A second start (another folder) arriving while the first waits for its cancel: the first
     // gives way, and no scan is left starting forever in the history
     it('starts one scan when two Scans of two folders overlap', async () => {
@@ -959,6 +913,25 @@ describe('library import store', () => {
       expect(store.scanHistory.filter((task) => task.status === 'starting')).toEqual([])
     })
 
+    // A scan whose cancel the server has not confirmed is kept: erased, the cancel would never be
+    // sent again
+    it('erases a canceled scan only once the server confirmed its cancel', async () => {
+      const store = await newStore()
+      getUnmatchedResults.mockResolvedValueOnce(running('job-1'))
+      await store.triggerScan(1)
+      const cancel = deferred<{ status: string }>()
+      cancelUnmatchedScan.mockReturnValueOnce(cancel.promise)
+
+      const canceling = store.cancelScan()
+      await store.deleteScans(['job-1'])
+      expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'canceled' })
+
+      cancel.resolve({ status: 'Canceled' })
+      await canceling
+      await store.deleteScans(['job-1'])
+      expect(store.scanTask).toBeNull()
+    })
+
     // The cancel sent at once was answered: nothing left to send when the start is answered
     it('sends the cancel of a scan canceled while starting once when the server answered it', async () => {
       const store = await newStore()
@@ -974,49 +947,64 @@ describe('library import store', () => {
       expect(cancelUnmatchedScan).toHaveBeenCalledTimes(1)
     })
 
-    it('keeps a cancel pending for a scan canceled before its start was answered, until it is sent', async () => {
+    // The server keeps a cancel that arrives before its start, and refuses that start: the cancel is
+    // final however the two requests arrive, and Scan is free at once
+    it('cancels a scan whose start is on its way, and frees Scan at once', async () => {
       const store = await newStore()
       const start = deferred<{ jobExternalId: string }>()
-      scanUnmatchedFiles.mockReturnValue(start.promise)
-      // The start has not reached the server yet: its job external id is unknown there
-      cancelUnmatchedScan.mockRejectedValueOnce(
-        Object.assign(new Error('Not found'), { status: 404 }),
-      )
+      scanUnmatchedFiles.mockReturnValueOnce(start.promise)
 
       const scan = store.triggerScan(1)
       await store.cancelScan()
-      expect(store.scanTask).toMatchObject({ status: 'canceled', cancelPending: true })
-      expect(
-        JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask') ?? '{}'),
-      ).toMatchObject({ cancelPending: true })
 
-      start.resolve({ jobExternalId: 'job-1' })
-      await scan
-
-      // At once, then again once the start is answered
-      expect(cancelUnmatchedScan.mock.calls).toEqual([['job-1'], ['job-1']])
-      expect(store.scanTask?.cancelPending).toBeFalsy()
-      expect(store.scanTask?.status).toBe('canceled')
-      expect(getUnmatchedResults).not.toHaveBeenCalled()
-    })
-
-    it('keeps the cancel pending when the one sent once the start is answered gets no answer', async () => {
-      const store = await newStore()
-      const start = deferred<{ jobExternalId: string }>()
-      scanUnmatchedFiles.mockReturnValue(start.promise)
-      cancelUnmatchedScan
-        .mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }))
-        .mockRejectedValueOnce(new Error('Network error'))
-
-      const scan = store.triggerScan(1)
-      await store.cancelScan()
+      expect(store.scanTask).toMatchObject({ status: 'canceled', errorReason: 'canceled-here' })
+      expect(store.scanTask?.cancelUnconfirmed).toBeFalsy()
+      expect(store.scanTaskActive).toBe(false)
       start.resolve({ jobExternalId: 'job-1' })
       await scan
       await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(store.scanTask?.status).toBe('canceled')
+      expect(cancelUnmatchedScan).toHaveBeenCalledOnce()
+      expect(getUnmatchedResults).not.toHaveBeenCalled()
+    })
 
-      expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2)
-      // Sent again at the next check (page load, reconnection)
-      expect(store.scanTask).toMatchObject({ status: 'canceled', cancelPending: true })
+    // The server got the cancel first: it refuses the start, which confirms the cancel
+    it('takes a start refused because its scan was canceled first as the cancel confirmed', async () => {
+      const store = await newStore()
+      const start = deferred<{ jobExternalId: string }>()
+      scanUnmatchedFiles.mockReturnValueOnce(start.promise)
+      cancelUnmatchedScan.mockRejectedValueOnce(new Error('Network error'))
+
+      const scan = store.triggerScan(1)
+      await store.cancelScan()
+      expect(store.scanTask?.cancelUnconfirmed).toBe(true)
+      start.reject(
+        Object.assign(new Error('API error: 409'), {
+          status: 409,
+          body: JSON.stringify({
+            code: 'unmatched_scan_job_canceled',
+            message: 'This scan was canceled before it started',
+          }),
+        }),
+      )
+      await scan
+
+      expect(store.scanTask).toMatchObject({ status: 'canceled', errorReason: 'canceled-here' })
+      expect(store.scanTask?.cancelUnconfirmed).toBeFalsy()
+    })
+
+    // Canceled while its start got no answer: the start is asked about, or sent again, no more
+    it('stops asking about the start of a scan once it is canceled', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+      const store = await newStore()
+      scanUnmatchedFiles.mockRejectedValueOnce(new Error('Network error'))
+
+      await store.triggerScan(1)
+      await store.cancelScan()
+      await vi.advanceTimersByTimeAsync(30_000)
+
+      expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
+      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
     })
 
     // Every tab of the browser shares the scans (localStorage): a tab hears another one's changes
@@ -1210,14 +1198,10 @@ describe('library import store', () => {
         tabs.push(firstTab, secondTab)
         const start = deferred<{ jobExternalId: string }>()
         scanUnmatchedFiles.mockReturnValue(start.promise)
-        cancelUnmatchedScan.mockRejectedValue(
-          Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
-        )
 
         const firstClick = firstTab.triggerScan(1)
         await secondTab.cancelScan()
         otherTabSaved()
-        cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
         start.resolve({ jobExternalId: 'job-1' })
         await firstClick
         await new Promise((resolve) => setTimeout(resolve, 0))
@@ -1228,8 +1212,8 @@ describe('library import store', () => {
             status: 'canceled',
           },
         )
-        // The job its start created is canceled
-        await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenLastCalledWith('job-1'))
+        // Its cancel, confirmed, is final: nothing more to send
+        expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('job-1')
       })
 
       // A tab hears the scan end before it hears the other tab canceled it: this browser canceled it
@@ -1307,38 +1291,31 @@ describe('library import store', () => {
         await vi.waitFor(() => expect(Object.keys(secondTab.items)).toEqual(['/srv/1/A.mp3']))
       })
 
-      // A start on its way may still reach the server within the resend window, whichever tab sent
-      // it: a 404 to its cancel says nothing until then; after the window, the start can't come
-      it.each([
-        ['within the resend window', 0, true],
-        ['after the resend window', 11 * 60_000, false],
-      ])('keeps a pending cancel through a 404 %s', async (_, startedAgo, stillPending) => {
-        localStorage.setItem(
-          'listenarr.libraryImport.scanHistory',
-          JSON.stringify([
-            {
-              jobExternalId: 'canceled-job',
-              rootFolderId: 1,
-              folderName: 'Folder 1',
-              status: 'canceled',
-              startedAt: new Date(Date.now() - startedAgo).toISOString(),
-              finishedAt: new Date().toISOString(),
-              error: null,
-              itemCount: null,
-              cancelPending: true,
-            },
-          ]),
+      // A cancel the server answers "it had completed": the scan turns done in the tab that canceled
+      // it, and every other tab showing its folder loads its results too
+      it('loads the results in a tab that saw the scan canceled when the server says it completed', async () => {
+        const { firstTab, secondTab } = await twoTabs()
+        tabs.push(firstTab, secondTab)
+        getUnmatchedResults.mockImplementation((jobExternalId: string) =>
+          Promise.resolve(running(jobExternalId)),
         )
-        cancelUnmatchedScan.mockRejectedValue(
-          Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
-        )
-        const store = await newStore()
+        await secondTab.initFromRootFolder(1)
+        await firstTab.triggerScan(1)
+        otherTabSaved()
+        const cancel = deferred<{ status: string }>()
+        cancelUnmatchedScan.mockReturnValueOnce(cancel.promise)
+        const canceling = firstTab.cancelScan()
+        otherTabSaved()
+        expect(secondTab.scanTask?.status).toBe('canceled')
 
-        store.restoreScanTask()
+        getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
+        getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/1/A.mp3')] })
+        cancel.resolve({ status: 'Completed' })
+        await canceling
+        otherTabSaved()
 
-        await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledWith('canceled-job'))
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        expect(!!store.scanHistory[0]?.cancelPending).toBe(stillPending)
+        expect(secondTab.scanTask?.status).toBe('done')
+        await vi.waitFor(() => expect(Object.keys(secondTab.items)).toEqual(['/srv/1/A.mp3']))
       })
 
       // The browser restarted: the scans come back from localStorage, sessionStorage being empty
@@ -1468,9 +1445,6 @@ describe('library import store', () => {
         const store = await newStore()
         const start = deferred<{ jobExternalId: string }>()
         scanUnmatchedFiles.mockReturnValue(start.promise)
-        cancelUnmatchedScan.mockRejectedValue(
-          Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
-        )
 
         const scan = store.triggerScan(1)
         await store.cancelScan()
@@ -1479,9 +1453,8 @@ describe('library import store', () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
 
         expect(cancelUnmatchedScan).not.toHaveBeenCalledWith('other-job')
-        expect([store.scanTask, ...store.scanHistory].some((task) => task?.cancelPending)).toBe(
-          false,
-        )
+        expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'canceled' })
+        expect(store.scanHistory.some((task) => task.jobExternalId === 'other-job')).toBe(false)
       })
 
       it('adopts the scan a start sent again after a reload joined', async () => {
@@ -1565,7 +1538,7 @@ describe('library import store', () => {
     })
 
     // Canceled while starting: the server may never have had it. It replaces the earlier scan of
-    // its folder only once the server confirms the cancel; a start that never arrived is erased
+    // its folder only once the server confirms the cancel
     describe('a scan canceled before its start was answered', () => {
       const saveCanceledWhileStarting = (startedAgo: number) => {
         localStorage.setItem(
@@ -1595,24 +1568,21 @@ describe('library import store', () => {
             error: null,
             errorReason: 'canceled-here',
             itemCount: null,
-            cancelPending: true,
+            cancelUnconfirmed: true,
           }),
         )
       }
 
-      it('replaces nothing while its cancel is pending, and is erased when its start never arrived', async () => {
-        saveCanceledWhileStarting(11 * 60_000)
-        cancelUnmatchedScan.mockRejectedValue(
-          Object.assign(new Error('Not found'), { status: HTTP_NOT_FOUND }),
-        )
+      it('replaces nothing while its cancel is unconfirmed', async () => {
+        saveCanceledWhileStarting(0)
+        cancelUnmatchedScan.mockReturnValue(new Promise(() => undefined))
         const store = await newStore()
 
         store.restoreScanTask()
-        expect(store.scanHistory[0]?.stale).toBeFalsy()
+        await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledWith('canceled-start'))
 
-        await vi.waitFor(() => expect(store.scanTask).toBeNull())
-        expect(store.latestScanOf(1)).toMatchObject({ jobExternalId: 'earlier' })
-        expect(store.latestScanOf(1)?.stale).toBeFalsy()
+        expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'earlier' })
+        expect(store.scanHistory[0]?.stale).toBeFalsy()
       })
 
       it('replaces the earlier scan once the server confirms its cancel', async () => {
@@ -1622,13 +1592,13 @@ describe('library import store', () => {
 
         store.restoreScanTask()
 
-        await vi.waitFor(() => expect(store.scanTask?.cancelPending).toBeFalsy())
+        await vi.waitFor(() => expect(store.scanTask?.cancelUnconfirmed).toBeFalsy())
         expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'earlier', stale: true })
       })
     })
 
-    // A store disposed (the page gone, hot reload) while its start is on its way arms nothing
-    it('follows nothing and arms no timer once disposed', async () => {
+    // A store disposed (the page gone, hot reload) while its start is on its way follows nothing
+    it('follows nothing once disposed', async () => {
       const store = await newStore()
       const start = deferred<{ jobExternalId: string }>()
       scanUnmatchedFiles.mockReturnValue(start.promise)
@@ -1665,6 +1635,46 @@ describe('library import store', () => {
 
       expect(cancelUnmatchedScan).not.toHaveBeenCalled()
       expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'running' })
+    })
+
+    // Its rows can't be built from the answer: the scan ends failed, not done without rows
+    it('ends a followed scan failed when its rows cannot be read', async () => {
+      const store = await newStore()
+      getUnmatchedResults.mockResolvedValue({
+        jobExternalId: 'job-1',
+        status: 'Completed',
+        items: [null],
+      })
+
+      await store.triggerScan(1)
+
+      await vi.waitFor(() =>
+        expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'scan-failed' }),
+      )
+    })
+
+    // The follower's end waits for the lock: another tab's change heard meanwhile must not start a
+    // second follower of the same scan
+    it('follows a scan once while its end waits for the lock', async () => {
+      const store = await newStore()
+      getUnmatchedResults.mockResolvedValue(running('job-1'))
+      await store.triggerScan(1)
+      const { withScanStateLock } = await import('@/utils/libraryImportScanStorage')
+      const held = deferred<void>()
+      const holding = withScanStateLock(() => held.promise)
+      getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
+      const asked = getUnmatchedResults.mock.calls.length
+
+      for (const handler of [...signalR.scanComplete]) await handler({ jobExternalId: 'job-1' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      window.dispatchEvent(new StorageEvent('storage', { key: 'listenarr.libraryImport.scanTask' }))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      held.resolve()
+      await holding
+
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(getUnmatchedResults.mock.calls.length - asked).toBe(1)
     })
 
     it('ends a followed scan failed when its results cannot be read', async () => {
@@ -1902,37 +1912,34 @@ describe('library import store', () => {
           getUnmatchedScanStatus.mockRejectedValue(notFound())
           const start = deferred<{ jobExternalId: string }>()
           scanUnmatchedFiles.mockReturnValue(start.promise)
-          // The start is on its way: unknown to the server yet
-          cancelUnmatchedScan.mockRejectedValueOnce(notFound())
 
           store.restoreScanTask()
           await vi.waitFor(() => expect(scanUnmatchedFiles).toHaveBeenCalled())
           await store.cancelScan()
           start.resolve({ jobExternalId: 'uuid-picked' })
+          await new Promise((resolve) => setTimeout(resolve, 0))
 
-          await vi.waitFor(() =>
-            expect(cancelUnmatchedScan.mock.calls).toEqual([['uuid-picked'], ['uuid-picked']]),
-          )
+          // Confirmed once: the server keeps it, whichever of the two requests came first
+          expect(cancelUnmatchedScan.mock.calls).toEqual([['uuid-picked']])
           expect(store.scanTask?.status).toBe('canceled')
           expect(getUnmatchedResults).not.toHaveBeenCalled()
         })
       })
 
-      // Cleared once the server answered it canceled. A 404 past the resend window: the start never
-      // reached the server, so the scan never existed and is erased. With no answer (the network),
-      // it stays pending and is sent again at the next check
+      // Cleared once the server answered it. With no answer (the network), it stays unconfirmed and
+      // is sent again
       it.each([
         ['canceled', () => Promise.resolve({ status: 'Canceled' }), false],
         ['not reached', () => Promise.reject(new Error('Network error')), true],
       ])(
-        'sends after a reload the pending cancel of a scan, and keeps it pending unless answered (%s)',
+        'sends after a reload the unconfirmed cancel of a scan, and keeps it so unless answered (%s)',
         async (_, cancelAnswer, stillPending) => {
           localStorage.setItem(
             'listenarr.libraryImport.scanTask',
             JSON.stringify({
               ...savedTask('canceled'),
               jobExternalId: 'uuid-picked',
-              cancelPending: true,
+              cancelUnconfirmed: true,
             }),
           )
           cancelUnmatchedScan.mockImplementation(cancelAnswer)
@@ -1944,30 +1951,10 @@ describe('library import store', () => {
             expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('uuid-picked'),
           )
           await new Promise((resolve) => setTimeout(resolve, 0))
-          expect(!!store.scanTask?.cancelPending).toBe(stillPending)
+          expect(!!store.scanTask?.cancelUnconfirmed).toBe(stillPending)
           expect(store.scanTask?.status).toBe('canceled')
         },
       )
-
-      it('erases after a reload a canceled scan whose start never reached the server', async () => {
-        localStorage.setItem(
-          'listenarr.libraryImport.scanTask',
-          JSON.stringify({
-            ...savedTask('canceled'),
-            jobExternalId: 'uuid-picked',
-            cancelPending: true,
-          }),
-        )
-        cancelUnmatchedScan.mockRejectedValue(
-          Object.assign(new Error('Not found'), { status: 404 }),
-        )
-        const store = await newStore()
-
-        store.restoreScanTask()
-
-        await vi.waitFor(() => expect(store.scanTask).toBeNull())
-        expect(localStorage.getItem('listenarr.libraryImport.scanTask')).toBeNull()
-      })
 
       it('keeps the readable scans of a saved history that holds broken entries', async () => {
         localStorage.setItem(
@@ -2674,13 +2661,13 @@ describe('library import store', () => {
         expect(kept.at(-1)).toBe('old-60')
       })
 
-      // Erased by the trim, its cancel would otherwise never be sent
-      it('sends the pending cancel of a stale scan the trim erases', async () => {
+      // Erased by the trim, its cancel would never be sent again
+      it('keeps a stale scan whose cancel is unconfirmed beyond the 50', async () => {
         localStorage.setItem(
           HISTORY_KEY,
           JSON.stringify([
             ...Array.from({ length: 51 }, (_, index) => savedScan(index)),
-            { ...savedScan(51), status: 'canceled', cancelPending: true },
+            { ...savedScan(51), status: 'canceled', cancelUnconfirmed: true },
           ]),
         )
         cancelUnmatchedScan.mockReturnValue(new Promise(() => undefined))
@@ -2688,7 +2675,7 @@ describe('library import store', () => {
 
         store.restoreScanTask()
 
-        expect(store.scanHistory.map((task) => task.jobExternalId)).not.toContain('old-51')
+        expect(store.scanHistory.map((task) => task.jobExternalId)).toContain('old-51')
         expect(cancelUnmatchedScan).toHaveBeenCalledWith('old-51')
       })
 
@@ -2741,21 +2728,19 @@ describe('library import store', () => {
         expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
       })
 
-      // Its cancel would otherwise never be sent: the server could run the scan the user canceled
-      it('sends the pending cancel of a scan it erases', async () => {
+      // Erased, its cancel would never be sent again: the server could run the scan the user canceled
+      it('keeps a scan whose cancel is unconfirmed when asked to erase it', async () => {
         localStorage.setItem(
           HISTORY_KEY,
-          JSON.stringify([{ ...savedScan(0), status: 'canceled', cancelPending: true }]),
+          JSON.stringify([{ ...savedScan(0), status: 'canceled', cancelUnconfirmed: true }]),
         )
         cancelUnmatchedScan.mockReturnValue(new Promise(() => undefined))
         const store = await newStore()
         store.restoreScanTask()
-        cancelUnmatchedScan.mockClear()
 
-        store.dismissScan('old-0')
+        await store.deleteScans(['old-0'])
 
-        expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('old-0')
-        expect(store.scanHistory).toEqual([])
+        expect(store.scanHistory.map((task) => task.jobExternalId)).toEqual(['old-0'])
       })
 
       // Saved before scans were named by a job external id: it can't be followed nor told apart

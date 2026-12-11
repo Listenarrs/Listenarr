@@ -24,20 +24,19 @@ export interface StalenessOfScan {
   resultsGone?: boolean
   // Found stale before: stale is final, whatever happens to the scan that replaced it
   stale?: boolean
-  // Canceled before its start was answered, the server not having answered the cancel yet
-  cancelPending?: boolean
+  // Canceled, the server not having confirmed the cancel yet
+  cancelUnconfirmed?: boolean
   // Its start never reached the server (refused, or interrupted)
   neverReachedServer?: boolean
 }
 
 // Whether a scan replaces the earlier scans of its folder: only once the server has it. Still
-// starting, or canceled before its start was answered (until the server answers the cancel), it
-// may never have reached the server; refused or interrupted at its start, it never did: it never
-// existed there
+// starting, or canceled until the server confirms the cancel, it may never have reached the
+// server; refused or interrupted at its start, it never did: it never existed there
 export function replacesEarlierScans(sessionScan: StalenessOfScan): boolean {
   return (
     sessionScan.status !== 'starting' &&
-    !sessionScan.cancelPending &&
+    !sessionScan.cancelUnconfirmed &&
     !sessionScan.neverReachedServer
   )
 }

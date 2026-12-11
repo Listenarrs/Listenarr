@@ -51,7 +51,7 @@ describe('staleScanIds', () => {
     ['still starting', { status: 'starting' as const }],
     [
       'canceled before its start was answered',
-      { status: 'canceled' as const, cancelPending: true },
+      { status: 'canceled' as const, cancelUnconfirmed: true },
     ],
     [
       'refused or interrupted at its start',
