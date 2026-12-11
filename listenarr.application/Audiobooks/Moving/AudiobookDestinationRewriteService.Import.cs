@@ -35,8 +35,10 @@ public sealed partial class AudiobookDestinationRewriteService
             return new AudiobookDestinationRewriteResult(audiobookId, current, book.BasePath);
         }
 
-        // This operation is not a physical move. Never redirect an existing file owner.
-        if (book.Files is { Count: > 0 } || !string.IsNullOrWhiteSpace(book.FilePath))
+        // This operation is not a physical move. A local cover beneath the
+        // current placement is also a file reference, even without audio.
+        if (book.Files is { Count: > 0 } || !string.IsNullOrWhiteSpace(book.FilePath)
+            || HasLocalCoverWithinPlacement(book))
             throw new ApplicationConflictException("import_destination_has_files", "Move the existing audiobook to the selected root before importing additional files.");
 
         var plan = await AudiobookDestinationPlanner.ResolveAsync(book, null, root.Path,
@@ -51,4 +53,14 @@ public sealed partial class AudiobookDestinationRewriteService
 
         return await RewriteDestinationCoreAsync(audiobookId, target.Path, book.BasePath, ct);
     }
+
+    private static bool HasLocalCoverWithinPlacement(Audiobook book) =>
+        !string.IsNullOrWhiteSpace(book.BasePath)
+        && !string.IsNullOrWhiteSpace(book.ImageUrl)
+        && !(Uri.TryCreate(book.ImageUrl, UriKind.Absolute, out var uri) && !uri.IsFile)
+        && FileSystemPathIdentity.TryDetectAbsoluteSyntax(book.BasePath, out var syntax)
+        && FileSystemPathIdentity.TryDetectAbsoluteSyntax(book.ImageUrl, syntax, out var coverSyntax)
+        && coverSyntax == syntax
+        && FileSystemPathIdentity.StoredBoundaryMayContainPath(book.BasePath, book.ImageUrl,
+            syntax, FileSystemCaseSensitivityMode.Auto);
 }

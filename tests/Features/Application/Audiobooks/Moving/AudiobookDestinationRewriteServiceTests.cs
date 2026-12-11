@@ -8,15 +8,18 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Moving;
 public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PrepareImportDestinationAsync_PopulatedBookOutsideRoot_RejectsRewrite(bool legacyFilePath)
+    [InlineData("registered-audio")]
+    [InlineData("legacy-audio")]
+    [InlineData("local-cover")]
+    public async Task PrepareImportDestinationAsync_PopulatedBookOutsideRoot_RejectsRewrite(string reference)
     {
         var root = Path.Join(Path.GetTempPath(), "selected-library");
         var existing = Path.Join(Path.GetTempPath(), "other-library", "Book");
         var book = new Audiobook { Id = 85, Title = "Book", BasePath = existing };
-        if (legacyFilePath)
+        if (reference == "legacy-audio")
             book.FilePath = Path.Join(existing, "Book.m4b");
+        else if (reference == "local-cover")
+            book.ImageUrl = Path.Join(existing, "cover.jpg");
         else
             book.Files = [new AudiobookFile { Path = Path.Join(existing, "Book.m4b") }];
 
@@ -45,6 +48,8 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
 
         Assert.Equal("import_destination_has_files", exception.Code);
         Assert.Equal(existing, book.BasePath);
+        if (reference == "local-cover")
+            Assert.Equal(Path.Join(existing, "cover.jpg"), book.ImageUrl);
         repository.Verify(repo => repo.GetByIdSnapshotAsync(85, It.IsAny<CancellationToken>()), Times.Once);
         repository.VerifyNoOtherCalls();
     }
