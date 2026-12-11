@@ -316,6 +316,35 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         }
     }
 
+    // RecordFailure swallows a failed status update, leaving the job Processing: the page is not told
+    // of a failure the server never recorded
+    [Fact]
+    public async Task ExecuteAsync_FailedStatusNotRecorded_SendsNoFailedEvent()
+    {
+        var first = new UnmatchedScanJob { RootFolderPath = "/library/first", JobExternalId = Guid.NewGuid(), Status = UnmatchedScanStatus.Processing };
+        var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
+        var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
+        await channel.Writer.WriteAsync(first);
+        await channel.Writer.WriteAsync(second);
+        var queue = CreateQueue(channel, first, new InvalidOperationException("status store unavailable"));
+        var processor = CreateFirstFailureProcessor(first, second, out var secondProcessed);
+        var notifications = new List<string>();
+        var hub = CreateHubContext(notificationFailure: null, notifications);
+        var service = CreateService(queue, processor, hub);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(UnmatchedScanStatus.Processing, first.Snapshot().Status);
+            Assert.Empty(notifications);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task ExecuteAsync_FailureNotificationFailure_ContinuesWithLaterJobs()
     {

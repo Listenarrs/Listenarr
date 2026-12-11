@@ -68,9 +68,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             UnmatchedScanJobSnapshot? snapshot = null;
             var reader = new Thread(() => snapshot = job.Snapshot());
+            var contentionBefore = Monitor.LockContentionCount;
             reader.Start();
-            // Seen waiting on the job's lock, which the update holds, before the update is finished
-            await ThreadObservation.WaitUntilBlockedAsync(reader, "The snapshot read");
+            // Seen waiting on a contended lock (the job's, which the update holds) before the update
+            // is finished; the asserts below prove it saw the whole update
+            await ThreadObservation.WaitUntilBlockedOnALockAsync(reader, contentionBefore, "The snapshot read");
             await update.FinishAsync();
             Assert.True(reader.Join(TimeSpan.FromSeconds(5)));
 
@@ -92,15 +94,20 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(kept, queue.TryGetJob(jobId, out _));
         }
 
-        // Purged on any access: a cancel of an expired job finds nothing, as its status does
+        // Purged on any access: a cancel of an expired job finds no job, as its status does: it is
+        // then a cancel of an id no job has, and that stands
         [Fact]
-        public async Task TryCancel_AJobPastItsExpiresAt_IsNotFound()
+        public async Task Cancel_AJobPastItsExpiresAt_FindsNoJobAndIsCanceledBeforeStart()
         {
             var queue = CreateQueue();
             var jobId = await CompletedJobAsync(queue, RootFolderPath);
             var job = EndedAgo(queue, jobId, TimeSpan.FromMinutes(ExpiredMinutesAgo));
+            var jobExternalId = job.Snapshot().JobExternalId;
 
-            Assert.False(queue.TryCancel(job.Snapshot().JobExternalId, out _));
+            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(jobExternalId));
+
+            Assert.False(queue.TryFindJob(jobExternalId, out _));
+            Assert.False(queue.Canceled.TryRead(out _));
         }
 
         [Fact]

@@ -20,15 +20,18 @@ internal static class UnmatchedScanQueueTestExtensions
         return unmatchedScanJob!.Id;
     }
 
-    // A cancel of the job with this (server) id: the queue cancels a job by its external id only
+    // A cancel of the job with this (server) id: the queue cancels a job by its external id only.
+    // False when the queue has no such job (nothing was canceled)
     public static bool TryCancelById(
         this UnmatchedScanQueueService unmatchedScanQueue,
         Guid unmatchedScanJobId,
         out UnmatchedScanJob? unmatchedScanJob)
     {
         unmatchedScanJob = null;
-        return unmatchedScanQueue.TryGetJob(unmatchedScanJobId, out var foundUnmatchedScanJob)
-            && foundUnmatchedScanJob != null
-            && unmatchedScanQueue.TryCancel(foundUnmatchedScanJob.Snapshot().JobExternalId, out unmatchedScanJob);
+        if (!unmatchedScanQueue.TryGetJob(unmatchedScanJobId, out var foundUnmatchedScanJob) || foundUnmatchedScanJob == null)
+            return false;
+        unmatchedScanQueue.Cancel(foundUnmatchedScanJob.Snapshot().JobExternalId);
+        unmatchedScanJob = foundUnmatchedScanJob;
+        return true;
     }
 }

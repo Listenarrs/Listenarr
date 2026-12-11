@@ -66,7 +66,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public static bool IsActive(string status) => status is Queued or Processing;
     }
 
-    // A job changes only under its lock, and only in the queue (UpdateJob, TryCancel): the setters
+    // A job changes only under its lock, and only in the queue (UpdateJob, Cancel): the setters
     // are internal so nothing else can write one, half done or not. Read it whole
     // with Snapshot(), never field by field.
     public class UnmatchedScanJob
@@ -165,12 +165,16 @@ namespace Listenarr.Application.Audiobooks.Jobs
             List<string>? warnings = null,
             string? errorReason = null);
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
-        // Cancels a queued or running job (status Canceled), found by its external id only; a finished
-        // one is left as it is. One job serves every page following it: the one that started it and
-        // those that joined it
-        bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob);
+        // A cancel is final whenever it arrives, and answers the status it leaves. A queued or running
+        // job (found by its external id only) becomes Canceled; a finished one is left as it is and
+        // its real status is answered. An id no job has (the cancel got there before the start, or
+        // the job expired) is remembered for an hour, at most 1000 ids (the oldest dropped first):
+        // a start with it is refused with UnmatchedScanJobCanceledException, never run or joined,
+        // and the cancel answers Canceled. One job serves every page following it: the one that
+        // started it and those that joined it
+        string Cancel(Guid jobExternalId);
         ChannelReader<UnmatchedScanJob> Reader { get; }
-        // Each job TryCancel cancels, once, as it is canceled: the worker reaches a queued job only
+        // Each job Cancel cancels, once, as it is canceled: the worker reaches a queued job only
         // after the jobs before it, and a running one only stops at its next checkpoint, so it
         // announces the cancel from here at once (a tab following the job would wait)
         ChannelReader<UnmatchedScanJob> Canceled { get; }
@@ -183,8 +187,19 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public Guid JobExternalId { get; } = jobExternalId;
     }
 
+    // A start whose job external id was canceled before the job existed: the user's cancel stands
+    public sealed class UnmatchedScanJobCanceledException(Guid jobExternalId)
+        : InvalidOperationException($"The job external id {jobExternalId} was canceled before its scan started.")
+    {
+        public Guid JobExternalId { get; } = jobExternalId;
+    }
+
     public class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
+        // The cancels remembered for ids with no job: more than a page can make in an hour, so the
+        // cap only stops a client from growing the server's memory by sending cancels
+        internal const int MaxCancelsBeforeStart = 1000;
+
 
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         // Lock order: _enqueueGate, then a job's lock. Nothing takes them the other way round
@@ -193,16 +208,25 @@ namespace Listenarr.Application.Audiobooks.Jobs
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         private readonly Channel<UnmatchedScanJob> _canceled = Channel.CreateUnbounded<UnmatchedScanJob>();
+        // External ids canceled before their job existed, and when. Guarded by _enqueueGate: the
+        // cancel's look-up and its record, and a start's check, are each one step with the creation
+        private readonly Dictionary<Guid, DateTime> _canceledBeforeStart = new();
         private readonly ILogger<UnmatchedScanQueueService> _logger;
         private readonly IFileSystemSemanticsResolver _semanticsResolver;
+        private readonly TimeProvider _clock;
 
+        // The clock is injectable so a test moves time instead of waiting an hour
         public UnmatchedScanQueueService(
             ILogger<UnmatchedScanQueueService> logger,
-            IFileSystemSemanticsResolver semanticsResolver)
+            IFileSystemSemanticsResolver semanticsResolver,
+            TimeProvider? clock = null)
         {
             _logger = logger;
             _semanticsResolver = semanticsResolver;
+            _clock = clock ?? TimeProvider.System;
         }
+
+        private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
         public ChannelReader<UnmatchedScanJob> Reader => _channel.Reader;
 
@@ -212,10 +236,20 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // stay in memory for good once nobody scans again
         private void PurgeExpired()
         {
-            var now = DateTime.UtcNow;
+            var now = UtcNow;
+            lock (_enqueueGate)
+            {
+                // Kept as long as an ended job: a canceled start sent again within that time is refused
+                foreach (var expiredExternalId in _canceledBeforeStart
+                    .Where(canceled => canceled.Value + UnmatchedScanJob.RetainedFor <= now)
+                    .Select(canceled => canceled.Key)
+                    .ToList())
+                    _canceledBeforeStart.Remove(expiredExternalId);
+            }
+
             foreach (var (unmatchedScanJobId, unmatchedScanJob) in _jobs)
             {
-                // Under the job's lock: never while UpdateJob or TryCancel is finalising it
+                // Under the job's lock: never while UpdateJob or Cancel is finalising it
                 lock (unmatchedScanJob)
                 {
                     if (unmatchedScanJob.ExpiresAt is not { } expiresAt || expiresAt > now) continue;
@@ -256,6 +290,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (_jobIdByJobExternalId.TryGetValue(jobExternalId, out var knownUnmatchedScanJobId)
                     && _jobs.TryGetValue(knownUnmatchedScanJobId, out var knownUnmatchedScanJob))
                     return SameFolderJob(knownUnmatchedScanJob, jobExternalId, rootFolderPath, rootSemantics);
+
+                // Canceled before it started: the cancel is final, so no job is made nor joined
+                if (_canceledBeforeStart.ContainsKey(jobExternalId))
+                    throw new UnmatchedScanJobCanceledException(jobExternalId);
 
                 // A queued or running job of the same folder (another tab or browser started it): this
                 // start joins it. Checked under its lock, so never on a status a cancel or its end is
@@ -327,7 +365,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 // A canceled job stays canceled: its late progress, results or failure are dropped
                 if (job.Status == UnmatchedScanStatus.Canceled) return;
                 // The end time first, then the status: an ended job only expires once it has one
-                if (status is UnmatchedScanStatus.Completed or UnmatchedScanStatus.Failed) job.CompletedAt = DateTime.UtcNow;
+                if (status is UnmatchedScanStatus.Completed or UnmatchedScanStatus.Failed) job.CompletedAt = UtcNow;
                 job.Status = status;
                 job.Error = error;
                 job.ErrorReason = errorReason;
@@ -349,24 +387,48 @@ namespace Listenarr.Application.Audiobooks.Jobs
             if (replacedUnmatchedScanJob != null) Forget(replacedUnmatchedScanJob);
         }
 
-        public bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob)
+        public string Cancel(Guid jobExternalId)
         {
             // Purged first, as on any access: an expired job can't be canceled, nor found
             PurgeExpired();
-            if (!TryResolve(jobExternalId, out unmatchedScanJob) || unmatchedScanJob == null) return false;
+            UnmatchedScanJob? unmatchedScanJob;
+            // Under the gate, as a start: a start that creates the job meanwhile is either seen here
+            // (and its job canceled below) or finds this cancel recorded, never runs past it
+            lock (_enqueueGate)
+            {
+                if (!TryResolve(jobExternalId, out unmatchedScanJob) || unmatchedScanJob == null)
+                {
+                    RecordCancelBeforeStart(jobExternalId);
+                    return UnmatchedScanStatus.Canceled;
+                }
+            }
+
             lock (unmatchedScanJob)
             {
                 // Only an active job is canceled, and once: so it is handed over once, the only
                 // event of its cancel
-                if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status)) return true;
-                unmatchedScanJob.CompletedAt = DateTime.UtcNow;
+                if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status)) return unmatchedScanJob.Status;
+                // The hour of retention starts now, although a scan that can't be interrupted (a
+                // directory listing) may still run past it: the worker's late writes are dropped
+                // (UpdateJob ignores a job the queue no longer has, and a canceled one)
+                unmatchedScanJob.CompletedAt = UtcNow;
                 unmatchedScanJob.Status = UnmatchedScanStatus.Canceled;
                 unmatchedScanJob.RequestCancellation();
             }
             // Unbounded: never full, so never lost
             _canceled.Writer.TryWrite(unmatchedScanJob);
             _logger.LogInformation("Canceled unmatched scan job {JobId}", unmatchedScanJob.Id);
-            return true;
+            return UnmatchedScanStatus.Canceled;
+        }
+
+        // Called under _enqueueGate. Nothing is announced: there is no job to tell the page about
+        private void RecordCancelBeforeStart(Guid jobExternalId)
+        {
+            if (_canceledBeforeStart.ContainsKey(jobExternalId)) return;
+            if (_canceledBeforeStart.Count >= MaxCancelsBeforeStart)
+                _canceledBeforeStart.Remove(_canceledBeforeStart.MinBy(canceled => canceled.Value).Key);
+            _canceledBeforeStart[jobExternalId] = UtcNow;
+            _logger.LogInformation("Canceled unmatched scan {JobExternalId} before its job existed", jobExternalId);
         }
 
         public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job)

@@ -62,8 +62,11 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 job = LastJob;
                 return job != null && job.JobExternalId == jobExternalId;
             }
-            public bool TryCancel(Guid jobExternalId, out UnmatchedScanJob? job) =>
-                TryFindJob(jobExternalId, out job);
+            // Like the queue: the job's status, Canceled for an id with no job
+            public string Cancel(Guid jobExternalId) =>
+                TryFindJob(jobExternalId, out var job) && job != null
+                    ? job.Snapshot().Status
+                    : UnmatchedScanStatus.Canceled;
         }
 
         private static readonly IUnmatchedScanQueueService _fakeQueue = new FakeUnmatchedQueue();
@@ -388,7 +391,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
-        public void CancelUnmatchedScan_UnknownJob_ReturnsNotFound()
+        public void CancelUnmatchedScan_UnknownJob_AnswersOkCanceled()
         {
             using var db = CreateDb();
             var controller = new RootFoldersController(
@@ -398,9 +401,34 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new AudiobookRepository(db),
                 new LocalFileSystem());
 
-            var result = controller.CancelUnmatchedScan(Guid.NewGuid());
+            var jobExternalId = Guid.NewGuid();
 
-            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(result);
+            var result = controller.CancelUnmatchedScan(jobExternalId);
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
+            var answer = JsonSerializer.SerializeToElement(ok.Value);
+            Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.Equal(UnmatchedScanStatus.Canceled, answer.GetProperty("status").GetString());
+        }
+
+        // A cancel that got there before its start stands: the start is refused, not run
+        [Fact]
+        public async Task ScanUnmatched_AfterItsCancelOfAnUnknownJob_IsAConflict()
+        {
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var (controller, folder) = ScanControllerOn(queue);
+            var jobExternalId = Guid.NewGuid();
+            controller.CancelUnmatchedScan(jobExternalId);
+
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobExternalId));
+
+            var conflict = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result);
+            var answer = JsonSerializer.SerializeToElement(conflict.Value);
+            Assert.Equal("unmatched_scan_job_canceled", answer.GetProperty("code").GetString());
+            Assert.Equal("This scan was canceled before it started", answer.GetProperty("message").GetString());
+            Assert.False(queue.TryFindJob(jobExternalId, out _));
         }
 
         [Fact]
@@ -734,9 +762,9 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 job.Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }]);
             await update.Started;
 
+            // Whether the read waits for the update is pinned where the lock is (the queue's Snapshot
+            // test); here the answer is only checked to be whole
             var answer = Task.Run(() => controller.GetUnmatchedResults(job.JobExternalId));
-            await Task.Delay(200);
-            Assert.False(answer.IsCompleted);
             await update.FinishAsync();
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
