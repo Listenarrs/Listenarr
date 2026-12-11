@@ -342,7 +342,13 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             });
         var notifications = new ConcurrentQueue<string>();
         var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () => announced.TrySetResult());
+        // The restarted job runs too (and fails as well): its event says the worker is past the first job
+        var restartAnnounced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hub = CreateHubContext(notificationFailure: null, notifications, onNotification: () =>
+        {
+            announced.TrySetResult();
+            if (notifications.Count >= 2) restartAnnounced.TrySetResult();
+        });
         var service = CreateService(queue, processor, hub);
 
         await service.StartAsync(CancellationToken.None);
@@ -358,7 +364,10 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             Assert.Equal(
                 restartedJobExternalId,
                 await queue.EnqueueAsync(FailedFolderPath, restartedJobExternalId));
-            Assert.Single(notifications);
+            await restartAnnounced.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // One event for the job whose Failed write failed, the other for the job that restarted it
+            Assert.Single(notifications, notification => notification.Contains(failedJobExternalId.ToString()));
+            Assert.Single(notifications, notification => notification.Contains(restartedJobExternalId.ToString()));
         }
         finally
         {
