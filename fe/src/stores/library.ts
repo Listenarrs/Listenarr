@@ -29,6 +29,9 @@ export const useLibraryStore = defineStore('library', () => {
   const loading = ref(false)
   const error = ref<string | null>(null)
   const selectedIds = ref<Set<number>>(new Set())
+  // True once a fetch has succeeded, and kept through later failed refreshes: before that the
+  // empty list is not the library
+  const hasLoaded = ref(false)
   let inFlightFetch: Promise<void> | null = null
   const deleteOperationsStore = useLibraryDeleteOperationsStore()
 
@@ -63,6 +66,7 @@ export const useLibraryStore = defineStore('library', () => {
         const serverList = await apiService.getLibrary()
         // Always trust server data for wanted status so the store stays aligned with API semantics.
         audiobooks.value = serverList.map(normalizeLibraryImageUrl)
+        hasLoaded.value = true
       } catch (err) {
         error.value = err instanceof Error ? err.message : 'Failed to fetch library'
         errorTracking.captureException(err as Error, {
@@ -310,6 +314,7 @@ export const useLibraryStore = defineStore('library', () => {
     audiobooks,
     loading,
     error,
+    hasLoaded,
     selectedIds,
     fetchLibrary,
     removeFromLibrary,
