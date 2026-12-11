@@ -53,8 +53,8 @@
             <div class="notif-icon">
               <PhSpinner v-if="menuItem.spinner" class="ph-spin" />
               <component
-                :is="iconComponent(menuItem.icon)"
-                v-else-if="iconComponent(menuItem.icon)"
+                :is="iconComponents[menuItem.id]"
+                v-else-if="iconComponents[menuItem.id]"
               />
               <i v-else :class="menuItem.icon"></i>
             </div>
@@ -199,6 +199,11 @@ function formatTime(timestamp: string) {
 }
 
 // Icon class names to Phosphor components, when one exists
+// Each item's icon component, worked out once per list rather than twice per item and render
+const iconComponents = computed<Record<string, Component | null>>(() =>
+  Object.fromEntries(allItems.value.map((menuItem) => [menuItem.id, iconComponent(menuItem.icon)])),
+)
+
 function iconComponent(icon?: string): Component | null {
   switch (icon) {
     case 'ph ph-file-remove':

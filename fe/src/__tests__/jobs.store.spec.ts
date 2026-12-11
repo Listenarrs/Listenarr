@@ -185,6 +185,24 @@ describe('jobs store', () => {
       expect(libraryImport.deleteScans).toHaveBeenCalledWith(['old'])
     })
 
+    // Erased, its cancel would never be sent again: it stays until the server confirms it
+    it('keeps a stale scan whose cancel is unconfirmed out of what can be cleared, saying why', () => {
+      libraryImport.scanTask = scanTask({ jobExternalId: 'new', status: 'done', itemCount: 1 })
+      libraryImport.scanHistory = [
+        scanTask({ jobExternalId: 'old', status: 'done', itemCount: 2 }),
+        scanTask({ jobExternalId: 'unsent', status: 'canceled', cancelUnconfirmed: true }),
+      ]
+      libraryImport.deleteScans.mockReset()
+      const store = useJobsStore()
+
+      expect(store.staleJobIds).toEqual(['library-import-scan-old'])
+      expect(
+        store.jobs.find((job) => job.id === 'library-import-scan-unsent')?.clearBlockedReason,
+      ).toBe('Its cancel is not confirmed yet: it can be cleared once the server confirms it')
+      store.clearStaleJobs()
+      expect(libraryImport.deleteScans).toHaveBeenCalledWith(['old'])
+    })
+
     it('says when a scan was started from another browser', () => {
       libraryImport.scanTask = scanTask({ jobExternalId: 'joined', joined: true })
       libraryImport.scanHistory = [scanTask({ jobExternalId: 'own', status: 'done', itemCount: 1 })]

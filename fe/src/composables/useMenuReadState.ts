@@ -22,7 +22,8 @@ import { ref, type Ref } from 'vue'
 export interface ReadableMenuItem {
   id: string
   title: string
-  // Left out of the unread count (a stale job): listed, never counted
+  // Left out of the unread count (a scan whose results the server lost: not news): listed, never
+  // counted
   countsAsUnread?: boolean
   readKey?: string
 }

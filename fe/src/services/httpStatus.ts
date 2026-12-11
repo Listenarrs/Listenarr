@@ -17,6 +17,9 @@
  */
 
 // HTTP statuses the page tells apart
+// What the API service throws when the request got no answer at all (the network)
+export const NETWORK_ERROR_MESSAGE = 'Network error'
+
 export const HTTP_NOT_FOUND = 404
 export const HTTP_REQUEST_TIMEOUT = 408
 export const HTTP_TOO_MANY_REQUESTS = 429

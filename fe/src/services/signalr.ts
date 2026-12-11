@@ -150,7 +150,11 @@ type QueueUpdateCallback = (queueSnapshot: QueueSnapshot) => void
 export interface UnmatchedScanCompletePayload {
   jobExternalId: string
   count: number
+  // A completed scan's warnings (folders it could not read)
+  warningCount?: number
   error?: string
+  // Why a failed scan failed (UnmatchedScanFailureReason)
+  errorReason?: string
   canceled?: boolean
 }
 

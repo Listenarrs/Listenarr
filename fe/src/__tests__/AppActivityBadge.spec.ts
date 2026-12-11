@@ -103,7 +103,7 @@ const libraryImportMock = vi.hoisted(() => ({
     scanTask: ScanTaskMock | null
     readonly scanTaskActive: boolean
     scanHistory: ScanTaskMock[]
-    restoreScanTask: ReturnType<typeof vi.fn>
+    checkScanResults: ReturnType<typeof vi.fn>
     dismissScan: ReturnType<typeof vi.fn>
   },
 }))
@@ -116,7 +116,7 @@ vi.mock('@/stores/libraryImport', async () => {
       return this.scanTask?.status === 'starting' || this.scanTask?.status === 'running'
     },
     scanHistory: [] as ScanTaskMock[],
-    restoreScanTask: vi.fn(),
+    checkScanResults: vi.fn(),
     dismissScan: vi.fn((jobExternalId: string) => {
       if (store.scanTask?.jobExternalId === jobExternalId && !store.scanTaskActive)
         store.scanTask = null
@@ -1092,7 +1092,7 @@ describe('App.vue activity badge', () => {
       const { wrapper: w, router } = await mountApp(scanTask())
 
       await scanItem(w).find('a.notif-title').trigger('click')
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
 
       expect(router.currentRoute.value.name).toBe('library-import')
       expect(router.currentRoute.value.query).toEqual({ rootFolder: '7' })
@@ -1125,7 +1125,7 @@ describe('App.vue activity badge', () => {
     it("brings back the session's scan when the app starts, whatever the page", async () => {
       await mountApp()
 
-      expect(libraryImportMock.store!.restoreScanTask).toHaveBeenCalled()
+      expect(libraryImportMock.store!.checkScanResults).toHaveBeenCalled()
     })
 
     it('keeps messages under the bell, and jobs out of it', async () => {

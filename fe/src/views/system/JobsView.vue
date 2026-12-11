@@ -43,9 +43,7 @@
     <DataGrid
       v-if="jobGroups.length > 0"
       :columns="columns"
-      :sections="
-        jobGroups.map((group) => ({ id: group.phase, label: group.label, rows: group.jobs }))
-      "
+      :sections="jobSections"
       :row-key="(jobEntry: JobEntry) => jobEntry.id"
       class-prefix="jobs"
       min-width="70rem"
@@ -106,11 +104,11 @@
         <span v-else class="muted">-</span>
       </template>
       <template #cell-started="{ row: jobEntry }">
-        <span v-if="jobEntry.startedAt">{{ formatTime(jobEntry.startedAt) }}</span>
+        <span v-if="jobEntry.startedAt">{{ formatJobTime(jobEntry.startedAt) }}</span>
         <span v-else class="muted">-</span>
       </template>
       <template #cell-finished="{ row: jobEntry }">
-        <span v-if="jobEntry.finishedAt">{{ formatTime(jobEntry.finishedAt) }}</span>
+        <span v-if="jobEntry.finishedAt">{{ formatJobTime(jobEntry.finishedAt) }}</span>
         <span v-else class="muted">-</span>
       </template>
       <template #cell-duration="{ row: jobEntry }">
@@ -121,7 +119,7 @@
         <JobPhaseTag :job="jobEntry" />
       </template>
       <template #cell-status="{ row: jobEntry }">
-        <GridStatusBadge :status="jobEntry.status" :label="statusLabel(jobEntry.status)" />
+        <GridStatusBadge :status="jobEntry.status" :label="STATUS_LABELS[jobEntry.status]" />
       </template>
       <template #cell-actions="{ row: jobEntry }">
         <button
@@ -137,8 +135,9 @@
         <button
           v-else-if="jobEntry.stale"
           class="btn-icon btn-danger-icon"
-          title="Dismiss"
+          :title="jobEntry.clearBlockedReason ?? 'Dismiss'"
           :aria-label="`Dismiss ${jobEntry.title}`"
+          :disabled="!!jobEntry.clearBlockedReason"
           data-testid="job-dismiss"
           @click="jobsStore.dismiss(jobEntry.id)"
         >
@@ -284,8 +283,6 @@ function confirmCancel() {
   if (canceledJob) void jobsStore.cancel(canceledJob.id)
 }
 
-// The server may have lost a scan's results since (a restart): its job goes stale
-onMounted(() => jobsStore.checkScanResults())
 const router = useRouter()
 const filterText = ref('')
 
@@ -327,6 +324,11 @@ const filteredJobs = computed(() => {
 })
 
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
+// The grid's sections, kept between renders: the clock re-renders the page every second while a job
+// runs, and new sections would re-render every row
+const jobSections = computed(() =>
+  jobGroups.value.map((group) => ({ id: group.phase, label: group.label, rows: group.jobs })),
+)
 
 // Its accessible name holds its visible text (voice control); the tooltip says the filter is ignored
 const CLEAR_STALE_LABEL = 'Clear stale jobs'
@@ -351,11 +353,8 @@ const STATUS_LABELS: Record<JobStatus, string> = {
   canceled: 'Canceled',
 }
 
-function statusLabel(status: JobStatus): string {
-  return STATUS_LABELS[status]
-}
-
-const formatTime = formatJobTime
+// The server may have lost a scan's results since (a restart): its job goes stale
+onMounted(() => jobsStore.checkScanResults())
 </script>
 
 <style scoped>

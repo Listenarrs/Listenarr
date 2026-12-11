@@ -35,7 +35,8 @@ export interface HeaderMenuItem {
   // Where clicking the title leads (the page the item was started from)
   to?: RouteLocationRaw
   testId?: string
-  // Left out of the unread count (a stale job): listed, never counted
+  // Left out of the unread count (a scan whose results the server lost: not news): listed, never
+  // counted
   countsAsUnread?: boolean
   // What reading it records, when its id and title are not enough (a job that goes stale)
   readKey?: string

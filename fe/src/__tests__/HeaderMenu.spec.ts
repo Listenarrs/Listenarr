@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type VueWrapper, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { PhGear } from '@phosphor-icons/vue'
 import HeaderMenu from '@/components/ui/HeaderMenu.vue'
@@ -130,7 +130,7 @@ describe('HeaderMenu', () => {
     await open(w)
 
     await w.find('a.notif-title').trigger('click')
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushPromises()
 
     expect(router.currentRoute.value.fullPath).toBe('/library-import?rootFolder=7')
     expect(w.find('.notification-dropdown').exists()).toBe(false)
@@ -153,7 +153,7 @@ describe('HeaderMenu', () => {
 
     expect(w.find('.notification-empty').text()).toBe('No jobs')
     await w.find('.view-all-link').trigger('click')
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushPromises()
     expect(router.currentRoute.value.name).toBe('jobs')
     expect(w.find('.notification-dropdown').exists()).toBe(false)
   })

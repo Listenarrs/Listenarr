@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { flushPromises } from '@vue/test-utils'
 import { HTTP_NOT_FOUND } from '@/services/httpStatus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
@@ -578,7 +579,7 @@ describe('library import store', () => {
       await store.triggerScan(2)
       await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
       firstCheck.resolve(completed('job-1', '/srv/1/A.mp3'))
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
 
       expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-1')
       expect(store.scanTask).toMatchObject({
@@ -653,7 +654,7 @@ describe('library import store', () => {
       expect(unmatchedScanHandler).toBeNull()
       getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
       await handler?.({ jobExternalId: 'job-1' })
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
       expect(store.scanTask?.status).toBe('canceled')
       expect(Object.keys(store.items)).toEqual([])
     })
@@ -696,8 +697,24 @@ describe('library import store', () => {
           completed('job-1', '/srv/1/A.mp3'),
         )
 
-        expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 1 })
+        expect(store.scanTask).toMatchObject({
+          status: 'done',
+          itemCount: 1,
+          error: null,
+          errorReason: null,
+        })
         expect(Object.keys(store.items)).toEqual(['/srv/1/A.mp3'])
+      })
+
+      // Its rows can't be built from the server's answer: it ends failed, as a followed scan does
+      it('ends failed when the results of a scan it had finished cannot be read', async () => {
+        const store = await cancelAScanTheServerEnded('Completed', {
+          jobExternalId: 'job-1',
+          status: 'Completed',
+          items: [null],
+        })
+
+        expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'scan-failed' })
       })
 
       it('says why when it had failed', async () => {
@@ -745,22 +762,98 @@ describe('library import store', () => {
         expect(store.scanTask?.cancelUnconfirmed).toBeFalsy()
       })
 
-      // A refusal for good (signed out, forbidden): sending it again would never succeed
-      it('stops sending a cancel the server refuses for good', async () => {
+      // Refused (signed out, forbidden, a server error): the server never recorded it, so it stays
+      // unconfirmed. Sending it again at once would only be refused again: it goes at the next check
+      // (a page opened, a reconnection, the sign-in)
+      it.each([401, 403, 500])(
+        'keeps a cancel the server refused (%s) unconfirmed, and sends it at the next check',
+        async (refusal) => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+          })
+          const store = await newStore()
+          nextJobExternalIds('job-1')
+          getUnmatchedResults.mockResolvedValue(running('job-1'))
+          await store.triggerScan(1)
+          cancelUnmatchedScan.mockRejectedValueOnce(
+            Object.assign(new Error('Refused'), { status: refusal }),
+          )
+
+          await store.cancelScan()
+          await vi.advanceTimersByTimeAsync(120_000)
+          expect(cancelUnmatchedScan).toHaveBeenCalledOnce()
+          expect(store.scanTask).toMatchObject({ status: 'canceled', cancelUnconfirmed: true })
+
+          store.checkScanResults()
+          await vi.advanceTimersByTimeAsync(0)
+          expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2)
+          expect(store.scanTask?.cancelUnconfirmed).toBeFalsy()
+        },
+      )
+
+      // The server busy or unreachable: sent again, less and less often, until it answers
+      it.each([408, 429, 502, 503, 504])(
+        'sends a cancel that got a %s again, waiting longer each time',
+        async (busy) => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+          })
+          const store = await newStore()
+          nextJobExternalIds('job-1')
+          getUnmatchedResults.mockResolvedValue(running('job-1'))
+          await store.triggerScan(1)
+          cancelUnmatchedScan.mockRejectedValue(Object.assign(new Error('Busy'), { status: busy }))
+
+          await store.cancelScan()
+          await vi.advanceTimersByTimeAsync(5_000)
+          expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2)
+          await vi.advanceTimersByTimeAsync(9_000)
+          expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2)
+          await vi.advanceTimersByTimeAsync(1_000)
+          expect(cancelUnmatchedScan).toHaveBeenCalledTimes(3)
+          await vi.advanceTimersByTimeAsync(30_000)
+          expect(cancelUnmatchedScan).toHaveBeenCalledTimes(4)
+          expect(store.scanTask?.cancelUnconfirmed).toBe(true)
+        },
+      )
+
+      // An error of the page's own (an answer it can't read) is no reason to send it again
+      it('does not send a cancel again after an error of its own', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
         const store = await newStore()
         nextJobExternalIds('job-1')
         getUnmatchedResults.mockResolvedValue(running('job-1'))
         await store.triggerScan(1)
-        cancelUnmatchedScan.mockRejectedValue(
-          Object.assign(new Error('Forbidden'), { status: 403 }),
-        )
+        cancelUnmatchedScan.mockRejectedValue(new TypeError('Cannot read properties of null'))
 
         await store.cancelScan()
-        await vi.advanceTimersByTimeAsync(20_000)
+        await vi.advanceTimersByTimeAsync(120_000)
 
         expect(cancelUnmatchedScan).toHaveBeenCalledOnce()
-        expect(store.scanTask).toMatchObject({ status: 'canceled' })
+      })
+
+      // A hidden tab sends nothing; shown again, it sends what is still unconfirmed
+      it('holds the resend while the tab is hidden, and sends it once shown', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+        const store = await newStore()
+        nextJobExternalIds('job-1')
+        getUnmatchedResults.mockResolvedValue(running('job-1'))
+        await store.triggerScan(1)
+        cancelUnmatchedScan.mockRejectedValueOnce(new Error('Network error'))
+        await store.cancelScan()
+        const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+        try {
+          await vi.advanceTimersByTimeAsync(120_000)
+          expect(cancelUnmatchedScan).toHaveBeenCalledOnce()
+
+          hidden.mockReturnValue(false)
+          document.dispatchEvent(new Event('visibilitychange'))
+          await vi.advanceTimersByTimeAsync(0)
+        } finally {
+          hidden.mockRestore()
+        }
+
+        expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2)
         expect(store.scanTask?.cancelUnconfirmed).toBeFalsy()
       })
 
@@ -800,7 +893,7 @@ describe('library import store', () => {
         )
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await vi.waitFor(() => expect(store.scanTask?.cancelUnconfirmed).toBeFalsy())
         expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-1')
@@ -1003,7 +1096,7 @@ describe('library import store', () => {
       await store.cancelScan()
       start.resolve({ jobExternalId: 'job-1' })
       await scan
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
 
       expect(cancelUnmatchedScan).toHaveBeenCalledTimes(1)
     })
@@ -1023,7 +1116,7 @@ describe('library import store', () => {
       expect(store.scanTaskActive).toBe(false)
       start.resolve({ jobExternalId: 'job-1' })
       await scan
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
       expect(store.scanTask?.status).toBe('canceled')
       expect(cancelUnmatchedScan).toHaveBeenCalledOnce()
       expect(getUnmatchedResults).not.toHaveBeenCalled()
@@ -1076,8 +1169,8 @@ describe('library import store', () => {
         const firstTab = useLibraryImportStore(createPinia())
         const secondTab = useLibraryImportStore(createPinia())
         // Each tab's app checks the scans at its start, and listens from then on
-        firstTab.restoreScanTask()
-        secondTab.restoreScanTask()
+        firstTab.checkScanResults()
+        secondTab.checkScanResults()
         return { firstTab, secondTab }
       }
       const otherTabSaved = () =>
@@ -1184,7 +1277,7 @@ describe('library import store', () => {
         const { useLibraryImportStore } = await import('@/stores/libraryImport')
         const tab = useLibraryImportStore(createPinia())
         tabs.push(tab)
-        tab.restoreScanTask()
+        tab.checkScanResults()
         localStorage.setItem(
           'listenarr.libraryImport.scanTask',
           JSON.stringify({
@@ -1195,7 +1288,7 @@ describe('library import store', () => {
         otherTabSaved()
 
         status.resolve({ status: 'Processing' })
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        await flushPromises()
 
         expect(tab.scanTask?.status).toBe('running')
         // The store's own listener, and one follower
@@ -1265,7 +1358,7 @@ describe('library import store', () => {
         otherTabSaved()
         start.resolve({ jobExternalId: 'job-1' })
         await firstClick
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        await flushPromises()
 
         expect(firstTab.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'canceled' })
         expect(JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask')!)).toMatchObject(
@@ -1352,6 +1445,29 @@ describe('library import store', () => {
         await vi.waitFor(() => expect(Object.keys(secondTab.items)).toEqual(['/srv/1/A.mp3']))
       })
 
+      // This tab missed the steps in between (it was hidden): it sees another scan of its folder
+      // already done, and shows its results
+      it('loads the results of a scan of its folder another tab started and finished meanwhile', async () => {
+        const { firstTab, secondTab } = await twoTabs()
+        tabs.push(firstTab, secondTab)
+        getUnmatchedResults.mockImplementation((jobExternalId: string) =>
+          Promise.resolve(completed(jobExternalId, `/srv/1/${jobExternalId}.mp3`)),
+        )
+        await firstTab.triggerScan(1)
+        otherTabSaved()
+        await vi.waitFor(() => expect(secondTab.scanTask?.status).toBe('done'))
+        await secondTab.initFromRootFolder(1)
+
+        // A second scan of folder 1 runs and ends in the first tab, the second tab hearing none of it
+        await firstTab.triggerScan(1)
+        await vi.waitFor(() => expect(firstTab.scanTask?.status).toBe('done'))
+        getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/1/job-2.mp3')] })
+        otherTabSaved()
+
+        expect(secondTab.scanTask).toMatchObject({ jobExternalId: 'job-2', status: 'done' })
+        await vi.waitFor(() => expect(Object.keys(secondTab.items)).toEqual(['/srv/1/job-2.mp3']))
+      })
+
       // A cancel the server answers "it had completed": the scan turns done in the tab that canceled
       // it, and every other tab showing its folder loads its results too
       it('loads the results in a tab that saw the scan canceled when the server says it completed', async () => {
@@ -1399,7 +1515,7 @@ describe('library import store', () => {
         )
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         // Its results expired long ago: stale, without asking the server
         expect(store.scanHistory[0]).toMatchObject({
@@ -1511,7 +1627,7 @@ describe('library import store', () => {
         await store.cancelScan()
         start.resolve({ jobExternalId: 'other-job' })
         await scan
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        await flushPromises()
 
         expect(cancelUnmatchedScan).not.toHaveBeenCalledWith('other-job')
         expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'canceled' })
@@ -1541,7 +1657,7 @@ describe('library import store', () => {
         )
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await vi.waitFor(() =>
           expect(store.scanTask).toMatchObject({ jobExternalId: 'other-job', joined: true }),
@@ -1639,7 +1755,7 @@ describe('library import store', () => {
         cancelUnmatchedScan.mockReturnValue(new Promise(() => undefined))
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
         await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledWith('canceled-start'))
 
         expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'earlier' })
@@ -1651,7 +1767,7 @@ describe('library import store', () => {
         cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await vi.waitFor(() => expect(store.scanTask?.cancelUnconfirmed).toBeFalsy())
         expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'earlier', stale: true })
@@ -1668,7 +1784,7 @@ describe('library import store', () => {
       store.$dispose()
       start.resolve({ jobExternalId: 'job-1' })
       await scan
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
 
       expect(getUnmatchedResults).not.toHaveBeenCalled()
     })
@@ -1727,14 +1843,14 @@ describe('library import store', () => {
       const asked = getUnmatchedResults.mock.calls.length
 
       for (const handler of [...signalR.scanComplete]) await handler({ jobExternalId: 'job-1' })
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
       window.dispatchEvent(new StorageEvent('storage', { key: 'listenarr.libraryImport.scanTask' }))
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
       held.resolve()
       await holding
 
       await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
       expect(getUnmatchedResults.mock.calls.length - asked).toBe(1)
     })
 
@@ -1879,7 +1995,7 @@ describe('library import store', () => {
             Promise.resolve(running(jobExternalId)),
           )
 
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.waitFor(() =>
             expect(store.scanTask).toMatchObject({ jobExternalId: 'other-job', joined: true }),
@@ -1895,7 +2011,7 @@ describe('library import store', () => {
           })
           getUnmatchedResults.mockResolvedValue(completed('uuid-picked', '/srv/1/A.mp3'))
 
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
           expect(getUnmatchedScanStatus).toHaveBeenCalledWith('uuid-picked')
@@ -1910,7 +2026,7 @@ describe('library import store', () => {
           getUnmatchedScanStatus.mockRejectedValue(notFound())
           getUnmatchedResults.mockResolvedValue(completed('uuid-picked', '/srv/1/A.mp3'))
 
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
           expect(scanUnmatchedFiles).toHaveBeenCalledExactlyOnceWith(1, 'uuid-picked')
@@ -1922,7 +2038,7 @@ describe('library import store', () => {
           const store = await newStore()
           getUnmatchedScanStatus.mockRejectedValue(notFound())
 
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
           expect(store.scanTask).toMatchObject({ errorReason: 'start-interrupted' })
@@ -1938,7 +2054,7 @@ describe('library import store', () => {
           const store = await newStore()
           getUnmatchedScanStatus.mockRejectedValue(notFound())
 
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
           expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'earlier' })
@@ -1950,10 +2066,10 @@ describe('library import store', () => {
           const store = await newStore()
           getUnmatchedScanStatus.mockRejectedValueOnce(new Error('Network error'))
 
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledOnce())
-          await new Promise((resolve) => setTimeout(resolve, 0))
+          await flushPromises()
           expect(store.scanTask?.status).toBe('starting')
           expect(scanUnmatchedFiles).not.toHaveBeenCalled()
 
@@ -1967,6 +2083,38 @@ describe('library import store', () => {
           await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
         })
 
+        // The browser lock failed while the page decided: the start is asked about again at the next
+        // check, not left marked as on its way for good
+        it('asks again about a starting scan whose decision the lock failed', async () => {
+          save(starting(new Date().toISOString()))
+          getUnmatchedScanStatus.mockResolvedValue({ status: 'Processing' })
+          getUnmatchedResults.mockResolvedValue(running('uuid-picked'))
+          let lockRequests = 0
+          vi.stubGlobal('navigator', {
+            ...navigator,
+            locks: {
+              request: (_name: string, change: () => unknown) =>
+                // The second change is the decision about the starting scan
+                ++lockRequests === 2
+                  ? Promise.reject(new Error('lock lost'))
+                  : Promise.resolve().then(change),
+            },
+          })
+          try {
+            const store = await newStore()
+            store.checkScanResults()
+            await vi.waitFor(() => expect(lockRequests).toBeGreaterThanOrEqual(2))
+            await flushPromises()
+            expect(store.scanTask?.status).toBe('starting')
+
+            store.checkScanResults()
+
+            await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
+          } finally {
+            vi.unstubAllGlobals()
+          }
+        })
+
         it('is canceled on the server when canceled while it is sent again', async () => {
           save(starting(new Date().toISOString()))
           const store = await newStore()
@@ -1974,11 +2122,11 @@ describe('library import store', () => {
           const start = deferred<{ jobExternalId: string }>()
           scanUnmatchedFiles.mockReturnValue(start.promise)
 
-          store.restoreScanTask()
+          store.checkScanResults()
           await vi.waitFor(() => expect(scanUnmatchedFiles).toHaveBeenCalled())
           await store.cancelScan()
           start.resolve({ jobExternalId: 'uuid-picked' })
-          await new Promise((resolve) => setTimeout(resolve, 0))
+          await flushPromises()
 
           // Confirmed once: the server keeps it, whichever of the two requests came first
           expect(cancelUnmatchedScan.mock.calls).toEqual([['uuid-picked']])
@@ -2006,12 +2154,12 @@ describe('library import store', () => {
           cancelUnmatchedScan.mockImplementation(cancelAnswer)
           const store = await newStore()
 
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.waitFor(() =>
             expect(cancelUnmatchedScan).toHaveBeenCalledExactlyOnceWith('uuid-picked'),
           )
-          await new Promise((resolve) => setTimeout(resolve, 0))
+          await flushPromises()
           expect(!!store.scanTask?.cancelUnconfirmed).toBe(stillPending)
           expect(store.scanTask?.status).toBe('canceled')
         },
@@ -2025,7 +2173,7 @@ describe('library import store', () => {
         localStorage.setItem('listenarr.libraryImport.scanTask', '7')
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         expect(store.scanHistory.map((task) => task.jobExternalId)).toEqual(['kept'])
         expect(store.scanTask).toBeNull()
@@ -2039,7 +2187,7 @@ describe('library import store', () => {
         const store = await newStore()
         getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
         expect(store.scanTask).toMatchObject({ rootFolderId: 1, itemCount: 1 })
@@ -2055,7 +2203,7 @@ describe('library import store', () => {
           Object.assign(new Error('Not found'), { status: 404 }),
         )
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await vi.waitFor(() => expect(store.scanTask?.resultsGone).toBe(true))
         expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'done' })
@@ -2113,7 +2261,7 @@ describe('library import store', () => {
           saveHistory([ended('job-a', 1, 'done', { resultsExpireAt: expireAt })])
           const store = await newStore()
 
-          store.restoreScanTask()
+          store.checkScanResults()
           await vi.advanceTimersByTimeAsync(59_000)
           expect(store.scanHistory[0]?.resultsGone).toBeFalsy()
           // Asked once at the page load; the expiry itself asks nothing
@@ -2134,7 +2282,7 @@ describe('library import store', () => {
           // A browser fires a longer delay at once (it overflows), and the timer would spin
           const setTimer = vi.spyOn(globalThis, 'setTimeout')
           const store = await newStore()
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.advanceTimersByTimeAsync(60_000)
 
@@ -2152,7 +2300,7 @@ describe('library import store', () => {
             }),
           ])
           const store = await newStore()
-          store.restoreScanTask()
+          store.checkScanResults()
 
           await vi.advanceTimersByTimeAsync(60_000)
 
@@ -2167,7 +2315,7 @@ describe('library import store', () => {
             }),
           ])
           const store = await newStore()
-          store.restoreScanTask()
+          store.checkScanResults()
           await vi.advanceTimersByTimeAsync(0)
           getUnmatchedScanStatus.mockClear()
 
@@ -2188,9 +2336,9 @@ describe('library import store', () => {
             expiresAt: '2099-01-01T00:00:00Z',
           })
 
-          store.restoreScanTask()
+          store.checkScanResults()
           await vi.waitFor(() => expect(store.scanHistory[0]?.resultsExpireAt).toBeTruthy())
-          store.restoreScanTask()
+          store.checkScanResults()
           await settle()
 
           expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-a')
@@ -2219,10 +2367,10 @@ describe('library import store', () => {
                 }),
           )
 
-          store.restoreScanTask()
+          store.checkScanResults()
           await vi.waitFor(() => expect(store.scanHistory[0]?.resultsGone).toBe(true))
           // Library Import or Jobs opened later in the same page load: nothing more to ask
-          store.restoreScanTask()
+          store.checkScanResults()
           await settle()
 
           expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(2)
@@ -2244,7 +2392,7 @@ describe('library import store', () => {
 
           // The Jobs page checks before the app has restored anything
           store.checkScanResults()
-          store.restoreScanTask()
+          store.checkScanResults()
           await settle()
 
           expect(store.scanHistory.map((task) => task.jobExternalId)).toEqual(['job-a'])
@@ -2260,7 +2408,7 @@ describe('library import store', () => {
           ])
           const store = await newStore()
 
-          store.restoreScanTask()
+          store.checkScanResults()
           reconnect()
           scanEnds('job-elsewhere')
           await settle()
@@ -2273,7 +2421,7 @@ describe('library import store', () => {
           saveHistory([ended('job-failed', 1, 'failed'), ended('job-canceled', 2, 'canceled')])
           const store = await newStore()
 
-          store.restoreScanTask()
+          store.checkScanResults()
           reconnect()
           scanEnds('job-elsewhere')
           await settle()
@@ -2290,7 +2438,7 @@ describe('library import store', () => {
             ended('job-gone', 2, 'done', { resultsGone: true }),
           ])
           const store = await newStore()
-          store.restoreScanTask()
+          store.checkScanResults()
           await settle()
           getUnmatchedScanStatus.mockClear()
           getUnmatchedScanStatus.mockRejectedValue(notFound())
@@ -2308,7 +2456,7 @@ describe('library import store', () => {
             }),
           ])
           const store = await newStore()
-          store.restoreScanTask()
+          store.checkScanResults()
           await settle()
           getUnmatchedScanStatus.mockClear()
 
@@ -2326,7 +2474,7 @@ describe('library import store', () => {
             ended('job-b', 2, 'canceled'),
           ])
           const store = await newStore()
-          store.restoreScanTask()
+          store.checkScanResults()
           await settle()
           getUnmatchedScanStatus.mockClear()
 
@@ -2346,12 +2494,12 @@ describe('library import store', () => {
           saveHistory([ended('job-a', 1)])
           const store = await newStore()
           getUnmatchedScanStatus.mockRejectedValue(notFound())
-          store.restoreScanTask()
+          store.checkScanResults()
           await vi.waitFor(() => expect(store.scanHistory[0]?.resultsGone).toBe(true))
 
           reconnect()
           scanEnds('job-from-another-tab')
-          store.restoreScanTask()
+          store.checkScanResults()
           await settle()
 
           expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
@@ -2368,7 +2516,7 @@ describe('library import store', () => {
           ])
           const removeListener = vi.spyOn(document, 'removeEventListener')
           const store = await newStore()
-          store.restoreScanTask()
+          store.checkScanResults()
           await vi.advanceTimersByTimeAsync(0)
           expect(vi.getTimerCount()).toBe(1)
 
@@ -2381,13 +2529,32 @@ describe('library import store', () => {
           expect(vi.getTimerCount()).toBe(0)
         })
 
+        // A cancel waiting to be sent again, and a start waiting to be asked about again
+        it('leaves no retry timer once the store is disposed', async () => {
+          vi.useFakeTimers({
+            toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+          })
+          const store = await newStore()
+          getUnmatchedResults.mockResolvedValue(running('job-1'))
+          await store.triggerScan(1)
+          cancelUnmatchedScan.mockRejectedValueOnce(new Error('Network error'))
+          await store.cancelScan()
+          scanUnmatchedFiles.mockRejectedValueOnce(new Error('Network error'))
+          await store.triggerScan(2)
+          expect(vi.getTimerCount()).toBeGreaterThanOrEqual(2)
+
+          store.$dispose()
+
+          expect(vi.getTimerCount()).toBe(0)
+        })
+
         it('arms no expiry timer once disposed, when a check answers late', async () => {
           vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
           saveHistory([ended('job-a', 1)])
           const status = deferred<{ status: string; expiresAt: string }>()
           getUnmatchedScanStatus.mockReturnValue(status.promise)
           const store = await newStore()
-          store.restoreScanTask()
+          store.checkScanResults()
 
           store.$dispose()
           status.resolve({
@@ -2402,8 +2569,8 @@ describe('library import store', () => {
         it('listens once, however often the scans are restored', async () => {
           const store = await newStore()
 
-          store.restoreScanTask()
-          store.restoreScanTask()
+          store.checkScanResults()
+          store.checkScanResults()
 
           expect(signalR.connected.size).toBe(1)
           expect(signalR.scanComplete.size).toBe(1)
@@ -2421,7 +2588,7 @@ describe('library import store', () => {
           )
           const store = await newStore()
           getUnmatchedScanStatus.mockRejectedValueOnce(new Error('Network error'))
-          store.restoreScanTask()
+          store.checkScanResults()
           await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledOnce())
           await settle()
           expect(store.scanTask?.status).toBe('starting')
@@ -2442,10 +2609,10 @@ describe('library import store', () => {
         const store = await newStore()
         getUnmatchedScanStatus.mockRejectedValue(new Error('Network error'))
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-1'))
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        await flushPromises()
         expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 3 })
       })
 
@@ -2461,12 +2628,12 @@ describe('library import store', () => {
           Promise.resolve(completed(jobExternalId, '/srv/2/B.mp3')),
         )
         nextJobExternalIds('job-2')
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await store.triggerScan(2)
         await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
         forgetOldJob()
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        await flushPromises()
 
         expect(store.scanTask).toMatchObject({ jobExternalId: 'job-2', status: 'done' })
       })
@@ -2481,7 +2648,7 @@ describe('library import store', () => {
           Object.assign(new Error('Not found'), { status: 404 }),
         )
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
         expect(store.scanTask?.error).toContain('no longer has this scan')
@@ -2682,7 +2849,7 @@ describe('library import store', () => {
         localStorage.setItem(HISTORY_KEY, history!)
 
         const store = await newStore()
-        store.restoreScanTask()
+        store.checkScanResults()
 
         expect(store.scanHistory).toHaveLength(1)
         expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'job-1-1' })
@@ -2713,7 +2880,7 @@ describe('library import store', () => {
         )
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         // old-0, folder 1's latest, then its 50 newest stale scans, then folder 9's only scan
         const kept = store.scanHistory.map((task) => task.jobExternalId)
@@ -2734,7 +2901,7 @@ describe('library import store', () => {
         cancelUnmatchedScan.mockReturnValue(new Promise(() => undefined))
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         expect(store.scanHistory.map((task) => task.jobExternalId)).toContain('old-51')
         expect(cancelUnmatchedScan).toHaveBeenCalledWith('old-51')
@@ -2751,7 +2918,7 @@ describe('library import store', () => {
         )
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         expect(store.scanTask).toMatchObject({ jobExternalId: 'old-99' })
         expect(store.scanHistory).toHaveLength(49)
@@ -2797,7 +2964,7 @@ describe('library import store', () => {
         )
         cancelUnmatchedScan.mockReturnValue(new Promise(() => undefined))
         const store = await newStore()
-        store.restoreScanTask()
+        store.checkScanResults()
 
         await store.deleteScans(['old-0'])
 
@@ -2822,7 +2989,7 @@ describe('library import store', () => {
         const store = await newStore()
         getUnmatchedResults.mockResolvedValue(completed('job-1'))
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         expect(store.scanTask).toBeNull()
         expect(getUnmatchedResults).not.toHaveBeenCalled()
@@ -2849,7 +3016,7 @@ describe('library import store', () => {
         )
         const store = await newStore()
 
-        store.restoreScanTask()
+        store.checkScanResults()
 
         expect(store.scanTask).toBeNull()
         expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
@@ -2922,7 +3089,7 @@ describe('library import store', () => {
       await store.triggerScan(4)
       await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
       firstSearch.resolve([{ title: 'Book B1' } as SearchResult])
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
 
       expect(Object.keys(store.items)).toEqual(['/srv/4/A.mp3'])
       expect(store.isProcessing).toBe(false)
@@ -2975,7 +3142,7 @@ describe('library import store', () => {
       store.startProcessing()
       await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(2))
       stoppedSearch.resolve([])
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flushPromises()
       expect(store.isProcessing).toBe(true)
 
       nextSearch.resolve([{ title: 'Book B1' } as SearchResult])
