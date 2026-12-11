@@ -18,7 +18,8 @@ public sealed class AudiobookFolderOwnershipIndex(
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (semantics.Syntax != FileSystemPathSemantics.CurrentHostDefault.Syntax)
+        if (!FileSystemPathIdentity.TryDetectAbsoluteSyntaxForHost(folder, out var syntax)
+            || semantics.Syntax != syntax)
             return false;
         if (!_indexes.TryGetValue(semantics, out var index))
         {
