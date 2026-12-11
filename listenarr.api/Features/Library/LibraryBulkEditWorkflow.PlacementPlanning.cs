@@ -167,12 +167,12 @@ namespace Listenarr.Api.Features.Library
             if (candidates.Count == 0 && !string.IsNullOrWhiteSpace(settings?.OutputPath))
                 candidates.Add((settings.OutputPath, FileSystemCaseSensitivityMode.Auto));
 
-            foreach (var candidate in candidates.OrderByDescending(root => root.Path.Length))
-            {
-                if (!FileSystemPathIdentity.TryDetectAbsoluteSyntax(candidate.Path, out var syntax)
-                    || !FileSystemPathIdentity.StoredPathMayTouchBoundary(audiobook.BasePath, candidate.Path,
+            foreach (var candidate in candidates
+                .Where(root => FileSystemPathIdentity.TryDetectAbsoluteSyntax(root.Path, out var syntax)
+                    && FileSystemPathIdentity.StoredPathMayTouchBoundary(audiobook.BasePath, root.Path,
                         new FileSystemPathSemantics(syntax, FileSystemCaseSensitivity.Insensitive)))
-                    continue;
+                .OrderByDescending(root => root.Path.Length))
+            {
                 var source = await resolver.ResolveAsync(candidate.Path, candidate.CaseSensitivityMode, ct);
                 if (source.State != PathIdentityState.Valid)
                     return new PhysicalPathChangePlan(null, "Source root filesystem identity is unavailable.");
@@ -206,12 +206,12 @@ namespace Listenarr.Api.Features.Library
             if (!FileSystemPathIdentity.TryDetectAbsoluteSyntaxForHost(targetPath, out var syntax))
                 return null;
 
-            foreach (var root in roots.OrderByDescending(candidate => candidate.Path.Length))
+            foreach (var root in roots
+                .Where(candidate => !string.IsNullOrWhiteSpace(candidate.Path)
+                    && FileSystemPathIdentity.StoredBoundaryMayContainPath(
+                        candidate.Path, targetPath, syntax, candidate.CaseSensitivityMode))
+                .OrderByDescending(candidate => candidate.Path.Length))
             {
-                if (string.IsNullOrWhiteSpace(root.Path)
-                    || !FileSystemPathIdentity.StoredBoundaryMayContainPath(
-                        root.Path, targetPath, syntax, root.CaseSensitivityMode))
-                    continue;
                 if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
                         root.Path, out var canonicalRoot, out _))
                     return null;
