@@ -8,6 +8,48 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Moving;
 public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrepareImportDestinationAsync_PopulatedBookOutsideRoot_RejectsRewrite(bool legacyFilePath)
+    {
+        var root = Path.Join(Path.GetTempPath(), "selected-library");
+        var existing = Path.Join(Path.GetTempPath(), "other-library", "Book");
+        var book = new Audiobook { Id = 85, Title = "Book", BasePath = existing };
+        if (legacyFilePath)
+            book.FilePath = Path.Join(existing, "Book.m4b");
+        else
+            book.Files = [new AudiobookFile { Path = Path.Join(existing, "Book.m4b") }];
+
+        var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+        repository.Setup(repo => repo.GetByIdSnapshotAsync(85, It.IsAny<CancellationToken>())).ReturnsAsync(book);
+        var roots = new Mock<IRootFolderService>(MockBehavior.Strict);
+        roots.Setup(service => service.GetAllAsync()).ReturnsAsync([new RootFolder { Path = root }]);
+        var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+        var normalized = root;
+        var reason = string.Empty;
+        fileSystem.Setup(service => service.TryValidateMutationTarget(root,
+            It.IsAny<IEnumerable<string?>>(), out normalized, out reason)).Returns(true);
+        var resolver = new Mock<IFileSystemSemanticsResolver>(MockBehavior.Strict);
+        resolver.Setup(service => service.ResolveAsync(root, FileSystemCaseSensitivityMode.Auto, It.IsAny<CancellationToken>()))
+            .Returns(new ValueTask<FileSystemSemanticsResolution>(new FileSystemSemanticsResolution(
+                FileSystemPathSemantics.CurrentHostDefault, PathIdentityState.Valid, root)));
+        using var filesystemGate = new FilesystemMutationCoordinator();
+        using var audiobookGate = new AudiobookOperationCoordinator();
+        var service = new AudiobookDestinationRewriteService(repository.Object,
+            Mock.Of<IConfigurationService>(MockBehavior.Strict), roots.Object, fileSystem.Object, resolver.Object,
+            Mock.Of<ILogger<AudiobookDestinationRewriteService>>(), Mock.Of<IRootFolderRelocationService>(MockBehavior.Strict),
+            filesystemGate, audiobookGate, Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>(MockBehavior.Strict));
+
+        var exception = await Assert.ThrowsAsync<ApplicationConflictException>(() =>
+            service.PrepareImportDestinationAsync(85, root));
+
+        Assert.Equal("import_destination_has_files", exception.Code);
+        Assert.Equal(existing, book.BasePath);
+        repository.Verify(repo => repo.GetByIdSnapshotAsync(85, It.IsAny<CancellationToken>()), Times.Once);
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Theory]
     [InlineData("move_already_active")]
     [InlineData("move_recovery_required")]
     [InlineData("move_repair_required")]
@@ -34,7 +76,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             Mock.Of<IRootFolderRelocationService>(MockBehavior.Strict),
             new FilesystemMutationCoordinator(),
             coordinator,
-            moveQueue.Object);
+            moveQueue.Object, Mock.Of<IFileNamingService>());
 
         var exception = await Assert.ThrowsAsync<ApplicationConflictException>(() =>
             service.RewriteDestinationAsync(85, "New Book", expectedSourcePath: null));
@@ -63,7 +105,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             Mock.Of<IRootFolderService>(MockBehavior.Strict), Mock.Of<IFileSystem>(MockBehavior.Strict),
             Mock.Of<IFileSystemSemanticsResolver>(MockBehavior.Strict),
             Mock.Of<ILogger<AudiobookDestinationRewriteService>>(),
-            Mock.Of<IRootFolderRelocationService>(MockBehavior.Strict), filesystem, audiobook, moveQueue.Object);
+            Mock.Of<IRootFolderRelocationService>(MockBehavior.Strict), filesystem, audiobook, moveQueue.Object, Mock.Of<IFileNamingService>());
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -133,7 +175,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             relocationService.Object,
             new FilesystemMutationCoordinator(),
             operationCoordinator,
-            Mock.Of<IMoveQueueService>());
+            Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>());
 
         var exception = await Assert.ThrowsAsync<ApplicationValidationException>(() =>
             service.RewriteDestinationAsync(85, destinationPath, expectedSourcePath: null));
@@ -218,7 +260,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             relocationService.Object,
             new FilesystemMutationCoordinator(),
             operationCoordinator,
-            Mock.Of<IMoveQueueService>());
+            Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>());
 
         var exception = await Assert.ThrowsAsync<ApplicationConflictException>(() =>
             service.RewriteDestinationAsync(
@@ -314,7 +356,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             relocationService.Object,
             new FilesystemMutationCoordinator(),
             operationCoordinator,
-            Mock.Of<IMoveQueueService>());
+            Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>());
 
         var exception = await Assert.ThrowsAsync<ApplicationConflictException>(() =>
             service.RewriteDestinationAsync(
@@ -410,7 +452,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             relocationService.Object,
             new FilesystemMutationCoordinator(),
             operationCoordinator,
-            Mock.Of<IMoveQueueService>());
+            Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>());
 
         var result = await service.RewriteDestinationAsync(
             85,
@@ -525,7 +567,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             relocationService.Object,
             new FilesystemMutationCoordinator(),
             operationCoordinator,
-            Mock.Of<IMoveQueueService>());
+            Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>());
 
         var result = await service.RewriteDestinationAsync(86, destinationPath, sourcePath);
 
@@ -623,7 +665,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             relocationService.Object,
             new FilesystemMutationCoordinator(),
             operationCoordinator,
-            Mock.Of<IMoveQueueService>());
+            Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>());
 
         var exception = await Assert.ThrowsAsync<ApplicationValidationException>(() =>
             service.RewriteDestinationAsync(
@@ -715,7 +757,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             relocationService.Object,
             new FilesystemMutationCoordinator(),
             operationCoordinator,
-            Mock.Of<IMoveQueueService>());
+            Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>());
 
         var result = await service.RewriteDestinationAsync(
             86,
@@ -800,7 +842,7 @@ public sealed class AudiobookDestinationRewriteServiceTests : BaseTests
             relocationService.Object,
             new FilesystemMutationCoordinator(),
             operationCoordinator,
-            Mock.Of<IMoveQueueService>());
+            Mock.Of<IMoveQueueService>(), Mock.Of<IFileNamingService>());
 
         var result = await service.RewriteDestinationAsync(85, destinationPath, expectedSourcePath: null);
 

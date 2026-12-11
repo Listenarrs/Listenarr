@@ -103,9 +103,15 @@ export async function restartAppOnSameRoot() {
 
 /** Hold a real queued move before worker claim, using only the disposable test database. */
 export async function holdQueuedPlacementMove(id: number, hold: boolean) {
-  if (!container || !configDirectory || !seedConfigDirectory ||
-      !container.startsWith('listenarr-') || resolve(configDirectory) === resolve(seedConfigDirectory) ||
-      !Number.isSafeInteger(id) || id <= 0) {
+  if (
+    !container ||
+    !configDirectory ||
+    !seedConfigDirectory ||
+    !container.startsWith('listenarr-') ||
+    resolve(configDirectory) === resolve(seedConfigDirectory) ||
+    !Number.isSafeInteger(id) ||
+    id <= 0
+  ) {
     throw new Error('Move hold requires the isolated placement fixture.')
   }
   await access(join(configDirectory, 'e2e-placement-workers'))
@@ -119,7 +125,9 @@ export async function holdQueuedPlacementMove(id: number, hold: boolean) {
           BEGIN UPDATE MoveJobs SET NextAttemptAt = '2099-01-01 00:00:00' WHERE Id = NEW.Id; END;`)
       } else {
         db.exec('BEGIN; DROP TRIGGER IF EXISTS e2e_hold_placement_move;')
-        db.prepare("UPDATE MoveJobs SET NextAttemptAt = NULL WHERE AudiobookId = ? AND Status = 'Queued' AND NextAttemptAt = '2099-01-01 00:00:00'").run(id)
+        db.prepare(
+          "UPDATE MoveJobs SET NextAttemptAt = NULL WHERE AudiobookId = ? AND Status = 'Queued' AND NextAttemptAt = '2099-01-01 00:00:00'",
+        ).run(id)
         db.exec('COMMIT;')
       }
     } finally {
@@ -133,8 +141,13 @@ export async function holdQueuedPlacementMove(id: number, hold: boolean) {
 
 /** Kill the actual worker after verified publication, then hold its durable recovery until inspected. */
 export async function crashPublishedPlacementMove(id: number, trigger: () => Promise<unknown>) {
-  if (!container || !configDirectory || !seedConfigDirectory ||
-      !container.startsWith('listenarr-') || resolve(configDirectory) === resolve(seedConfigDirectory)) {
+  if (
+    !container ||
+    !configDirectory ||
+    !seedConfigDirectory ||
+    !container.startsWith('listenarr-') ||
+    resolve(configDirectory) === resolve(seedConfigDirectory)
+  ) {
     throw new Error('Move crash requires the isolated placement fixture.')
   }
   await access(join(configDirectory, 'e2e-placement-workers'))
@@ -146,26 +159,37 @@ export async function crashPublishedPlacementMove(id: number, trigger: () => Pro
   let triggerError: unknown
   try {
     // A sufficiently fast worker can terminate before the enqueue response arrives.
-    await trigger().catch(error => { triggerError = error })
+    await trigger().catch((error) => {
+      triggerError = error
+    })
     const deadline = Date.now() + 60_000
     while (true) {
       try {
-        execFileSync('docker', ['exec', container, 'test', '-f', '/run/listenarr-host.stopped'], { stdio: 'ignore' })
+        execFileSync('docker', ['exec', container, 'test', '-f', '/run/listenarr-host.stopped'], {
+          stdio: 'ignore',
+        })
         break
       } catch {
-        if (Date.now() >= deadline) throw new Error('Move publication crash was not observed.', { cause: triggerError })
-        await new Promise(resolveDelay => setTimeout(resolveDelay, 250))
+        if (Date.now() >= deadline)
+          throw new Error('Move publication crash was not observed.', { cause: triggerError })
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 250))
       }
     }
     const jobId = (await readFile(observed, 'utf8')).trim()
     const db = new DatabaseSync(join(configDirectory, 'database', 'listenarr.db'))
     try {
-      const job = db.prepare('SELECT Id, Phase, Status FROM MoveJobs WHERE lower(Id) = lower(?) AND AudiobookId = ?').get(jobId, id)
+      const job = db
+        .prepare(
+          'SELECT Id, Phase, Status FROM MoveJobs WHERE lower(Id) = lower(?) AND AudiobookId = ?',
+        )
+        .get(jobId, id)
       if (!job || job.Phase !== 'Published' || job.Status !== 'Running') {
         throw new Error(`Unexpected durable crash state: ${JSON.stringify(job)}`)
       }
       // Change only scheduling, not the real publication journal or recovery phase.
-      db.prepare("UPDATE MoveJobs SET NextAttemptAt = '2099-01-01 00:00:00' WHERE Id = ?").run(job.Id)
+      db.prepare("UPDATE MoveJobs SET NextAttemptAt = '2099-01-01 00:00:00' WHERE Id = ?").run(
+        job.Id,
+      )
       return jobId
     } finally {
       db.close()
@@ -181,8 +205,13 @@ export async function crashPublishedPlacementMove(id: number, trigger: () => Pro
 
 /** Advance the isolated scheduler past the abandoned lease without changing journal evidence. */
 export async function releasePublishedPlacementMove(jobId: string) {
-  if (!container || !configDirectory || !seedConfigDirectory ||
-      !container.startsWith('listenarr-') || resolve(configDirectory) === resolve(seedConfigDirectory)) {
+  if (
+    !container ||
+    !configDirectory ||
+    !seedConfigDirectory ||
+    !container.startsWith('listenarr-') ||
+    resolve(configDirectory) === resolve(seedConfigDirectory)
+  ) {
     throw new Error('Move recovery requires the isolated placement fixture.')
   }
   await access(join(configDirectory, 'e2e-placement-workers'))
@@ -190,7 +219,11 @@ export async function releasePublishedPlacementMove(jobId: string) {
   try {
     const db = new DatabaseSync(join(configDirectory, 'database', 'listenarr.db'))
     try {
-      const result = db.prepare("UPDATE MoveJobs SET NextAttemptAt = NULL, LeaseExpiresAt = NULL WHERE lower(Id) = lower(?) AND Status = 'Running' AND Phase = 'Published' AND NextAttemptAt = '2099-01-01 00:00:00'").run(jobId)
+      const result = db
+        .prepare(
+          "UPDATE MoveJobs SET NextAttemptAt = NULL, LeaseExpiresAt = NULL WHERE lower(Id) = lower(?) AND Status = 'Running' AND Phase = 'Published' AND NextAttemptAt = '2099-01-01 00:00:00'",
+        )
+        .run(jobId)
       if (result.changes !== 1) throw new Error('Published recovery fixture was not found.')
     } finally {
       db.close()
@@ -308,24 +341,43 @@ export function hostPath(containerPath: string) {
 
 /** The scale test needs native storage for strong companion-file identities. */
 export async function createNativeLibraryFixture() {
-  if (!container || !configDirectory || !seedConfigDirectory ||
-      !container.startsWith('listenarr-') || resolve(configDirectory) === resolve(seedConfigDirectory) ||
-      process.env.LISTENARR_E2E_LARGE_LIBRARY !== '1') {
+  if (
+    !container ||
+    !configDirectory ||
+    !seedConfigDirectory ||
+    !container.startsWith('listenarr-') ||
+    resolve(configDirectory) === resolve(seedConfigDirectory) ||
+    process.env.LISTENARR_E2E_LARGE_LIBRARY !== '1'
+  ) {
     throw new Error('Native library fixtures require the opt-in isolated E2E stack.')
   }
   await access(join(configDirectory, 'e2e-placement-workers'))
   const name = container
-  const mount = execFileSync('docker', ['inspect', name, '--format', '{{json .Mounts}}'], { encoding: 'utf8' })
-  if (!JSON.parse(mount).some((item: { Type: string; Destination: string }) =>
-    item.Type === 'volume' && item.Destination === '/e2e-native'))
+  const mount = execFileSync('docker', ['inspect', name, '--format', '{{json .Mounts}}'], {
+    encoding: 'utf8',
+  })
+  if (
+    !JSON.parse(mount).some(
+      (item: { Type: string; Destination: string }) =>
+        item.Type === 'volume' && item.Destination === '/e2e-native',
+    )
+  )
     throw new Error('The isolated stack has no native test volume.')
   const root = `/e2e-native/${randomUUID()}`
-  const run = (args: string[], input?: string, user = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`) =>
-    execFileSync('docker', ['exec', '-i', '-u', user, name, ...args], { encoding: 'utf8', input, timeout: 15_000 })
+  const run = (
+    args: string[],
+    input?: string,
+    user = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`,
+  ) =>
+    execFileSync('docker', ['exec', '-i', '-u', user, name, ...args], {
+      encoding: 'utf8',
+      input,
+      timeout: 15_000,
+    })
   run(['mkdir', '-p', root], undefined, '0')
   run(['chown', `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`, root], undefined, '0')
   const path = (relative: string) => {
-    if (relative.startsWith('/') || relative.split('/').some(part => part === '..'))
+    if (relative.startsWith('/') || relative.split('/').some((part) => part === '..'))
       throw new Error('Native fixture path escapes its disposable directory.')
     return `${root}/${relative}`
   }
@@ -340,12 +392,66 @@ export async function createNativeLibraryFixture() {
     read: (relative: string) => run(['cat', path(relative)]),
     sha: (relative: string) => run(['sha256sum', path(relative)]).split(/\s+/)[0],
     exists: (relative: string) => {
-      try { run(['test', '-f', path(relative)]); return true }
-      catch (error) {
+      try {
+        run(['test', '-f', path(relative)])
+        return true
+      } catch (error) {
         if ((error as { status?: number }).status === 1) return false
         throw error
       }
     },
+  }
+}
+
+/** Use native storage and prove denial as the actual test-host identity. */
+export function createUnreadableImportFixture(relativeBookFolder: string) {
+  if (
+    !container ||
+    !configDirectory ||
+    !seedConfigDirectory ||
+    !container.startsWith('listenarr-') ||
+    resolve(configDirectory) === resolve(seedConfigDirectory) ||
+    relativeBookFolder.startsWith('/') ||
+    relativeBookFolder.split('/').includes('..')
+  ) {
+    throw new Error('Unreadable import fixtures require the isolated E2E stack.')
+  }
+  const name = container
+  const root = `/e2e-native/permission-${randomUUID()}`
+  const unreadable = `${root}/${relativeBookFolder}`
+  const user = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`
+  const run = (args: string[], asUser = '0') =>
+    execFileSync('docker', ['exec', '-u', asUser, name, ...args], {
+      encoding: 'utf8',
+      timeout: 15_000,
+    })
+  const cleanup = () => {
+    run(['chmod', '755', unreadable])
+    run(['rm', '-rf', root])
+  }
+  run(['mkdir', '-p', root])
+  try {
+    run(['cp', '-r', '/e2e/import/.', root])
+    run(['chmod', '-R', 'a+rX', root])
+    run(['ls', root], user)
+    run(['chmod', '000', unreadable])
+    try {
+      run(['ls', unreadable], user)
+    } catch (error) {
+      const failure = error as { status?: number; stderr?: string }
+      if (failure.status !== 0 && String(failure.stderr).includes('Permission denied')) {
+        return { root, cleanup }
+      }
+      throw error
+    }
+    throw new Error('Permission fixture is readable by the test-host identity.')
+  } catch (error) {
+    try {
+      cleanup()
+    } catch {
+      /* preserve the original fixture failure */
+    }
+    throw error
   }
 }
 

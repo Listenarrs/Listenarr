@@ -1,10 +1,29 @@
 using Listenarr.Api.Dtos.ManualImport;
 using Listenarr.Application.Common;
+using Listenarr.Application.Common.Exceptions;
+using Listenarr.Domain.Common;
 
 namespace Listenarr.Api.Features.Downloads;
 
 public partial class ManualImportController
 {
+    private async Task VerifyExpectedImportPlacementsAsync(
+        IEnumerable<ManualImportItemDto> items, CancellationToken ct)
+    {
+        foreach (var group in items.Where(item => item.ExpectedBasePath != null).GroupBy(item => item.MatchedAudiobookId))
+        {
+            ct.ThrowIfCancellationRequested();
+            var book = await _audiobookRepository.GetByIdSnapshotAsync(group.Key, ct);
+            if (string.IsNullOrWhiteSpace(book?.BasePath) || !FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
+                    book.BasePath, out var current, out _)
+                || group.Any(item => string.IsNullOrWhiteSpace(item.ExpectedBasePath) || !FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
+                        item.ExpectedBasePath, out var expected, out _)
+                    || !string.Equals(expected, current, StringComparison.Ordinal)))
+                throw new ApplicationConflictException(
+                    "import_destination_changed", "The audiobook library folder changed. Refresh and try the import again.");
+        }
+    }
+
     private Task ExecuteWithAudiobookLocksAsync(
         IEnumerable<int> audiobookIds,
         IReadOnlyCollection<string> requestedSourcePaths,

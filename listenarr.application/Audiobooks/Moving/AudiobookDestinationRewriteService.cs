@@ -25,6 +25,7 @@ public sealed partial class AudiobookDestinationRewriteService : IAudiobookDesti
     private readonly IFilesystemMutationCoordinator _mutationCoordinator;
     private readonly IAudiobookOperationCoordinator _audiobookOperationCoordinator;
     private readonly IMoveQueueService _moveQueueService;
+    private readonly IFileNamingService _fileNamingService;
     private readonly ILogger<AudiobookDestinationRewriteService> _logger;
 
     public AudiobookDestinationRewriteService(
@@ -37,7 +38,8 @@ public sealed partial class AudiobookDestinationRewriteService : IAudiobookDesti
         IRootFolderRelocationService relocationService,
         IFilesystemMutationCoordinator mutationCoordinator,
         IAudiobookOperationCoordinator audiobookOperationCoordinator,
-        IMoveQueueService moveQueueService)
+        IMoveQueueService moveQueueService,
+        IFileNamingService fileNamingService)
     {
         _repo = repo;
         _configService = configService;
@@ -49,6 +51,7 @@ public sealed partial class AudiobookDestinationRewriteService : IAudiobookDesti
         _mutationCoordinator = mutationCoordinator ?? throw new ArgumentNullException(nameof(mutationCoordinator));
         _audiobookOperationCoordinator = audiobookOperationCoordinator ?? throw new ArgumentNullException(nameof(audiobookOperationCoordinator));
         _moveQueueService = moveQueueService ?? throw new ArgumentNullException(nameof(moveQueueService));
+        _fileNamingService = fileNamingService ?? throw new ArgumentNullException(nameof(fileNamingService));
     }
 
     public Task<AudiobookDestinationRewriteResult> RewriteDestinationAsync(

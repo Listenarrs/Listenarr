@@ -103,20 +103,26 @@ test.describe('Library Import apply', () => {
       .poll(() => rowFolders(page))
       .toEqual([folder.Princess, folder.Leagues, folder.Pellucidar])
 
+    const placements = new Set<string>()
     for (const [asin, sources] of [
       ['B0C6B525PQ', [source.tanar]],
       ['B0096QR7Z0', source.allan],
     ] as const) {
       const book = await libraryBook(listenarr, asin)
       expect(book.monitored).toBe(true)
+      expect(book.basePath).toBeTruthy()
+      expect(book.basePath).not.toBe(libraryRoot)
+      expect(book.basePath?.startsWith(`${libraryRoot}/`)).toBe(true)
+      placements.add(book.basePath!)
       const files = bookFiles(book)
       expect(files).toHaveLength(sources.length)
       for (const file of files) {
-        expect(file.startsWith(`${libraryRoot}/`)).toBe(true)
+        expect(file.startsWith(`${book.basePath}/`)).toBe(true)
         expect(await fileExists(file)).toBe(true)
       }
       for (const path of sources) expect(await fileExists(path)).toBe(false)
     }
+    expect(placements.size).toBe(2)
     // The emptied folder stays: it is inside a root folder, which only Listenarr's managed cleanup may change.
     expect(await fileExists(importBook('Allan').directory)).toBe(true)
     await expect(page.getByText('Import completed with warnings').first()).toBeVisible()
@@ -163,6 +169,57 @@ test.describe('Library Import apply', () => {
     expect(file?.startsWith(`${libraryRoot}/`)).toBe(true)
     expect(await fileExists(file!)).toBe(true)
     expect(await fileExists(source.leagues)).toBe(false)
+  })
+
+  test('preserves a populated book and rejects stale import placement without touching its source', async ({
+    listenarr,
+  }) => {
+    const seeded = await libraryBook(listenarr, 'B01FKWL15A')
+    const prepare = (root: string, status: number) =>
+      listenarr.send(
+        'POST',
+        `/api/v1/library/${seeded.id}/move`,
+        { importDestinationRoot: root, moveFiles: false },
+        status,
+      )
+    const prepared = await prepare(libraryRoot, 200)
+    const { target } = (await prepared.json()) as { target: string }
+    const request = (expectedBasePath: string) => ({
+      path: importBook('Leagues').directory,
+      mode: 'interactive',
+      action: 'copy',
+      includeCompanionFiles: false,
+      items: [{ fullPath: source.leagues, matchedAudiobookId: seeded.id, expectedBasePath }],
+    })
+    const stale = await listenarr.send(
+      'POST',
+      '/api/v1/library/manual-import',
+      request('/e2e/second/stale'),
+      409,
+    )
+    expect(await stale.json()).toMatchObject({ code: 'import_destination_changed' })
+    expect(bookFiles(await listenarr.book(seeded.id))).toEqual([])
+    expect(await fileExists(source.leagues)).toBe(true)
+    const imported = await listenarr.send(
+      'POST',
+      '/api/v1/library/manual-import',
+      request(target),
+      200,
+    )
+    expect(await imported.json()).toMatchObject({ importedCount: 1 })
+    const before = await listenarr.book(seeded.id)
+    expect(before.basePath).toBe(target)
+    expect(bookFiles(before)).toHaveLength(1)
+    expect(await fileExists(bookFiles(before)[0]!)).toBe(true)
+    const sameRoot = await prepare(libraryRoot, 200)
+    expect(await sameRoot.json()).toMatchObject({ target })
+    const conflict = await prepare('/e2e/second', 409)
+    expect(await conflict.json()).toMatchObject({ code: 'import_destination_has_files' })
+    const after = await listenarr.book(seeded.id)
+    expect(after.basePath).toBe(before.basePath)
+    expect(bookFiles(after)).toEqual(bookFiles(before))
+    expect(await fileExists(bookFiles(after)[0]!)).toBe(true)
+    expect(await fileExists(source.leagues)).toBe(true)
   })
 
   test('a match whose Audible record is gone is not imported: the row says why and asks for a new match', async ({

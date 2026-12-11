@@ -107,6 +107,21 @@ namespace Listenarr.Api.Features.Library
             if (_moveQueueService == null) return new NotFoundObjectResult(new { message = "Move queue not available" });
             if (request == null) return new BadRequestObjectResult(new { message = "Request body is required" });
 
+            if (request.ImportDestinationRoot != null)
+            {
+                if (request.MoveFiles != false || request.DestinationPath != null || request.SourcePath != null)
+                    return new BadRequestObjectResult(new { message = "ImportDestinationRoot requires moveFiles=false and no explicit source or destination path." });
+                try
+                {
+                    var prepared = await _destinationRewriteService.PrepareImportDestinationAsync(id, request.ImportDestinationRoot, cancellationToken);
+                    return new OkObjectResult(new { message = "Import destination prepared", target = prepared.DestinationPath });
+                }
+                catch (ListenarrApplicationException ex)
+                {
+                    return ToApplicationExceptionResult(ex);
+                }
+            }
+
             if (string.IsNullOrEmpty(request.DestinationPath))
             {
                 return new BadRequestObjectResult(new { message = "DestinationPath is required" });

@@ -1,5 +1,5 @@
-import { chmod, rm } from 'node:fs/promises'
-import { hostPath } from '../support/docker-stack.js'
+import { rm } from 'node:fs/promises'
+import { createUnreadableImportFixture, hostPath } from '../support/docker-stack.js'
 import {
   expect,
   importRow,
@@ -169,11 +169,18 @@ test.describe('Library Import scan', () => {
 
   test('a scan skips an unreadable folder, warns about it and keeps the readable books', async ({
     page,
+    listenarr,
   }) => {
-    const unreadable = hostPath(importBook('Pellucidar').directory)
-    await chmod(unreadable, 0o000)
+    const fixture = createUnreadableImportFixture(importBook('Pellucidar').path)
     try {
-      await openLibraryImport(page)
+      const response = await listenarr.send('POST', '/api/v1/rootfolders', {
+        name: 'E2E Permission Scan',
+        path: fixture.root,
+        isDefault: false,
+        caseSensitivityMode: 'Sensitive',
+      })
+      const root = (await response.json()) as { id: number }
+      await openLibraryImport(page, `?rootFolder=${root.id}`)
       await scan(page)
       await expect(page.locator('.scan-warning')).toContainText(
         'One path could not be read and was skipped. Other readable library-import results were preserved.',
@@ -183,7 +190,7 @@ test.describe('Library Import scan', () => {
         importBooks.filter((name) => name !== folder.Pellucidar),
       )
     } finally {
-      await chmod(unreadable, 0o755)
+      fixture.cleanup()
     }
   })
 

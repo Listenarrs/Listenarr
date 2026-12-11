@@ -144,6 +144,8 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
         {
             var repoMock = new Mock<IAudiobookRepository>();
             repoMock.Setup(r => r.GetByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => id == book.Id ? book : null);
+            repoMock.Setup(r => r.GetByIdSnapshotAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((int id, CancellationToken _) => id == book.Id ? book : null);
             repoMock.Setup(r => r.UpdateAsync(It.IsAny<Audiobook>())).ReturnsAsync(true);
 
             return repoMock;
@@ -705,6 +707,30 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             Assert.Equal("filesystem_initializing", exception.Code);
             Assert.True(File.Exists(sourceFile));
             fileMover.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task Start_ChangedExpectedPlacement_BlocksBeforeFilesystemImport()
+        {
+            var root = CreateTempDirectory("listenarr-import-placement-current");
+            var source = CreateTempDirectory("listenarr-import-placement-source");
+            var file = Path.Join(source, "chapter.mp3");
+            await File.WriteAllTextAsync(file, "audio");
+            var book = new Audiobook { Id = 40, Title = "Book", BasePath = root };
+            var mover = new Mock<IFileMover>(MockBehavior.Strict);
+            var controller = GetController(book, new ApplicationSettings { OutputPath = root }, fileMover: mover.Object);
+            var result = await controller.Start(new ManualImportRequestDto
+            {
+                Path = source,
+                Mode = "interactive",
+                Action = FileAction.Move,
+                Items = [new ManualImportItemDto { FullPath = file, MatchedAudiobookId = book.Id,
+                    ExpectedBasePath = Path.Join(root, "previous-placement") }]
+            });
+            var conflict = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result.Result);
+            Assert.Contains("import_destination_changed", System.Text.Json.JsonSerializer.Serialize(conflict.Value), StringComparison.Ordinal);
+            Assert.True(File.Exists(file));
+            mover.VerifyNoOtherCalls();
         }
 
         [Fact]
