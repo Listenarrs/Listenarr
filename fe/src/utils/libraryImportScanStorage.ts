@@ -79,10 +79,16 @@ export function saveScanTask(scanTask: LibraryImportScanTask | null) {
   writeSaved(SCAN_TASK_STORAGE_KEY, scanTask)
 }
 
-// Broken entries are dropped, not the whole history
+// Broken entries are dropped, not the whole history; one entry per scan (the first, the newest)
 export function loadScanHistory(): LibraryImportScanTask[] {
   const savedHistory = readSaved(SCAN_HISTORY_STORAGE_KEY)
-  return Array.isArray(savedHistory) ? savedHistory.filter(isSavedScan) : []
+  if (!Array.isArray(savedHistory)) return []
+  const seen = new Set<string>()
+  return savedHistory.filter(isSavedScan).filter((savedScan) => {
+    if (seen.has(savedScan.jobExternalId)) return false
+    seen.add(savedScan.jobExternalId)
+    return true
+  })
 }
 
 export function saveScanHistory(scanHistory: LibraryImportScanTask[]) {

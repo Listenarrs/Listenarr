@@ -48,15 +48,14 @@ function loadReadKeys(storageKey: string): string[] {
   }
 }
 
-// The items read, kept for the browser session under storageKey (the saved list is the truth: it is
-// read again by each new user of the key)
+// The items read, kept for the browser session under storageKey, shared by every user of the key
 export function useMenuReadState(storageKey: string) {
   let readKeys = readStates.get(storageKey)
   if (!readKeys) {
-    readKeys = ref<string[]>([])
+    // Loaded once per key: a later user shares what earlier ones marked, even unsaved (storage full)
+    readKeys = ref<string[]>(loadReadKeys(storageKey))
     readStates.set(storageKey, readKeys)
   }
-  readKeys.value = loadReadKeys(storageKey)
   const sharedReadKeys = readKeys
 
   const countedItems = (menuItems: readonly ReadableMenuItem[]) =>

@@ -80,6 +80,19 @@ describe('libraryImportScanStorage', () => {
     expect(loadScanHistory().map((saved) => saved.jobExternalId)).toEqual(['kept'])
   })
 
+  // A hand edit, or two saves racing in an older version: one scan per job, the newest kept
+  it('keeps one scan per job external id', () => {
+    localStorage.setItem(
+      SCAN_HISTORY_STORAGE_KEY,
+      JSON.stringify([scan('twice', { itemCount: 5 }), scan('once'), scan('twice')]),
+    )
+
+    expect(loadScanHistory().map((saved) => [saved.jobExternalId, saved.itemCount])).toEqual([
+      ['twice', 5],
+      ['once', 2],
+    ])
+  })
+
   // Without Web Locks: one change at a time within the tab, the first run at once
   it('runs one change at a time without Web Locks, starting at once when free', async () => {
     vi.stubGlobal('navigator', {})
