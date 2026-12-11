@@ -50,20 +50,15 @@ describe('ConfirmModal', () => {
     wrapper.unmount()
   })
 
-  // While its content changes (a reveal), neither answer can be given, closing included
-  it('holds both answers while its actions are disabled', async () => {
+  // Busy confirming (a search, a delete): not "Saving...", which only fits a save
+  it('says it is working while it confirms', () => {
     const wrapper = mount(ConfirmModal, {
-      props: { visible: true, confirmLabel: 'Yes', cancelLabel: 'No', actionsDisabled: true },
+      props: { visible: true, confirmLabel: 'Search all', confirming: true },
     })
-    const footerButtons = () =>
-      [...document.querySelectorAll('.modal-footer button')] as HTMLButtonElement[]
 
-    expect(footerButtons().map((button) => button.disabled)).toEqual([true, true])
-    ;(document.querySelector('.close-btn') as HTMLButtonElement | null)?.click()
-    expect(wrapper.emitted('cancel')).toBeUndefined()
-
-    await wrapper.setProps({ actionsDisabled: false })
-    expect(footerButtons().map((button) => button.disabled)).toEqual([false, false])
+    const confirm = document.querySelector('.modal-footer-actions button') as HTMLButtonElement
+    expect(confirm.textContent).toContain('Working...')
+    expect(confirm.disabled).toBe(true)
     wrapper.unmount()
   })
 })

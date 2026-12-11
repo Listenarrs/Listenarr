@@ -89,7 +89,7 @@ import { PhCaretDown, PhCaretUp } from '@phosphor-icons/vue'
 import { SCAN_HISTORY_SHOWN, type LibraryImportScanTask } from '@/stores/libraryImport'
 import { libraryImportScanJobEntryId, type JobEntry } from '@/stores/jobs'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
-import { describeScanFailure } from '@/utils/libraryImportScanFailure'
+import { describeScanFailure, SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
 
 const props = defineProps<{
   // Newest first
@@ -122,7 +122,9 @@ function resultOf(historyScanTask: LibraryImportScanTask): string {
       : `${historyScanTask.itemCount ?? 0} unmatched books`
   if (historyScanTask.status === 'failed')
     return `Failed: ${describeScanFailure(historyScanTask).reason}`
-  return 'Canceled'
+  return historyScanTask.errorReason === SCAN_CANCELED_ELSEWHERE
+    ? 'Canceled from another browser'
+    : 'Canceled'
 }
 
 const clock = formatClockTime

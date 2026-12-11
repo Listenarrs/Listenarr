@@ -168,6 +168,20 @@ describe('LibraryImportScanHistory', () => {
     expect(done!.text()).toContain(time)
   })
 
+  it('says who canceled a canceled scan: this browser, or another one', async () => {
+    const wrapper = mountHistory([
+      scan(1, 'canceled', { errorReason: 'canceled-here' }),
+      scan(2, 'canceled', { errorReason: 'canceled-elsewhere' }),
+    ])
+
+    await toggle(wrapper).trigger('click')
+    const [here, elsewhere] = lines(wrapper)
+
+    expect(here!.text()).toContain('Canceled')
+    expect(here!.text()).not.toContain('another browser')
+    expect(elsewhere!.text()).toContain('Canceled from another browser')
+  })
+
   it('says a scan was interrupted by a reload', async () => {
     const interrupted = scan(1, 'failed', { errorReason: 'start-interrupted' })
     const wrapper = mountHistory([interrupted])

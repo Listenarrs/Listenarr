@@ -23,7 +23,9 @@ import HeaderMenu from '@/components/ui/HeaderMenu.vue'
 import { useMenuReadState } from '@/composables/useMenuReadState'
 import type { HeaderMenuItem } from '@/types/headerMenu'
 
-const READ_KEY = 'listenarr.test.read'
+// One read state per key for the whole page: each test reads under a key of its own
+let readKeyCount = 0
+let readKey = ''
 
 function item(overrides: Partial<HeaderMenuItem> = {}): HeaderMenuItem {
   return {
@@ -40,7 +42,10 @@ function item(overrides: Partial<HeaderMenuItem> = {}): HeaderMenuItem {
 describe('HeaderMenu', () => {
   let wrapper: VueWrapper | undefined
 
-  beforeEach(() => sessionStorage.clear())
+  beforeEach(() => {
+    sessionStorage.clear()
+    readKey = `listenarr.test.read-${++readKeyCount}`
+  })
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
@@ -62,7 +67,7 @@ describe('HeaderMenu', () => {
         label: 'Jobs',
         icon: PhGear,
         items,
-        readStorageKey: READ_KEY,
+        readStorageKey: readKey,
         footer: { to: { name: 'jobs' }, label: 'View jobs' },
         emptyText: 'No jobs',
         ...extra,
@@ -245,7 +250,7 @@ describe('HeaderMenu', () => {
       const { wrapper: w } = await mountMenu(items)
       expect(badge(w)).toBe('2')
 
-      useMenuReadState(READ_KEY).markRead(items)
+      useMenuReadState(readKey).markRead(items)
       await w.vm.$nextTick()
 
       expect(badge(w)).toBeNull()

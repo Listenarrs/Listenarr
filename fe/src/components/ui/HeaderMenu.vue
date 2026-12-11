@@ -21,7 +21,7 @@
     <button
       class="nav-btn"
       :title="label"
-      :aria-label="unreadCount > 0 ? `${label}, ${unreadCount} unread` : label"
+      :aria-label="badgeLabel"
       aria-haspopup="true"
       :aria-expanded="open"
       @click="open = !open"
@@ -31,7 +31,7 @@
         class="notification-inline-icon header-menu-icon"
         :class="{ 'ph-spin': iconSpinning }"
       />
-      <span v-if="unreadCount > 0" class="notification-badge">{{ unreadCount }}</span>
+      <span v-if="badgeCount > 0" class="notification-badge">{{ badgeCount }}</span>
     </button>
     <div v-if="open" class="notification-dropdown" role="menu">
       <div class="dropdown-header">
@@ -130,8 +130,9 @@ const props = defineProps<{
   // A flat list, or the same items under headers when sections are given
   items?: HeaderMenuItem[]
   sections?: HeaderMenuSection[]
-  // Where the items read are kept for the browser session: one key per menu
-  readStorageKey: string
+  // Where the items read are kept for the browser session, one key per menu: the badge then counts
+  // the items not read yet. Without one it counts every item listed (the bell, as it always did)
+  readStorageKey?: string
   footer: { to: RouteLocationRaw; label: string }
   emptyText: string
   iconSpinning?: boolean
@@ -166,15 +167,24 @@ useEventListener(document, 'click', (event: MouseEvent) => {
 // ─── Read items ──────────────────────────────────────────────────────────────
 // What the list showed while open is read (see useMenuReadState), shared with every other user of
 // its storage key (the Jobs page reads the cog's jobs)
-const readState = useMenuReadState(props.readStorageKey)
+const readState = props.readStorageKey ? useMenuReadState(props.readStorageKey) : null
 
-const unreadCount = computed(() => readState.unreadCount(allItems.value))
+const badgeCount = computed(() =>
+  readState ? readState.unreadCount(allItems.value) : allItems.value.length,
+)
+
+const badgeLabel = computed(() => {
+  if (badgeCount.value === 0) return props.label
+  return readState
+    ? `${props.label}, ${badgeCount.value} unread`
+    : `${props.label}, ${badgeCount.value}`
+})
 
 // What the open list shows is read, including what arrives while it is open
 watch(
-  () => (open.value ? readState.shownReadKeys(allItems.value) : null),
+  () => (open.value && readState ? readState.shownReadKeys(allItems.value) : null),
   (shown) => {
-    if (shown !== null) readState.markRead(allItems.value)
+    if (shown !== null) readState?.markRead(allItems.value)
   },
 )
 
