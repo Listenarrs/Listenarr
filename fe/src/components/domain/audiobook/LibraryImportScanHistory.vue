@@ -68,6 +68,13 @@
               <span class="scan-history-time">{{ timeOf(historyScanTask) }}</span>
             </p>
             <p
+              v-if="historyScanTask.resolvedAutomatically"
+              class="scan-history-settled"
+              data-testid="scan-history-settled"
+            >
+              {{ settledDetails(historyScanTask.resolvedAutomatically) }}
+            </p>
+            <p
               v-if="historyScanTask.status === 'failed'"
               class="scan-history-error"
               data-testid="scan-history-error"
@@ -91,6 +98,7 @@ import { libraryImportScanJobEntryId, type JobEntry } from '@/stores/jobs'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 import { describeScanFailure, SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
 import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
+import { settledDetails } from '@/utils/libraryImportScanNotices'
 
 const props = defineProps<{
   // Newest first
@@ -123,6 +131,8 @@ const GONE_RESULTS: Partial<Record<LibraryImportScanTask['status'], string>> = {
 }
 
 function resultOf(historyScanTask: LibraryImportScanTask): string {
+  if (historyScanTask.status === 'canceling') return 'Canceling…'
+  if (historyScanTask.waitingForUser) return 'Waiting for your choice'
   if (isActive(historyScanTask)) return 'Scanning...'
   if (historyScanTask.status === 'done')
     return historyScanTask.itemCount === 1
@@ -236,6 +246,12 @@ function timeOf(historyScanTask: LibraryImportScanTask): string {
 .scan-history-time {
   margin-left: 0.4rem;
   color: #777;
+  font-size: 0.8rem;
+}
+
+.scan-history-text .scan-history-settled {
+  margin-top: 0.2rem;
+  color: #9aa3b2;
   font-size: 0.8rem;
 }
 

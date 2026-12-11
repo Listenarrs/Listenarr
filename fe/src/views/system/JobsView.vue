@@ -352,6 +352,7 @@ watch(
 
 const STATUS_LABELS: Record<JobStatus, string> = {
   queued: 'Queued',
+  waiting: 'Waiting for you',
   running: 'Running',
   done: 'Done',
   failed: 'Failed',

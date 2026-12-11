@@ -22,6 +22,7 @@ import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libr
 import { formatClockTime } from '@/utils/jobDisplay'
 import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
+import { settledDetails } from '@/utils/libraryImportScanNotices'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useLibraryStore } from '@/stores/library'
 
@@ -40,7 +41,9 @@ function jobExternalIdOfEntry(jobEntryId: string): string {
   return jobEntryId.slice(LIBRARY_IMPORT_SCAN_JOB_PREFIX.length)
 }
 
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
+// waiting: the job needs the user's choice before it goes on (a Library Import scan that joined
+// another browser's scan, or queued behind another job)
+export type JobStatus = 'queued' | 'waiting' | 'running' | 'done' | 'failed' | 'canceled'
 
 // One background job, whatever store it comes from: what the Jobs menu and the Jobs page show
 export interface JobEntry {
@@ -145,34 +148,41 @@ export const useJobsStore = defineStore('jobs', () => {
             message: `Library Import · canceling since ${startedAt}`,
             icon: 'ph ph-folder-open',
           }
-        : active
+        : scanTask.waitingForUser
           ? {
-              status: scanTask.status === 'queued' ? ('queued' as const) : ('running' as const),
+              status: 'waiting' as const,
               title: `Scanning ${folder} for unmatched files`,
-              message: `Library Import · started at ${startedAt}`,
+              message: `Library Import · Waiting for you: the other scan of ${scanTask.waitingForUser.blockedBy.rootFolderPath} started at ${formatClockTime(scanTask.waitingForUser.blockedBy.startedAt)}`,
               icon: 'ph ph-folder-open',
             }
-          : scanTask.status === 'failed'
+          : active
             ? {
-                status: 'failed' as const,
-                title: `Scan of ${folder} failed`,
-                message: scanTask.error || 'The scan did not complete',
-                icon: 'ph ph-warning',
+                status: scanTask.status === 'queued' ? ('queued' as const) : ('running' as const),
+                title: `Scanning ${folder} for unmatched files`,
+                message: `Library Import · started at ${startedAt}`,
+                icon: 'ph ph-folder-open',
               }
-            : scanTask.status === 'canceled'
+            : scanTask.status === 'failed'
               ? {
-                  status: 'canceled' as const,
-                  title: `Scan of ${folder} canceled`,
-                  message: 'Library Import',
-                  icon: 'ph ph-prohibit',
+                  status: 'failed' as const,
+                  title: `Scan of ${folder} failed`,
+                  message: scanTask.error || 'The scan did not complete',
+                  icon: 'ph ph-warning',
                 }
-              : {
-                  // Done, and the jobs the server no longer holds: they did finish
-                  status: 'done' as const,
-                  title: `Scan of ${folder} finished`,
-                  message: unmatchedBooks,
-                  icon: 'ph ph-check-circle',
-                }
+              : scanTask.status === 'canceled'
+                ? {
+                    status: 'canceled' as const,
+                    title: `Scan of ${folder} canceled`,
+                    message: 'Library Import',
+                    icon: 'ph ph-prohibit',
+                  }
+                : {
+                    // Done, and the jobs the server no longer holds: they did finish
+                    status: 'done' as const,
+                    title: `Scan of ${folder} finished`,
+                    message: unmatchedBooks,
+                    icon: 'ph ph-check-circle',
+                  }
     const folderPage: RouteLocationRaw = {
       name: 'library-import',
       query: { rootFolder: String(scanTask.rootFolderId) },
@@ -193,6 +203,9 @@ export const useJobsStore = defineStore('jobs', () => {
       id: libraryImportScanJobEntryId(scanTask.jobExternalId),
       kind: 'library-import-scan',
       ...shown,
+      message: scanTask.resolvedAutomatically
+        ? `${shown.message} · ${settledDetails(scanTask.resolvedAutomatically)}`
+        : shown.message,
       description: `Scan root dir: ${scanTask.folderPath || scanTask.folderName || 'unknown'}`,
       active,
       startedAt: scanTask.startedAt,

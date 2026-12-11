@@ -153,6 +153,15 @@ describe('toMenuItem', () => {
   })
 })
 
+describe('a job waiting for the user in the cog', () => {
+  it('counts as unread, and again once it waits after being read while it ran', () => {
+    const waiting = toMenuItem(job({ status: 'waiting' }))
+
+    expect(waiting.countsAsUnread).toBe(true)
+    expect(waiting.readKey).not.toBe(toMenuItem(job()).readKey)
+  })
+})
+
 describe('toMenuItem read key', () => {
   // The menu counts an item again when its read key changes: a scan read, then replaced by a newer
   // scan of its folder, is news again; its message (its progress, its time) is not

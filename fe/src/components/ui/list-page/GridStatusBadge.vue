@@ -23,7 +23,7 @@
 <script setup lang="ts">
 defineProps<{
   // Activity: downloading, queued, paused, completed, failed, processing, importpending,
-  // importblocked, imported. Jobs: queued, running, done, failed, canceled.
+  // importblocked, imported. Jobs: queued, waiting, running, done, failed, canceled.
   status: string
   label: string
 }>()
@@ -65,6 +65,11 @@ defineProps<{
 
 /* Canceled is the app's orange, as a canceled search, Repair or a job's Canceled tag */
 .status-badge.canceled {
+  background-color: color-mix(in srgb, var(--status-warning) 15%, transparent);
+  color: var(--status-warning);
+}
+
+.status-badge.waiting {
   background-color: color-mix(in srgb, var(--status-warning) 15%, transparent);
   color: var(--status-warning);
 }

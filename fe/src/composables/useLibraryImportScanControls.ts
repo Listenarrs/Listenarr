@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { ref, watch, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useRootFoldersStore } from '@/stores/rootFolders'
@@ -185,7 +185,25 @@ export function useLibraryImportScanControls({
     if (canceledScanId) void store.cancelScan(canceledScanId)
   }
 
+  // What the scan of the folder shown is waiting for, when it is not simply scanning: the user's
+  // choice (see the waiting modal), or the server's answer to the cancel
+  const SCAN_WAITING_FOR_USER_NOTICE = 'Waiting for your choice'
+  const SCAN_CANCELING_NOTICE = 'Canceling…'
+  const CANCEL_ON_ITS_WAY_REASON = 'The cancel is on its way to the server'
+  const folderScanNotice = computed(() => {
+    const shownScan = store.scanTask
+    if (!shownScan || shownScan.rootFolderId !== store.rootFolderId) return null
+    if (shownScan.status === 'canceling') return SCAN_CANCELING_NOTICE
+    return shownScan.waitingForUser ? SCAN_WAITING_FOR_USER_NOTICE : null
+  })
+  // Cancel Scan can't be pressed again while the first cancel is unanswered
+  const cancelScanBlockedReason = computed(() =>
+    store.scanTask?.status === 'canceling' ? CANCEL_ON_ITS_WAY_REASON : undefined,
+  )
+
   return {
+    folderScanNotice,
+    cancelScanBlockedReason,
     readAddressRequest,
     showFolderInAddress,
     scanRunningShownFor,

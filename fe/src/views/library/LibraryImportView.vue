@@ -84,7 +84,8 @@
         <button
           class="btn btn-danger btn-sm"
           data-testid="cancel-scan-button"
-          :disabled="store.scanStatus !== 'scanning'"
+          :disabled="store.scanStatus !== 'scanning' || !!cancelScanBlockedReason"
+          :title="cancelScanBlockedReason"
           @click="requestCancelScan"
         >
           <PhStop :size="15" />
@@ -124,7 +125,10 @@
         <span class="results-path">{{ folderPath(store.rootFolderId) }}</span>
         <!-- Its latest scan failed or was canceled: the panel below hides the rows, so they are
              neither counted nor dated here -->
-        <span v-if="unfinishedScan" class="scan-meta">
+        <span v-if="folderScanNotice" class="scan-meta" data-testid="scan-notice">
+          {{ folderScanNotice }}
+        </span>
+        <span v-else-if="unfinishedScan" class="scan-meta">
           Scan {{ unfinishedScan.status === 'canceled' ? 'canceled' : 'failed' }}
           {{ timeAgo(unfinishedScan.finishedAt ?? unfinishedScan.startedAt) }}
         </span>
@@ -147,7 +151,7 @@
 
       <div v-if="store.scanStatus === 'scanning'" class="state-panel">
         <PhSpinner class="ph-spin state-icon" />
-        <p>Scanning for unmatched audio files...</p>
+        <p>{{ folderScanNotice ?? 'Scanning for unmatched audio files...' }}</p>
       </div>
 
       <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
@@ -321,6 +325,10 @@
       @close="scanRunningShownFor = null"
     />
 
+    <!-- This browser's scan waits for the user (it joined another browser's scan, or is queued behind
+         another job): asked on any folder -->
+    <LibraryImportWaitingPrompt />
+
     <!-- Cancel of a scan another browser started: asked first -->
     <LibraryImportCancelJoinedModal
       v-if="store.scanTask && store.scanTask.jobExternalId === cancelJoinedAskedFor"
@@ -360,6 +368,7 @@ import LibraryImportRow from '@/components/domain/audiobook/LibraryImportRow.vue
 import LibraryImportFooter from '@/components/domain/audiobook/LibraryImportFooter.vue'
 import LibraryImportScanRunningModal from '@/components/domain/audiobook/LibraryImportScanRunningModal.vue'
 import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/LibraryImportCancelJoinedModal.vue'
+import LibraryImportWaitingPrompt from '@/components/domain/audiobook/LibraryImportWaitingPrompt.vue'
 import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
 import LibraryImportScanError from '@/components/domain/audiobook/LibraryImportScanError.vue'
 import {
@@ -449,6 +458,8 @@ const folderListReady = ref(false)
 const {
   readAddressRequest,
   showFolderInAddress,
+  folderScanNotice,
+  cancelScanBlockedReason,
   scanRunningShownFor,
   startScan,
   scanFolder,

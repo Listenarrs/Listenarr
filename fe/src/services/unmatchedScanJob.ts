@@ -75,8 +75,10 @@ export function followUnmatchedScanJob(
   function report(scanState: ScanServerState) {
     const ended = scanState.kind !== 'queued' && scanState.kind !== 'running'
     if (ended) stop()
-    else if (lastReported === scanState.kind) return
-    lastReported = scanState.kind
+    // A queued job's blocker is part of what it says: another job may take its place
+    const reported = JSON.stringify(scanState)
+    if (!ended && lastReported === reported) return
+    lastReported = reported
     onState(scanState)
   }
 
