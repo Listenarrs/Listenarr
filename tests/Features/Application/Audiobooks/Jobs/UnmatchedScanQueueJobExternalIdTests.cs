@@ -28,6 +28,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
     public sealed class UnmatchedScanQueueJobExternalIdTests : BaseTests
     {
         private const string RootFolderPath = "/library/import";
+        // Absolute on every host (a Windows path too): only then does a start resolve the folder's
+        // semantics, where the concurrent-start tests hold their starts together
+        private static readonly string AbsoluteRootFolderPath = FileUtils.GetAbsolutePath("concurrent-starts-root");
 
         [Fact]
         public async Task EnqueueAsync_AJobExternalId_TheJobHasItsOwnId_FoundAndCanceledByTheExternalIdOnly()
@@ -108,6 +111,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         {
             using var startArrived = new ManualResetEventSlim();
             using var resolutionReleased = new ManualResetEventSlim();
+            // Set once the held resolution has answered: from then on the start runs to the job's lock
+            using var resolutionAnswered = new ManualResetEventSlim();
             var resolutions = 0;
             var resolver = new Mock<IFileSystemSemanticsResolver>();
             resolver
@@ -125,6 +130,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                         return ValueTask.FromException<FileSystemSemanticsResolution>(new IOException("no semantics in this test"));
                     startArrived.Set();
                     resolutionReleased.Wait(HeldAtMost);
+                    resolutionAnswered.Set();
                     return ValueTask.FromException<FileSystemSemanticsResolution>(new IOException("no semantics in this test"));
                 });
             var queue = new UnmatchedScanQueueService(NullLogger<UnmatchedScanQueueService>.Instance, resolver.Object);
@@ -163,6 +169,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             // The start goes on: it is seen blocked on the job's lock, held by the cancel, before the
             // cancel goes on (never a guess at how long that takes)
             resolutionReleased.Set();
+            // Waiting before then would see the thread still waiting for its release
+            Assert.True(resolutionAnswered.Wait(HeldAtMost), "The held resolution never answered.");
             await ThreadObservation.WaitUntilBlockedAsync(startThread, "The start on the job's lock");
             cancelReleased.Set();
             await cancel.WaitAsync(HeldAtMost);
@@ -193,7 +201,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var jobExternalId = Guid.NewGuid();
 
             var ids = await Task.WhenAll(Enumerable.Range(0, 32)
-                .Select(_ => Task.Run(() => queue.EnqueueAsync(RootFolderPath, jobExternalId))));
+                .Select(_ => Task.Run(() => queue.EnqueueAsync(AbsoluteRootFolderPath, jobExternalId))));
 
             Assert.Single(ids.Distinct());
             Assert.Equal(1, QueuedCount(queue));
@@ -253,7 +261,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 var startedExternalIds = Enumerable.Range(0, ConcurrentStarts).Select(_ => Guid.NewGuid()).ToArray();
 
                 var runsAs = await Task.WhenAll(startedExternalIds.Select(startedExternalId =>
-                    Task.Run(() => queue.EnqueueAsync(RootFolderPath, startedExternalId))));
+                    Task.Run(() => queue.EnqueueAsync(AbsoluteRootFolderPath, startedExternalId))));
 
                 var oneJob = Assert.Single(runsAs.Distinct());
                 Assert.Contains(oneJob, startedExternalIds);

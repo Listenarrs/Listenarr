@@ -221,15 +221,5 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object,
                 clock);
-
-        // A clock the test moves, so an hour passes without waiting
-        private sealed class MovableClock : TimeProvider
-        {
-            private DateTimeOffset _now = DateTimeOffset.UtcNow;
-
-            public override DateTimeOffset GetUtcNow() => _now;
-
-            public void Advance(TimeSpan duration) => _now += duration;
-        }
     }
 }
