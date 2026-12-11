@@ -33,6 +33,62 @@ namespace Listenarr.Api.Features.Library;
 public sealed record UnmatchedScanStartRequest(
     [property: JsonPropertyName("jobExternalId")] Guid? JobExternalId);
 
+/// <summary>
+/// What the page sends when the server never answered its start (after every try): the code of why.
+/// </summary>
+public sealed record UnmatchedScanFailRequest(
+    [property: JsonPropertyName("reason")] string? Reason);
+
+// The active scan that keeps a start from running now: where it is, and since when it is in the queue
+public sealed record UnmatchedScanBlockerAnswer(
+    [property: JsonPropertyName("rootFolderPath")] string RootFolderPath,
+    [property: JsonPropertyName("startedAt")] DateTime StartedAt)
+{
+    public static UnmatchedScanBlockerAnswer? From(UnmatchedScanBlocker? blocker) =>
+        blocker == null ? null : new UnmatchedScanBlockerAnswer(blocker.RootFolderPath, blocker.StartedAt);
+}
+
+// How a start went: outcome is started, queued or joined (see UnmatchedScanStartOutcome)
+public sealed record UnmatchedScanStartAnswer(
+    [property: JsonPropertyName("jobExternalId")] string JobExternalId,
+    [property: JsonPropertyName("outcome")] string Outcome,
+    [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy);
+
+// What the server remembers of a job it no longer holds: the status it ended with, and what it names
+public sealed record UnmatchedScanEndedAnswer(
+    [property: JsonPropertyName("jobExternalId")] string JobExternalId,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("replacedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReplacedBy,
+    [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason)
+{
+    public static UnmatchedScanEndedAnswer From(Guid jobExternalId, UnmatchedScanJobRecord record) =>
+        new(jobExternalId.ToString(), record.Status, record.ReplacedBy?.ToString(), record.ErrorReason);
+}
+
+// A job the server holds, asked without its results: where it stands, and what it waits behind
+public sealed record UnmatchedScanJobStatusAnswer(
+    [property: JsonPropertyName("jobExternalId")] string JobExternalId,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("expiresAt")] DateTime? ExpiresAt,
+    [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy);
+
+// The results of a job the server no longer holds: none, with what became of it
+public sealed record UnmatchedScanEndedResultsAnswer(
+    [property: JsonPropertyName("jobExternalId")] string JobExternalId,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("replacedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReplacedBy,
+    [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason,
+    [property: JsonPropertyName("items")] IReadOnlyList<UnmatchedFileResult> Items);
+
+// The 409 of a start whose id already ended
+public sealed record UnmatchedScanEndedConflict(
+    [property: JsonPropertyName("message")] string Message,
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("jobExternalId")] string JobExternalId,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("replacedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReplacedBy,
+    [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason);
+
 public partial class RootFoldersController
 {
     private async Task<IActionResult> EnqueueUnmatchedScanAsync(string rootFolderPath, Guid jobExternalId)
@@ -41,16 +97,22 @@ public partial class RootFoldersController
         {
             // Its own job, or the scan of the folder already running that it joined (another tab or
             // browser started it): the page follows the job the answer names
-            var runsAs = await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobExternalId);
-            return Ok(new { jobExternalId = runsAs.ToString() });
+            var start = await _unmatchedQueue.EnqueueAsync(rootFolderPath, jobExternalId);
+            return Ok(new UnmatchedScanStartAnswer(
+                start.JobExternalId.ToString(),
+                start.Outcome,
+                UnmatchedScanBlockerAnswer.From(start.BlockedBy)));
         }
-        catch (UnmatchedScanJobCanceledException)
+        catch (UnmatchedScanJobEndedException ended)
         {
-            return Conflict(new
-            {
-                message = "This scan was canceled before it started",
-                code = "unmatched_scan_job_canceled"
-            });
+            // Canceled, failed, replaced or expired already: that stands, the start is not run
+            return Conflict(new UnmatchedScanEndedConflict(
+                "This scan already ended",
+                "unmatched_scan_job_ended",
+                jobExternalId.ToString(),
+                ended.Record.Status,
+                ended.Record.ReplacedBy?.ToString(),
+                ended.Record.ErrorReason));
         }
         catch (UnmatchedScanJobExternalIdConflictException)
         {
@@ -69,7 +131,17 @@ public partial class RootFoldersController
     public IActionResult GetUnmatchedResults(Guid jobExternalId)
     {
         if (!_unmatchedQueue.TryFindJob(jobExternalId, out var unmatchedScanJob) || unmatchedScanJob == null)
+        {
+            // A job the server no longer holds: what became of it, and no results
+            if (_unmatchedQueue.TryFindRecord(jobExternalId, out var record) && record != null)
+                return Ok(new UnmatchedScanEndedResultsAnswer(
+                    jobExternalId.ToString(),
+                    record.Status,
+                    record.ReplacedBy?.ToString(),
+                    record.ErrorReason,
+                    []));
             return NotFound(new { message = "Scan job not found" });
+        }
 
         var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
         return Ok(new
@@ -97,15 +169,20 @@ public partial class RootFoldersController
     public IActionResult GetUnmatchedJob(Guid jobExternalId)
     {
         if (!_unmatchedQueue.TryFindJob(jobExternalId, out var unmatchedScanJob) || unmatchedScanJob == null)
+        {
+            // A job the server no longer holds: what became of it
+            if (_unmatchedQueue.TryFindRecord(jobExternalId, out var record) && record != null)
+                return Ok(UnmatchedScanEndedAnswer.From(jobExternalId, record));
             return NotFound(new { message = "Scan job not found" });
+        }
 
         var unmatchedScanJobSnapshot = unmatchedScanJob.Snapshot();
-        return Ok(new
-        {
-            jobExternalId = jobExternalId.ToString(),
-            status = unmatchedScanJobSnapshot.Status,
-            expiresAt = unmatchedScanJobSnapshot.ExpiresAt
-        });
+        return Ok(new UnmatchedScanJobStatusAnswer(
+            jobExternalId.ToString(),
+            unmatchedScanJobSnapshot.Status,
+            unmatchedScanJobSnapshot.ExpiresAt,
+            // Only while it waits behind another active job
+            UnmatchedScanBlockerAnswer.From(_unmatchedQueue.FindBlocker(unmatchedScanJob))));
     }
 
     /// <summary>
@@ -118,5 +195,19 @@ public partial class RootFoldersController
     public IActionResult CancelUnmatchedScan(Guid jobExternalId)
     {
         return Ok(new { jobExternalId = jobExternalId.ToString(), status = _unmatchedQueue.Cancel(jobExternalId) });
+    }
+
+    /// <summary>
+    /// Fails an unmatched scan job the page gave up on: its start was never answered after every try.
+    /// The job ends Failed, not Canceled, even if the start reaches the server later. The reason is a
+    /// code the page may send (<see cref="UnmatchedScanFailureReason.IsReportedByPage"/>), else 400.
+    /// Always 200 with the status the job leaves, as a cancel.
+    /// </summary>
+    [HttpPost("unmatched-jobs/{jobExternalId}/fail")]
+    public IActionResult FailUnmatchedScan(Guid jobExternalId, [FromBody] UnmatchedScanFailRequest? request)
+    {
+        if (!UnmatchedScanFailureReason.IsReportedByPage(request?.Reason))
+            return BadRequest(new { message = "A fail needs a known reason.", code = "unmatched_scan_fail_reason_invalid" });
+        return Ok(new { jobExternalId = jobExternalId.ToString(), status = _unmatchedQueue.Fail(jobExternalId, request!.Reason!) });
     }
 }
