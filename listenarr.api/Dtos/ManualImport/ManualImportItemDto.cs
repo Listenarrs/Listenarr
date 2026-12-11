@@ -66,6 +66,10 @@ namespace Listenarr.Api.Dtos.ManualImport
         [JsonPropertyName("matchedAudiobookId")]
         public int MatchedAudiobookId { get; set; }
 
+        /// <summary>Optional optimistic placement precondition; never a destination override.</summary>
+        [JsonPropertyName("expectedBasePath")]
+        public string? ExpectedBasePath { get; set; }
+
         [JsonPropertyName("releaseGroup")]
         public string? ReleaseGroup { get; set; }
 

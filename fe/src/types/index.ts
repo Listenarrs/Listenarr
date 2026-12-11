@@ -1096,6 +1096,7 @@ export interface ManualImportRequestItem {
   relativePath?: string
   fullPath: string
   matchedAudiobookId?: number
+  expectedBasePath?: string
   releaseGroup?: string | null
   qualityProfileId?: number | null
   language?: string | null

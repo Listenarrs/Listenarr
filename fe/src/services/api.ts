@@ -1359,6 +1359,13 @@ class ApiService {
     )
   }
 
+  async prepareLibraryImportDestination(id: number, root: string): Promise<{ target: string }> {
+    return this.request<{ target: string }>(`/library/${id}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ importDestinationRoot: root, moveFiles: false }),
+    })
+  }
+
   async getActiveMoveJobs(): Promise<
     Array<{
       jobId: string

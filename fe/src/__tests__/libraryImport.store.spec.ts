@@ -22,6 +22,7 @@ import type { SearchResult } from '@/types'
 const startManualImport = vi.fn()
 const addToLibrary = vi.fn()
 const updateAudiobook = vi.fn()
+const prepareLibraryImportDestination = vi.fn()
 const advancedSearch = vi.fn()
 const scanUnmatchedFiles = vi.fn()
 const getUnmatchedResults = vi.fn()
@@ -36,6 +37,7 @@ vi.mock('@/services/api', () => ({
   apiService: {
     addToLibrary,
     updateAudiobook,
+    prepareLibraryImportDestination,
     startManualImport,
     advancedSearch,
     getAudibleMetadata,
@@ -68,8 +70,9 @@ describe('library import store', () => {
     vi.clearAllMocks()
     unmatchedScanHandler = null
     setActivePinia(createPinia())
-    addToLibrary.mockResolvedValue({ audiobook: { id: 42 } })
+    addToLibrary.mockResolvedValue({ audiobook: { id: 42, basePath: '/library/Book' } })
     updateAudiobook.mockResolvedValue({})
+    prepareLibraryImportDestination.mockResolvedValue({ target: '/library/Book' })
     startManualImport.mockResolvedValue({ importedCount: 3, totalCount: 3, results: [] })
     advancedSearch.mockResolvedValue([])
     getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
@@ -183,6 +186,11 @@ describe('library import store', () => {
     const result = await store.importSelected('D:\\library')
 
     expect(addToLibrary).toHaveBeenCalledTimes(1)
+    expect(addToLibrary).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ destinationRoot: 'D:\\library' }),
+    )
+    expect(addToLibrary.mock.calls[0]?.[1]).not.toHaveProperty('destinationPath')
     expect(startManualImport).toHaveBeenCalledTimes(1)
     expect(startManualImport).toHaveBeenCalledWith({
       path: 'C:\\incoming',
@@ -191,9 +199,21 @@ describe('library import store', () => {
       includeCompanionFiles: true,
       cleanupEmptySourceFolders: true,
       items: [
-        { fullPath: 'C:\\incoming\\Part 1.mp3', matchedAudiobookId: 42 },
-        { fullPath: 'C:\\incoming\\Part 2.mp3', matchedAudiobookId: 42 },
-        { fullPath: 'C:\\incoming\\Part 10.mp3', matchedAudiobookId: 42 },
+        {
+          fullPath: 'C:\\incoming\\Part 1.mp3',
+          matchedAudiobookId: 42,
+          expectedBasePath: '/library/Book',
+        },
+        {
+          fullPath: 'C:\\incoming\\Part 2.mp3',
+          matchedAudiobookId: 42,
+          expectedBasePath: '/library/Book',
+        },
+        {
+          fullPath: 'C:\\incoming\\Part 10.mp3',
+          matchedAudiobookId: 42,
+          expectedBasePath: '/library/Book',
+        },
       ],
     })
     expect(result.warnings).toEqual([
@@ -353,56 +373,89 @@ describe('library import store', () => {
     expect(store.itemList[0]?.selected).toBe(true)
   })
 
-  it('does not rewrite an existing audiobook BasePath for in-place registration', async () => {
-    const { useLibraryImportStore } = await import('@/stores/libraryImport')
-    const store = useLibraryImportStore()
+  it.each(['none', 'move', 'hardlink/copy'] as const)(
+    'uses guarded placement preparation for existing books with action %s',
+    async (action) => {
+      const { useLibraryImportStore } = await import('@/stores/libraryImport')
+      const store = useLibraryImportStore()
 
-    store.items = {
-      '/audiobooks/Author/Book/Book.m4b': {
-        id: '/audiobooks/Author/Book/Book.m4b',
-        fullPath: '/audiobooks/Author/Book/Book.m4b',
-        sourceFiles: ['/audiobooks/Author/Book/Book.m4b'],
-        folderPath: '/audiobooks/Author/Book',
-        relativePath: 'Author/Book',
-        folderName: 'Book',
-        format: 'M4B',
-        fileCount: 1,
-        selectedMatch: {
-          title: 'Book',
-          authors: [{ name: 'Author' }],
-        } as unknown as SearchResult,
-        hasSearched: true,
-        isSearching: false,
-        selected: true,
-      },
-    }
-    store.action = 'none'
-    addToLibrary.mockRejectedValueOnce({
-      status: 409,
-      body: { audiobook: { id: 77 } },
-    })
-    startManualImport.mockResolvedValueOnce({
-      importedCount: 1,
-      totalCount: 1,
-      results: [{ success: true }],
-    })
+      store.items = {
+        '/audiobooks/Author/Book/Book.m4b': {
+          id: '/audiobooks/Author/Book/Book.m4b',
+          fullPath: '/audiobooks/Author/Book/Book.m4b',
+          sourceFiles: ['/audiobooks/Author/Book/Book.m4b'],
+          folderPath: '/audiobooks/Author/Book',
+          relativePath: 'Author/Book',
+          folderName: 'Book',
+          format: 'M4B',
+          fileCount: 1,
+          selectedMatch: {
+            title: 'Book',
+            authors: [{ name: 'Author' }],
+          } as unknown as SearchResult,
+          hasSearched: true,
+          isSearching: false,
+          selected: true,
+        },
+      }
+      store.action = action
+      addToLibrary.mockRejectedValueOnce({
+        status: 409,
+        body: { audiobook: { id: 77 } },
+      })
+      startManualImport.mockResolvedValueOnce({
+        importedCount: 1,
+        totalCount: 1,
+        results: [{ success: true }],
+      })
 
-    const result = await store.importSelected('')
+      const result = await store.importSelected('/library')
 
-    expect(updateAudiobook).not.toHaveBeenCalled()
-    expect(startManualImport).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'none',
-        items: [
-          {
+      expect(updateAudiobook).not.toHaveBeenCalled()
+      if (action === 'none') expect(prepareLibraryImportDestination).not.toHaveBeenCalled()
+      else expect(prepareLibraryImportDestination).toHaveBeenCalledWith(77, '/library')
+      expect(startManualImport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action,
+          items: [
+            {
+              fullPath: '/audiobooks/Author/Book/Book.m4b',
+              matchedAudiobookId: 77,
+              ...(action !== 'none' ? { expectedBasePath: '/library/Book' } : {}),
+            },
+          ],
+        }),
+      )
+      expect(result.imported).toBe(1)
+      if (action !== 'none') {
+        store.items = {
+          '/audiobooks/Author/Book/Book.m4b': {
+            id: '/audiobooks/Author/Book/Book.m4b',
             fullPath: '/audiobooks/Author/Book/Book.m4b',
-            matchedAudiobookId: 77,
+            sourceFiles: ['/audiobooks/Author/Book/Book.m4b'],
+            folderPath: '/audiobooks/Author/Book',
+            relativePath: 'Author/Book',
+            folderName: 'Book',
+            format: 'M4B',
+            fileCount: 1,
+            selectedMatch: { title: 'Book', authors: [] } as unknown as SearchResult,
+            hasSearched: true,
+            isSearching: false,
+            selected: true,
           },
-        ],
-      }),
-    )
-    expect(result.imported).toBe(1)
-  })
+        }
+        startManualImport.mockClear()
+        addToLibrary.mockRejectedValueOnce({ status: 409, body: { audiobook: { id: 77 } } })
+        prepareLibraryImportDestination.mockRejectedValueOnce(
+          new Error('Move the existing audiobook first.'),
+        )
+        const blocked = await store.importSelected('/library')
+        expect(blocked.imported).toBe(0)
+        expect(blocked.errors).toEqual(['Book: Move the existing audiobook first.'])
+        expect(startManualImport).not.toHaveBeenCalled()
+      }
+    },
+  )
 
   describe('a newer load or scan replaces the previous one', () => {
     const unmatchedFile = (fullPath: string) => ({
