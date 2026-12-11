@@ -372,16 +372,24 @@ describe('jobs store', () => {
       })
     })
 
-    // The cancel is on its way: running until the server answers, and not cancelable again
-    it('shows a canceling scan as still active, and not cancelable', () => {
+    // The cancel is on its way: running until the server answers. Cancel stays shown (hiding it
+    // moves the row's buttons), blocked with the reason
+    it('shows a canceling scan as still active, with its Cancel blocked and saying why', () => {
       libraryImport.scanTask = scanTask({ status: 'canceling' })
 
       expect(useJobsStore().jobs[0]).toMatchObject({
         status: 'running',
         title: 'Canceling the scan of Audiobooks A',
         active: true,
-        cancelable: false,
+        cancelable: true,
+        cancelBlockedReason: 'The cancel is on its way to the server',
       })
+    })
+
+    it('blocks no Cancel of a scan that runs', () => {
+      libraryImport.scanTask = scanTask({ status: 'running' })
+
+      expect(useJobsStore().jobs[0]!.cancelBlockedReason).toBeUndefined()
     })
 
     it("keeps each folder's latest scan current", () => {

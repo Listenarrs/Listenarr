@@ -50,7 +50,7 @@ export function installScanChecks(core: ScanTaskCore) {
   // reconnection tells. Later checks ask only about a scan whose expiry is unknown. Called when the
   // scans are restored: app start, Library Import, Jobs.
   function checkScanResults() {
-    void withScanStateLock(() => {
+    return withScanStateLock(() => {
       // The scans as every tab has them first: the Jobs page, opened directly, checks before the
       // app has restored them, and the first check is the one that asks about them all
       core.syncSharedState()

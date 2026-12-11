@@ -257,6 +257,20 @@ describe('JobsView', () => {
     expect(jobsStore.cancel).toHaveBeenCalledWith('library-import-scan')
   })
 
+  // Hiding the button moves the row's other buttons: it stays, disabled, and says why
+  it('shows a Cancel that is blocked disabled, with its reason, and sends nothing', async () => {
+    jobsStore.jobs = [job({ cancelBlockedReason: 'The cancel is on its way to the server' })]
+    const { wrapper: w } = await mountView()
+    const cancelButton = rows(w)[0]!.get('[data-testid="job-cancel"]')
+
+    expect(cancelButton.attributes('disabled')).toBeDefined()
+    expect(cancelButton.element.parentElement?.getAttribute('title')).toBe(
+      'The cancel is on its way to the server',
+    )
+    await cancelButton.trigger('click')
+    expect(jobsStore.cancel).not.toHaveBeenCalled()
+  })
+
   it('closes the question once the scan can no longer be canceled', async () => {
     jobsStore.jobs = [job({ startedElsewhere: true })]
     const { wrapper: w } = await mountView()

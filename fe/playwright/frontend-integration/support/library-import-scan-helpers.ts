@@ -1,0 +1,118 @@
+import type { Page } from '@playwright/test'
+import {
+  expect,
+  libraryImportUnmatchedFixture,
+  rootFolderFixture,
+  type ApiStubs,
+} from '../../support/test.js'
+
+// What the Library Import scan specs share: the folders, the page's locators, and the steps they
+// repeat. The stubbed server's own states are in support/library-import-scan-job-stub.
+export const incoming = { id: 1, name: 'Incoming', path: '/incoming' }
+export const archive = { id: 2, name: 'Archive', path: '/archive' }
+// The page follows a job by polling it every 5 s (SignalR only speeds it up)
+export const jobEnd = { timeout: 10_000 }
+export const rootFolders = [
+  rootFolderFixture({
+    ...incoming,
+    isDefault: true,
+    canScanFilesystem: true,
+    canMutateFilesystem: true,
+  }),
+  rootFolderFixture({ ...archive, canScanFilesystem: true, canMutateFilesystem: true }),
+]
+// The folder list's answer held back until the test releases it: what the page shows meanwhile
+export function heldFolderList() {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  return { held, release }
+}
+export const signedIn = { authenticated: true, name: 'admin' }
+// How often a followed scan is asked about whatever SignalR does (SCAN_POLL_INTERVAL_MS)
+export const SCAN_POLL_MS = 5_000
+// How long the expiry test's server keeps a scan's results: longer than the test can run on its own
+export const RESULTS_KEPT_MS = 10 * 60_000
+// The modal footer's side padding (2rem)
+export const PHONE_FOOTER_PADDING = 32
+
+export const incomingBook = libraryImportUnmatchedFixture({
+  fullPath: '/incoming/Author/Found Book/Found Book.m4b',
+  relativePath: 'Author/Found Book',
+  bookFolder: '/incoming/Author/Found Book',
+  title: 'Found Book',
+  author: 'Author',
+})
+
+export const waitingModal = (page: Page) => page.getByTestId('waiting-modal')
+export const toast = (page: Page) => page.locator('.toast-item')
+export const folderSelect = (page: Page) => page.locator('select.folder-select')
+export const cancelScanButton = (page: Page) => page.getByTestId('cancel-scan-button')
+export const scanningPanel = (page: Page) => page.getByText('Scanning for unmatched audio files...')
+export const scanRunningModal = (page: Page) => page.getByTestId('scan-running-modal')
+export const scanError = (page: Page) => page.getByTestId('scan-error')
+export const historyLines = (page: Page) => page.getByTestId('scan-history-item')
+// The cog's button, its name carrying the unread count ('Jobs, 2 unread')
+export const cogButton = (page: Page) =>
+  page.getByTestId('jobs-menu').getByRole('button', { name: /^Jobs(, \d+ unread)?$/ })
+
+export async function openHistory(page: Page) {
+  const toggle = page.getByTestId('scan-history-toggle')
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await expect(toggle).toHaveText('Hide scan history (last 10)')
+}
+
+export async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.id) {
+  await page.goto(`/library-import?rootFolder=${folderId}`)
+  await api.wait('getRootFolders')
+  await expect(folderSelect(page)).toHaveValue(String(folderId))
+}
+
+// The current scan's status, as the page saved it for every tab
+export async function waitForScanStatus(page: Page, status: string, timeout?: { timeout: number }) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask.v2') ?? 'null')
+              ?.status,
+        ),
+      timeout,
+    )
+    .toBe(status)
+}
+
+export async function startScan(page: Page, api: ApiStubs, name: string) {
+  await page.getByTestId('scan-button').click()
+  await api.wait(`startLibraryImportScan-${name}`)
+  // The start answered: the scan runs
+  await waitForScanStatus(page, 'running')
+}
+
+/** The stubs every scan spec starts from: two folders, an empty library, no saved results. */
+export async function stubScanFolders(api: ApiStubs) {
+  await api.stubRootFolders(rootFolders)
+  await api.stubLibrary([])
+  await api.stubLibraryImportSavedResults(incoming.id, [], 'savedIncoming')
+  await api.stubLibraryImportSavedResults(archive.id, [], 'savedArchive')
+}
+
+/**
+ * Another browser is scanning Incoming: this page's Scan joins that scan and the waiting modal asks.
+ * `decide`: the user answers it at once (Follow it), and the scan is followed.
+ */
+export async function joinScanElsewhere(page: Page, api: ApiStubs, { decide = true } = {}) {
+  const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
+    startedElsewhere: true,
+  })
+  await openLibraryImport(page, api)
+  await page.getByTestId('scan-button').click()
+  await api.wait('startLibraryImportScan-elsewhere')
+  await expect(waitingModal(page)).toBeVisible()
+  if (decide) {
+    await page.getByTestId('waiting-decide').click()
+    await expect(waitingModal(page)).toHaveCount(0)
+    await expect(scanningPanel(page)).toBeVisible()
+  }
+  return scan
+}

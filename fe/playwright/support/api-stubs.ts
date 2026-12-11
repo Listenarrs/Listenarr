@@ -9,6 +9,17 @@ import type {
   GetStartupConfigurationGetBootstrapConfigApiV1ConfigurationBootstrapResponses,
   GetSystemGetServiceHealthApiV1SystemHealthResponses,
 } from './generated-api/index.js'
+import {
+  type LibraryImportScanJob,
+  type LibraryImportScanJobOptions,
+  registerLibraryImportScanJob,
+} from './library-import-scan-job-stub.js'
+
+export type {
+  LibraryImportScanJob,
+  LibraryImportScanJobOptions,
+  ScanBlocker,
+} from './library-import-scan-job-stub.js'
 
 type DocumentedResponse<T> = unknown extends T ? never : T
 type BootstrapResponse = DocumentedResponse<
@@ -44,7 +55,7 @@ type RepairWriteReplies = {
   rescan?: ApiReply[]
 }
 
-type LibraryImportUnmatchedFile = {
+export type LibraryImportUnmatchedFile = {
   fullPath: string
   sourceFiles: string[]
   relativePath: string
@@ -215,7 +226,7 @@ const systemReadinessFixture = (overrides: Partial<SystemReadiness> = {}): Syste
   ...overrides,
 })
 
-type RecordedRequest = {
+export type RecordedRequest = {
   method: string
   url: string
   /** The parsed JSON body, or the raw text when the body is not JSON. */
@@ -232,24 +243,9 @@ type RecordedCall = {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
-/** A Library Import scan stubbed by `stubLibraryImportScanJob`, running until the test ends it. */
-export type LibraryImportScanJob = {
-  /** Completed with these items; `expiresAt`: when the server says it removes the job (default in an hour). */
-  finish: (items: LibraryImportUnmatchedFile[], options?: { expiresAt?: string }) => void
-  fail: (error: string, errorReason?: string) => void
-  /** The server restarted: it no longer knows the job (its results endpoint answers 404). */
-  forget: () => void
-  /** Canceled by someone else (another tab sharing the scan). */
-  cancel: () => void
-  /**
-   * Completed on the server, the page not knowing yet: its answers still say it runs, until a cancel
-   * reaches it, which then finds it completed (the cancel came too late).
-   */
-  finishUnseen: (items: LibraryImportUnmatchedFile[]) => void
-}
 type ReplySource = ApiReply | ((request: RecordedRequest) => ApiReply)
 /** A reply, or `null` when the request is not this stub's: the stub registered before it answers. */
-type OwnReplySource = (request: RecordedRequest) => ApiReply | null
+export type OwnReplySource = (request: RecordedRequest) => ApiReply | null
 type PendingCall = RecordedCall & { settled: boolean }
 
 const anyApiRoute = /\/api\/v1\//
@@ -666,7 +662,20 @@ export class ApiStubs {
       `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
       'startLibraryImportScan',
       (request) => ({
-        body: { jobExternalId: jobExternalIdSent(request) },
+        body: { jobExternalId: jobExternalIdSent(request), outcome: 'started' },
+      }),
+    )
+    // The page asks the status first, and fetches the results once the server says Completed
+    await this.register(
+      'GET',
+      '**/api/v1/rootfolders/unmatched-jobs/*',
+      'getLibraryImportScanStatus',
+      (request) => ({
+        body: {
+          jobExternalId: lastPathSegment(request),
+          status: 'Completed',
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        },
       }),
     )
     await this.register(
@@ -683,105 +692,28 @@ export class ApiStubs {
   private readonly takenJobExternalIds = new Set<string>()
 
   /**
-   * A Library Import scan the test ends itself: the job reports `Processing` until `finish` or `fail`,
-   * and the cancel endpoint marks it `Canceled`. The page names a scan with a UUID it makes: the stub
-   * takes the first new one sent to start a scan of its folder, and answers for that UUID only. Of
-   * several stubs of one folder, the one registered last sees a start first (routes answer newest
-   * first), so it takes the first start.
+   * A Library Import scan job the test moves through the server's states (see `LibraryImportScanJob`):
+   * it runs until the test ends it. The page names a scan with a UUID it makes: the stub takes the
+   * first new one sent to start a scan of its folder, and answers for that UUID only. Of several stubs
+   * of one folder, the one registered last sees a start first (routes answer newest first), so it
+   * takes the first start.
    * Aliases end with the stub's name, so several scans can run in one test:
    * `startLibraryImportScan-<name>`, `getLibraryImportScanResults-<name>`,
-   * `cancelLibraryImportScan-<name>`, `getLibraryImportScanStatus-<name>`.
-   * `startedElsewhere`: the scan was started by another browser: while it runs, every start of its
-   * folder joins it, answered with its id.
+   * `cancelLibraryImportScan-<name>`, `getLibraryImportScanStatus-<name>`,
+   * `failLibraryImportScan-<name>`.
    */
-  async stubLibraryImportScanJob(
+  stubLibraryImportScanJob(
     rootFolderId: number,
     name: string,
-    { startedElsewhere = false }: { startedElsewhere?: boolean } = {},
+    options: LibraryImportScanJobOptions = {},
   ): Promise<LibraryImportScanJob> {
-    let jobExternalId: string | null = startedElsewhere ? `started-elsewhere-${name}` : null
-    let reply: Record<string, unknown> = { status: 'Processing' }
-    // Completed, its answers still saying it runs until a cancel finds it so (finishUnseen)
-    let unseenEnd: Record<string, unknown> | null = null
-    let forgotten = false
-    const notFound = { statusCode: 404, body: { message: 'Scan job not found' } }
-    const isOwn = (request: RecordedRequest) =>
-      jobExternalId !== null && lastPathSegment(request) === jobExternalId
-    await this.register(
-      'POST',
-      `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
-      `startLibraryImportScan-${name}`,
-      (request) => {
-        if (startedElsewhere)
-          return reply.status === 'Processing' && !forgotten ? { body: { jobExternalId } } : null
-        const sent = jobExternalIdSent(request)
-        if (jobExternalId === null && !this.takenJobExternalIds.has(sent)) {
-          jobExternalId = sent
-          this.takenJobExternalIds.add(sent)
-        }
-        return sent === jobExternalId ? { body: { jobExternalId } } : null
-      },
+    return registerLibraryImportScanJob(
+      (method, url, alias, reply) => this.register(method, url, alias, reply),
+      this.takenJobExternalIds,
+      rootFolderId,
+      name,
+      options,
     )
-    await this.register(
-      'GET',
-      '**/api/v1/rootfolders/unmatched-results/*',
-      `getLibraryImportScanResults-${name}`,
-      (request) =>
-        !isOwn(request) ? null : forgotten ? notFound : { body: { jobExternalId, ...reply } },
-    )
-    await this.register(
-      'GET',
-      '**/api/v1/rootfolders/unmatched-jobs/*',
-      `getLibraryImportScanStatus-${name}`,
-      (request) =>
-        !isOwn(request)
-          ? null
-          : forgotten
-            ? notFound
-            : { body: { jobExternalId, status: reply.status, expiresAt: reply.expiresAt ?? null } },
-    )
-    await this.register(
-      'POST',
-      '**/api/v1/rootfolders/unmatched-jobs/*/cancel',
-      `cancelLibraryImportScan-${name}`,
-      (request) => {
-        if (jobExternalId === null || !request.url.endsWith(`/${jobExternalId}/cancel`)) return null
-        if (unseenEnd) {
-          reply = unseenEnd
-          unseenEnd = null
-        }
-        // As the server: a running job is canceled; one that ended keeps its status, and one it no
-        // longer knows is kept canceled (its start would be refused)
-        if (forgotten) return { body: { jobExternalId, status: 'Canceled' } }
-        if (reply.status === 'Processing') reply = { status: 'Canceled' }
-        return { body: { jobExternalId, status: reply.status } }
-      },
-    )
-    return {
-      finish: (items, options = {}) => {
-        reply = {
-          status: 'Completed',
-          items,
-          expiresAt: options.expiresAt ?? new Date(Date.now() + 3_600_000).toISOString(),
-        }
-      },
-      fail: (error, errorReason = 'scan-failed') => {
-        reply = { status: 'Failed', error, errorReason }
-      },
-      forget: () => {
-        forgotten = true
-      },
-      cancel: () => {
-        reply = { status: 'Canceled' }
-      },
-      finishUnseen: (items) => {
-        unseenEnd = {
-          status: 'Completed',
-          items,
-          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        }
-      },
-    }
   }
 
   /** What every integration test starts from; the `api` fixture registers it before the test body runs. */
@@ -818,6 +750,27 @@ export class ApiStubs {
       statusCode: 501,
       body: { message: 'No mutation stub was configured.' },
     })
+    // As the server: a job it has no trace of answers 404 (a restart, or its start not arrived)
+    await this.register('GET', '**/api/v1/rootfolders/unmatched-jobs/*', undefined, {
+      statusCode: 404,
+      body: { message: 'Scan job not found' },
+    })
+    await this.register('GET', '**/api/v1/rootfolders/unmatched-results/*', undefined, {
+      statusCode: 404,
+      body: { message: 'Scan job not found' },
+    })
+    // A fail of a scan it doesn't know is kept, and answered failed (as a cancel, below)
+    await this.register(
+      'POST',
+      '**/api/v1/rootfolders/unmatched-jobs/*/fail',
+      'failUnknownLibraryImportScan',
+      (request) => ({
+        body: {
+          jobExternalId: new URL(request.url).pathname.split('/').at(-2),
+          status: 'Failed',
+        },
+      }),
+    )
     // As the server: a cancel of a scan it doesn't know (its start still on its way) is kept, and
     // answered canceled
     await this.register(
