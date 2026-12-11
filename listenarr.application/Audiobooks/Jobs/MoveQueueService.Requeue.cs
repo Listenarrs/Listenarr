@@ -231,7 +231,8 @@ public partial class MoveQueueService
                             job.TargetPolicyRevision,
                             job.SourceStorageContractRevision,
                             job.TargetStorageContractRevision,
-                            job.ForceCopyAndRetainSource))
+                            job.ForceCopyAndRetainSource,
+                            job.GetPlacement()))
                     {
                         _logger.LogWarning(
                             "Move job {JobId} cannot be requeued because the conflicting active job uses different execution options",

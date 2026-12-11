@@ -427,6 +427,64 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
+        public async Task MoveAudiobook_ManagedFilesWithRelativeLegacyBasePath_RequiresRepair()
+        {
+            var moveQueue = CreateStrictMoveQueueMock();
+            Init(services => services.WithSingleton(moveQueue.Object));
+            var root = FileService.GetTempDirectory("legacy-invalid-placement");
+            await AddAuthorizedRootAsync(root, "Managed Library");
+            var book = Path.Join(root, "Book");
+            var audiobook = await _audiobookRepository.AddAsync(new AudiobookBuilder()
+                .WithTitle("Legacy Book").WithBasePath("relative-book").Build());
+            await AddTrackedFileAsync(audiobook, book, identityBoundary: book);
+
+            var result = await _provider.GetRequiredService<LibraryController>().EnqueueMove(
+                audiobook.Id, new LibraryController.MoveRequest
+                {
+                    DestinationPath = Path.Join(root, "New Book"),
+                    MoveFiles = true, DeleteEmptySource = false
+                });
+            var rejected = Assert.IsType<BadRequestObjectResult>(result);
+            Assert.Contains("move_placement_invalid", rejected.Value?.ToString() ?? string.Empty);
+            moveQueue.Verify(service => service.EnqueueMoveAsync(
+                It.IsAny<MoveEnqueueCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task MoveAudiobook_ManagedNestedLayout_PreservesLogicalDestination()
+        {
+            MoveEnqueueCommand? captured = null;
+            var moveQueue = CreateMoveQueueMock();
+            moveQueue.Setup(service => service.EnqueueMoveAsync(
+                    It.IsAny<MoveEnqueueCommand>(), It.IsAny<CancellationToken>()))
+                .Callback<MoveEnqueueCommand, CancellationToken>((command, _) => captured = command)
+                .ReturnsAsync(Guid.NewGuid());
+            Init(services => services.WithSingleton(moveQueue.Object));
+            var root = FileService.GetTempDirectory("managed-nested-placement");
+            await AddAuthorizedRootAsync(root, "Managed Library");
+            var book = Path.Join(root, "Author", "Book");
+            var nested = Path.Join(book, "Chapters", "MP3");
+            var destination = Path.Join(root, "Custom Book");
+            var audiobook = await _audiobookRepository.AddAsync(new AudiobookBuilder()
+                .WithTitle("Nested Book").WithBasePath(book).Build());
+            await AddTrackedFileAsync(audiobook, nested, identityBoundary: nested);
+
+            var result = await _provider.GetRequiredService<LibraryController>().EnqueueMove(
+                audiobook.Id, new LibraryController.MoveRequest
+                {
+                    SourcePath = book, DestinationPath = destination,
+                    MoveFiles = true, DeleteEmptySource = false
+                });
+
+            Assert.IsType<AcceptedResult>(result);
+            Assert.NotNull(captured);
+            Assert.Equal(nested, captured.SourcePath);
+            Assert.Equal(Path.Join(destination, "Chapters", "MP3"), captured.TargetPath);
+            Assert.Equal(new MovePlacementCoordinates(book, destination), captured.Placement);
+            Assert.Equal(root, captured.SourceCleanupBoundary);
+        }
+
+        [Fact]
         public async Task MoveAudiobook_BroadBasePath_QueuesOnlyTrackedBookManifest()
         {
             MoveEnqueueCommand? captured = null;

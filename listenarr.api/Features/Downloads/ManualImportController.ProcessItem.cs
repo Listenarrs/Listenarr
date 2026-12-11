@@ -139,6 +139,14 @@ public partial class ManualImportController
                     };
             }
 
+            if (string.IsNullOrWhiteSpace(audiobook.BasePath)
+                && (audiobook.Files is { Count: > 0 } || !string.IsNullOrWhiteSpace(audiobook.FilePath)))
+            {
+                return ManualImportResultDto.FailureResult(
+                    "The audiobook has existing file references but no library folder. Scan or repair its placement before importing additional files.",
+                    item.FullPath);
+            }
+
             if (!TryResolveManagedDestinationBasePath(
                     audiobook,
                     rootFolders,

@@ -82,11 +82,16 @@ namespace Listenarr.Application.Audiobooks.Files
                 IAudiobookFileRegistrationLease registrationLease,
                 string authoritativeBasePath,
                 string? source,
-                CancellationToken cancellationToken)
+                CancellationToken cancellationToken,
+                bool allowScanRepair = false)
         {
             ArgumentNullException.ThrowIfNull(registrationLease);
             ArgumentException.ThrowIfNullOrWhiteSpace(authoritativeBasePath);
-            var context = new AudiobookBasePathCommitContext();
+            var context = new AudiobookBasePathCommitContext
+            {
+                ExpectedBasePath = audiobook.BasePath,
+                AllowScanRepair = allowScanRepair
+            };
             var success = await EnsureAudiobookFileAsync(
                 audiobook,
                 registrationLease.PublicPath,
@@ -98,6 +103,22 @@ namespace Listenarr.Application.Audiobooks.Files
             return new BasePathRegistrationOutcome(
                 success,
                 success ? context.Mutation : null);
+        }
+
+        public async Task<bool> ClaimScannedFileWithInitialPlacementAsync(
+            Audiobook audiobook,
+            IAudiobookFileRegistrationLease registrationLease,
+            string plannedBasePath,
+            string source,
+            CancellationToken cancellationToken = default)
+        {
+            if (!string.IsNullOrWhiteSpace(audiobook.BasePath))
+                return false;
+            var outcome = await EnsureAudiobookFileWithBasePathAsync(
+                audiobook, registrationLease, plannedBasePath, source,
+                cancellationToken, allowScanRepair: true);
+            ApplyCommittedBasePath(audiobook, outcome.Mutation);
+            return outcome.Success;
         }
 
         private Task<bool> EnsureAudiobookFileAsync(
@@ -130,6 +151,10 @@ namespace Listenarr.Application.Audiobooks.Files
                         AudiobookBasePathMutation? basePathMutation = null;
                         if (!string.IsNullOrWhiteSpace(authoritativeBasePath))
                         {
+                            if (!await CanApplyRegistrationBasePathAsync(
+                                    currentAudiobook, basePathCommitContext!.ExpectedBasePath, authoritativeBasePath, token,
+                                    basePathCommitContext.AllowScanRepair))
+                                return false;
                             basePathMutation = new AudiobookBasePathMutation(
                                 currentAudiobook.Id,
                                 currentAudiobook.BasePath,

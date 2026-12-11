@@ -264,6 +264,12 @@ export async function startListenarrStack({
         `${configDirectory}:/app/config`,
         '--volume',
         `${filesystemDirectory}:/e2e`,
+        // Companion moves require durable file-generation identities, which
+        // host bind mounts may not expose. Give the opt-in scale test a
+        // disposable Docker-native volume (removed with the container).
+        ...(process.env.LISTENARR_E2E_LARGE_LIBRARY === '1'
+          ? ['--mount', 'type=volume,destination=/e2e-native']
+          : []),
         ...volumes.flatMap((volume) => ['--volume', volume]),
         ...dockerRunArguments,
         hostImage,

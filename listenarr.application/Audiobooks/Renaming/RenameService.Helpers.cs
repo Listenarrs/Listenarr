@@ -37,7 +37,8 @@ namespace Listenarr.Application.Audiobooks.Renaming
         private void UpdateAudiobookPathSummary(
             Audiobook audiobook,
             string? requestedBasePath,
-            FileSystemPathSemantics semantics)
+            FileSystemPathSemantics semantics,
+            string? existingPlacement = null)
         {
             var resolvedFiles = new List<(AudiobookFile? File, string Path)>();
             foreach (var file in audiobook.Files ?? [])
@@ -79,7 +80,10 @@ namespace Listenarr.Application.Audiobooks.Renaming
 
             audiobook.BasePath = !string.IsNullOrWhiteSpace(requestedBasePath)
                 ? NormalizePath(requestedBasePath)
-                : ComputeCommonBasePath(resolvedFiles.Select(file => file.Path), semantics);
+                : !string.IsNullOrWhiteSpace(existingPlacement)
+                    && resolvedFiles.All(file => IsSamePathOrWithin(file.Path, existingPlacement, semantics))
+                    ? NormalizePath(existingPlacement)
+                    : ComputeCommonBasePath(resolvedFiles.Select(file => file.Path), semantics);
             if (resolvedFiles.Count == 0)
             {
                 return;
@@ -144,44 +148,13 @@ namespace Listenarr.Application.Audiobooks.Renaming
                 .ToList();
         }
 
-        private string BuildExpectedPath(Audiobook audiobook, PreviewFileEntry file, ApplicationSettings settings, string basePath, bool isCustomBasePath, bool isMultiFile)
+        private string BuildExpectedPath(Audiobook audiobook, PreviewFileEntry file, ApplicationSettings settings, string basePath, bool isMultiFile)
         {
-            var folderPattern = settings.FolderNamingPattern;
-            var filePattern = isMultiFile ? settings.MultiFileNamingPattern : settings.FileNamingPattern;
             var variables = BuildNamingVariables(audiobook, file.SequenceNumber, isMultiFile);
-            var patternHasNumberTokens = !string.IsNullOrWhiteSpace(filePattern)
-                && (filePattern.IndexOf("DiskNumber", StringComparison.OrdinalIgnoreCase) >= 0 || filePattern.IndexOf("ChapterNumber", StringComparison.OrdinalIgnoreCase) >= 0);
-
-            string relativePath;
-            if (string.IsNullOrWhiteSpace(folderPattern))
-            {
-                var legacyPattern = string.IsNullOrWhiteSpace(filePattern) ? "{Author}/{Title}/{Title}" : filePattern;
-                var legacy = AudiobookDestinationPlanner.SplitLegacyPattern(legacyPattern);
-                var folderRelative = _fileNamingService.ApplyNamingPattern(legacy.DirectoryPattern, variables, false);
-                var fileRelative = _fileNamingService.ApplyNamingPattern(legacy.FilePattern, variables, false);
-                relativePath = isCustomBasePath || string.IsNullOrWhiteSpace(folderRelative)
-                    ? fileRelative
-                    : CombineWithOptionalBase(folderRelative, fileRelative);
-            }
-            else if (isCustomBasePath)
-            {
-                var effectiveFilePattern = string.IsNullOrWhiteSpace(filePattern) ? "{Title}" : filePattern;
-                relativePath = _fileNamingService.ApplyNamingPattern(effectiveFilePattern, variables, !PatternAllowsSubfolders(effectiveFilePattern));
-            }
-            else
-            {
-                var effectiveFilePattern = string.IsNullOrWhiteSpace(filePattern) ? "{Title}" : filePattern;
-                var folderRelative = _fileNamingService.ApplyNamingPattern(folderPattern, variables, false);
-                var fileRelative = _fileNamingService.ApplyNamingPattern(effectiveFilePattern, variables, !PatternAllowsSubfolders(effectiveFilePattern));
-                if (isMultiFile && !patternHasNumberTokens) fileRelative = FileUtils.AppendSequenceSuffix(fileRelative, file.SequenceNumber);
-                relativePath = string.IsNullOrWhiteSpace(folderRelative) ? fileRelative : CombineWithOptionalBase(folderRelative, fileRelative);
-            }
-
-            if ((string.IsNullOrWhiteSpace(folderPattern) || isCustomBasePath) && isMultiFile && !patternHasNumberTokens)
-                relativePath = FileUtils.AppendSequenceSuffix(relativePath, file.SequenceNumber);
-            if (!relativePath.EndsWith(file.Extension, StringComparison.OrdinalIgnoreCase)) relativePath += file.Extension;
-
-            return string.IsNullOrWhiteSpace(basePath) ? NormalizePath(relativePath) : NormalizePath(CombineWithOptionalBase(basePath, relativePath));
+            var relativePath = AudiobookDestinationPlanner.RenderFile(
+                settings, _fileNamingService, variables, file.Extension,
+                isMultiFile, file.SequenceNumber);
+            return NormalizePath(CombineWithOptionalBase(basePath, relativePath));
         }
 
         private static Dictionary<string, object> BuildNamingVariables(Audiobook audiobook, int sequenceNumber, bool isMultiFile) =>
@@ -467,12 +440,6 @@ namespace Listenarr.Application.Audiobooks.Renaming
             string rootPath,
             FileSystemPathSemantics semantics)
             => FileSystemPathIdentity.IsSameOrInside(childPath, rootPath, semantics);
-
-        private static bool PatternAllowsSubfolders(string pattern)
-            => pattern.IndexOf("DiskNumber", StringComparison.OrdinalIgnoreCase) >= 0
-                || pattern.IndexOf("ChapterNumber", StringComparison.OrdinalIgnoreCase) >= 0
-                || pattern.IndexOf('/') >= 0
-                || pattern.IndexOf('\\') >= 0;
 
         private sealed record PreviewFileEntry(int FileId, string CurrentPath, string Extension, int SequenceNumber);
     }

@@ -53,31 +53,78 @@ public static class AudiobookDestinationPlanner
         return new(normalized, selectedRoot);
     }
 
-    public static string Render(Audiobook audiobook, ApplicationSettings settings, IFileNamingService naming)
+    public static string Render(Audiobook audiobook, ApplicationSettings settings, IFileNamingService naming, bool isMultiFile = false)
     {
-        var variables = AudiobookNamingTokens.ForBook(audiobook);
-        if (!string.IsNullOrWhiteSpace(settings.FolderNamingPattern))
-        {
-            var pattern = Regex.Replace(settings.FolderNamingPattern, @"\{(?:DiskNumber|ChapterNumber)[^}]*\}", string.Empty, RegexOptions.IgnoreCase);
-            return naming.ApplyNamingPattern(pattern, variables, false);
-        }
-        var filePattern = string.IsNullOrWhiteSpace(settings.FileNamingPattern)
-            ? "{Author}/{Title}/{Title}" : settings.FileNamingPattern;
-        var parts = SplitLegacyPattern(filePattern);
-        return naming.ApplyNamingPattern(parts.DirectoryPattern, variables, false);
+        var pattern = ResolvePatterns(settings, isMultiFile).DirectoryPattern;
+        return naming.ApplyNamingPattern(pattern, AudiobookNamingTokens.ForBook(audiobook), false);
     }
+
+    // The folder is rendered once from book metadata, independently of the
+    // individual file's media tags, numbering, or collision reservation.
+    public static string RenderFile(
+        ApplicationSettings settings, IFileNamingService naming,
+        Dictionary<string, object> variables, string extension,
+        bool isMultiFile, int? sequenceSuffix = null)
+    {
+        var patterns = ResolvePatterns(settings, isMultiFile);
+        var relative = naming.ApplyNamingPattern(patterns.FilePattern, variables,
+            treatAsFilename: !patterns.Legacy && !AllowsSubfolders(patterns.FilePattern));
+        if (isMultiFile && sequenceSuffix.HasValue && !HasNumberTokens(patterns.FilePattern))
+            relative = FileUtils.AppendSequenceSuffix(relative, sequenceSuffix.Value);
+        if (!relative.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            relative += extension;
+        return relative;
+    }
+
+    private static (string DirectoryPattern, string FilePattern, bool Legacy) ResolvePatterns(
+        ApplicationSettings settings, bool isMultiFile)
+    {
+        var file = isMultiFile ? settings.MultiFileNamingPattern : settings.FileNamingPattern;
+        if (string.IsNullOrWhiteSpace(settings.FolderNamingPattern))
+        {
+            // A normal add has no media batch yet. Establish the logical
+            // folder from the single-file pattern for every workflow.
+            var single = string.IsNullOrWhiteSpace(settings.FileNamingPattern)
+                ? "{Author}/{Title}/{Title}" : settings.FileNamingPattern;
+            var legacy = SplitLegacyPattern(single);
+            if (!isMultiFile || string.IsNullOrWhiteSpace(file))
+                return (legacy.DirectoryPattern, legacy.FilePattern, true);
+
+            // Keep directories specific to the multi-file layout below the
+            // established book placement, rather than stripping them away.
+            var folderParts = SplitPatternParts(legacy.DirectoryPattern);
+            var multiParts = SplitPatternParts(file);
+            var prefixLength = 0;
+            while (prefixLength < folderParts.Length && prefixLength < multiParts.Length - 1
+                && string.Equals(NormalizeTokenNames(folderParts[prefixLength]),
+                    NormalizeTokenNames(multiParts[prefixLength]), StringComparison.Ordinal))
+                prefixLength++;
+            return (legacy.DirectoryPattern,
+                multiParts.Length == 0 ? "{Title}" : string.Join("/", multiParts.Skip(prefixLength)), true);
+        }
+        var folder = Regex.Replace(settings.FolderNamingPattern,
+            @"\{(?:DiskNumber|ChapterNumber)[^}]*\}", string.Empty, RegexOptions.IgnoreCase);
+        return (folder, string.IsNullOrWhiteSpace(file) ? "{Title}" : file, false);
+    }
+
+    private static bool HasNumberTokens(string pattern) =>
+        pattern.Contains("DiskNumber", StringComparison.OrdinalIgnoreCase)
+        || pattern.Contains("ChapterNumber", StringComparison.OrdinalIgnoreCase);
+
+    private static bool AllowsSubfolders(string pattern) =>
+        HasNumberTokens(pattern) || pattern.Contains('/') || pattern.Contains('\\');
 
     // Split before rendering. Rendering the entire legacy path can collapse adjacent
     // identical title components, and file-specific folders must not become BasePath.
     public static (string DirectoryPattern, string FilePattern) SplitLegacyPattern(string pattern)
     {
-        var parts = pattern.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        var parts = SplitPatternParts(pattern);
         if (parts.Length == 0)
             return (string.Empty, "{Title}");
         var firstFilePart = parts.Length - 1;
         for (var i = 0; i < firstFilePart; i++)
         {
-            if (Regex.IsMatch(parts[i], @"\{(?:DiskNumber|ChapterNumber)(?::[^}]+)?\}", RegexOptions.IgnoreCase))
+            if (Regex.IsMatch(parts[i], @"\{(?:DiskNumber|ChapterNumber|Quality)(?::[^}]+)?\}", RegexOptions.IgnoreCase))
             {
                 firstFilePart = i;
                 break;
@@ -86,4 +133,10 @@ public static class AudiobookDestinationPlanner
         return (string.Join("/", parts.Take(firstFilePart)),
             string.Join("/", parts.Skip(firstFilePart)));
     }
+
+    private static string[] SplitPatternParts(string pattern) =>
+        pattern.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+
+    private static string NormalizeTokenNames(string part) =>
+        Regex.Replace(part, @"\{[^}:]+", match => match.Value.ToUpperInvariant());
 }

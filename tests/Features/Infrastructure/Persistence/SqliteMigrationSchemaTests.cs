@@ -11,6 +11,7 @@ using Listenarr.Infrastructure.DependencyInjection;
 using Listenarr.Infrastructure.Persistence.Repositories;
 using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
+using Listenarr.Tests.Features.Infrastructure.Migrations;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -55,6 +56,8 @@ public class SqliteMigrationSchemaTests : BaseTests
         ListenarrDatabaseMigrationPreflight.AudiobookAddedDateMigrationId;
     private const string MonitoringQualityProfileMigrationId =
         "20261121052354_AddMonitoringQualityProfile";
+    private const string MovePlacementCoordinatesMigrationId =
+        "20261210142131_AddMovePlacementCoordinates";
 
     private static (SqliteConnection Connection, ListenArrDbContext Context)
         CreateMigratedSqliteContext()
@@ -308,10 +311,53 @@ public class SqliteMigrationSchemaTests : BaseTests
                 AutomaticSearchTimingMigrationId,
                 ReleaseBlocklistMigrationId,
                 AudiobookAddedDateMigrationId,
-                MonitoringQualityProfileMigrationId
+                MonitoringQualityProfileMigrationId,
+                MovePlacementCoordinatesMigrationId
             ],
             postCanary);
         Assert.Contains("20251124102000_AddMoveJobSourcePath", applied);
+    }
+
+    [Fact]
+    public async Task MovePlacementMigration_PreservesPreviouslyQueuedMoveEndpoints()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        await using var context = new ListenArrDbContext(CreateOptions(connection));
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync(MonitoringQualityProfileMigrationId);
+
+        Assert.False(await ColumnExistsAsync(connection, "MoveJobs", "PlacementSourcePath"));
+        Assert.False(await ColumnExistsAsync(connection, "MoveJobs", "PlacementTargetPath"));
+        var jobId = Guid.NewGuid();
+        await using (var legacySeed = new Released134SeedDbContext(CreateOptions(connection)))
+        {
+            legacySeed.MoveJobs.Add(new MoveJob
+            {
+                Id = jobId,
+                AudiobookId = 1001,
+                SourcePath = "/incoming/book/Disc 01",
+                RequestedPath = "/library/book/Disc 01",
+                Status = MoveJobStatus.Queued,
+                ExecutionProtocolVersion = 3,
+                IdentityKeyVersion = 3,
+                ActiveDeduplicationKey = "1001:queued"
+            });
+            await legacySeed.SaveChangesAsync();
+        }
+
+        await migrator.MigrateAsync();
+
+        var job = await context.MoveJobs.SingleAsync();
+        Assert.Equal(jobId, job.Id);
+        Assert.Equal("/incoming/book/Disc 01", job.SourcePath);
+        Assert.Equal("/library/book/Disc 01", job.RequestedPath);
+        Assert.Equal(MoveJobStatus.Queued, job.Status);
+        Assert.Equal(3, job.ExecutionProtocolVersion);
+        Assert.Equal(3, job.IdentityKeyVersion);
+        Assert.Equal("1001:queued", job.ActiveDeduplicationKey);
+        Assert.Null(job.PlacementSourcePath);
+        Assert.Null(job.PlacementTargetPath);
     }
 
     [Fact]

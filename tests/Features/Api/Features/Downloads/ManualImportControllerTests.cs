@@ -917,6 +917,33 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
         }
 
         [Fact]
+        public async Task InteractiveManualImport_MissingBasePathWithExistingFile_RequiresRepair()
+        {
+            var outputRoot = CreateTempDirectory("listenarr-manual-legacy-destination");
+            var sourceRoot = CreateTempDirectory("listenarr-manual-legacy-source");
+            var sourceFile = Path.Join(sourceRoot, "chapter.mp3");
+            await File.WriteAllTextAsync(sourceFile, "new audio");
+            var legacyPath = Path.Join(outputRoot, "legacy.mp3");
+            await File.WriteAllTextAsync(legacyPath, "legacy audio");
+            var book = new Audiobook { Id = 421, Title = "Legacy Book", FilePath = legacyPath };
+            var controller = GetController(book, new ApplicationSettings
+            {
+                OutputPath = outputRoot, FolderNamingPattern = "{Author}/{Title}", FileNamingPattern = "{Title}"
+            });
+            var result = await controller.Start(new ManualImportRequestDto
+            {
+                Path = sourceRoot, Mode = "interactive", Action = FileAction.Copy,
+                Items = [new ManualImportItemDto { FullPath = sourceFile, MatchedAudiobookId = book.Id }]
+            });
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result.Result);
+            Assert.Contains("repair its placement", System.Text.Json.JsonSerializer.Serialize(ok.Value));
+            Assert.Null(book.BasePath);
+            Assert.Equal(legacyPath, Assert.Single(Directory.GetFiles(outputRoot, "*.mp3", SearchOption.AllDirectories)));
+            Assert.Equal("legacy audio", await File.ReadAllTextAsync(legacyPath));
+            Assert.Equal("new audio", await File.ReadAllTextAsync(sourceFile));
+        }
+
+        [Fact]
         public async Task InteractiveManualImport_MissingBasePath_UsesConfiguredDestinationRoot()
         {
             var outputRoot = CreateTempDirectory("listenarr-manual-managed-destination");
@@ -1706,7 +1733,9 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             var outputRoot = CreateTempDirectory("listenarr-manual-scan-root");
             var srcDir = CreateTempDirectory("listenarr-manual-scan-src");
 
-            var book = new Audiobook { Id = 222, Title = "Jack of Shadows", Authors = new System.Collections.Generic.List<string> { "Roger Zelazny" }, BasePath = outputRoot };
+            // Missing placement is initialized from the naming pattern. An
+            // explicitly stored library root would instead be a flat placement.
+            var book = new Audiobook { Id = 222, Title = "Jack of Shadows", Authors = new System.Collections.Generic.List<string> { "Roger Zelazny" } };
 
             var disc1 = Path.Join(srcDir, "Disc 1.mp3");
             var disc2 = Path.Join(srcDir, "Disc 2.mp3");

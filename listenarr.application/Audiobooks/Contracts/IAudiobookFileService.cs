@@ -93,6 +93,17 @@ namespace Listenarr.Application.Audiobooks.Contracts
             string? source = "scan",
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Atomically establish missing placement and claim a newly discovered
+        /// file. Only authoritative scans with verified attribution may call this.
+        /// </summary>
+        Task<bool> ClaimScannedFileWithInitialPlacementAsync(
+            Audiobook audiobook,
+            IAudiobookFileRegistrationLease registrationLease,
+            string plannedBasePath,
+            string source,
+            CancellationToken cancellationToken = default);
+
         Task<bool> RefreshPhysicalGenerationAsync(
             Audiobook audiobook,
             int fileId,

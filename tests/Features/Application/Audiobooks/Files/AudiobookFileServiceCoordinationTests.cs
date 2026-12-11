@@ -11,6 +11,61 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Files;
 public sealed class AudiobookFileServiceCoordinationTests : BaseTests
 {
     [Fact]
+    public async Task Registration_ExistingBookPlacement_CannotBeNarrowedByImport()
+    {
+        var root = FileService.GetTempDirectory("registration-placement-root");
+        await AddAuthorizedRootAsync(root);
+        var logical = Path.Join(root, "Book");
+        var nested = Path.Join(logical, "Chapters");
+        Directory.CreateDirectory(nested);
+        var audiobook = await _audiobookRepository.AddAsync(new Audiobook
+        {
+            Title = "Established placement", BasePath = logical
+        });
+        var lease = new Mock<IAudiobookFileRegistrationLease>(MockBehavior.Strict);
+        lease.SetupGet(candidate => candidate.PublicPath).Returns(Path.Join(nested, "book.m4b"));
+        lease.Setup(candidate => candidate.MatchesCurrentPublication()).Returns(true);
+        lease.Setup(candidate => candidate.PrepareCleanupRecovery(audiobook.Id)).Returns(true);
+        var service = _provider.GetRequiredService<IAudiobookFileService>();
+        foreach (var outcome in new[] { AudiobookFileOwnershipCheckOutcome.Available,
+                                       AudiobookFileOwnershipCheckOutcome.AlreadyOwnedByAudiobook })
+        {
+            Assert.False(await service.RegisterCompatibilityPublicationWithBasePathAsync(
+                audiobook, new AudiobookFileOwnershipCheckResult(outcome), lease.Object, nested, "manual-import"));
+        }
+        Assert.Equal(logical, (await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id))!.BasePath);
+        Assert.Empty(await _audiobookFileRepository.GetByAudiobookIdAsync(audiobook.Id));
+        lease.Verify(candidate => candidate.CompletePublication(), Times.Never);
+    }
+
+    [Fact]
+    public async Task Registration_StalePlacement_CannotReplaceNewerBasePath()
+    {
+        var root = FileService.GetTempDirectory("stale-placement-registration");
+        var original = Path.Join(root, "Old Book");
+        var newer = Path.Join(root, "New Book");
+        var audiobook = await _audiobookRepository.AddAsync(new Audiobook
+        {
+            Title = "Stale placement", BasePath = newer
+        });
+        var stale = new Audiobook { Id = audiobook.Id, Title = audiobook.Title, BasePath = original };
+        var lease = new Mock<IAudiobookFileRegistrationLease>(MockBehavior.Strict);
+        lease.SetupGet(candidate => candidate.PublicPath).Returns(Path.Join(original, "book.m4b"));
+        lease.Setup(candidate => candidate.MatchesCurrentPublication()).Returns(true);
+        lease.Setup(candidate => candidate.PrepareCleanupRecovery(audiobook.Id)).Returns(true);
+        var service = _provider.GetRequiredService<IAudiobookFileService>();
+        foreach (var outcome in new[] { AudiobookFileOwnershipCheckOutcome.Available,
+                                       AudiobookFileOwnershipCheckOutcome.AlreadyOwnedByAudiobook })
+        {
+            Assert.False(await service.RegisterCompatibilityPublicationWithBasePathAsync(
+                stale, new AudiobookFileOwnershipCheckResult(outcome), lease.Object, original, "manual-import"));
+        }
+        Assert.Equal(newer, (await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id))!.BasePath);
+        Assert.Empty(await _audiobookFileRepository.GetByAudiobookIdAsync(audiobook.Id));
+        lease.Verify(candidate => candidate.CompletePublication(), Times.Never);
+    }
+
+    [Fact]
     public async Task ClaimAudiobookFileAsync_UnresolvedMoveExecution_BlocksBeforeCatalogOrFilesystemClaim()
     {
         var audiobook = new Audiobook

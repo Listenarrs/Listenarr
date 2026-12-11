@@ -9,6 +9,104 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence;
 public sealed class EfMoveScanHandoffStoreTests : BaseTests
 {
     [Fact]
+    public async Task DeferActiveScan_RequiresCurrentAttemptAndPreservesHandoffForRecovery()
+    {
+        var handoff = await InsertPendingHandoffAsync();
+        var store = _provider.GetRequiredService<IMoveScanHandoffStore>();
+        var now = DateTimeOffset.UtcNow;
+        var claim = await store.TryClaimAsync(handoff.Id, "first", now, now.AddMinutes(5));
+        Assert.NotNull(claim);
+        var scan = Guid.NewGuid();
+        Assert.True(await store.MarkDispatchedAsync(handoff.Id, claim.LeaseOwner,
+            claim.LeaseGeneration, scan, now));
+        Assert.False(await store.DeferActiveScanAsync(handoff.Id, Guid.NewGuid(),
+            claim.AttemptGeneration, now));
+        Assert.False(await store.DeferActiveScanAsync(handoff.Id, scan,
+            claim.AttemptGeneration + 1, now));
+        Assert.True(await store.DeferActiveScanAsync(handoff.Id, scan,
+            claim.AttemptGeneration, now));
+        Assert.Null(await store.TryClaimAsync(handoff.Id, "too-early", now, now.AddMinutes(5)));
+        var later = now.AddSeconds(6);
+        var next = await store.TryClaimAsync(handoff.Id, "next", later, later.AddMinutes(5));
+        Assert.NotNull(next);
+        Assert.Equal(claim.AttemptGeneration + 1, next.AttemptGeneration);
+        Assert.False(await store.DeferActiveScanAsync(handoff.Id, scan,
+            claim.AttemptGeneration, later));
+    }
+
+    [Fact]
+    public async Task RelocationHandoff_WaitsForRootPublicationWithoutConsumingAnAttempt()
+    {
+        var path = Path.Join(FileService.GetTempPath(), $"relocation-handoff-{Guid.NewGuid():N}.db");
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<ListenArrDbContext>()
+            .UseSqlite($"Data Source={path};Pooling=False").Options);
+        var source = FileService.GetTempDirectory("relocation-handoff-source");
+        var target = FileService.GetTempDirectory("relocation-handoff-target");
+        var logicalTarget = Path.Join(target, "Book");
+        var physicalTarget = Path.Join(logicalTarget, "Chapters");
+        Guid relocationId, handoffId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.Database.EnsureCreatedAsync();
+            var root = new RootFolder { Name = "Library", Path = source };
+            db.RootFolders.Add(root);
+            await db.SaveChangesAsync();
+            var relocation = new RootFolderRelocation
+            {
+                RootFolderId = root.Id, ActiveRootFolderId = root.Id,
+                SourcePath = source, TargetPath = target, DesiredName = "Library",
+                Status = RootFolderRelocationStatus.Running
+            };
+            db.RootFolderRelocations.Add(relocation);
+            var move = new MoveJob
+            {
+                AudiobookId = 42, RelocationId = relocation.Id,
+                SourcePath = Path.Join(source, "Book", "Chapters"),
+                RequestedPath = physicalTarget,
+                PlacementSourcePath = Path.Join(source, "Book"),
+                PlacementTargetPath = logicalTarget,
+                Status = MoveJobStatus.Completed, Phase = MoveJobPhase.RecordingCompletion
+            };
+            SetPathIdentities(move);
+            db.MoveJobs.Add(move);
+            db.MoveJobEntries.Add(new MoveJobEntry
+            {
+                MoveJobId = move.Id, RelativePath = "book.m4b",
+                EntryType = MoveJobEntryType.File, Length = 1, Sha256 = new string('A', 64)
+            });
+            var handoff = new MoveScanHandoff
+            {
+                MoveJobId = move.Id, AudiobookId = move.AudiobookId, TargetPath = physicalTarget
+            };
+            db.MoveScanHandoffs.Add(handoff);
+            await db.SaveChangesAsync();
+            relocationId = relocation.Id;
+            handoffId = handoff.Id;
+        }
+
+        var store = new EfMoveScanHandoffStore(factory);
+        var now = DateTimeOffset.UtcNow;
+        Assert.Empty(await store.GetClaimableIdsAsync(now, 10));
+        Assert.Null(await store.TryClaimAsync(handoffId, "worker", now, now.AddMinutes(5)));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal(0, (await db.MoveScanHandoffs.SingleAsync()).AttemptGeneration);
+            var relocation = await db.RootFolderRelocations.SingleAsync(candidate => candidate.Id == relocationId);
+            relocation.ActiveRootFolderId = null;
+            relocation.Status = RootFolderRelocationStatus.Completed;
+            var root = await db.RootFolders.SingleAsync();
+            root.Path = target;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(handoffId, Assert.Single(await store.GetClaimableIdsAsync(now, 10)));
+        var claim = await store.TryClaimAsync(handoffId, "worker", now, now.AddMinutes(5));
+        Assert.NotNull(claim);
+        Assert.Equal(1, claim.AttemptGeneration);
+        Assert.Equal(logicalTarget, claim.PlacementTargetPath);
+        Assert.Equal(physicalTarget, claim.TargetPath);
+    }
+
+    [Fact]
     public async Task CommitMoveCompletionAsync_AtomicallyCompletesMoveAndCreatesOneHandoff()
     {
         var audiobook = await _audiobookRepository.AddAsync(new Audiobook

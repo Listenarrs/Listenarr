@@ -175,6 +175,7 @@ public partial class ScanQueueService
         DownloadId = job.DownloadId,
         MoveScanHandoffId = job.MoveScanHandoffId,
         MoveScanAttemptGeneration = job.MoveScanAttemptGeneration,
+        ExpectedMoveBasePath = job.ExpectedMoveBasePath,
         IsAuthoritativeScope = job.IsAuthoritativeScope,
         AuthorizationMode = job.AuthorizationMode
     };

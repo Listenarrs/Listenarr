@@ -169,6 +169,10 @@ namespace Listenarr.Api.Features.Library
                     Listenarr.Application.Common.AudiobookDestinationPlanner.Render(
                         audiobook, settings ?? new ApplicationSettings(), _fileNamingService)), null);
 
+            if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
+                    audiobook.BasePath, out var canonicalBasePath, out _))
+                return new PhysicalPathChangePlan(null, "The stored audiobook directory is invalid or ambiguous. Repair placement before changing its root.");
+
             var roots = await services.GetRequiredService<IRootFolderService>().GetAllAsync();
             var resolver = services.GetRequiredService<IFileSystemSemanticsResolver>();
             var candidates = roots.Select(root => (root.Path, root.CaseSensitivityMode)).ToList();
@@ -185,13 +189,16 @@ namespace Listenarr.Api.Features.Library
                 if (source.State != PathIdentityState.Valid)
                     return new PhysicalPathChangePlan(null, "Source root filesystem identity is unavailable.");
                 if (!FileSystemPathIdentity.TryGetRelativePathWithinBase(
-                        candidate.Path, audiobook.BasePath, source.Semantics, out var relative))
+                        candidate.Path, canonicalBasePath, source.Semantics, out var relative))
                     continue;
-                var target = await resolver.ResolveAsync(targetRoot, FileSystemCaseSensitivityMode.Auto, ct);
-                if (target.State != PathIdentityState.Valid)
+                var target = await ResolveBulkTargetSemanticsAsync(targetRoot, candidates, resolver, ct);
+                if (target == null || target.State != PathIdentityState.Valid)
                     return new PhysicalPathChangePlan(null, "Target root filesystem identity is unavailable.");
+                // Flat books have an empty relative coordinate, not a missing
+                // placement. The physical move manifest still owns only the
+                // tracked files; metadata-only rewrites use the same coordinate.
                 if (relative.Length == 0)
-                    return new PhysicalPathChangePlan(null, "The audiobook base path is the library root, not an individual book directory.");
+                    return new PhysicalPathChangePlan(targetRoot, null);
                 if (!FileSystemPathIdentity.TryResolveRelativePathWithinBase(targetRoot,
                         FileSystemPathIdentity.ConvertRelativePathSyntax(relative, source.Semantics.Syntax, target.Semantics.Syntax),
                         target.Semantics, out var destination))
@@ -200,6 +207,36 @@ namespace Listenarr.Api.Features.Library
             }
 
             return new PhysicalPathChangePlan(null, "The audiobook base path is not inside a configured library root.");
+        }
+
+        private static async Task<FileSystemSemanticsResolution?> ResolveBulkTargetSemanticsAsync(
+            string targetPath,
+            IReadOnlyList<(string Path, FileSystemCaseSensitivityMode CaseSensitivityMode)> roots,
+            IFileSystemSemanticsResolver resolver,
+            CancellationToken ct)
+        {
+            if (!FileSystemPathIdentity.TryDetectAbsoluteSyntaxForHost(targetPath, out var syntax))
+                return null;
+
+            foreach (var root in roots.OrderByDescending(candidate => candidate.Path.Length))
+            {
+                if (string.IsNullOrWhiteSpace(root.Path)
+                    || !FileSystemPathIdentity.StoredBoundaryMayContainPath(
+                        root.Path, targetPath, syntax, root.CaseSensitivityMode))
+                    continue;
+                if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
+                        root.Path, out var canonicalRoot, out _))
+                    return null;
+                var resolution = await resolver.ResolveAsync(canonicalRoot, root.CaseSensitivityMode, ct);
+                if (resolution.State != PathIdentityState.Valid)
+                    return null;
+                if (FileSystemPathIdentity.IsSameOrInside(targetPath, canonicalRoot, resolution.Semantics))
+                    return resolution;
+            }
+
+            // A caller's later destination authorization still decides whether
+            // an unconfigured target is allowed; this does not grant authority.
+            return await resolver.ResolveAsync(targetPath, FileSystemCaseSensitivityMode.Auto, ct);
         }
 
         private static string GetActionResultError(IActionResult result)

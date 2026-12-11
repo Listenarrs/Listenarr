@@ -28,7 +28,8 @@ public sealed record MoveScanHandoffClaim(
     IReadOnlyList<MoveJobEntry> TargetManifest,
     int AttemptGeneration,
     string LeaseOwner,
-    int LeaseGeneration);
+    int LeaseGeneration,
+    string? PlacementTargetPath = null);
 
 public enum MoveScanTerminalOutcome
 {
@@ -125,6 +126,13 @@ public interface IMoveScanHandoffStore
         Guid expectedScanJobId,
         int expectedAttemptGeneration,
         string? error,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeferActiveScanAsync(
+        Guid handoffId,
+        Guid scanJobId,
+        int attemptGeneration,
         DateTimeOffset now,
         CancellationToken cancellationToken = default);
 }

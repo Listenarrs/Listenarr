@@ -25,6 +25,113 @@ public sealed class NamingPlacementRebaseTests : BaseTests
         Assert.Equal(expected.Replace('/', Path.DirectorySeparatorChar), AudiobookDestinationPlanner.Render(book, settings, naming));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManualPlanning_FlatLibrary_PreservesSharedRoot(bool populated)
+    {
+        var root = FileService.GetTempDirectory("placement-flat-root");
+        var book = new Audiobook
+        {
+            Title = "Book", Authors = ["Author"], BasePath = root,
+            FilePath = populated ? Path.Join(root, "existing.wav") : null
+        };
+        var settings = new ApplicationSettings
+        {
+            OutputPath = root, FolderNamingPattern = "{Author}/{Title}", FileNamingPattern = "{Title}"
+        };
+        var planner = new ManualImportPathPlanner(_provider.GetRequiredService<IFileNamingService>());
+        var result = await planner.GeneratePathAsync(book, new AudioMetadata(),
+            new ManualImportItemDto { FullPath = Path.Join(root, "source.wav") },
+            root, [], settings, FileSystemPathSemantics.CurrentHostDefault);
+        Assert.Equal(root, result.AudiobookBasePath);
+        Assert.Equal(Path.Join(root, "Book.wav"), result.DestinationPath);
+    }
+
+    [Fact]
+    public async Task ManualPlanning_RendersFolderFromBookMetadataNotPerFileNumber()
+    {
+        var root = FileService.GetTempDirectory("placement-numbered-folder");
+        var book = new Audiobook { Title = "Book", Authors = ["Author"] };
+        var settings = new ApplicationSettings
+        {
+            OutputPath = root,
+            FolderNamingPattern = "{Author}/{Title}/{DiskNumber:00}",
+            MultiFileNamingPattern = "Disc {DiskNumber:00}/{Title}"
+        };
+        var naming = _provider.GetRequiredService<IFileNamingService>();
+        var planner = new ManualImportPathPlanner(naming);
+        foreach (var number in new[] { 1, 2 })
+        {
+            var result = await planner.GeneratePathAsync(book, new AudioMetadata(), new ManualImportItemDto
+            {
+                FullPath = Path.Join(root, "source.wav"),
+                DiskNumberHint = number,
+                ChapterNumberHint = number
+            }, root, [], settings, FileSystemPathSemantics.CurrentHostDefault, true);
+            Assert.Equal(Path.Join(root, "Author", "Book"), result.AudiobookBasePath);
+            Assert.Equal(Path.Join(root, "Author", "Book", $"Disc {number:00}", "Book.wav"), result.DestinationPath);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, null, "Book.m4b")]
+    [InlineData("", "", "Book.m4b")]
+    [InlineData("{Author}/{Title}", null, "Book.m4b")]
+    [InlineData("{Author}/{Title}", "Chapters/{Title}", "Chapters/Book.m4b")]
+    [InlineData("", "{Author}/{Title}/Disc {DiskNumber:00}/{Title}", "Disc 01/Book.m4b")]
+    public void FileRendering_UsesSameDefaultsAndPreservesRelativeLayout(string? folder, string? file, string expected)
+    {
+        var book = new Audiobook { Title = "Book", Subtitle = "Subtitle", Authors = ["Author"] };
+        var settings = new ApplicationSettings { FolderNamingPattern = folder!, FileNamingPattern = file! };
+        var naming = _provider.GetRequiredService<IFileNamingService>();
+        Assert.Equal(expected.Replace('/', Path.DirectorySeparatorChar),
+            AudiobookDestinationPlanner.RenderFile(settings, naming,
+                AudiobookNamingTokens.ForBook(book, diskNumber: 1), ".m4b", false));
+    }
+
+    [Fact]
+    public async Task LegacyMultiFilePattern_PreservesAdditionalDirectoriesBelowSingleFilePlacement()
+    {
+        var root = FileService.GetTempDirectory("legacy-multi-extra");
+        var book = new Audiobook { Title = "Book", Authors = ["Author"] };
+        var settings = new ApplicationSettings
+        {
+            OutputPath = root, FolderNamingPattern = "",
+            FileNamingPattern = "{Author}/{Title}/{Title}",
+            MultiFileNamingPattern = "{author}/{title}/Extras/{ChapterNumber:00}"
+        };
+        var naming = _provider.GetRequiredService<IFileNamingService>();
+        var logical = Path.Join(root, "Author", "Book");
+        Assert.Equal(Path.Join("Author", "Book"), AudiobookDestinationPlanner.Render(book, settings, naming, true));
+        var planner = new ManualImportPathPlanner(naming);
+        foreach (var established in new[] { false, true })
+        {
+            book.BasePath = established ? logical : null;
+            var plan = await planner.GeneratePathAsync(book, new AudioMetadata(),
+                new ManualImportItemDto { FullPath = Path.Join(root, "chapter.m4b"), ChapterNumberHint = 2 },
+                established ? logical : root, [], settings, FileSystemPathSemantics.CurrentHostDefault, true);
+            Assert.Equal(logical, plan.AudiobookBasePath);
+            Assert.Equal(Path.Join(logical, "Extras", "02.m4b"), plan.DestinationPath);
+        }
+        Assert.Equal(Path.Join("Extras", "02.m4b"), AudiobookDestinationPlanner.RenderFile(
+            settings, naming, AudiobookNamingTokens.ForBook(book, chapterNumber: 2), ".m4b", true));
+    }
+
+    [Fact]
+    public void LegacyQualityDirectory_IsFileSpecificAndNotBookPlacement()
+    {
+        var book = new Audiobook { Title = "Book", Authors = ["Author"] };
+        var settings = new ApplicationSettings
+        {
+            FolderNamingPattern = "", FileNamingPattern = "{Author}/{Title}/{Quality}/{Title}"
+        };
+        var naming = _provider.GetRequiredService<IFileNamingService>();
+        Assert.Equal(Path.Join("Author", "Book"), AudiobookDestinationPlanner.Render(book, settings, naming));
+        Assert.Equal(Path.Join("64kbps", "Book.m4b"), AudiobookDestinationPlanner.RenderFile(
+            settings, naming, AudiobookNamingTokens.ForBook(book, new AudioMetadata { BitRate = 64 }), ".m4b", false));
+    }
+
     [Fact]
     public async Task ManualPlanning_UsesBookBasePathAndPreservesDiscDirectory()
     {

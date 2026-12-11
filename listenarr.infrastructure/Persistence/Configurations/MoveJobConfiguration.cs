@@ -45,6 +45,8 @@ public sealed class MoveJobConfiguration : IEntityTypeConfiguration<MoveJob>
         builder.Property(job => job.TargetCaseSensitivityMode).HasConversion<string>().HasMaxLength(16);
         builder.Property(job => job.TargetIdentityBoundary).HasMaxLength(2000);
         builder.Property(job => job.SourceCleanupBoundary).HasMaxLength(2000);
+        builder.Property(job => job.PlacementSourcePath).HasMaxLength(2000);
+        builder.Property(job => job.PlacementTargetPath).HasMaxLength(2000);
         builder.Property(job => job.SourceCleanupMode)
             .HasConversion<string>()
             .HasMaxLength(32)

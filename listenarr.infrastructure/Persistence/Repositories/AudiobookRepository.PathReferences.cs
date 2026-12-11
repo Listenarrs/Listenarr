@@ -58,6 +58,22 @@ public partial class AudiobookRepository
             ct);
     }
 
+    public Task<bool> RewriteRelocatedPathReferencesAsync(
+        int audiobookId,
+        string sourcePath,
+        string targetPath,
+        MovePlacementCoordinates placement,
+        FileSystemPathSemantics sourceSemantics,
+        FileSystemPathSemantics targetSemantics,
+        IReadOnlyDictionary<string, string> targetPhysicalObjectIdentities,
+        DateTime targetPhysicalIdentityObservedAtUtc,
+        CancellationToken ct = default,
+        FileSystemCaseSensitivityMode targetCaseSensitivityMode = FileSystemCaseSensitivityMode.Auto) =>
+        RewritePathReferencesCoreAsync(
+            audiobookId, sourcePath, targetPath, sourceSemantics, targetSemantics,
+            targetCaseSensitivityMode, targetPhysicalObjectIdentities,
+            targetPhysicalIdentityObservedAtUtc, ct, placement);
+
     private async Task<bool> RewritePathReferencesCoreAsync(
         int audiobookId,
         string? sourceBasePath,
@@ -67,7 +83,8 @@ public partial class AudiobookRepository
         FileSystemCaseSensitivityMode targetCaseSensitivityMode,
         IReadOnlyDictionary<string, string>? targetPhysicalObjectIdentities,
         DateTime? targetPhysicalIdentityObservedAtUtc,
-        CancellationToken ct)
+        CancellationToken ct,
+        MovePlacementCoordinates? placement = null)
     {
         try
         {
@@ -87,7 +104,8 @@ public partial class AudiobookRepository
                 targetSemantics,
                 targetCaseSensitivityMode,
                 targetPhysicalObjectIdentities,
-                targetPhysicalIdentityObservedAtUtc);
+                targetPhysicalIdentityObservedAtUtc,
+                placement);
             await _db.SaveChangesAsync(ct);
             return true;
         }

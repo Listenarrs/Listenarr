@@ -1,6 +1,8 @@
 using Listenarr.Application.Common.Exceptions;
 using Listenarr.Tests.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
 {
@@ -9,6 +11,66 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
     public partial class MoveJobProcessorTests : BaseTests
     {
         private const string LeaseOwner = "test-worker";
+        [Fact]
+        [Trait("Category", "Integration")]
+        public async Task ProcessJobAsync_PrePlacementQueuedMove_MigratesAndExecutesOriginalContract()
+        {
+            await InitWithSqliteDatabaseAsync(migrate: true);
+            var root = FileService.GetTempDirectory("pre-placement-move");
+            await AddAuthorizedRootAsync(root);
+            var logical = Path.Join(root, "Old Book");
+            var source = Path.Join(logical, "Chapters");
+            var target = Path.Join(root, "New Book", "Chapters");
+            Directory.CreateDirectory(source);
+            var original = await FileService.GetFileAsync(source, "book.m4b", "legacy audio");
+            var audiobook = await _audiobookRepository.AddAsync(new Audiobook
+            {
+                Title = "Legacy queued book", BasePath = logical
+            });
+            var (queue, job) = await CreateQueuedMoveJobAsync(audiobook, target, source);
+            var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
+            // The queue helper builds a genuine manifest and claims the job.
+            // Return it to its pre-execution queued state and persist it in the
+            // preceding schema using the generated migration's Down operation.
+            await using (var db = await factory.CreateDbContextAsync())
+            {
+                var persisted = await db.MoveJobs.SingleAsync(j => j.Id == job.Id);
+                Assert.Null(persisted.GetPlacement());
+                persisted.Status = MoveJobStatus.Queued;
+                persisted.LeaseOwner = null;
+                persisted.LeaseExpiresAt = null;
+                persisted.NextAttemptAt = null;
+                await db.SaveChangesAsync();
+                await db.GetService<IMigrator>().MigrateAsync("20261121052354_AddMonitoringQualityProfile");
+            }
+            await using (var upgrade = await factory.CreateDbContextAsync())
+            {
+                Assert.Contains("20261210142131_AddMovePlacementCoordinates", await upgrade.Database.GetPendingMigrationsAsync());
+                await upgrade.Database.MigrateAsync();
+                Assert.Empty(await upgrade.Database.GetPendingMigrationsAsync());
+                var persisted = await upgrade.MoveJobs.AsNoTracking().SingleAsync(j => j.Id == job.Id);
+                Assert.Equal(MoveJobStatus.Queued, persisted.Status);
+                Assert.Null(persisted.GetPlacement());
+                Assert.Equal(source, persisted.SourcePath);
+                Assert.Equal(target, persisted.RequestedPath);
+            }
+            var recovered = Assert.IsType<MoveJob>(await queue.GetJobAsync(job.Id));
+            await PrepareJobForProcessingAsync(queue, recovered);
+            await _provider.GetRequiredService<IMoveJobProcessor>().ProcessJobAsync(recovered, CancellationToken.None);
+            await using var verification = await factory.CreateDbContextAsync();
+            var completed = await verification.MoveJobs.AsNoTracking().SingleAsync(j => j.Id == job.Id);
+            Assert.True(completed.Status == MoveJobStatus.Completed, completed.Error);
+            Assert.Null(completed.GetPlacement());
+            var book = await verification.Audiobooks.AsNoTracking().Include(b => b.Files).SingleAsync(b => b.Id == audiobook.Id);
+            // Historical jobs used their physical endpoint as the book directory.
+            Assert.Equal(target, book.BasePath);
+            var file = Assert.Single(book.Files!);
+            Assert.Equal(Path.Join(target, "book.m4b"), file.Path);
+            Assert.Equal("legacy audio", await File.ReadAllTextAsync(file.Path!));
+            Assert.False(File.Exists(original));
+            Assert.Single(await verification.MoveScanHandoffs.Where(h => h.MoveJobId == job.Id).ToListAsync());
+        }
+
         [Fact]
         public async Task ProcessJobAsync_HappyPath_MovesFilesAndCompletesJob()
         {
@@ -689,8 +751,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
             }
         }
 
-        [Fact]
-        public async Task ProcessJobAsync_UntrackedNonAudioCompanionInManagedAudiobookFolder_MovesWithTrackedAudio()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ProcessJobAsync_CompanionOwnership_IsRevalidatedBeforeExecution(bool conflictingOwner)
         {
             var sourceRoot = FileService.GetTempDirectory("move-processor-companion-source-root");
             var sourceRootFolder = await AddAuthorizedRootAsync(
@@ -718,9 +782,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
             var audioClaim = await _audiobookFileRepository.ClaimAsync(trackedAudio);
             Assert.Equal(AudiobookFileClaimOutcome.Created, audioClaim.Outcome);
 
-            var manifest = await _provider
-                .GetRequiredService<IMoveSourceManifestService>()
-                .BuildAsync(audiobook);
+            var service = _provider.GetRequiredService<IMoveSourceManifestService>();
+            var snapshot = (await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id))!;
+            var manifest = await service.BuildFromPlanningSnapshotAsync(snapshot,
+                new AudiobookFolderOwnershipIndex(
+                    [new AudiobookPathReferenceSnapshot(audiobook.Id, source, null)],
+                    [new AudiobookFilePathReferenceSnapshot(audiobook.Id, audioPath)]));
             Assert.Contains(manifest.Entries, entry =>
                 entry.EntryType == MoveJobEntryType.File
                 && string.Equals(entry.RelativePath, "cover.jpg", StringComparison.Ordinal));
@@ -754,12 +821,33 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
                     true,
                     sourceRoot));
             var job = Assert.IsType<MoveJob>(await queue.GetJobAsync(jobId));
+            if (conflictingOwner)
+            {
+                // The planning snapshot was exclusive, but a later legacy
+                // reference makes its companion ownership unsafe to execute.
+                await _audiobookRepository.AddAsync(new Audiobook
+                {
+                    Title = "Other owner",
+                    BasePath = Path.Join(source, "Shared"),
+                    FilePath = coverPath
+                });
+            }
             await PrepareJobForProcessingAsync(queue, job);
 
             await _provider.GetRequiredService<IMoveJobProcessor>()
                 .ProcessJobAsync(job, CancellationToken.None);
 
             var completed = Assert.IsType<MoveJob>(await queue.GetJobAsync(jobId));
+            if (conflictingOwner)
+            {
+                Assert.Equal(MoveJobStatus.NeedsAttention, completed.Status);
+                Assert.Equal("audio", await File.ReadAllTextAsync(audioPath));
+                Assert.Equal("cover", await File.ReadAllTextAsync(coverPath));
+                Assert.False(File.Exists(Path.Join(target, "book.m4b")));
+                Assert.False(File.Exists(Path.Join(target, "cover.jpg")));
+                Assert.Equal(source, (await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id))!.BasePath);
+                return;
+            }
             Assert.True(
                 completed.Status == MoveJobStatus.Completed,
                 completed.Error ?? $"Unexpected move status: {completed.Status}");
@@ -1296,6 +1384,151 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
                 MoveJobStatus.Failed,
                 It.IsAny<string?>(),
                 It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ProcessJobAsync_PendingScanAndImport_ObserveCommittedNestedPlacement(bool useSqlite)
+        {
+            if (useSqlite)
+                await InitWithSqliteDatabaseAsync();
+            var root = FileService.GetTempDirectory("placement-operation-overlap");
+            await AddAuthorizedRootAsync(root);
+            var sourceBase = Path.Join(root, "Original Book");
+            var source = Path.Join(sourceBase, "Chapters");
+            var targetBase = Path.Join(root, "Moved Book");
+            var target = Path.Join(targetBase, "Chapters");
+            var incoming = FileService.GetTempDirectory("placement-overlap-incoming");
+            Directory.CreateDirectory(source);
+            var originalFile = await FileService.GetFileAsync(source, "Book.mp3", "original audio");
+            var incomingFile = await FileService.GetFileAsync(incoming, "Book.mp3", "original audio");
+            var settings = await _applicationSettingsRepository.GetAsync() ?? new ApplicationSettings();
+            settings.OutputPath = root;
+            settings.FileNamingPattern = "Chapters/{Title}";
+            settings.FolderNamingPattern = "{Author}/{Title}";
+            settings.CompletedFileAction = FileAction.Copy;
+            settings.EnableMetadataProcessing = false;
+            await _applicationSettingsRepository.SaveAsync(settings);
+            var audiobook = await _audiobookRepository.AddAsync(new Audiobook
+            {
+                Title = "Book", Authors = ["Author"], BasePath = sourceBase
+            });
+            var scans = Assert.IsType<ScanQueueService>(_provider.GetRequiredService<IScanQueueService>());
+            var scanId = await scans.EnqueueScanAsync(audiobook);
+            Assert.True(scans.Reader.TryRead(out var scanJob));
+            Assert.Equal(scanId, scanJob.Id);
+            var (queue, job) = await CreateQueuedMoveJobAsync(audiobook, target, source,
+                placement: new MovePlacementCoordinates(sourceBase, targetBase));
+            var processor = _provider.GetRequiredService<MoveJobProcessor>();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            processor.AfterSourceCleanupBeforeMetadataRewriteForTest = async _ =>
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            };
+            using var importScope = _provider.CreateScope();
+            var importer = importScope.ServiceProvider.GetRequiredService<IDownloadImportService>();
+            var scanProcessor = _provider.GetRequiredService<IScanJobProcessor>();
+            var move = Task.Run(() => processor.ProcessJobAsync(job, CancellationToken.None));
+            Task? scan = null;
+            Task<List<ImportResult>>? import = null;
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                // These calls begin outside the move's ambient lock context.
+                scan = scanProcessor.ProcessJobAsync(scanJob, CancellationToken.None);
+                import = importer.ImportDownloadFilesAsync(audiobook, [incomingFile]);
+                Assert.False(scan.IsCompleted);
+                Assert.False(import.IsCompleted);
+                Assert.Equal(sourceBase, (await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id))!.BasePath);
+            }
+            finally
+            {
+                release.TrySetResult();
+                try
+                {
+                    await move.WaitAsync(TimeSpan.FromSeconds(30));
+                    if (scan != null) await scan.WaitAsync(TimeSpan.FromSeconds(30));
+                    if (import != null) await import.WaitAsync(TimeSpan.FromSeconds(30));
+                }
+                finally
+                {
+                    processor.AfterSourceCleanupBeforeMetadataRewriteForTest = null;
+                }
+            }
+            Assert.NotNull(import);
+            Assert.True(scans.TryGetJob(scanId, out var completedScan));
+            Assert.Equal("Completed", completedScan!.Status);
+            Assert.Equal(MoveJobStatus.Completed, (await queue.GetJobAsync(job.Id))!.Status);
+            var result = Assert.Single(await import);
+            Assert.True(result.Success, result.Message);
+            var expected = Path.Join(target, "Book.mp3");
+            Assert.Equal(expected, result.FinalPath);
+            var current = (await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id))!;
+            Assert.Equal(targetBase, current.BasePath);
+            Assert.Equal(expected, Assert.Single(current.Files!).Path);
+            Assert.Equal("original audio", await File.ReadAllTextAsync(expected));
+            Assert.Equal("original audio", await File.ReadAllTextAsync(incomingFile));
+            Assert.False(File.Exists(originalFile));
+        }
+
+        [Fact]
+        public async Task ProcessJobAsync_NestedPlacement_RecoversAfterLeaseExpiresBeforeMetadataRewrite()
+        {
+            var sourceBase = FileService.GetTempDirectory("nested-placement-recovery-source");
+            var source = Path.Join(sourceBase, "Chapters", "MP3");
+            Directory.CreateDirectory(source);
+            await FileService.GetFileAsync(source, "book.m4b", "audio");
+            var targetBase = Path.Join(FileService.GetTempPath(), $"nested-placement-recovery-target-{Guid.NewGuid():N}");
+            var target = Path.Join(targetBase, "Chapters", "MP3");
+            var placement = new MovePlacementCoordinates(sourceBase, targetBase);
+            var audiobook = await _audiobookRepository.AddAsync(new Audiobook
+            {
+                Title = "Nested Placement Recovery",
+                BasePath = sourceBase
+            });
+            var (queue, job) = await CreateQueuedMoveJobAsync(audiobook, target, source, placement: placement);
+            var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
+            var processor = _provider.GetRequiredService<MoveJobProcessor>();
+            var initialGeneration = job.LeaseGeneration;
+            processor.AfterSourceCleanupBeforeMetadataRewriteForTest = async observed =>
+            {
+                await using var db = await factory.CreateDbContextAsync();
+                var persisted = await db.MoveJobs.SingleAsync(candidate => candidate.Id == observed.Id);
+                persisted.LeaseExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+                await db.SaveChangesAsync();
+            };
+
+            try
+            {
+                await Assert.ThrowsAsync<MoveLeaseLostException>(() =>
+                    processor.ProcessJobAsync(job, CancellationToken.None));
+            }
+            finally
+            {
+                processor.AfterSourceCleanupBeforeMetadataRewriteForTest = null;
+            }
+            Assert.Equal(sourceBase, (await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id))!.BasePath);
+            Assert.Equal("audio", await File.ReadAllTextAsync(Path.Join(target, "book.m4b")));
+
+            var recovered = Assert.IsType<MoveJob>(await queue.GetJobAsync(job.Id));
+            Assert.Equal(placement, recovered.GetPlacement());
+            await PrepareJobForProcessingAsync(queue, recovered);
+            Assert.True(recovered.LeaseGeneration > initialGeneration);
+            await processor.ProcessJobAsync(recovered, CancellationToken.None);
+
+            await using var verification = await factory.CreateDbContextAsync();
+            var saved = await verification.Audiobooks.AsNoTracking().SingleAsync(b => b.Id == audiobook.Id);
+            Assert.Equal(targetBase, saved.BasePath);
+            var tracked = await verification.AudiobookFiles.AsNoTracking().SingleAsync(f => f.AudiobookId == audiobook.Id);
+            Assert.Equal(Path.Join(target, "book.m4b"), tracked.CanonicalPath);
+            Assert.Equal("audio", await File.ReadAllTextAsync(tracked.CanonicalPath!));
+            var completed = await verification.MoveJobs.AsNoTracking().SingleAsync(j => j.Id == job.Id);
+            Assert.Equal(MoveJobStatus.Completed, completed.Status);
+            Assert.Equal(placement, completed.GetPlacement());
+            Assert.Single(await verification.MoveScanHandoffs.AsNoTracking().Where(h => h.MoveJobId == job.Id).ToListAsync());
         }
 
         [Fact]
@@ -2029,7 +2262,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
             FileSystemCaseSensitivityMode sourceCaseSensitivityMode = FileSystemCaseSensitivityMode.Auto,
             FileSystemCaseSensitivityMode targetCaseSensitivityMode = FileSystemCaseSensitivityMode.Auto,
             MoveSourceCleanupMode sourceCleanupMode = MoveSourceCleanupMode.RetainSource,
-            bool forceCopyAndRetainSource = false)
+            bool forceCopyAndRetainSource = false,
+            MovePlacementCoordinates? placement = null)
         {
             var queue = _provider.GetRequiredService<IMoveQueueService>();
             var semanticsResolver = _provider
@@ -2085,9 +2319,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
                     requestedPath,
                     targetIdentity,
                     deleteEmptySource,
-                    deleteEmptySource ? sourceBoundary : null,
+                    deleteEmptySource || placement != null ? sourceBoundary : null,
                     SourceCleanupMode: sourceCleanupMode,
-                    ForceCopyAndRetainSource: forceCopyAndRetainSource));
+                    ForceCopyAndRetainSource: forceCopyAndRetainSource,
+                    Placement: placement));
             var job = Assert.IsType<MoveJob>(
                 await queue.GetJobAsync(jobId));
             if (job.ExecutionProtocolVersion != executionProtocolVersion)

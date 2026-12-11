@@ -108,14 +108,15 @@ internal partial class MoveJobProcessor
             return null;
         }
 
-        var matchesSource = string.IsNullOrWhiteSpace(currentPath)
-            || PathsMatch(currentPath, source, sourceIdentity.Semantics)
-            || IsSourceInsideMetadataBasePath(
-                source,
-                currentPath,
-                sourceIdentity.Semantics);
+        var placement = job.GetPlacement();
+        var matchesSource = placement != null
+            ? !string.IsNullOrWhiteSpace(currentPath)
+                && PathsMatch(currentPath, placement.SourceBasePath, sourceIdentity.Semantics)
+            : string.IsNullOrWhiteSpace(currentPath)
+                || PathsMatch(currentPath, source, sourceIdentity.Semantics)
+                || IsSourceInsideMetadataBasePath(source, currentPath, sourceIdentity.Semantics);
         var matchesTarget = !string.IsNullOrWhiteSpace(currentPath)
-            && PathsMatch(currentPath, target, targetIdentity.Semantics);
+            && PathsMatch(currentPath, placement?.TargetBasePath ?? target, targetIdentity.Semantics);
         var hasVerifiedRecovery = recoveredMove != null;
         var hasDurableExecutionEvidence = hasFilesystemExecutionEvidence
             || MoveRecoveryPolicy.HasFilesystemExecutionEvidence(job);

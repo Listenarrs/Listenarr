@@ -76,6 +76,9 @@ namespace Listenarr.Application.Downloads.Import
             var normalizedBasePath = NormalizeAuthoritativeBasePath(
                 expectedBasePath,
                 destinationResolution);
+            // The live semantics resolver canonicalizes the same directory, including
+            // Windows short-name aliases. A lexical equivalence check would reject
+            // those supported aliases. Persist only via the expected-source update.
             var destinationOwnershipBoundary = await ResolveDestinationOwnershipBoundaryAsync(
                 normalizedBasePath,
                 destinationResolution,
@@ -300,28 +303,11 @@ namespace Listenarr.Application.Downloads.Import
                                 audiobook, candidateMetadata, effectiveDiskNumber, effectiveChapterNumber,
                                 Path.GetFileNameWithoutExtension(file));
 
-                            var baseFilePattern = isMultiFileBatch ? settings.MultiFileNamingPattern : settings.FileNamingPattern;
-                            if (string.IsNullOrWhiteSpace(settings.FolderNamingPattern))
-                                baseFilePattern = AudiobookDestinationPlanner.SplitLegacyPattern(baseFilePattern ?? string.Empty).FilePattern;
-                            var ext = Path.GetExtension(file);
-                            var patternAllowsSubfolders = baseFilePattern.IndexOf("DiskNumber", StringComparison.OrdinalIgnoreCase) >= 0 || baseFilePattern.Contains("ChapterNumber", StringComparison.OrdinalIgnoreCase) || baseFilePattern.Contains('/') || baseFilePattern.Contains('\\');
-                            var filename = fileNamingService.ApplyNamingPattern(baseFilePattern, variablesForFile, !patternAllowsSubfolders);
-                            if (!filename.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) filename += ext;
-                            if (!patternAllowsSubfolders)
-                            {
-                                try
-                                {
-                                    var forced = Path.GetFileName(filename);
-                                    var invalid = Path.GetInvalidFileNameChars();
-                                    var sb = new System.Text.StringBuilder();
-                                    foreach (var c in forced) sb.Append(invalid.Contains(c) ? '_' : c);
-                                    filename = sb.ToString();
-                                }
-                                catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
-                                {
-                                    filename = Path.GetFileName(filename);
-                                }
-                            }
+                            // Keep collision reservations in this workflow: automatic
+                            // retries must reuse the same content-proven destination.
+                            var filename = AudiobookDestinationPlanner.RenderFile(
+                                settings, fileNamingService, variablesForFile,
+                                Path.GetExtension(file), isMultiFileBatch);
 
                             if (!destinationPlanner.TryResolve(destDirForFile, filename, destinationSemantics, out var destination))
                             {

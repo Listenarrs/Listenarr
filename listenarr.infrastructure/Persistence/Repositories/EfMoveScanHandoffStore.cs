@@ -242,13 +242,8 @@ public sealed partial class EfMoveScanHandoffStore(
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
             var nowUtc = now.UtcDateTime;
-            return await db.MoveScanHandoffs
+            return await ClaimableHandoffs(db, nowUtc)
                 .AsNoTracking()
-                .Where(handoff =>
-                    (handoff.Status == MoveScanHandoffStatus.Pending
-                        && (handoff.NextAttemptAt == null || handoff.NextAttemptAt <= nowUtc))
-                    || (handoff.Status == MoveScanHandoffStatus.Claimed
-                        && (handoff.LeaseExpiresAt == null || handoff.LeaseExpiresAt <= nowUtc)))
                 .OrderBy(handoff => handoff.CreatedAt)
                 .Select(handoff => handoff.Id)
                 .Take(Math.Clamp(limit, 1, 500))
@@ -275,12 +270,8 @@ public sealed partial class EfMoveScanHandoffStore(
             var leaseExpiresAtUtc = leaseExpiresAt.UtcDateTime;
             if (db.Database.IsRelational())
             {
-                var affected = await db.MoveScanHandoffs
-                    .Where(handoff => handoff.Id == handoffId
-                        && ((handoff.Status == MoveScanHandoffStatus.Pending
-                                && (handoff.NextAttemptAt == null || handoff.NextAttemptAt <= nowUtc))
-                            || (handoff.Status == MoveScanHandoffStatus.Claimed
-                                && (handoff.LeaseExpiresAt == null || handoff.LeaseExpiresAt <= nowUtc))))
+                var affected = await ClaimableHandoffs(db, nowUtc)
+                    .Where(handoff => handoff.Id == handoffId)
                     .ExecuteUpdateAsync(updates => updates
                         .SetProperty(handoff => handoff.Status, MoveScanHandoffStatus.Claimed)
                         .SetProperty(handoff => handoff.LeaseOwner, leaseOwner)
@@ -298,13 +289,8 @@ public sealed partial class EfMoveScanHandoffStore(
             }
             else
             {
-                var handoff = await db.MoveScanHandoffs.SingleOrDefaultAsync(candidate =>
-                    candidate.Id == handoffId
-                    && ((candidate.Status == MoveScanHandoffStatus.Pending
-                            && (candidate.NextAttemptAt == null || candidate.NextAttemptAt <= nowUtc))
-                        || (candidate.Status == MoveScanHandoffStatus.Claimed
-                            && (candidate.LeaseExpiresAt == null || candidate.LeaseExpiresAt <= nowUtc))),
-                    cancellationToken);
+                var handoff = await ClaimableHandoffs(db, nowUtc)
+                    .SingleOrDefaultAsync(candidate => candidate.Id == handoffId, cancellationToken);
                 if (handoff == null)
                 {
                     return null;
@@ -338,7 +324,8 @@ public sealed partial class EfMoveScanHandoffStore(
                     handoff.MoveJob.TargetPathSyntax,
                     handoff.MoveJob.TargetCaseSensitivity,
                     handoff.MoveJob.TargetCaseSensitivityMode,
-                    handoff.MoveJob.TargetIdentityBoundary
+                    handoff.MoveJob.TargetIdentityBoundary,
+                    handoff.MoveJob.PlacementTargetPath
                 })
                 .SingleOrDefaultAsync(cancellationToken);
             if (claimed == null)
@@ -413,13 +400,27 @@ public sealed partial class EfMoveScanHandoffStore(
                 targetManifest,
                 claimed.AttemptGeneration,
                 claimed.LeaseOwner!,
-                claimed.LeaseGeneration);
+                claimed.LeaseGeneration,
+                claimed.PlacementTargetPath);
         }
         catch (Exception exception) when (IsProviderFailure(exception))
         {
             throw new PersistenceException("Failed to claim a move scan handoff.", exception);
         }
     }
+
+    private static IQueryable<MoveScanHandoff> ClaimableHandoffs(
+        ListenArrDbContext db, DateTime nowUtc) => db.MoveScanHandoffs
+        .Where(handoff =>
+            (handoff.Status == MoveScanHandoffStatus.Pending
+                && (handoff.NextAttemptAt == null || handoff.NextAttemptAt <= nowUtc))
+            || (handoff.Status == MoveScanHandoffStatus.Claimed
+                && (handoff.LeaseExpiresAt == null || handoff.LeaseExpiresAt <= nowUtc)))
+        // Child moves can complete before the configured root changes. Do not
+        // claim a scan until the relocation has released its active root.
+        .Where(handoff => !db.RootFolderRelocations.Any(relocation =>
+            relocation.Id == handoff.MoveJob.RelocationId
+            && relocation.ActiveRootFolderId != null));
 
     private async Task FailUndispatchableClaimAsync(
         Guid handoffId,
