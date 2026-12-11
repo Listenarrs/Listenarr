@@ -6,13 +6,10 @@ public partial class AudiobookRepository
 {
     public async Task<bool> TryUpdateBasePathAsync(
         int audiobookId,
-        string expectedBasePath,
-        string newBasePath,
+        string? expectedBasePath,
+        string? newBasePath,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(expectedBasePath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(newBasePath);
-
         if (_db.Database.IsRelational())
         {
             var affected = await _db.Audiobooks
@@ -32,12 +29,12 @@ public partial class AudiobookRepository
             return false;
         }
 
-        var currentBasePath = await _db.Audiobooks
+        var current = await _db.Audiobooks
             .AsNoTracking()
             .Where(audiobook => audiobook.Id == audiobookId)
-            .Select(audiobook => audiobook.BasePath)
+            .Select(audiobook => new { audiobook.BasePath })
             .SingleOrDefaultAsync(ct);
-        if (!string.Equals(currentBasePath, expectedBasePath, StringComparison.Ordinal))
+        if (current == null || !string.Equals(current.BasePath, expectedBasePath, StringComparison.Ordinal))
         {
             return false;
         }
@@ -156,7 +153,7 @@ public partial class AudiobookRepository
         property.IsModified = false;
     }
 
-    private void SynchronizeTrackedBasePath(int audiobookId, string newBasePath)
+    private void SynchronizeTrackedBasePath(int audiobookId, string? newBasePath)
     {
         var trackedEntry = _db.ChangeTracker.Entries<Audiobook>()
             .FirstOrDefault(entry => entry.Entity.Id == audiobookId);

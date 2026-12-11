@@ -16,9 +16,11 @@ internal sealed partial class MoveSourceManifestService(
         int audiobookId,
         string? audiobookBasePath,
         bool includeContentHashes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AudiobookFolderOwnershipIndex? ownershipIndex = null,
+        IReadOnlyCollection<AudiobookFile>? trackedSnapshot = null)
     {
-        var trackedFiles = await fileRepository.GetByAudiobookIdAsync(
+        var trackedFiles = trackedSnapshot ?? await fileRepository.GetByAudiobookIdAsync(
             audiobookId,
             cancellationToken);
         if (trackedFiles.Count == 0)
@@ -85,7 +87,8 @@ internal sealed partial class MoveSourceManifestService(
             audiobookRepository,
             fileRepository,
             includeContentHashes,
-            cancellationToken);
+            cancellationToken,
+            ownershipIndex);
         entries = MergeEntries(
             entries,
             companionEntries,

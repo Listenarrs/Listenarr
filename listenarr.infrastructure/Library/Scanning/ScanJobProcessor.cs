@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 using Listenarr.Domain.Common;
+using Listenarr.Application.Common.Exceptions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -34,9 +35,27 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     "Processing scan job {JobId} for audiobook {AudiobookId}",
                     job.Id,
                     job.AudiobookId);
-                await _moveQueueService.EnsureFilesystemMutationAllowedAsync(
-                    job.AudiobookId,
-                    stoppingToken);
+                try
+                {
+                    await _moveQueueService.EnsureFilesystemMutationAllowedAsync(
+                        job.AudiobookId, stoppingToken);
+                }
+                catch (ApplicationConflictException exception) when (
+                    (exception.Code is "move_already_active" or "root_folder_relocation_active")
+                    && job.MoveScanHandoffId.HasValue
+                    && _moveScanHandoffStore != null)
+                {
+                    await CommitTerminalDecisionAsync(job, async commitToken =>
+                    {
+                        var deferred = await _moveScanHandoffStore.DeferActiveScanAsync(
+                            job.MoveScanHandoffId.Value, job.Id,
+                            job.MoveScanAttemptGeneration, _timeProvider.GetUtcNow(), commitToken);
+                        return new ScanTerminalDecision(
+                            deferred ? "Deferred" : "Superseded",
+                            null, MoveOwned: true);
+                    }, stoppingToken);
+                    return;
+                }
                 await BroadcastProcessingAsync(job);
                 try
                 {
@@ -318,8 +337,10 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 && (string.IsNullOrWhiteSpace(audiobook.BasePath)
                     || !FileSystemPathIdentity.AreEquivalent(
                         audiobook.BasePath,
-                        scanRoot,
-                        identity.Semantics)))
+                        job.ExpectedMoveBasePath ?? scanRoot,
+                        identity.Semantics)
+                    || !FileSystemPathIdentity.IsSameOrInside(
+                        scanRoot, audiobook.BasePath, identity.Semantics)))
             {
                 await RecordMoveScanSupersededAsync(
                     job,

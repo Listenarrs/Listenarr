@@ -76,6 +76,34 @@ public class MigrationMetadataTests : BaseTests
     }
 
     [Fact]
+    public void AddMovePlacementCoordinates_AddsOnlyNullableMoveJobColumns()
+    {
+        AssertMigrationId<AddMovePlacementCoordinates>(
+            "20261210142131_AddMovePlacementCoordinates");
+        var migration = new AddMovePlacementCoordinates();
+        var up = BuildOperations(migration, "Up");
+        var down = BuildOperations(migration, "Down");
+        Assert.Equal(2, up.Operations.Count);
+        var columns = up.Operations.OfType<AddColumnOperation>()
+            .ToDictionary(column => column.Name, StringComparer.Ordinal);
+        Assert.Equal(2, columns.Count);
+        Assert.Contains("PlacementSourcePath", columns.Keys);
+        Assert.Contains("PlacementTargetPath", columns.Keys);
+        Assert.All(columns.Values, column =>
+        {
+            Assert.Equal("MoveJobs", column.Table);
+            Assert.True(column.IsNullable);
+        });
+        Assert.Equal(2, down.Operations.Count);
+        Assert.All(down.Operations, operation =>
+        {
+            var drop = Assert.IsType<DropColumnOperation>(operation);
+            Assert.Equal("MoveJobs", drop.Table);
+            Assert.Contains(drop.Name, columns.Keys);
+        });
+    }
+
+    [Fact]
     public void AddImportBlacklistExtensionsMigration_IsDiscoverableByEf()
     {
         AssertMigrationId<AddImportBlacklistExtensionsToApplicationSettings>(

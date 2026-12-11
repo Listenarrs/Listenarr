@@ -91,7 +91,7 @@ public static class AudiobookExclusiveFolderReference
         return true;
     }
 
-    private static bool TryResolveStoredFilePath(
+    internal static bool TryResolveStoredFilePath(
         string? audiobookBasePath,
         string storedPath,
         FileSystemPathSemantics semantics,

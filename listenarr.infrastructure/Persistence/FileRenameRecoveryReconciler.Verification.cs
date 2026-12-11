@@ -218,8 +218,16 @@ public sealed partial class FileRenameRecoveryReconciler
                 var absoluteLegacyPath = ResolveAbsoluteStoredPath(
                     audiobook.FilePath,
                     oldBasePath);
+                var identity = await identityResolver.ResolveAsync(
+                    audiobook, absoluteLegacyPath, cancellationToken);
+                if (identity.State == PathIdentityState.Unavailable)
+                    return PathNormalizationOutcome.Unavailable;
+                if (identity.State != PathIdentityState.Valid)
+                    return PathNormalizationOutcome.Conflict;
                 audiobook.FilePath = absoluteLegacyPath;
-                audiobook.BasePath = Path.GetDirectoryName(absoluteLegacyPath);
+                var legacySemantics = new FileSystemPathSemantics(identity.Syntax, identity.CaseSensitivity);
+                if (!ContainsAllRecoveredPaths(oldBasePath, [absoluteLegacyPath], legacySemantics))
+                    audiobook.BasePath = Path.GetDirectoryName(absoluteLegacyPath);
             }
             return PathNormalizationOutcome.Success;
         }
@@ -245,7 +253,10 @@ public sealed partial class FileRenameRecoveryReconciler
         {
             return PathNormalizationOutcome.Conflict;
         }
-        audiobook.BasePath = commonBasePath;
+        // Recovery of file metadata must not discard a committed logical book
+        // directory just because every recovered file lives in a subfolder.
+        if (!ContainsAllRecoveredPaths(oldBasePath, resolvedFiles.Select(item => item.Path), semantics))
+            audiobook.BasePath = commonBasePath;
         var primary = resolvedFiles
             .OrderBy(item => item.Path, semantics.Comparer)
             .First();
@@ -257,6 +268,14 @@ public sealed partial class FileRenameRecoveryReconciler
 
         return PathNormalizationOutcome.Success;
     }
+
+    private static bool ContainsAllRecoveredPaths(
+        string? basePath, IEnumerable<string> paths, FileSystemPathSemantics semantics) =>
+        !string.IsNullOrWhiteSpace(basePath)
+        && FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
+            basePath, out var canonicalBase, out _)
+        && paths.All(path => FileSystemPathIdentity.TryGetRelativePathWithinBase(
+            canonicalBase, path, semantics, out var relative) && relative.Length > 0);
 
     private static string ResolveAbsoluteStoredPath(string path, string? basePath)
     {

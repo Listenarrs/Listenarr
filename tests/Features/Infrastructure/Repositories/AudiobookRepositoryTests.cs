@@ -405,6 +405,30 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
         }
 
         [Fact]
+        public async Task TryUpdateBasePathAsync_InitialPlacementAndRollback_CannotOverwriteNewerPlacement()
+        {
+            await using var connection = new SqliteConnection("DataSource=:memory:");
+            await connection.OpenAsync();
+            var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseSqlite(connection).Options;
+            await using var db = new ListenArrDbContext(options);
+            await db.Database.EnsureCreatedAsync();
+            var repository = new AudiobookRepository(db);
+            var book = await repository.AddAsync(new AudiobookBuilder()
+                .WithTitle("Placement compare-and-set").Build());
+            Assert.Null(book.BasePath);
+            Assert.True(await repository.TryUpdateBasePathAsync(book.Id, null, "/library/first"));
+            Assert.False(await repository.TryUpdateBasePathAsync(book.Id, null, "/library/stale"));
+            await using (var other = new ListenArrDbContext(options))
+                Assert.True(await new AudiobookRepository(other).TryUpdateBasePathAsync(book.Id, "/library/first", "/library/second"));
+            Assert.False(await repository.TryUpdateBasePathAsync(book.Id, "/library/first", null));
+            Assert.Equal("/library/second", (await repository.GetByIdSnapshotAsync(book.Id))!.BasePath);
+            Assert.True(await repository.TryUpdateBasePathAsync(book.Id, "/library/second", null));
+            Assert.Null((await repository.GetByIdSnapshotAsync(book.Id))!.BasePath);
+            Assert.False(await repository.TryUpdateBasePathAsync(int.MaxValue, null, "/library/missing"));
+        }
+
+        [Fact]
         public async Task UpdateAsync_TrackedMetadataChange_DoesNotOverwriteNewerBasePathFromAnotherContext()
         {
             var databaseName = Guid.NewGuid().ToString();

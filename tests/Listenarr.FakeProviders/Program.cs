@@ -4,6 +4,9 @@ using Listenarr.Infrastructure.DependencyInjection;
 using Listenarr.Infrastructure.DependencyInjection.Workers;
 using Listenarr.Infrastructure.FileSystem;
 using Listenarr.Infrastructure.Realtime.DependencyInjection;
+using Listenarr.Infrastructure.Persistence;
+using Listenarr.Infrastructure.Library.Moving;
+using Microsoft.EntityFrameworkCore;
 
 namespace Listenarr.FakeProviders;
 
@@ -28,6 +31,17 @@ public static class FakeProvidersHost
         // The background workers are off in this host (LISTENARR_DISABLE_HOSTED_SERVICES); the import
         // tests driving this host still need the unmatched scan to run.
         builder.Services.AddUnmatchedScanWorker();
+        // Only the isolated E2E fixture writes this marker after restoring its
+        // seed. Other browser tests keep their existing disabled-worker behavior.
+        if (File.Exists(Path.Join(builder.Environment.ContentRootPath, "config", "e2e-placement-workers")))
+        {
+            builder.Services.AddLibraryMoveAndScanWorkers();
+            builder.Services.AddSingleton<IMoveFaultInjector>(new PlacementMoveCrashInjector(
+                Path.Join(builder.Environment.ContentRootPath, "config")));
+            builder.Services.ConfigureDbContext<ListenArrDbContext>(options =>
+                options.AddInterceptors(new PlacementCrashInterceptor(
+                    Path.Join(builder.Environment.ContentRootPath, "config"))));
+        }
         var enableDownloadScenarios = builder.Configuration[DownloadScenarioEndpoints.EnableVariable] == "1";
         builder.Services.AddListenarrExternalApiTestStub(enableDownloadScenarios);
 

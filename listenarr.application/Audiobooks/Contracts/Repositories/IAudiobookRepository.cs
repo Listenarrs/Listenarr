@@ -54,8 +54,8 @@ namespace Listenarr.Application.Audiobooks.Contracts.Repositories
         Task<Audiobook?> GetForScanSnapshotAsync(int id, CancellationToken ct = default);
         Task<bool> TryUpdateBasePathAsync(
             int audiobookId,
-            string expectedBasePath,
-            string newBasePath,
+            string? expectedBasePath,
+            string? newBasePath,
             CancellationToken ct = default);
         Task<bool> TryUpdateImageUrlAsync(
             int audiobookId,
@@ -90,6 +90,17 @@ namespace Listenarr.Application.Audiobooks.Contracts.Repositories
             CancellationToken ct = default,
             FileSystemCaseSensitivityMode targetCaseSensitivityMode = FileSystemCaseSensitivityMode.Auto);
         Task<bool> DeleteByIdAsync(int id);
+        Task<bool> RewriteRelocatedPathReferencesAsync(
+            int audiobookId,
+            string sourcePath,
+            string targetPath,
+            MovePlacementCoordinates placement,
+            FileSystemPathSemantics sourceSemantics,
+            FileSystemPathSemantics targetSemantics,
+            IReadOnlyDictionary<string, string> targetPhysicalObjectIdentities,
+            DateTime targetPhysicalIdentityObservedAtUtc,
+            CancellationToken ct = default,
+            FileSystemCaseSensitivityMode targetCaseSensitivityMode = FileSystemCaseSensitivityMode.Auto);
         Task SaveChangesAsync(CancellationToken ct = default);
         Task<bool> UpdateWithIdentifierReplaceAsync(Audiobook audiobook, List<AudiobookExternalIdentifier> newIdentifiers, CancellationToken ct = default);
     }

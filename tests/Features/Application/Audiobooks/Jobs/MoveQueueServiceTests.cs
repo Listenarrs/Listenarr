@@ -1065,6 +1065,44 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Fact]
+        public async Task EnqueueMoveAsync_SamePhysicalIdentityWithDifferentPlacement_ConflictsInsteadOfDeduplicating()
+        {
+            var jobs = new List<MoveJob>();
+            var persistence = CreateInMemoryPersistence(jobs);
+            var resolver = BuildSemanticsResolver();
+            Mock.Get(resolver).Setup(service => service.ResolveAsync(
+                    It.IsAny<string>(), It.IsAny<FileSystemCaseSensitivityMode>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns<string, FileSystemCaseSensitivityMode, CancellationToken>((path, _, _) =>
+                    ValueTask.FromResult(new FileSystemSemanticsResolution(
+                        new FileSystemPathSemantics(FileSystemPathSemantics.CurrentHostDefault.Syntax,
+                            FileSystemCaseSensitivity.Sensitive),
+                        PathIdentityState.Valid, Path.GetPathRoot(path)!)));
+            var service = new MoveQueueService(
+                NullLogger<MoveQueueService>.Instance, persistence.Object,
+                new NoopHubBroadcaster(), TimeProvider.System, resolver);
+            var source = FileSystemPathIdentity.ResolveNativeAbsolutePath("/downloads/Title");
+            var target = FileSystemPathIdentity.ResolveNativeAbsolutePath("/library/Title");
+            var placement = new MovePlacementCoordinates(source, target);
+            var first = await service.EnqueueMoveAsync(9, Path.Join(target, "Chapters"),
+                Path.Join(source, "Chapters"), deleteEmptySource: false,
+                sourceCleanupBoundary: "/downloads", placement: placement);
+            var duplicate = await service.EnqueueMoveAsync(9, Path.Join(target, "Chapters"),
+                Path.Join(source, "Chapters"), deleteEmptySource: false,
+                sourceCleanupBoundary: "/downloads", placement: placement);
+            Assert.Equal(first, duplicate);
+            Assert.Equal(placement, Assert.Single(jobs).GetPlacement());
+            var conflict = await Assert.ThrowsAsync<ApplicationConflictException>(() =>
+                service.EnqueueMoveAsync(9, Path.Join(target, "Chapters"),
+                    Path.Join(source, "Chapters"), deleteEmptySource: false,
+                    sourceCleanupBoundary: "/downloads",
+                    placement: new MovePlacementCoordinates(
+                        Path.Join(source, "Chapters"), Path.Join(target, "Chapters"))));
+            Assert.Equal("move_active_options_conflict", conflict.Code);
+            Assert.Equal(placement, Assert.Single(jobs).GetPlacement());
+        }
+
+        [Fact]
         public async Task EnqueueMoveAsync_SameMoveIdentityWithDifferentCleanupPolicy_ConflictsInsteadOfDeduplicating()
         {
             var jobs = new List<MoveJob>();
@@ -2631,7 +2669,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             bool deleteEmptySource = true,
             string? sourceCleanupBoundary = null,
             MoveSourceCleanupMode sourceCleanupMode = MoveSourceCleanupMode.RetainSource,
-            bool forceCopyAndRetainSource = false)
+            bool forceCopyAndRetainSource = false,
+            MovePlacementCoordinates? placement = null)
         {
             var target = FileSystemPathIdentity.ResolveNativeAbsolutePath(requestedPath);
             var source = FileSystemPathIdentity.ResolveNativeAbsolutePath(
@@ -2691,7 +2730,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 DeleteEmptySource: deleteEmptySource,
                 SourceCleanupBoundary: effectiveSourceCleanupBoundary,
                 SourceCleanupMode: sourceCleanupMode,
-                ForceCopyAndRetainSource: forceCopyAndRetainSource));
+                ForceCopyAndRetainSource: forceCopyAndRetainSource,
+                Placement: placement));
         }
     }
 }

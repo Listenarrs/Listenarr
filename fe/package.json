@@ -26,6 +26,7 @@
     "postinstall": "patch-package && npm run version:sync",
     "test:frontend-integration": "playwright test --config playwright.frontend-integration.config.ts",
     "test:e2e": "node ../scripts/e2e/run.mjs",
+    "test:e2e:placement-upgrade": "node ../scripts/e2e/placement-upgrade.mjs",
     "type-check:playwright": "tsc --noEmit -p playwright/tsconfig.json",
     "api-types:generate": "node ../scripts/generate-api-types.mjs",
     "api-types:check": "node ../scripts/generate-api-types.mjs --check --no-build",

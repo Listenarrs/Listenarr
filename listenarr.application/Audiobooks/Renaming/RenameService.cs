@@ -168,12 +168,13 @@ namespace Listenarr.Application.Audiobooks.Renaming
 
             var namingBase = ResolveNamingBasePath(preview.CurrentFolderPath, settings, rootFolders, semantics);
             var isMultiFile = files.Count > 1;
-            var expectedPaths = new List<string>();
+            var destinationBasePath = NormalizePath(CombineWithOptionalBase(
+                namingBase.BasePath, namingBase.IsCustomBasePath ? string.Empty
+                    : AudiobookDestinationPlanner.Render(audiobook, settings, _fileNamingService, isMultiFile)));
 
             foreach (var file in files)
             {
-                var expectedPath = BuildExpectedPath(audiobook, file, settings, namingBase.BasePath, namingBase.IsCustomBasePath, isMultiFile);
-                expectedPaths.Add(expectedPath);
+                var expectedPath = BuildExpectedPath(audiobook, file, settings, destinationBasePath, isMultiFile);
                 preview.FileRenames.Add(new FileRenamePreview
                 {
                     FileId = file.FileId,
@@ -185,7 +186,7 @@ namespace Listenarr.Application.Audiobooks.Renaming
                 });
             }
 
-            preview.NewFolderPath = ComputeCommonBasePath(expectedPaths, semantics);
+            preview.NewFolderPath = destinationBasePath;
             preview.FolderChanged = !PathsEqual(preview.CurrentFolderPath, preview.NewFolderPath, semantics);
             preview.HasChanges = preview.FolderChanged || preview.FileRenames.Any(f => f.Changed);
             return preview;
@@ -345,7 +346,8 @@ namespace Listenarr.Application.Audiobooks.Renaming
                     UpdateAudiobookPathSummary(
                         audiobook,
                         folderRequested ? operation.NewFolderPath : null,
-                        semantics);
+                        semantics,
+                        existingPlacement: currentBasePath);
                     try
                     {
                         await CommitSuccessfulRenameStateAsync(

@@ -16,7 +16,8 @@ internal static class MoveSourceCompanionManifestBuilder
         IAudiobookRepository? audiobookRepository,
         IAudiobookFileRepository fileRepository,
         bool includeContentHashes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        AudiobookFolderOwnershipIndex? ownershipIndex = null)
     {
         if (ownershipAuthorizer == null
             || audiobookRepository == null
@@ -34,13 +35,16 @@ internal static class MoveSourceCompanionManifestBuilder
             return [];
         }
 
-        if (!await AudiobookExclusiveFolderReference.IsExclusiveAsync(
+        var exclusive = ownershipIndex != null
+            ? ownershipIndex.IsExclusive(audiobookId, sourceRoot, sourceIdentity.Semantics, cancellationToken)
+            : await AudiobookExclusiveFolderReference.IsExclusiveAsync(
                 audiobookId,
                 sourceRoot,
                 sourceIdentity.Semantics,
                 audiobookRepository,
                 fileRepository,
-                cancellationToken))
+                cancellationToken);
+        if (!exclusive)
         {
             return [];
         }

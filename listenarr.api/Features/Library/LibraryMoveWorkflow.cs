@@ -262,7 +262,7 @@ namespace Listenarr.Api.Features.Library
                 job.Status,
                 job.Phase,
                 MoveJobPublicProjection.CalculateProgress(job, job.Status),
-                job.RequestedPath,
+                job.PlacementTargetPath ?? job.RequestedPath,
                 MoveJobPublicProjection.ToError(job),
                 job.AttemptCount,
                 job.EnqueuedAt,
