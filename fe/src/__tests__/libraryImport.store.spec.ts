@@ -412,8 +412,9 @@ describe('library import store', () => {
       const result = await store.importSelected('/library')
 
       expect(updateAudiobook).not.toHaveBeenCalled()
-      if (action === 'none') expect(prepareLibraryImportDestination).not.toHaveBeenCalled()
-      else expect(prepareLibraryImportDestination).toHaveBeenCalledWith(77, '/library')
+      expect(prepareLibraryImportDestination.mock.calls).toEqual(
+        action === 'none' ? [] : [[77, '/library']],
+      )
       expect(startManualImport).toHaveBeenCalledWith(
         expect.objectContaining({
           action,
@@ -427,33 +428,40 @@ describe('library import store', () => {
         }),
       )
       expect(result.imported).toBe(1)
-      if (action !== 'none') {
-        store.items = {
-          '/audiobooks/Author/Book/Book.m4b': {
-            id: '/audiobooks/Author/Book/Book.m4b',
-            fullPath: '/audiobooks/Author/Book/Book.m4b',
-            sourceFiles: ['/audiobooks/Author/Book/Book.m4b'],
-            folderPath: '/audiobooks/Author/Book',
-            relativePath: 'Author/Book',
-            folderName: 'Book',
-            format: 'M4B',
-            fileCount: 1,
-            selectedMatch: { title: 'Book', authors: [] } as unknown as SearchResult,
-            hasSearched: true,
-            isSearching: false,
-            selected: true,
-          },
-        }
-        startManualImport.mockClear()
-        addToLibrary.mockRejectedValueOnce({ status: 409, body: { audiobook: { id: 77 } } })
-        prepareLibraryImportDestination.mockRejectedValueOnce(
-          new Error('Move the existing audiobook first.'),
-        )
-        const blocked = await store.importSelected('/library')
-        expect(blocked.imported).toBe(0)
-        expect(blocked.errors).toEqual(['Book: Move the existing audiobook first.'])
-        expect(startManualImport).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['move', 'hardlink/copy'] as const)(
+    'does not import when destination preparation fails with action %s',
+    async (action) => {
+      const { useLibraryImportStore } = await import('@/stores/libraryImport')
+      const store = useLibraryImportStore()
+      store.action = action
+      store.items = {
+        '/audiobooks/Author/Book/Book.m4b': {
+          id: '/audiobooks/Author/Book/Book.m4b',
+          fullPath: '/audiobooks/Author/Book/Book.m4b',
+          sourceFiles: ['/audiobooks/Author/Book/Book.m4b'],
+          folderPath: '/audiobooks/Author/Book',
+          relativePath: 'Author/Book',
+          folderName: 'Book',
+          format: 'M4B',
+          fileCount: 1,
+          selectedMatch: { title: 'Book', authors: [] } as unknown as SearchResult,
+          hasSearched: true,
+          isSearching: false,
+          selected: true,
+        },
       }
+      startManualImport.mockClear()
+      addToLibrary.mockRejectedValueOnce({ status: 409, body: { audiobook: { id: 77 } } })
+      prepareLibraryImportDestination.mockRejectedValueOnce(
+        new Error('Move the existing audiobook first.'),
+      )
+      const blocked = await store.importSelected('/library')
+      expect(blocked.imported).toBe(0)
+      expect(blocked.errors).toEqual(['Book: Move the existing audiobook first.'])
+      expect(startManualImport).not.toHaveBeenCalled()
     },
   )
 
