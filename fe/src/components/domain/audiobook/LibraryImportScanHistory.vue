@@ -127,12 +127,10 @@ function resultOf(historyScanTask: LibraryImportScanTask): string {
     : 'Canceled'
 }
 
-const clock = formatClockTime
-
 function timeOf(historyScanTask: LibraryImportScanTask): string {
   return isActive(historyScanTask) || !historyScanTask.finishedAt
-    ? `started at ${clock(historyScanTask.startedAt)}`
-    : `at ${clock(historyScanTask.finishedAt)}`
+    ? `started at ${formatClockTime(historyScanTask.startedAt)}`
+    : `at ${formatClockTime(historyScanTask.finishedAt)}`
 }
 </script>
 

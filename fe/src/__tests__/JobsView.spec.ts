@@ -361,7 +361,8 @@ describe('JobsView', () => {
 
     const dismiss = rows(w)[0]!.get('[data-testid="job-dismiss"]')
     expect(dismiss.attributes('disabled')).toBeDefined()
-    expect(dismiss.attributes('title')).toBe(reason)
+    // On a wrapper: a disabled button shows no tooltip in every browser
+    expect(dismiss.element.parentElement?.getAttribute('title')).toBe(reason)
     await dismiss.trigger('click')
     expect(jobsStore.dismiss).not.toHaveBeenCalled()
   })

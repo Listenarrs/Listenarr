@@ -756,6 +756,60 @@ describe('library import store', () => {
         },
       )
 
+      // A refusal is an answer: the next wait after it starts again from the shortest one
+      it('waits the shortest time again after a refusal', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+        const store = await newStore()
+        nextJobExternalIds('job-1')
+        getUnmatchedResults.mockResolvedValue(running('job-1'))
+        await store.triggerScan(1)
+        const busy = () => Object.assign(new Error('Busy'), { status: 503 })
+        cancelUnmatchedScan
+          .mockRejectedValueOnce(busy())
+          .mockRejectedValueOnce(busy())
+          .mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }))
+          .mockRejectedValueOnce(busy())
+        await store.cancelScan()
+        await vi.advanceTimersByTimeAsync(5_000)
+        await vi.advanceTimersByTimeAsync(10_000)
+        // Busy twice, then refused: no timer left
+        expect(cancelUnmatchedScan).toHaveBeenCalledTimes(3)
+
+        // The next check sends it, it gets no answer: 5 s again, not 30
+        store.checkScanResults()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(cancelUnmatchedScan).toHaveBeenCalledTimes(4)
+        await vi.advanceTimersByTimeAsync(5_000)
+
+        expect(cancelUnmatchedScan).toHaveBeenCalledTimes(5)
+      })
+
+      // A refused cancel waits for a reason to try again: a reconnection, or the tab shown again
+      it.each(['a reconnection', 'the tab shown again'])(
+        'sends a refused cancel again on %s',
+        async (reason) => {
+          const store = await newStore()
+          nextJobExternalIds('job-1')
+          getUnmatchedResults.mockResolvedValue(running('job-1'))
+          await store.triggerScan(1)
+          cancelUnmatchedScan.mockRejectedValueOnce(
+            Object.assign(new Error('Unauthorized'), { status: 401 }),
+          )
+          await store.cancelScan()
+          expect(store.scanTask?.cancelUnconfirmed).toBe(true)
+
+          if (reason === 'a reconnection') {
+            signalR.isConnected = false
+            for (const handler of [...signalR.disconnected]) handler()
+            signalR.isConnected = true
+            for (const handler of [...signalR.connected]) handler()
+          } else document.dispatchEvent(new Event('visibilitychange'))
+
+          await vi.waitFor(() => expect(cancelUnmatchedScan).toHaveBeenCalledTimes(2))
+          await vi.waitFor(() => expect(store.scanTask?.cancelUnconfirmed).toBeFalsy())
+        },
+      )
+
       // An error of the page's own (an answer it can't read) is no reason to send it again
       it('does not send a cancel again after an error of its own', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
@@ -2442,6 +2496,21 @@ describe('library import store', () => {
           await settle()
 
           expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
+        })
+
+        // A check or a start that comes after (a late mount, a lock queued before): nothing listens
+        // again that nothing would remove
+        it('listens to nothing once disposed, even when asked to check the scans', async () => {
+          const store = await newStore()
+          store.$dispose()
+
+          store.checkScanResults()
+          await store.triggerScan(1)
+          await flushPromises()
+
+          expect(
+            signalR.connected.size + signalR.disconnected.size + signalR.scanComplete.size,
+          ).toBe(0)
         })
 
         it('stops listening, and leaves no timer, once the store is disposed', async () => {

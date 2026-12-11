@@ -62,8 +62,17 @@ export function useLibraryImportScanControls({
   // showFolderInAddress), so a request for it changes nothing.
   watch(
     () => [route.name, route.query.rootFolder, route.query.scan] as const,
-    async ([routeName, requestedRootFolder, scanRequest]) => {
+    async ([routeName, requestedRootFolder, scanRequest], previousRoute) => {
       if (!folderListReady.value || routeName !== 'library-import') return
+      // Only the scan request taken out of the address (the page did it, once the scan asked for):
+      // the folder is the one being scanned, not to be loaded over it
+      const [, previousRootFolder, previousScanRequest] = previousRoute ?? []
+      if (
+        requestedRootFolder === previousRootFolder &&
+        previousScanRequest === '1' &&
+        scanRequest === undefined
+      )
+        return
       // A scan asked for no folder: nothing to scan, taken out of the address
       if (requestedRootFolder === undefined) {
         if (scanRequest === '1') void router.replace({ query: { ...route.query, scan: undefined } })

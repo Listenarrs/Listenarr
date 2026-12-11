@@ -83,16 +83,13 @@ export interface ScanTaskCore {
   folderLabels: (folderId: number) => Pick<LibraryImportScanTask, 'folderName' | 'folderPath'>
   resumeStartingScan: () => void
   retryStartLater: (startingScanTask: LibraryImportScanTask) => void
-  sendCancel: (jobExternalId: string) => Promise<void>
   sendUnconfirmedCancels: () => void
   armExpiryTimer: () => void
-  expireDueScans: () => void
   listenToServer: () => void
   saveHistory: (
     historyToSave: LibraryImportScanTask[],
     currentScanTask?: LibraryImportScanTask | null,
   ) => void
-  eraseScans: (jobExternalIds: string[]) => void
 }
 
 // The Library Import scans of this browser (shared by its tabs), for the libraryImport store: started,
