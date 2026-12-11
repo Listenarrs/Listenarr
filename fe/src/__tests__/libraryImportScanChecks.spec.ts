@@ -189,6 +189,32 @@ describe('keeping the done Library Import scans in step with the server', () => 
     })
   })
 
+  // A page that reads the current scan right after (Library Import's opening) must find the saved
+  // one, and must not wait for the server's answers to its questions
+  it('is settled once the saved scans are restored, without waiting for the server', async () => {
+    // A browser grants the lock later, never in the same task
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, change: () => unknown) => {
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          return change()
+        },
+      },
+    })
+    try {
+      saveTask(doneScan('job-a'))
+      getUnmatchedScanStatus.mockReturnValue(deferred<never>().promise)
+      const store = await newStore()
+
+      await store.checkScanResults()
+
+      expect(store.scanTask?.jobExternalId).toBe('job-a')
+      expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-a')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   describe('when it asks', () => {
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 

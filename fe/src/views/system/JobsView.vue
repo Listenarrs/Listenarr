@@ -122,17 +122,22 @@
         <GridStatusBadge :status="jobEntry.status" :label="STATUS_LABELS[jobEntry.status]" />
       </template>
       <template #cell-actions="{ row: jobEntry }">
-        <button
-          v-if="jobEntry.cancelable"
-          class="btn-icon btn-danger-icon"
-          title="Cancel"
-          :aria-label="`Cancel ${jobEntry.title}`"
-          data-testid="job-cancel"
-          @click="requestCancel(jobEntry)"
-        >
-          <PhStop />
-        </button>
         <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
+        <span
+          v-if="jobEntry.cancelable"
+          class="job-dismiss-wrap"
+          :title="jobEntry.cancelBlockedReason ?? 'Cancel'"
+        >
+          <button
+            class="btn-icon btn-danger-icon"
+            :aria-label="`Cancel ${jobEntry.title}`"
+            :disabled="!!jobEntry.cancelBlockedReason"
+            data-testid="job-cancel"
+            @click="requestCancel(jobEntry)"
+          >
+            <PhStop />
+          </button>
+        </span>
         <span
           v-else-if="jobEntry.stale"
           class="job-dismiss-wrap"

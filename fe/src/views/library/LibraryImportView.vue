@@ -480,14 +480,17 @@ onMounted(async () => {
   if (pageLeft) return
   loadColumnWidths()
 
+  // The browser's saved scans (running, finished, failed or canceled), restored before anything
+  // reads the scan: a tab opened while another folder is scanned would otherwise find none, and
+  // open on the default folder or start a second scan
+  await store.checkScanResults()
+  if (pageLeft) return
+
   // A folder asked for in the address ("Scan for unmatched files" in Settings > Root Folders, a
   // job's link), else the default one
   const { requestedFolder, missing, scanRequested } = readAddressRequest()
   folderListReady.value = true
   requestedFolderMissing.value = missing
-
-  // After a reload, the session's latest scan (running, finished, failed or canceled)
-  store.checkScanResults()
 
   if (scanRequested && requestedFolder) {
     // The requested folder itself, whatever the list shows by then

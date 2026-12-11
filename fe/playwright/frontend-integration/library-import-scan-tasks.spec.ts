@@ -1,101 +1,39 @@
 import type { Page } from '@playwright/test'
+import { expect, test, type LibraryImportScanJob } from '../support/test.js'
 import {
-  expect,
-  libraryImportUnmatchedFixture,
-  rootFolderFixture,
-  test,
-  type ApiStubs,
-} from '../support/test.js'
+  archive,
+  cancelScanButton,
+  cogButton,
+  heldFolderList,
+  historyLines,
+  incoming,
+  incomingBook,
+  jobEnd,
+  openHistory,
+  openLibraryImport,
+  PHONE_FOOTER_PADDING,
+  RESULTS_KEPT_MS,
+  scanError,
+  scanningPanel,
+  scanRunningModal,
+  SCAN_POLL_MS,
+  signedIn,
+  startScan,
+  stubScanFolders,
+  toast,
+  waitForScanStatus,
+  waitingModal,
+  folderSelect,
+  rootFolders,
+  joinScanElsewhere,
+} from './support/library-import-scan-helpers.js'
 
 // Library Import scans as tasks of the folder that started them: Cancel Scan, one scan at a time
 // (joining a scan already running), a failed or canceled scan's reason, the scan history, results kept
 // to their folder, several tabs, reload, the cog menu and System > Jobs.
-const incoming = { id: 1, name: 'Incoming', path: '/incoming' }
-const archive = { id: 2, name: 'Archive', path: '/archive' }
-// The page follows a job by polling it every 2.5 s (SignalR only speeds it up)
-const jobEnd = { timeout: 10_000 }
-const rootFolders = [
-  rootFolderFixture({
-    ...incoming,
-    isDefault: true,
-    canScanFilesystem: true,
-    canMutateFilesystem: true,
-  }),
-  rootFolderFixture({ ...archive, canScanFilesystem: true, canMutateFilesystem: true }),
-]
-// The folder list's answer held back until the test releases it: what the page shows meanwhile
-function heldFolderList() {
-  let release!: () => void
-  const held = new Promise<void>((resolve) => (release = resolve))
-  return { held, release }
-}
-const signedIn = { authenticated: true, name: 'admin' }
-// How often a followed scan is asked about while SignalR is not connected (services/unmatchedScanJob)
-const SCAN_POLL_MS = 2_500
-// How long the expiry test's server keeps a scan's results: longer than the test can run on its own
-const RESULTS_KEPT_MS = 10 * 60_000
-// The modal footer's side padding (2rem)
-const PHONE_FOOTER_PADDING = 32
-
-const incomingBook = libraryImportUnmatchedFixture({
-  fullPath: '/incoming/Author/Found Book/Found Book.m4b',
-  relativePath: 'Author/Found Book',
-  bookFolder: '/incoming/Author/Found Book',
-  title: 'Found Book',
-  author: 'Author',
-})
-
-const folderSelect = (page: Page) => page.locator('select.folder-select')
-const cancelScanButton = (page: Page) => page.getByTestId('cancel-scan-button')
-const scanningPanel = (page: Page) => page.getByText('Scanning for unmatched audio files...')
-const scanRunningModal = (page: Page) => page.getByTestId('scan-running-modal')
-const scanError = (page: Page) => page.getByTestId('scan-error')
-const historyLines = (page: Page) => page.getByTestId('scan-history-item')
-// The cog's button, its name carrying the unread count ('Jobs, 2 unread')
-const cogButton = (page: Page) =>
-  page.getByTestId('jobs-menu').getByRole('button', { name: /^Jobs(, \d+ unread)?$/ })
-
-async function openHistory(page: Page) {
-  const toggle = page.getByTestId('scan-history-toggle')
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-  await expect(toggle).toHaveText('Hide scan history (last 10)')
-}
-
-async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.id) {
-  await page.goto(`/library-import?rootFolder=${folderId}`)
-  await api.wait('getRootFolders')
-  await expect(folderSelect(page)).toHaveValue(String(folderId))
-}
-
-// The current scan's status, as the page saved it for every tab
-async function waitForScanStatus(page: Page, status: string, timeout?: { timeout: number }) {
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () =>
-            JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask.v2') ?? 'null')
-              ?.status,
-        ),
-      timeout,
-    )
-    .toBe(status)
-}
-
-async function startScan(page: Page, api: ApiStubs, name: string) {
-  await page.getByTestId('scan-button').click()
-  await api.wait(`startLibraryImportScan-${name}`)
-  // The start answered: the scan runs
-  await waitForScanStatus(page, 'running')
-}
 
 test.describe('Library Import scan tasks (API-stubbed)', () => {
-  test.beforeEach(async ({ api }) => {
-    await api.stubRootFolders(rootFolders)
-    await api.stubLibrary([])
-    await api.stubLibraryImportSavedResults(incoming.id, [], 'savedIncoming')
-    await api.stubLibraryImportSavedResults(archive.id, [], 'savedArchive')
-  })
+  test.beforeEach(async ({ api }) => stubScanFolders(api))
 
   test('Cancel Scan is enabled while the folder shown is scanned, and cancels the job', async ({
     page,
@@ -165,36 +103,46 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(error).toContainText('Folder became unavailable')
   })
 
-  // Another browser is scanning the folder: a Scan joins that scan, with no modal, and follows it
+  // Another browser is scanning the folder: a Scan joins that scan, and the page asks the user what
+  // to do (follow it, or wait) in a modal; left alone, it settles by itself when that scan ends
   test.describe('a Scan of a folder another browser is scanning', () => {
     const cancelJoinedModal = (page: Page) => page.getByTestId('cancel-joined-modal')
 
-    async function joinedScan(page: Page, api: ApiStubs) {
-      const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
-        startedElsewhere: true,
-      })
-      await openLibraryImport(page, api)
-      await page.getByTestId('scan-button').click()
-      await api.wait('startLibraryImportScan-elsewhere')
-      await expect(scanningPanel(page)).toBeVisible()
-      return scan
-    }
+    test('asks what to do, and follows it to its results once the user follows it', async ({
+      page,
+      api,
+    }) => {
+      const scan = await joinScanElsewhere(page, api, { decide: false })
+      await expect(waitingModal(page)).toContainText('/another-browser')
 
-    test('joins it, with no modal, and follows it to its results', async ({ page, api }) => {
-      const scan = await joinedScan(page, api)
+      await page.getByTestId('waiting-decide').click()
       await expect(scanRunningModal(page)).toHaveCount(0)
       await expect(cancelScanButton(page)).toBeEnabled()
-
       scan.finish([incomingBook])
 
       await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+      // The user decided: the page settles nothing by itself
+      await expect(toast(page)).toHaveCount(0)
+    })
+
+    test("Cancel my scan ends only this page's scan, and sends no cancel to the server", async ({
+      page,
+      api,
+    }) => {
+      const scan = await joinScanElsewhere(page, api, { decide: false })
+
+      await page.getByTestId('waiting-cancel').click()
+
+      await expect(scanError(page)).toContainText('You canceled this scan')
+      expect(api.calls('cancelLibraryImportScan-elsewhere')).toHaveLength(0)
+      expect(scan).toBeDefined()
     })
 
     test('says it was canceled from another browser when that browser cancels it', async ({
       page,
       api,
     }) => {
-      const scan = await joinedScan(page, api)
+      const scan = await joinScanElsewhere(page, api)
 
       scan.cancel()
 
@@ -204,7 +152,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     // The Jobs page asks too
     test('asks before canceling it from the Jobs page', async ({ page, api }) => {
-      await joinedScan(page, api)
+      await joinScanElsewhere(page, api)
       const jobsTab = await page.context().newPage()
       await jobsTab.goto('/jobs')
 
@@ -217,7 +165,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     // Canceling it stops it for the browser that started it too: asked first
     test('asks before canceling it', async ({ page, api }) => {
-      await joinedScan(page, api)
+      await joinScanElsewhere(page, api)
 
       await cancelScanButton(page).click()
       await expect(cancelJoinedModal(page)).toContainText('started from another browser')
@@ -265,6 +213,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     })
 
     test('Clear stale in one tab clears the history of the others', async ({ page, api }) => {
+      let replacedScan: LibraryImportScanJob | null = null
       for (const [name, items] of [
         ['scan-a', []],
         ['scan-a2', [incomingBook]],
@@ -274,7 +223,11 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
         await startScan(page, api, name)
         scan.finish([...items])
         await waitForScanStatus(page, 'done', jobEnd)
+        replacedScan ??= scan
       }
+      // The newer scan completed: the server no longer holds the older one. The new tab asks about
+      // every done scan when it opens, and is told
+      replacedScan!.replace('scan-a2')
       await openHistory(page)
       await expect(historyLines(page)).toHaveCount(2)
 
@@ -392,10 +345,18 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page).toHaveURL(/[?&]rootFolder=1\b/)
     await expect(folderSelect(page)).toHaveValue(String(incoming.id))
 
-    // A newer scan of the folder: the older line goes stale, and no longer leads anywhere
-    await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    // A newer scan of the folder is running: the older line stays what the server says, finished,
+    // until the newer one completes and the server replaces it
+    const newerScan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
     await expect(historyLines(page).nth(0).getByTestId('job-phase')).toHaveText('In progress')
+    await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Finished')
+    newerScan.finish([incomingBook])
+    scan.replace('scan-a2')
+    await waitForScanStatus(page, 'done', jobEnd)
+    // Asked again when the page opens: the older line goes stale, and no longer leads anywhere
+    await page.reload()
+    await openHistory(page)
     await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Stale')
     await expect(historyLines(page).nth(1).getByTestId('scan-history-link')).toHaveCount(0)
   })
@@ -521,7 +482,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
   })
 
-  test('a scan whose results expire while the page is open turns stale, without asking the server', async ({
+  test('a scan whose results expire while the page is open asks the server at its expiry, and turns stale when it says Expired', async ({
     page,
     api,
   }) => {
@@ -541,11 +502,14 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     const cog = page.getByTestId('jobs-menu')
     await cogButton(page).click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['Finished'])
+    // Nothing is concluded from the clock: the page asks only when the expiry comes
+    const askedBefore = api.calls('getLibraryImportScanStatus-scan-a').length
+    scan.expire()
     await page.clock.runFor(RESULTS_KEPT_MS)
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
 
-    // Known from the server's answer: nothing was asked, and the rows found stay
-    expect(api.calls('getLibraryImportScanStatus-scan-a')).toHaveLength(0)
+    // Stale from the server's answer, and the rows found stay
+    expect(api.calls('getLibraryImportScanStatus-scan-a').length).toBeGreaterThan(askedBefore)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
   })
 
@@ -557,6 +521,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
   }) => {
     // Signed in: the app's authenticated start restores the session's scans on any page
     await api.stubAccount(signedIn)
+    // The first scan of each folder: the server replaces it when the second one completes
+    const firstScanOf = new Map<number, LibraryImportScanJob>()
     for (const [folder, name, items] of [
       [incoming, 'scan-a', []],
       [incoming, 'scan-a2', [incomingBook]],
@@ -569,6 +535,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await startScan(page, api, name)
       scan.finish([...items])
       await waitForScanStatus(page, 'done', jobEnd)
+      if (name.endsWith('2')) firstScanOf.get(folder.id)!.replace(name)
+      else firstScanOf.set(folder.id, scan)
     }
     // The server's saved results of a folder are those of its last completed scan
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingScanned')
@@ -597,6 +565,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(historyLines(page).getByTestId('job-phase')).toHaveText(['Finished', 'Finished'])
   })
 
+  // The server says it: a newer scan of the folder completed, so it no longer holds the older one
   test('a newer scan of the same folder makes the older one stale on the Jobs page', async ({
     page,
     api,
@@ -609,38 +578,37 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     first.finish([])
     await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
     // The latest stub answers first: the second click starts the second job
-    await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
-    // Replaced during use, the older scan still counts
-    const cog = page.getByTestId('jobs-menu')
-    await expect(cog.locator('.notification-badge')).toHaveText('2')
+    second.finish([incomingBook])
+    first.replace('scan-a2')
+    await waitForScanStatus(page, 'done', jobEnd)
 
+    // Asked about when the Jobs page opens
     await page.goto('/jobs')
+    const cog = page.getByTestId('jobs-menu')
     // Seen on the Jobs page: read
     await expect(cog.locator('.notification-badge')).toHaveCount(0)
     const rows = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     await expect(rows).toHaveCount(2)
+    await expect(rows.getByTestId('job-phase')).toHaveText(['Finished', 'Stale'])
     await expect(
-      rows.getByTestId('job-action').filter({ hasText: 'Follow job progress' }),
+      rows.getByTestId('job-action').filter({ hasText: 'See job results' }).first(),
     ).toBeEnabled()
-    const stale = rows.getByTestId('job-action').filter({ hasText: 'See job results' })
+    const stale = rows.getByTestId('job-action').filter({ hasText: 'See job results' }).last()
     await expect(stale).toBeDisabled()
     // The tooltip is on the button's wrapper: a disabled button shows none in every browser
-    const staleWrap = rows.locator('.job-action-wrap').filter({
-      has: page.getByTestId('job-action').filter({ hasText: 'See job results' }),
-    })
-    await expect(staleWrap).toHaveAttribute(
+    await expect(rows.locator('.job-action-wrap').last()).toHaveAttribute(
       'title',
       /replaced by a more recent scan of the same folder/,
     )
 
-    // The page separates the phases, and tags each job
-    await expect(page.getByTestId('jobs-section')).toHaveText(['In progress (1)', 'Stale (1)'])
-    await expect(rows.getByTestId('job-phase')).toHaveText(['In progress', 'Stale'])
+    // The page separates the phases
+    await expect(page.getByTestId('jobs-section')).toHaveText(['Finished (1)', 'Stale (1)'])
 
     // The cog lists the stale scan under its own header
     await cogButton(page).click()
-    await expect(cog.locator('.notification-section-header')).toHaveText(['In progress', 'Stale'])
+    await expect(cog.locator('.notification-section-header')).toHaveText(['Finished', 'Stale'])
   })
 
   // The address asks for a scan: the folder is scanned, not loaded first (its saved results would

@@ -64,6 +64,8 @@ export interface JobEntry {
   // The page the job was started from (none for a stale job)
   to?: RouteLocationRaw
   cancelable: boolean
+  // Why Cancel is shown but can't be pressed: the cancel is on its way to the server
+  cancelBlockedReason?: string
   // A scan another browser started (this page's start joined it): canceling it stops it there too,
   // so the page asks first
   startedElsewhere?: boolean
@@ -95,6 +97,7 @@ const HIDDEN_NOTIFICATIONS_SESSION_KEY = 'listenarr.jobs.notifications.hidden'
 
 const STALE_SCAN_REASON =
   'Stale result: this scan was replaced by a more recent scan of the same folder'
+const CANCEL_ON_ITS_WAY_REASON = 'The cancel is on its way to the server'
 const CANCEL_UNANSWERED_REASON =
   'Its cancel is not answered yet: it can be cleared once the server answers it'
 const RESULTS_GONE_REASON =
@@ -210,8 +213,9 @@ export const useJobsStore = defineStore('jobs', () => {
       active,
       startedAt: scanTask.startedAt,
       finishedAt: scanTask.finishedAt ?? undefined,
+      cancelable: active,
       // The cancel is on its way: asking again would send nothing
-      cancelable: active && scanTask.status !== 'canceling',
+      cancelBlockedReason: scanTask.status === 'canceling' ? CANCEL_ON_ITS_WAY_REASON : undefined,
       startedElsewhere: !!scanTask.joined,
       stale,
       clearBlockedReason: clearableScan(scanTask) ? undefined : CANCEL_UNANSWERED_REASON,

@@ -73,7 +73,14 @@ function mountView({
   realInit = false,
   keepPinia,
   settingsLoad = Promise.resolve(),
-}: { realInit?: boolean; keepPinia?: Pinia; settingsLoad?: Promise<void> } = {}) {
+  restoreScans,
+}: {
+  realInit?: boolean
+  keepPinia?: Pinia
+  settingsLoad?: Promise<void>
+  // What the store's restore of the saved scans does, when it is not the real one
+  restoreScans?: (store: ReturnType<typeof useLibraryImportStore>) => Promise<void>
+} = {}) {
   const pinia = keepPinia ?? createPinia()
   setActivePinia(pinia)
   const rootFolders = useRootFoldersStore()
@@ -91,6 +98,7 @@ function mountView({
     })
   store.triggerScan = vi.fn().mockResolvedValue(undefined)
   store.cancelScan = vi.fn().mockResolvedValue(undefined)
+  if (restoreScans) store.checkScanResults = vi.fn(() => restoreScans(store))
   const wrapper = mount(LibraryImportView, {
     global: {
       plugins: [pinia],
@@ -189,6 +197,44 @@ describe('LibraryImportView when the address changes while it is open', () => {
     await flushPromises()
 
     expect(store.initFromRootFolder).toHaveBeenCalledTimes(loads)
+  })
+})
+
+// A browser grants the lock the scans are restored under later, so a fresh tab has no scan for a
+// moment: the page must wait for them before it reads the address and the scan
+describe('LibraryImportView opened while a scan of the browser runs', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  const restoreRunningScan = (store: ReturnType<typeof useLibraryImportStore>) =>
+    new Promise<void>((resolve) =>
+      setTimeout(() => {
+        store.scanTask = task(3)
+        resolve()
+      }, 0),
+    )
+
+  it("opens on the running scan's folder when the address names none", async () => {
+    routeQuery.value = {}
+    const { store } = mountView({ restoreScans: restoreRunningScan })
+    await vi.waitFor(() => expect(store.initFromRootFolder).toHaveBeenCalled())
+    await flushPromises()
+
+    expect(store.initFromRootFolder).toHaveBeenLastCalledWith(3)
+  })
+
+  it('shows a scan is running instead of starting one when a link asks to scan another folder', async () => {
+    routeQuery.value = { rootFolder: '2', scan: '1' }
+    const { wrapper, store } = mountView({ restoreScans: restoreRunningScan })
+    await vi.waitFor(() => expect(store.checkScanResults).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await flushPromises()
+
+    expect(store.triggerScan).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="scan-running-modal"]').exists()).toBe(true)
   })
 })
 
