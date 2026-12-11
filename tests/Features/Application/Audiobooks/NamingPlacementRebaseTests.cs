@@ -33,12 +33,16 @@ public sealed class NamingPlacementRebaseTests : BaseTests
         var root = FileService.GetTempDirectory("placement-flat-root");
         var book = new Audiobook
         {
-            Title = "Book", Authors = ["Author"], BasePath = root,
+            Title = "Book",
+            Authors = ["Author"],
+            BasePath = root,
             FilePath = populated ? Path.Join(root, "existing.wav") : null
         };
         var settings = new ApplicationSettings
         {
-            OutputPath = root, FolderNamingPattern = "{Author}/{Title}", FileNamingPattern = "{Title}"
+            OutputPath = root,
+            FolderNamingPattern = "{Author}/{Title}",
+            FileNamingPattern = "{Title}"
         };
         var planner = new ManualImportPathPlanner(_provider.GetRequiredService<IFileNamingService>());
         var result = await planner.GeneratePathAsync(book, new AudioMetadata(),
@@ -97,7 +101,8 @@ public sealed class NamingPlacementRebaseTests : BaseTests
         var book = new Audiobook { Title = "Book", Authors = ["Author"] };
         var settings = new ApplicationSettings
         {
-            OutputPath = root, FolderNamingPattern = "",
+            OutputPath = root,
+            FolderNamingPattern = "",
             FileNamingPattern = "{Author}/{Title}/{Title}",
             MultiFileNamingPattern = "{author}/{title}/Extras/{ChapterNumber:00}"
         };
@@ -124,7 +129,8 @@ public sealed class NamingPlacementRebaseTests : BaseTests
         var book = new Audiobook { Title = "Book", Authors = ["Author"] };
         var settings = new ApplicationSettings
         {
-            FolderNamingPattern = "", FileNamingPattern = "{Author}/{Title}/{Quality}/{Title}"
+            FolderNamingPattern = "",
+            FileNamingPattern = "{Author}/{Title}/{Quality}/{Title}"
         };
         var naming = _provider.GetRequiredService<IFileNamingService>();
         Assert.Equal(Path.Join("Author", "Book"), AudiobookDestinationPlanner.Render(book, settings, naming));

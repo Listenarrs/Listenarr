@@ -954,11 +954,15 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             var book = new Audiobook { Id = 421, Title = "Legacy Book", FilePath = legacyPath };
             var controller = GetController(book, new ApplicationSettings
             {
-                OutputPath = outputRoot, FolderNamingPattern = "{Author}/{Title}", FileNamingPattern = "{Title}"
+                OutputPath = outputRoot,
+                FolderNamingPattern = "{Author}/{Title}",
+                FileNamingPattern = "{Title}"
             });
             var result = await controller.Start(new ManualImportRequestDto
             {
-                Path = sourceRoot, Mode = "interactive", Action = FileAction.Copy,
+                Path = sourceRoot,
+                Mode = "interactive",
+                Action = FileAction.Copy,
                 Items = [new ManualImportItemDto { FullPath = sourceFile, MatchedAudiobookId = book.Id }]
             });
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result.Result);

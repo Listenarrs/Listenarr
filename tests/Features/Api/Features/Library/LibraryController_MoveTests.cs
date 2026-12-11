@@ -442,7 +442,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 audiobook.Id, new LibraryController.MoveRequest
                 {
                     DestinationPath = Path.Join(root, "New Book"),
-                    MoveFiles = true, DeleteEmptySource = false
+                    MoveFiles = true,
+                    DeleteEmptySource = false
                 });
             var rejected = Assert.IsType<BadRequestObjectResult>(result);
             Assert.Contains("move_placement_invalid", rejected.Value?.ToString() ?? string.Empty);
@@ -472,8 +473,10 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var result = await _provider.GetRequiredService<LibraryController>().EnqueueMove(
                 audiobook.Id, new LibraryController.MoveRequest
                 {
-                    SourcePath = book, DestinationPath = destination,
-                    MoveFiles = true, DeleteEmptySource = false
+                    SourcePath = book,
+                    DestinationPath = destination,
+                    MoveFiles = true,
+                    DeleteEmptySource = false
                 });
 
             Assert.IsType<AcceptedResult>(result);

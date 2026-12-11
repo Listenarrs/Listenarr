@@ -25,7 +25,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
             var original = await FileService.GetFileAsync(source, "book.m4b", "legacy audio");
             var audiobook = await _audiobookRepository.AddAsync(new Audiobook
             {
-                Title = "Legacy queued book", BasePath = logical
+                Title = "Legacy queued book",
+                BasePath = logical
             });
             var (queue, job) = await CreateQueuedMoveJobAsync(audiobook, target, source);
             var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
@@ -1414,7 +1415,9 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving
             await _applicationSettingsRepository.SaveAsync(settings);
             var audiobook = await _audiobookRepository.AddAsync(new Audiobook
             {
-                Title = "Book", Authors = ["Author"], BasePath = sourceBase
+                Title = "Book",
+                Authors = ["Author"],
+                BasePath = sourceBase
             });
             var scans = Assert.IsType<ScanQueueService>(_provider.GetRequiredService<IScanQueueService>());
             var scanId = await scans.EnqueueScanAsync(audiobook);

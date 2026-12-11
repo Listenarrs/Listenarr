@@ -6,7 +6,6 @@ using Listenarr.Infrastructure.FileSystem;
 using Listenarr.Infrastructure.Realtime.DependencyInjection;
 using Listenarr.Infrastructure.Persistence;
 using Listenarr.Infrastructure.Library.Moving;
-using Microsoft.EntityFrameworkCore;
 
 namespace Listenarr.FakeProviders;
 

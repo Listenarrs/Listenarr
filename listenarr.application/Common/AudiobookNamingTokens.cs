@@ -48,22 +48,22 @@ public static class AudiobookNamingTokens
         string? series, string? seriesNumber, string? narrator, string? publisher,
         string? language, string? asin, string? year, string? quality,
         int? diskNumber, int? chapterNumber) => new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Author"] = FirstNonEmpty(author, "Unknown Author"),
-        ["Title"] = FirstNonEmpty(title, "Unknown Title"),
-        ["Subtitle"] = subtitle ?? string.Empty,
-        ["Edition"] = edition ?? string.Empty,
-        ["Series"] = series ?? string.Empty,
-        ["SeriesNumber"] = seriesNumber ?? string.Empty,
-        ["Narrator"] = narrator ?? string.Empty,
-        ["Publisher"] = publisher ?? string.Empty,
-        ["Language"] = language ?? string.Empty,
-        ["Asin"] = asin ?? string.Empty,
-        ["Year"] = year ?? string.Empty,
-        ["Quality"] = quality ?? string.Empty,
-        ["DiskNumber"] = diskNumber is > 0 ? (object)diskNumber.Value : string.Empty,
-        ["ChapterNumber"] = chapterNumber is > 0 ? (object)chapterNumber.Value : string.Empty
-    };
+        {
+            ["Author"] = FirstNonEmpty(author, "Unknown Author"),
+            ["Title"] = FirstNonEmpty(title, "Unknown Title"),
+            ["Subtitle"] = subtitle ?? string.Empty,
+            ["Edition"] = edition ?? string.Empty,
+            ["Series"] = series ?? string.Empty,
+            ["SeriesNumber"] = seriesNumber ?? string.Empty,
+            ["Narrator"] = narrator ?? string.Empty,
+            ["Publisher"] = publisher ?? string.Empty,
+            ["Language"] = language ?? string.Empty,
+            ["Asin"] = asin ?? string.Empty,
+            ["Year"] = year ?? string.Empty,
+            ["Quality"] = quality ?? string.Empty,
+            ["DiskNumber"] = diskNumber is > 0 ? (object)diskNumber.Value : string.Empty,
+            ["ChapterNumber"] = chapterNumber is > 0 ? (object)chapterNumber.Value : string.Empty
+        };
 
     private static string? MediaQuality(AudioMetadata? metadata) =>
         metadata?.BitRate is int bitRate
