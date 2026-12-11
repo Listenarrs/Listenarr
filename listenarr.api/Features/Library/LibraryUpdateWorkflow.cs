@@ -227,11 +227,12 @@ namespace Listenarr.Api.Features.Library
         {
             if (!FileSystemPathIdentity.TryDetectAbsoluteSyntaxForHost(path, out var syntax))
                 return null;
-            foreach (var root in roots.OrderByDescending(root => root.Path.Length))
+            foreach (var root in roots
+                .Where(candidate => !string.IsNullOrWhiteSpace(candidate.Path)
+                    && FileSystemPathIdentity.StoredBoundaryMayContainPath(
+                        candidate.Path, path, syntax, candidate.CaseSensitivityMode))
+                .OrderByDescending(candidate => candidate.Path.Length))
             {
-                if (string.IsNullOrWhiteSpace(root.Path)
-                    || !FileSystemPathIdentity.StoredBoundaryMayContainPath(root.Path, path, syntax, root.CaseSensitivityMode))
-                    continue;
                 if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(root.Path, out var boundary, out _))
                     return null;
                 var resolution = await _fileSystemSemanticsResolver.ResolveAsync(boundary, root.CaseSensitivityMode, ct);

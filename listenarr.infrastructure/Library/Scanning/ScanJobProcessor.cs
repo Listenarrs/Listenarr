@@ -42,13 +42,13 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 }
                 catch (ApplicationConflictException exception) when (
                     (exception.Code is "move_already_active" or "root_folder_relocation_active")
-                    && job.MoveScanHandoffId.HasValue
+                    && job.MoveScanHandoffId is Guid handoffId
                     && _moveScanHandoffStore != null)
                 {
                     await CommitTerminalDecisionAsync(job, async commitToken =>
                     {
                         var deferred = await _moveScanHandoffStore.DeferActiveScanAsync(
-                            job.MoveScanHandoffId.Value, job.Id,
+                            handoffId, job.Id,
                             job.MoveScanAttemptGeneration, _timeProvider.GetUtcNow(), commitToken);
                         return new ScanTerminalDecision(
                             deferred ? "Deferred" : "Superseded",
