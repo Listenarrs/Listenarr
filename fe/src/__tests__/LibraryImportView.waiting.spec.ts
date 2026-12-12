@@ -126,6 +126,71 @@ describe('LibraryImportView when a scan waits for the user', () => {
   })
 })
 
+describe('LibraryImportView when the user answers what a scan waits for', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  // The modal is asked on any folder and says "this folder": the answer shows the scan's folder
+  it.each([
+    ['joined', 'Follow it'],
+    ['queued', 'Wait'],
+  ] as const)('shows the folder of the scan on %s: %s', async (reason) => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('select.folder-select').setValue(2)
+    store.stopWaitingForUser = vi.fn().mockResolvedValue(undefined)
+    store.scanTask = scanOf(3, {
+      status: reason === 'joined' ? 'running' : 'queued',
+      waitingForUser: { ...WAITING_FOR_YOU, reason },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="waiting-decide"]').trigger('click')
+    await flushPromises()
+
+    expect(store.stopWaitingForUser).toHaveBeenCalledExactlyOnceWith('job-3')
+    expect((wrapper.get('select.folder-select').element as HTMLSelectElement).value).toBe('3')
+    expect(store.initFromRootFolder).toHaveBeenLastCalledWith(3)
+  })
+
+  it('keeps the folder shown when the user cancels their own scan', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('select.folder-select').setValue(2)
+    vi.mocked(store.initFromRootFolder).mockClear()
+    store.scanTask = scanOf(3, { joined: true, waitingForUser: WAITING_FOR_YOU })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="waiting-cancel"]').trigger('click')
+    await flushPromises()
+
+    expect((wrapper.get('select.folder-select').element as HTMLSelectElement).value).toBe('2')
+    expect(store.initFromRootFolder).not.toHaveBeenCalled()
+  })
+
+  // Scan met a scan starting (another tab's): the page said so. That start is then answered queued
+  // or joined: the question of the waiting modal replaces the notice of the running modal
+  it('shows the question alone when the scan the running modal speaks of starts waiting', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('select.folder-select').setValue(2)
+    store.scanTask = scanOf(3, { status: 'starting' })
+    await flushPromises()
+    await wrapper.get('[data-testid="scan-button"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="scan-running-modal"]').exists()).toBe(true)
+
+    store.scanTask = scanOf(3, {
+      status: 'queued',
+      waitingForUser: { ...WAITING_FOR_YOU, reason: 'queued' },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="scan-running-modal"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="waiting-modal"]').exists()).toBe(true)
+  })
+})
+
 describe('LibraryImportView when a scan is being canceled', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -148,5 +213,49 @@ describe('LibraryImportView when a scan is being canceled', () => {
     expect(cancel.element.parentElement?.getAttribute('title')).toBe(
       'The cancel is on its way to the server',
     )
+  })
+})
+
+describe('LibraryImportView when the scan running is of another folder', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  it('says why Cancel Scan is disabled: the scan is of another folder, to show first', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('select.folder-select').setValue(2)
+
+    store.scanTask = scanOf(3)
+    await flushPromises()
+
+    const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
+    expect(cancel.attributes('disabled')).toBeDefined()
+    expect(cancel.element.parentElement?.getAttribute('title')).toBe(
+      'The scan running is of Folder 3: show that folder to cancel it',
+    )
+  })
+
+  it('gives no reason on the folder being scanned, where Cancel Scan works', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('select.folder-select').setValue(3)
+
+    store.scanTask = scanOf(3)
+    await flushPromises()
+
+    const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
+    expect(cancel.attributes('disabled')).toBeUndefined()
+    expect(cancel.element.parentElement?.getAttribute('title')).toBeNull()
+  })
+
+  it('gives no reason when no scan runs', async () => {
+    const { wrapper } = await mountView()
+
+    expect(
+      wrapper
+        .get('[data-testid="cancel-scan-button"]')
+        .element.parentElement?.getAttribute('title'),
+    ).toBeNull()
   })
 })

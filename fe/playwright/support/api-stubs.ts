@@ -647,11 +647,12 @@ export class ApiStubs {
     rootFolderId: number,
     items: LibraryImportUnmatchedFile[],
     alias = 'savedLibraryImportResults',
+    warnings?: string[],
   ) {
     return this.stubJson(
       'GET',
       `**/api/v1/rootfolders/${rootFolderId}/unmatched`,
-      { items, lastScannedAt: '2026-01-01T00:00:00Z' },
+      { items, lastScannedAt: '2026-01-01T00:00:00Z', ...(warnings ? { warnings } : {}) },
       alias,
     )
   }

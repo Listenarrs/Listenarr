@@ -42,14 +42,14 @@ defineProps<{
 
 .status-badge.completed,
 .status-badge.done {
-  background-color: rgba(81, 207, 102, 0.15);
-  color: #51cf66;
+  background-color: color-mix(in srgb, var(--grid-status-done) 15%, transparent);
+  color: var(--grid-status-done);
 }
 
 .status-badge.downloading,
 .status-badge.running {
-  background-color: rgba(77, 171, 247, 0.15);
-  color: #4dabf7;
+  background-color: color-mix(in srgb, var(--grid-status-running) 15%, transparent);
+  color: var(--grid-status-running);
 }
 
 .status-badge.failed,
@@ -69,9 +69,10 @@ defineProps<{
   color: var(--status-warning);
 }
 
+/* A job waiting for the user: not the orange of a canceled one */
 .status-badge.waiting {
-  background-color: color-mix(in srgb, var(--status-warning) 15%, transparent);
-  color: var(--status-warning);
+  background-color: color-mix(in srgb, var(--grid-status-waiting) 15%, transparent);
+  color: var(--grid-status-waiting);
 }
 
 .status-badge.queued {

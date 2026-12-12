@@ -47,9 +47,13 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(scanningPanel(page)).toBeVisible()
     await expect(cancelScanButton(page)).toBeEnabled()
 
-    // Another folder shown: nothing of its own to cancel
+    // Another folder shown: nothing of its own to cancel, and the button says whose scan runs
     await folderSelect(page).selectOption(String(archive.id))
     await expect(cancelScanButton(page)).toBeDisabled()
+    await expect(page.locator('.cancel-scan-wrap')).toHaveAttribute(
+      'title',
+      'The scan running is of Incoming: show that folder to cancel it',
+    )
     await folderSelect(page).selectOption(String(incoming.id))
     await expect(cancelScanButton(page)).toBeEnabled()
 
@@ -126,12 +130,42 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(error).toContainText('Check the disk or network mount')
     await expect(page.getByText('No scan results yet')).toHaveCount(0)
     await expect(cancelScanButton(page)).toBeDisabled()
+    // The job's status says why it failed, as the server's does: the results are not fetched for it
+    expect(api.calls('getLibraryImportScanResults-scan-a')).toHaveLength(0)
 
     // Another folder shows its own results, and the failure comes back with its folder
     await folderSelect(page).selectOption(String(archive.id))
     await expect(error).toHaveCount(0)
     await folderSelect(page).selectOption(String(incoming.id))
     await expect(error).toContainText('Folder became unavailable')
+  })
+
+  // The folder's saved results carry warnings: they belong to rows the failure panel hides
+  test("the warnings of the folder's saved results are not shown over a failed scan", async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedWithWarnings', [
+      'Skipped 2 unreadable files',
+    ])
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await expect(page.locator('.scan-warning')).toContainText('Skipped 2 unreadable files')
+    await startScan(page, api, 'scan-a')
+
+    scan.fail(
+      'The unmatched scan failed. Review the server logs for details.',
+      'folder-unavailable',
+    )
+    await page.clock.runFor(SCAN_POLL_MS)
+    await expect(scanError(page)).toContainText('Folder became unavailable', jobEnd)
+    // Showing the folder again loads its saved results, warnings included
+    await folderSelect(page).selectOption(String(archive.id))
+    await folderSelect(page).selectOption(String(incoming.id))
+    await expect.poll(() => api.calls('savedWithWarnings').length).toBe(2)
+    await expect(scanError(page)).toContainText('Folder became unavailable')
+    await expect(page.locator('.scan-warning')).toHaveCount(0)
   })
 
   // Another browser is scanning the folder: a Scan joins that scan, and the page asks the user what

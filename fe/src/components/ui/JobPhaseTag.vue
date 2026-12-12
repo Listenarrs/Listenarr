@@ -44,12 +44,14 @@ const tag = computed(() => jobTag(props.job))
   white-space: nowrap;
 }
 
+/* The colours of the status badges of the same meaning (GridStatusBadge): In progress is Running,
+   Finished is Done, Canceled is Canceled */
 .job-phase-tag--in-progress {
-  color: #74c0fc;
+  color: var(--grid-status-running);
 }
 
 .job-phase-tag--finished {
-  color: #8ce99a;
+  color: var(--grid-status-done);
 }
 
 .job-phase-tag--failed {

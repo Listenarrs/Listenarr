@@ -16,7 +16,9 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { getActivePinia } from 'pinia'
+import { SCAN_POLL_INTERVAL_MS } from '@/utils/libraryImportScanTask'
 import {
   completed,
   disposeStores,
@@ -251,5 +253,53 @@ describe('a followed Library Import scan shows what the server says', () => {
 
     await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
     expect(savedTask()).toMatchObject({ status: 'done' })
+  })
+
+  describe('once the store is disposed', () => {
+    // The page is gone: a follower left polling would write into a scan another tab follows
+    it('stops asking the server about the scan it followed', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+      const store = await newStore()
+      await store.triggerScan(1)
+      await vi.advanceTimersByTimeAsync(SCAN_POLL_INTERVAL_MS)
+      expect(getUnmatchedScanStatus).toHaveBeenCalled()
+      store.$dispose()
+      getUnmatchedScanStatus.mockClear()
+
+      await vi.advanceTimersByTimeAsync(SCAN_POLL_INTERVAL_MS * 3)
+
+      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    // An answer the page can't read, heard just as the store goes: the scan is not ended failed by a
+    // page that is gone, the tab that follows it now reads the answer itself
+    it('does not end the scan failed over an answer it could not read', async () => {
+      const store = await newStore()
+      await store.triggerScan(1)
+      serverSays((jobExternalId) => ({ jobExternalId, status: 'Completed', items: [null] }))
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        locks: {
+          request: async (_name: string, change: () => unknown) => {
+            try {
+              return await change()
+            } catch (unreadable) {
+              store.$dispose()
+              throw unreadable
+            }
+          },
+        },
+      })
+      try {
+        scanEnds('job-1')
+        await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalled())
+        await flushPromises()
+
+        expect(savedTask()).toMatchObject({ jobExternalId: 'job-1', status: 'running' })
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
   })
 })

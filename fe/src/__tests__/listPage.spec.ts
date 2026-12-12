@@ -103,18 +103,14 @@ describe('DataGrid', () => {
     })
   }
 
-  // Neither is supported with sections: the memo renders rows only (the headings would go), and
-  // virtual scrolling takes every entry for a row of rowHeight
-  it.each([
-    ['virtual', { virtual: { rowHeight: 40 } }],
-    ['rowMemo', { rowMemo: (r: Row) => [r.id] }],
-  ])('warns when %s is given with sections', (_, props) => {
+  // Virtual scrolling takes every entry for a row of rowHeight, a heading is not
+  it('warns when virtual is given with sections', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    mountGrid({ sections: [{ id: 'a', label: 'A', rows: [row(1)] }], ...props })
+    mountGrid({ sections: [{ id: 'a', label: 'A', rows: [row(1)] }], virtual: { rowHeight: 40 } })
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('DataGrid'))
 
     warn.mockClear()
-    mountGrid({ rows: [row(1)], ...props })
+    mountGrid({ rows: [row(1)], virtual: { rowHeight: 40 } })
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
   })
@@ -167,6 +163,45 @@ describe('DataGrid', () => {
 
     await wrapper.setProps({ rows: [{ ...row(1, 'changed'), title: 'Renamed' }] })
     expect(note()).toBe('changed')
+  })
+
+  // One row template serves the memoized and the plain grid, sections included: no second copy
+  it('keeps its headings and memoizes the rows of its sections', async () => {
+    const sections = (note: string) => [
+      { id: 'a', label: 'In progress', rows: [{ ...row(1, note), title: 'Row 1' }] },
+      { id: 'b', label: 'Finished', rows: [{ ...row(2, note), title: 'Row 2' }] },
+    ]
+    const wrapper = mountGrid({
+      sections: sections('first'),
+      rowMemo: (r: Row) => [r.id, r.title],
+    })
+    const notes = () => wrapper.findAll('.things-row .col-note').map((cell) => cell.text())
+
+    expect(wrapper.findAll('.things-section').map((heading) => heading.text())).toEqual([
+      'In progress (1)',
+      'Finished (1)',
+    ])
+    expect(notes()).toEqual(['first', 'first'])
+
+    await wrapper.setProps({ sections: sections('changed') })
+    expect(notes()).toEqual(['first', 'first'])
+
+    // A heading is memoized too, by its label and count
+    const grown = sections('changed')
+    grown[0]!.rows.push(row(3))
+    await wrapper.setProps({ sections: grown })
+    expect(wrapper.findAll('.things-section').map((heading) => heading.text())).toEqual([
+      'In progress (2)',
+      'Finished (1)',
+    ])
+  })
+
+  // Without memo keys every row re-renders, whatever field changed
+  it('re-renders a row of a grid without memo keys when a field changes', async () => {
+    const wrapper = mountGrid({ rows: [row(1, 'first')] })
+
+    await wrapper.setProps({ rows: [row(1, 'changed')] })
+    expect(wrapper.get('.things-row .col-note').text()).toBe('changed')
   })
 
   it('shows a field other than its key, with a tooltip, when its column says so', () => {

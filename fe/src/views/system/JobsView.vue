@@ -334,8 +334,10 @@ const filteredJobs = computed(() => {
 })
 
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
-// The grid's sections, kept between renders: the clock re-renders the page every second while a job
-// runs, and new sections would re-render every row
+// The grid's sections. Only the duration cell reads the clock, and a slot runs inside DataGrid's
+// own render: so the grid (not this page) re-renders every second while a job runs, whether or not
+// this computed is stable. It is a computed to keep the sections from being rebuilt when nothing
+// about the jobs changed.
 const jobSections = computed(() =>
   jobGroups.value.map((group) => ({ id: group.phase, label: group.label, rows: group.jobs })),
 )

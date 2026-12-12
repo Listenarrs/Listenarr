@@ -66,7 +66,11 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
 
       await page.getByTestId(button).click()
 
+      // Both tabs are past the question: the one whose start was answered says nothing on Library
+      // Import (the modal asks there), nor does the other
       await expect(waitingModal(otherTab)).toHaveCount(0)
+      await expect(waitingModal(page)).toHaveCount(0)
+      await expect(toast(page)).toHaveCount(0)
       await expect(toast(otherTab)).toHaveCount(0)
     })
 
@@ -108,10 +112,16 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
   }) => {
     await startQueuedAndLeaveForJobs(page, api)
     await expect(attentionToast(page)).toBeVisible(jobEnd)
+    const askedBeforeReload = api.calls('getLibraryImportScanStatus-queued').length
 
     await page.reload()
 
     await expect(page.getByTestId('job-row')).toContainText('Waiting for you')
+    // The reloaded page restored the scan and asked the server about it: past the point where a
+    // toast for a restored scan would have been raised
+    await expect
+      .poll(() => api.calls('getLibraryImportScanStatus-queued').length)
+      .toBeGreaterThan(askedBeforeReload)
     await expect(toast(page)).toHaveCount(0)
   })
 

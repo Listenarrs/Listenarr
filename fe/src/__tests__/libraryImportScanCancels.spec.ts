@@ -605,6 +605,9 @@ describe('canceling a Library Import scan', () => {
       expect(cancelUnmatchedScan).not.toHaveBeenCalled()
       expect(store.scanTask).toMatchObject({ status: 'canceled', errorReason: 'canceled-here' })
       expect(store.scanTask?.waitingForUser).toBeUndefined()
+      // Its own start will not go out: the id made at the click is not kept on the ended scan
+      expect(store.scanTask?.ownJobExternalId).toBeUndefined()
+      expect(savedTask()?.ownJobExternalId).toBeUndefined()
       expect(store.scanTaskActive).toBe(false)
     })
 

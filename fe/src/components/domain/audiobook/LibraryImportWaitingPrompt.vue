@@ -24,7 +24,7 @@
     :reason="waiting.reason"
     :other-folder="otherFolder"
     :other-started-at="waiting.blockedBy.startedAt"
-    @decide="store.stopWaitingForUser(scanId)"
+    @decide="decide"
     @cancel-scan="store.cancelScan(scanId)"
   />
 </template>
@@ -38,8 +38,21 @@ import { useRootFoldersStore } from '@/stores/rootFolders'
 const store = useLibraryImportStore()
 const rootFoldersStore = useRootFoldersStore()
 
+const emit = defineEmits<{
+  // The user followed the scan or chose to wait: the page shows the scan's folder, which the
+  // question (asked on any folder) speaks of
+  (event: 'decided'): void
+}>()
+
 const waiting = computed(() => store.scanTask?.waitingForUser ?? null)
 const scanId = computed(() => store.scanTask?.jobExternalId ?? '')
+
+async function decide() {
+  const decidedScanId = scanId.value
+  await store.stopWaitingForUser(decidedScanId)
+  // Only while it is still that scan (another tab may have ended or replaced it meanwhile)
+  if (store.scanTask?.jobExternalId === decidedScanId) emit('decided')
+}
 
 // The other scan's folder as the user knows it: its name when it is one of the root folders, else
 // the path the server gave

@@ -73,7 +73,6 @@ export interface ScanTaskCore {
   syncSharedState: () => void
   setTask: (scanTaskToSave: LibraryImportScanTask) => void
   patchScan: (jobExternalId: string, patch: Partial<LibraryImportScanTask>) => void
-  updateScan: (jobExternalId: string, patch: Partial<LibraryImportScanTask>) => Promise<void>
   // Ends the current scan failed or canceled by the page's own verdict (details: more of the task)
   endTask: (
     status: 'failed' | 'canceled',
@@ -196,15 +195,6 @@ export function createScanTasks(context: ScanTaskContext) {
     core.armExpiryTimer()
   }
 
-  // A change of a kept scan from an answer of the server: under the lock, on the scans read fresh,
-  // and only to a scan still kept (another tab may have replaced or erased it meanwhile)
-  function _updateScan(jobExternalId: string, patch: Partial<LibraryImportScanTask>) {
-    return withScanStateLock(() => {
-      _syncSharedState()
-      _patchScan(jobExternalId, patch)
-    })
-  }
-
   // Under the lock, on the scans read fresh
   function _patchScan(jobExternalId: string, patch: Partial<LibraryImportScanTask>) {
     if (scanTask.value?.jobExternalId === jobExternalId) {
@@ -240,6 +230,8 @@ export function createScanTasks(context: ScanTaskContext) {
         .catch((followError) => {
           // An answer the page can't read: the scan ends failed, rather than running for good
           logger.debug('[libraryImport] Failed to apply how the scan ended:', followError)
+          // Not by a store gone: the scan is another tab's to follow
+          if (core.disposed) return
           void withScanStateLock(() => {
             _syncSharedState()
             if (scanTask.value?.jobExternalId !== jobExternalId || !scanTaskActive.value) return
@@ -442,7 +434,6 @@ export function createScanTasks(context: ScanTaskContext) {
   core.syncSharedState = _syncSharedState
   core.setTask = _setTask
   core.patchScan = _patchScan
-  core.updateScan = _updateScan
   core.endTask = _endTask
   core.applyScanResults = _applyScanResults
   core.scanOf = _scanOf

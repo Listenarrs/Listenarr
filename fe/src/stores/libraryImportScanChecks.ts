@@ -104,14 +104,15 @@ export function installScanChecks(core: ScanTaskCore) {
     const otherTabChanged = onScanStateChanged(() => core.syncSharedState())
     stopListening.push(disconnected, connected, scanEnded, otherTabChanged)
     if (typeof document !== 'undefined') {
-      // Its memory may be old (storage events can be missed while hidden), and the cancels held
-      // back while hidden go now. Its sync sets the expiry timer again: a time that passed while
-      // hidden fires at once
+      // Its memory may be old (storage events can be missed while hidden), the cancels held back
+      // while hidden go now, and a start left starting is asked about without waiting for its
+      // timer. Its sync sets the expiry timer again: a time that passed while hidden fires at once
       const shown = () => {
         if (document.hidden) return
         void withScanStateLock(() => {
           core.syncSharedState()
           core.sendPendingCancels()
+          core.resumeStartingScan()
         })
       }
       document.addEventListener('visibilitychange', shown)
@@ -153,7 +154,10 @@ export function installScanChecks(core: ScanTaskCore) {
     } catch (statusError) {
       // The server has no trace of it
       if ((statusError as { status?: number })?.status === HTTP_NOT_FOUND)
-        await _updateDoneScan(jobExternalId, endedScanPatch({ kind: 'invalid' }, false, '')!)
+        await _updateDoneScan(
+          jobExternalId,
+          endedScanPatch({ kind: 'invalid' }, false, new Date().toISOString()),
+        )
     } finally {
       checkingResults.delete(jobExternalId)
     }

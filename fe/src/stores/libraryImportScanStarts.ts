@@ -153,6 +153,8 @@ export function installScanStarts(core: ScanTaskCore) {
   // already scanned (another tab or browser started it): the start joins that scan, which the
   // answer names, and the page follows it instead.
   async function _sendStart(scanSequence: number, startingScanTask: LibraryImportScanTask) {
+    // Disposed between the decision to send and now: the start is another tab's to pick up
+    if (core.disposed) return
     startsInFlight.add(startingScanTask.jobExternalId)
     let answer: UnmatchedScanStartAnswer
     try {
@@ -163,39 +165,55 @@ export function installScanStarts(core: ScanTaskCore) {
     } catch (startError) {
       // Applied under the lock, on the scans read fresh: another tab may have canceled or replaced
       // the scan meanwhile
-      await withScanStateLock(() => {
-        core.syncSharedState()
-        // Canceled meanwhile: its cancel says how it ends, whatever this answer
-        if (core.disposed || scanSequence !== core.scanSequence) return
-        const failedScanTask = scanTask.value
-        if (
-          failedScanTask?.jobExternalId !== startingScanTask.jobExternalId ||
-          failedScanTask.status !== 'starting'
-        )
-          return
-        if (noAnswer(startError)) _noAnswer(failedScanTask)
-        else _startRefused(failedScanTask, startError)
-      })
+      try {
+        await withScanStateLock(() => {
+          core.syncSharedState()
+          // Canceled meanwhile: its cancel says how it ends, whatever this answer
+          if (core.disposed || scanSequence !== core.scanSequence) return
+          const failedScanTask = scanTask.value
+          if (
+            failedScanTask?.jobExternalId !== startingScanTask.jobExternalId ||
+            failedScanTask.status !== 'starting'
+          )
+            return
+          if (noAnswer(startError)) _noAnswer(failedScanTask)
+          else _startRefused(failedScanTask, startError)
+        })
+      } catch (lockError) {
+        _lockFailed(startingScanTask, lockError)
+      }
       return
     } finally {
       startsInFlight.delete(startingScanTask.jobExternalId)
     }
     if (core.disposed) return
-    await withScanStateLock(() => {
-      core.syncSharedState()
-      if (core.disposed) return
-      // Canceled while the start was on its way: its cancel stops the job this start made (a start
-      // that joined another browser's scan made none, and that scan runs on)
-      if (scanSequence !== core.scanSequence) return
-      const startedScanTask = scanTask.value
-      // Another tab got there first (it followed the scan already)
-      if (
-        startedScanTask?.jobExternalId !== startingScanTask.jobExternalId ||
-        startedScanTask.status !== 'starting'
-      )
-        return
-      _startAnswered(startedScanTask, answer)
-    })
+    try {
+      await withScanStateLock(() => {
+        core.syncSharedState()
+        if (core.disposed) return
+        // Canceled while the start was on its way: its cancel stops the job this start made (a
+        // start that joined another browser's scan made none, and that scan runs on)
+        if (scanSequence !== core.scanSequence) return
+        const startedScanTask = scanTask.value
+        // Another tab got there first (it followed the scan already)
+        if (
+          startedScanTask?.jobExternalId !== startingScanTask.jobExternalId ||
+          startedScanTask.status !== 'starting'
+        )
+          return
+        _startAnswered(startedScanTask, answer)
+      })
+    } catch (lockError) {
+      _lockFailed(startingScanTask, lockError)
+    }
+  }
+
+  // The browser lock failed while the page decided about a starting scan: nothing was decided, and
+  // no request is left on its way to ask again, so the next try is armed here (asked about, never
+  // taken as an answer)
+  function _lockFailed(startingScanTask: LibraryImportScanTask, lockError: unknown) {
+    logger.debug('[libraryImport] Failed to decide about a starting scan:', lockError)
+    _retryStartLater(startingScanTask)
   }
 
   // Under the lock: the server answered the start with a refusal. Its 409 saying the job already has
@@ -307,8 +325,8 @@ export function installScanStarts(core: ScanTaskCore) {
         return false
       })
     } catch (lockError) {
-      // Nothing decided: it stays starting, asked about again at the next check
-      logger.debug('[libraryImport] Failed to decide about a starting scan:', lockError)
+      // Nothing decided: it stays starting, asked about again in a few seconds
+      _lockFailed(startingScanTask, lockError)
     } finally {
       // Not on its way any more, unless sent again just below
       if (!sendAgain) startsInFlight.delete(startingScanTask.jobExternalId)
@@ -388,7 +406,9 @@ export function installScanStarts(core: ScanTaskCore) {
         return scanTask.value
       })
     } catch (lockError) {
+      // No tab claimed the try: the next slot is armed here, or no one would ask again
       logger.debug('[libraryImport] Failed to claim the next try of a starting scan:', lockError)
+      _retryStartLater(waitingScanTask)
     }
     if (claimedScanTask) void _resumeStart(claimedScanTask)
   }
