@@ -16,6 +16,8 @@ public sealed class NamingPlacementRebaseTests : BaseTests
     [InlineData("", "{Title}", "")]
     [InlineData("", "{Author}\\{Title}\\audio", "Author/Book")]
     [InlineData("{Author}/{Title} - {Subtitle}", "{Title}", "Author/Book - Subtitle")]
+    [InlineData("{Author}/{Title} ({DiskNumber:00}) [{ChapterNumber:000}]", "{Title}", "Author/Book")]
+    [InlineData("{Author}/{Title}/[{disknumber:00}]/({chapternumber:00})", "{Title}", "Author/Book")]
     [InlineData("", "{Author}/{Title} - {Subtitle}/audio", "Author/Book - Subtitle")]
     public void DirectoryPreview_UsesTheCurrentNamingService(string folder, string file, string expected)
     {

@@ -102,9 +102,9 @@ public static class AudiobookDestinationPlanner
             return (legacy.DirectoryPattern,
                 multiParts.Length == 0 ? "{Title}" : string.Join("/", multiParts.Skip(prefixLength)), true);
         }
-        var folder = Regex.Replace(settings.FolderNamingPattern,
-            @"\{(?:DiskNumber|ChapterNumber)[^}]*\}", string.Empty, RegexOptions.IgnoreCase);
-        return (folder, string.IsNullOrWhiteSpace(file) ? "{Title}" : file, false);
+        // Book tokens already omit media numbering. Let the shared renderer
+        // remove empty optional components, including their brackets/separators.
+        return (settings.FolderNamingPattern, string.IsNullOrWhiteSpace(file) ? "{Title}" : file, false);
     }
 
     private static bool HasNumberTokens(string pattern) =>
