@@ -76,6 +76,50 @@ describe('AudiobookDetailView image recache behavior', () => {
     vi.mocked(apiService.getAudiobook)
       .mockReset()
       .mockResolvedValue(undefined as never)
+    vi.mocked(apiService.previewLibraryPath).mockReset().mockResolvedValue({
+      fullPath: '/library/Preview',
+      relativePath: 'Preview',
+      root: '/library',
+    })
+  })
+
+  it('does not display an obsolete folder preview while refreshed metadata is being rendered', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryStore()
+    const initial = { id: 5, title: 'Initial details', files: [] }
+    store.audiobooks = [initial] as unknown as typeof store.audiobooks
+    const wrapper = mount(AudiobookDetailViewCmp, { global: { plugins: [pinia] } })
+    await flushPromises()
+    expect(wrapper.get('.file-path').text()).toBe('/library/Preview')
+
+    type Preview = Awaited<ReturnType<typeof apiService.previewLibraryPath>>
+    let resolvePreview!: (preview: Preview) => void
+    vi.mocked(apiService.previewLibraryPath).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePreview = resolve
+        }),
+    )
+    vi.mocked(apiService.getAudiobook).mockResolvedValueOnce({
+      ...initial,
+      title: 'Refreshed details',
+    } as Awaited<ReturnType<typeof apiService.getAudiobook>>)
+    const scans = useScanNotificationsStore()
+    scans.registerManualScan('preview-refresh', 5)
+    scans.applyUpdate({ jobId: 'preview-refresh', audiobookId: 5, status: 'Completed' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Refreshed details')
+    expect(wrapper.find('.file-path').exists()).toBe(false)
+
+    resolvePreview({
+      fullPath: '/library/Refreshed details',
+      relativePath: 'Refreshed details',
+      root: '/library',
+    })
+    await flushPromises()
+    expect(wrapper.get('.file-path').text()).toBe('/library/Refreshed details')
+    wrapper.unmount()
   })
 
   it('calls ensureImageCached for the audiobook cover on load', async () => {

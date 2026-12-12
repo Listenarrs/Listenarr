@@ -1146,10 +1146,7 @@ const displayBasePath = computed(() => {
   return previewBasePath.value
 })
 
-const previewDestinationRoot = computed(
-  () =>
-    rootFoldersStore.defaultFolder?.path || '',
-)
+const previewDestinationRoot = computed(() => rootFoldersStore.defaultFolder?.path || '')
 
 const previewBasePathKey = computed(() => {
   const book = audiobook.value
@@ -1218,9 +1215,10 @@ function buildPreviewMetadata(book: Audiobook): AudibleBookMetadata {
 async function refreshPreviewBasePath() {
   const requestId = ++previewBasePathRequestId
   const book = audiobook.value
+  // A preview belongs to the previous metadata/root until the server confirms a new one.
+  previewBasePath.value = ''
 
   if (!book || book.basePath?.trim()) {
-    previewBasePath.value = ''
     return
   }
 
@@ -1404,6 +1402,7 @@ function handleClickOutside() {
 
 onUnmounted(() => {
   detailViewUnmounted = true
+  previewBasePathRequestId++
   scanDetailRefreshRequestId++
   document.removeEventListener('click', handleClickOutside)
   try {
