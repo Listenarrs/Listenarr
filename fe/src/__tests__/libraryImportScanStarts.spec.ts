@@ -23,6 +23,7 @@ import {
   cancelUnmatchedScan,
   completed,
   deferred,
+  getSavedUnmatchedFiles,
   disposeStores,
   failUnmatchedScan,
   getUnmatchedScanStatus,
@@ -39,6 +40,7 @@ import {
   saveTask,
   scanUnmatchedFiles,
   serverSays,
+  unmatchedFile,
 } from './support/libraryImportScanHarness'
 
 vi.mock(
@@ -205,6 +207,91 @@ describe('starting a Library Import scan', () => {
   })
 
   // The server's own refusal is an answer: the scan failed, and nothing is asked or sent again
+  // The server replaces a folder's earlier scans when a new job of it starts, and drops their results
+  describe('a start of a folder that has earlier scans', () => {
+    const OLD_RESULTS = {
+      items: [unmatchedFile('/srv/old.mp3')],
+      lastScannedAt: '2026-10-21T10:42:00Z',
+    }
+    const doneScan = (jobExternalId: string, rootFolderId: number) =>
+      savedScan({ jobExternalId, rootFolderId, status: 'done', finishedAt: '2026-10-21T10:42:00Z' })
+
+    // Folder 1 shows the saved results of its done scan 'old'; folder 2 has a done scan 'other'
+    async function folderShowingOldResults() {
+      saveHistory([doneScan('old', 1), doneScan('other', 2)])
+      getSavedUnmatchedFiles.mockResolvedValue(OLD_RESULTS)
+      const store = await newStore()
+      await store.initFromRootFolder(1)
+      expect(Object.keys(store.items)).toEqual(['/srv/old.mp3'])
+      // The server's answers: the new job runs, the old one is replaced by it
+      serverSays((jobExternalId) =>
+        jobExternalId === 'old'
+          ? { jobExternalId, status: 'Replaced', replacedBy: 'job-1' }
+          : jobExternalId === 'other'
+            ? completed('other')
+            : running(jobExternalId),
+      )
+      getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
+      getUnmatchedScanStatus.mockClear()
+      return store
+    }
+
+    it.each([
+      ['started', {}],
+      ['queued', { blockedBy: BLOCKED_BY }],
+    ])(
+      'asks about the done scans of the folder once its own start is %s',
+      async (outcome, extra) => {
+        const store = await folderShowingOldResults()
+        scanUnmatchedFiles.mockResolvedValueOnce({ jobExternalId: 'job-1', outcome, ...extra })
+
+        await store.triggerScan(1)
+
+        await vi.waitFor(() =>
+          expect(store.scanHistory.find((scan) => scan.jobExternalId === 'old')).toMatchObject({
+            status: 'replaced',
+            replacedBy: 'job-1',
+          }),
+        )
+        // Another folder's scans are not the new job's to replace
+        expect(getUnmatchedScanStatus).not.toHaveBeenCalledWith('other')
+      },
+    )
+
+    // Canary's rule: the rows shown stay (and Start Matching goes on) until the new scan ends. The older
+    // scan turning replaced must not reload the folder, whose saved results the server dropped
+    it('keeps the rows shown while its older scan turns replaced and its new scan runs', async () => {
+      const store = await folderShowingOldResults()
+
+      await store.triggerScan(1)
+      await vi.waitFor(() =>
+        expect(store.scanHistory.find((scan) => scan.jobExternalId === 'old')?.status).toBe(
+          'replaced',
+        ),
+      )
+      await flushPromises()
+
+      expect(Object.keys(store.items)).toEqual(['/srv/old.mp3'])
+      expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks about nothing and keeps the rows when its start joined a scan', async () => {
+      const store = await folderShowingOldResults()
+      scanUnmatchedFiles.mockResolvedValueOnce({
+        jobExternalId: 'job-1',
+        outcome: 'joined',
+        runsAs: 'other-browser-job',
+        blockedBy: BLOCKED_BY,
+      })
+
+      await store.triggerScan(1)
+      await flushPromises()
+
+      expect(getUnmatchedScanStatus).not.toHaveBeenCalledWith('old')
+      expect(Object.keys(store.items)).toEqual(['/srv/old.mp3'])
+    })
+  })
+
   describe('a start the server refused', () => {
     it.each([400, 401, 403, 500])('fails for good on a %s', async (status) => {
       vi.useFakeTimers({ toFake: [...FAKE_TIMERS] })
@@ -355,6 +442,33 @@ describe('starting a Library Import scan', () => {
         status === 'queued' ? { reason: 'queued', blockedBy: BLOCKED_BY } : undefined,
       )
     })
+
+    // The start did start a job of its own, the answer to the question just says so late
+    it.each([
+      ['Queued', 'queued'],
+      ['Processing', 'running'],
+    ])(
+      'asks about the earlier scans of the folder when the job adopted is %s',
+      async (serverStatus) => {
+        saveHistory([
+          savedScan({ jobExternalId: 'old', status: 'done', finishedAt: '2026-10-21T10:42:00Z' }),
+        ])
+        const store = await newStore()
+        scanUnmatchedFiles.mockRejectedValueOnce(networkError())
+        getUnmatchedScanStatus.mockImplementation(async (jobExternalId: string) =>
+          jobExternalId === 'old'
+            ? { jobExternalId, status: 'Replaced', replacedBy: 'job-1' }
+            : { jobExternalId, status: serverStatus },
+        )
+
+        await store.triggerScan(1)
+        await vi.advanceTimersByTimeAsync(5_000)
+
+        expect(store.scanHistory.find((scan) => scan.jobExternalId === 'old')?.status).toBe(
+          'replaced',
+        )
+      },
+    )
 
     it.each([
       ['Canceled', {}, { status: 'canceled', errorReason: 'canceled-here' }],

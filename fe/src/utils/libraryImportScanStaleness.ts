@@ -31,8 +31,8 @@ const SUPERSEDABLE_STATUSES: readonly ScanTaskStatus[] = ['failed', 'canceled']
 
 // The stale scans of the session, given newest first (the current one, then the history): the ones
 // the server says are gone (replaced, expired, unknown), and the older failed or canceled scans of a
-// folder that has a newer scan. An older done scan stays current until the server says otherwise,
-// whatever became of the newer scan: it still has its results.
+// folder that has a newer scan. An older done scan stays current until the server says otherwise: it
+// replaces it when the newer scan starts, so the page infers nothing from the newer scan's fate.
 export function staleScanIds(sessionScans: readonly StalenessOfScan[]): Set<string> {
   const foldersSeen = new Set<number>()
   const staleIds = new Set<string>()

@@ -115,6 +115,13 @@ export function installScanStarts(core: ScanTaskCore) {
     if (blockedBy) core.waitingAnsweredFor.value = jobExternalId
   }
 
+  // Under the lock: a job of its own started for the folder (started or queued, never joined): the
+  // server replaced the folder's earlier scans at that start, so they are asked about and answer
+  // Replaced. The rows shown stay until the new scan ends (Start Matching goes on, as on canary)
+  function _folderRestarted(folderId: number) {
+    core.askFolderDoneScans(folderId)
+  }
+
   // Under the lock: the server answered the start (or asked about it): the scan is what it says, and
   // followed from now on. It runs, or is queued behind another job, or joined the scan of its folder
   // already queued or running under another id; the page tells the user the last two
@@ -143,8 +150,10 @@ export function installScanStarts(core: ScanTaskCore) {
     } else if (answer.outcome === 'queued') {
       core.setTask({ ...base, status: 'queued', ..._waitingFor('queued', answer.blockedBy) })
       _noteWaitingAnswered(followedJobExternalId, answer.blockedBy)
+      _folderRestarted(startedScanTask.rootFolderId)
     } else {
       core.setTask({ ...base, status: 'running' })
+      _folderRestarted(startedScanTask.rootFolderId)
     }
     core.followScan(followedJobExternalId)
   }
@@ -352,6 +361,8 @@ export function installScanStarts(core: ScanTaskCore) {
       })
       if (kind === 'queued')
         _noteWaitingAnswered(resumedScanTask.jobExternalId, statusAnswer.blockedBy)
+      // The job is the page's own, started by its start that the answer missed
+      _folderRestarted(resumedScanTask.rootFolderId)
       core.followScan(resumedScanTask.jobExternalId)
       return
     }

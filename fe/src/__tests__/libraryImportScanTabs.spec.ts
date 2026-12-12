@@ -30,6 +30,7 @@ import {
   otherTabSaved,
   resetHarness,
   running,
+  saveHistory,
   saveTask,
   savedScan,
   savedTask,
@@ -180,6 +181,25 @@ describe('the Library Import scans shared by every tab of the browser', () => {
     scanEnds('newer-job')
 
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(2))
+  })
+
+  // The tab that started the new scan heard the older one replaced: this tab shows the folder's rows
+  // while that scan runs, and does not reload them (the server dropped them, Start Matching goes on)
+  it('keeps the rows shown when another tab replaced the folder’s done scan by a scan that runs', async () => {
+    const doneScan = savedScan({ jobExternalId: 'old', status: 'done', itemCount: 1 })
+    saveHistory([doneScan])
+    const store = await newStore()
+    await store.checkScanResults()
+    await store.initFromRootFolder(1)
+    getSavedUnmatchedFiles.mockClear()
+
+    saveTask(savedScan({ jobExternalId: 'job-2', status: 'running' }))
+    saveHistory([{ ...doneScan, status: 'replaced', replacedBy: 'job-2' }])
+    otherTabSaved()
+    await flushPromises()
+
+    expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'old', status: 'replaced' })
+    expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
   })
 
   it('follows the scan another tab made current, and no longer the one it followed', async () => {

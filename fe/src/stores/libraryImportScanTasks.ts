@@ -87,6 +87,9 @@ export interface ScanTaskCore {
   scanOf: (jobExternalId: string) => LibraryImportScanTask | undefined
   clearTask: () => void
   followScan: (jobExternalId: string) => void
+  // Whether the scan (the current one unless given) is an active scan of the folder: its rows are
+  // not reloaded meanwhile, they stay until the scan ends
+  folderIsBeingScanned: (folderId: number, task?: LibraryImportScanTask | null) => boolean
   folderLabels: (folderId: number) => Pick<LibraryImportScanTask, 'folderName' | 'folderPath'>
   // The start steps (modules/starts): a start sent, a starting scan asked about, a start waited for
   sendStart: (scanSequence: number, startingScanTask: LibraryImportScanTask) => Promise<void>
@@ -94,6 +97,8 @@ export interface ScanTaskCore {
   retryStartLater: (startingScanTask: LibraryImportScanTask) => void
   sendPendingCancels: () => void
   armExpiryTimer: () => void
+  // Asks the server about the done scans of a folder (a new job of it just started)
+  askFolderDoneScans: (folderId: number) => void
   listenToServer: () => void
   saveHistory: (
     historyToSave: LibraryImportScanTask[],
@@ -149,7 +154,8 @@ export function createScanTasks(context: ScanTaskContext) {
       if (
         keptScanTask?.status === 'replaced' &&
         doneJobExternalIds.has(keptScanTask.jobExternalId) &&
-        rootFolderId.value === keptScanTask.rootFolderId
+        rootFolderId.value === keptScanTask.rootFolderId &&
+        !core.folderIsBeingScanned(keptScanTask.rootFolderId, savedScanTask)
       )
         void loadFolder(keptScanTask.rootFolderId)
     const shownScanTask = scanTask.value
@@ -440,6 +446,8 @@ export function createScanTasks(context: ScanTaskContext) {
   core.clearTask = _clearTask
   core.followScan = _followScan
   core.folderLabels = _folderLabels
+  core.folderIsBeingScanned = (folderId, task = scanTask.value) =>
+    task?.rootFolderId === folderId && isActiveScanStatus(task.status)
   onScopeDispose(() => {
     core.disposed = true
     core.stopFollowingScan?.()

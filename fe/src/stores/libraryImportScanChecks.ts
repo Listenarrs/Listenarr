@@ -72,6 +72,13 @@ export function installScanChecks(core: ScanTaskCore) {
     for (const doneScanTask of _doneScans()) void _checkDoneScan(doneScanTask.jobExternalId)
   }
 
+  // A new job of the folder just started: the server replaced its earlier scans at that start, and
+  // asks it to say so (it is not concluded here)
+  function _askAboutFolderDoneScans(folderId: number) {
+    for (const doneScanTask of _doneScans())
+      if (doneScanTask.rootFolderId === folderId) void _checkDoneScan(doneScanTask.jobExternalId)
+  }
+
   // Set up once for the app: a SignalR reconnection (the server may have restarted), a scan ending
   // (any: it may have replaced the results of an older one), and the tab shown again (its timers
   // were held back)
@@ -176,7 +183,8 @@ export function installScanChecks(core: ScanTaskCore) {
       core.patchScan(jobExternalId, patch)
       if (
         patch.status === 'replaced' &&
-        core.context.rootFolderId.value === doneScanTask.rootFolderId
+        core.context.rootFolderId.value === doneScanTask.rootFolderId &&
+        !core.folderIsBeingScanned(doneScanTask.rootFolderId)
       )
         void core.context.loadFolder(doneScanTask.rootFolderId)
     })
@@ -228,6 +236,7 @@ export function installScanChecks(core: ScanTaskCore) {
   }
 
   core.armExpiryTimer = _armExpiryTimer
+  core.askFolderDoneScans = _askAboutFolderDoneScans
   core.listenToServer = _listenToServer
   onScopeDispose(() => {
     for (const stop of stopListening.splice(0)) stop()

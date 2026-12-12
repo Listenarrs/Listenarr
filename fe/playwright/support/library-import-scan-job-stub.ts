@@ -101,6 +101,35 @@ export type LibraryImportScanJobOptions = {
   holdCancelUntil?: Promise<unknown>
 }
 
+/**
+ * What the stubbed server holds of each folder, shared by the folder's jobs: a job of its own that
+ * starts replaces the folder's ended jobs and drops the folder's saved results, as the server does at
+ * the start (a join replaces nothing).
+ */
+export class ScanFolders {
+  private readonly jobs = new Map<number, Set<EndedJobReplacer>>()
+  /** The folders whose saved results the server dropped: they answer empty. */
+  readonly savedResultsDropped = new Set<number>()
+
+  add(rootFolderId: number, job: EndedJobReplacer) {
+    this.jobs.set(rootFolderId, (this.jobs.get(rootFolderId) ?? new Set()).add(job))
+  }
+
+  /** A job of the folder completed: the folder's saved results are its results again. */
+  completed(rootFolderId: number) {
+    this.savedResultsDropped.delete(rootFolderId)
+  }
+
+  /** A job of the folder was started (or queued) under this id: its earlier jobs are replaced. */
+  started(rootFolderId: number, jobExternalId: string, startedJob: EndedJobReplacer) {
+    for (const job of this.jobs.get(rootFolderId) ?? []) if (job !== startedJob) job(jobExternalId)
+    this.savedResultsDropped.add(rootFolderId)
+  }
+}
+
+/** Replaces the job, when it ended, by the job whose id is given. */
+type EndedJobReplacer = (replacedBy: string) => void
+
 /** How the stub's routes are registered (ApiStubs's own, which records the calls). */
 export type RegisterScanRoute = (
   method: 'GET' | 'POST',
@@ -136,6 +165,7 @@ const isActive = (status: ServerStatus) => status === 'Queued' || status === 'Pr
 export async function registerLibraryImportScanJob(
   register: RegisterScanRoute,
   takenJobExternalIds: Set<string>,
+  folders: ScanFolders,
   rootFolderId: number,
   name: string,
   {
@@ -164,6 +194,13 @@ export async function registerLibraryImportScanJob(
     jobExternalId !== null && lastPathSegment(request) === jobExternalId
   // The job a start of its folder joins, or its own queue position
   const blocker = () => (startedElsewhere ? ELSEWHERE_BLOCKER : queuedBehind)
+  // A job of the folder started after this one ended: the server replaced it at that start
+  const replaceIfEnded: EndedJobReplacer = (replacedBy) => {
+    if (!held || !['Completed', 'Failed', 'Canceled'].includes(state.status)) return
+    state = { status: 'Replaced', replacedBy }
+  }
+  // A job started elsewhere is no job of its own to start: it replaces nothing
+  if (!startedElsewhere) folders.add(rootFolderId, replaceIfEnded)
 
   // The jobs the server holds answer with their state; those it only remembers (replaced, expired,
   // recorded) with what became of them and no results
@@ -206,6 +243,8 @@ export async function registerLibraryImportScanJob(
             ...ended,
           },
         }
+      // Its start creates the job (a resend of the same id finds it held): the folder's ended jobs go
+      if (!held) folders.started(rootFolderId, jobExternalId!, replaceIfEnded)
       held = true
       return {
         heldUntil: holdStartUntil,
@@ -305,6 +344,7 @@ export async function registerLibraryImportScanJob(
   )
   return {
     finish: (items, options = {}) => {
+      folders.completed(rootFolderId)
       state = {
         status: 'Completed',
         items,
