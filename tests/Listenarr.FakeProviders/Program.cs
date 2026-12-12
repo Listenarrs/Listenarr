@@ -50,7 +50,8 @@ public static class FakeProvidersHost
                 options.AddInterceptors(new DownloadImportCrashInterceptor(
                     Path.Join(builder.Environment.ContentRootPath, "config"))));
         }
-        builder.Services.AddListenarrExternalApiTestStub(enableDownloadScenarios, enableImportMatrix);
+        var enablePublicDirect = builder.Configuration[DirectDownloadScenarioEndpoints.EnableVariable] == "1";
+        builder.Services.AddListenarrExternalApiTestStub(enableDownloadScenarios, enableImportMatrix, enablePublicDirect);
 
         var app = builder.Build();
 
@@ -75,6 +76,10 @@ public static class FakeProvidersHost
         if (enableImportMatrix)
         {
             DownloadScenarioEndpoints.MapMatrix(app);
+        }
+        if (enablePublicDirect)
+        {
+            DirectDownloadScenarioEndpoints.Map(app);
         }
 
         app.Run();

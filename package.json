@@ -27,6 +27,7 @@
     "test:e2e-gif": "node --test scripts/e2e/webm-to-gif.test.mjs",
     "test:e2e-plan": "node --test scripts/lib/e2e-plan.test.mjs scripts/lib/e2e-filesystem.test.mjs scripts/lib/e2e-client-images.test.mjs scripts/e2e/client-matrix/plan.test.mjs",
     "test:e2e-client-matrix": "node scripts/e2e/client-matrix/run.mjs",
+    "test:e2e-public-direct": "node scripts/e2e/client-matrix/direct.mjs",
     "test:e2e-import-folders": "node --test scripts/e2e/import-folders.test.mjs scripts/e2e/regenerate-fixtures.test.mjs",
     "e2e:regenerate-fixtures": "node scripts/e2e/regenerate-fixtures.mjs",
     "ci:fork": "node scripts/ci/run-tests.mjs",
