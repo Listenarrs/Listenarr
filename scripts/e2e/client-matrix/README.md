@@ -24,9 +24,31 @@ one-shot crash interceptor keyed to the download ID. The interceptor terminates
 the test process at the real database save boundary, and the test verifies the
 persisted checkpoint and recovery of the same job after restart. The test host
 drives monitor/import cycles manually and calls the production startup recovery
-service; this does not exercise the normal hosted-worker scheduler. No
-production endpoints, outbound URL policy changes, or real media are involved.
+service in the default recovery matrix. No production endpoints, outbound URL
+policy changes, or real media are involved.
 The separate direct-download HTTP path is not covered.
+
+## Normal background workers and cleanup
+
+The opt-in hosted scenarios enable the normal monitor, import, scan and cleanup
+workers. They wait for persisted job completion without manually invoking
+processing cycles, then check the library three times over at least 40 seconds.
+The same fixture and physical-file assertions apply, with additional checks for
+one committed import history event and the expected cleanup history.
+
+```sh
+npm run test:e2e-client-matrix -- --hosted --volume same
+npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove
+npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove_and_delete
+npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove_and_delete --action move
+```
+
+With policy `none`, the completed client record and source must remain. The
+NZBGet removal cases require the client and operational record to be retired
+with durable cleanup proof. Hardlink/Copy must retain the source even with
+`remove_and_delete`; Move must retire it and permit destructive cleanup. These
+cases exercise a disposable isolated client only. Other clients' removal
+policies and hosted-worker crash injection are not covered by this mode.
 
 Known limitation: on a case-insensitive Windows-backed Docker bind mount,
 same-volume `--phase before` can fail when the published source files are

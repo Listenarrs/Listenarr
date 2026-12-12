@@ -21,7 +21,22 @@ function select(value, allowed, name) {
   return [value]
 }
 
-export function planMatrix({ client = 'all', phase = 'none', volume = 'all' } = {}) {
+export function planMatrix({
+  client = 'all',
+  phase = 'none',
+  volume = 'all',
+  hosted = false,
+  cleanup = 'none',
+  action = 'hardlink/copy',
+} = {}) {
+  if (!['none', 'remove', 'remove_and_delete'].includes(cleanup))
+    throw new Error(`Invalid --cleanup: ${cleanup}`)
+  if (!['hardlink/copy', 'move'].includes(action)) throw new Error(`Invalid --action: ${action}`)
+  if (hosted && phase !== 'none') throw new Error('Hosted scenarios require --phase none')
+  if (cleanup !== 'none' && (!hosted || client !== 'nzbget'))
+    throw new Error('Cleanup scenarios require --hosted --client nzbget')
+  if (action === 'move' && (!hosted || client !== 'nzbget' || cleanup === 'none'))
+    throw new Error('Move scenarios require hosted NZBGet cleanup')
   const selectedClients = select(client, Object.keys(clientImages), 'client')
   const selectedPhases = select(phase, phases, 'phase')
   const selectedVolumes = select(volume, volumes, 'volume')
