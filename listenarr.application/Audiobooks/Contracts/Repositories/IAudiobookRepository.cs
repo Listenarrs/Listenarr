@@ -28,6 +28,8 @@ namespace Listenarr.Application.Audiobooks.Contracts.Repositories
     public interface IAudiobookRepository
     {
         Task<List<Audiobook>> GetAllAsync();
+        /// <summary>Path candidates in catalog title order, without audiobook metadata.</summary>
+        Task<List<AudiobookPathReferenceSnapshot>> GetDestinationPathReferencesAsync(CancellationToken ct = default);
         Task<AudiobookPathReferenceSnapshot?> GetPathReferenceSnapshotAsync(
             int audiobookId,
             CancellationToken ct = default);

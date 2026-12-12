@@ -1148,86 +1148,40 @@ const displayBasePath = computed(() => {
 
 const previewDestinationRoot = computed(() => rootFoldersStore.defaultFolder?.path || '')
 
-const previewBasePathKey = computed(() => {
+// Catalog naming and primary-series normalization share this input. Display-only
+// metadata must not trigger another path request.
+const previewInput = computed(() => {
   const book = audiobook.value
-  if (!book || book.basePath?.trim()) return ''
+  if (!book || book.basePath?.trim()) return null
 
-  return JSON.stringify({
-    root: previewDestinationRoot.value,
-    title: book.title || '',
+  const metadata: AudibleBookMetadata = {
+    title: book.title || 'Unknown Title',
     subtitle: book.subtitle || '',
     authors: book.authors || [],
-    publishedDate: book.publishedDate || '',
     publishYear: book.publishYear || '',
     series: book.series || '',
     seriesNumber: book.seriesNumber || '',
     seriesMemberships: book.seriesMemberships || [],
-    description: book.description || '',
-    genres: book.genres || [],
-    tags: book.tags || [],
     narrators: book.narrators || [],
-    isbn: book.isbn || '',
     asin: book.asin || '',
     publisher: book.publisher || '',
     language: book.language || '',
-    runtime: book.runtime || null,
     edition: book.edition || '',
-    version: book.version || '',
-    imageUrl: book.imageUrl || '',
-    explicit: Boolean(book.explicit),
-    abridged: Boolean(book.abridged),
-    openLibraryId: book.openLibraryId || '',
-    qualityProfileId: book.qualityProfileId || null,
-  })
+  }
+  return { bookId: book.id, root: previewDestinationRoot.value, metadata }
 })
 
+const previewBasePathKey = computed(() => JSON.stringify(previewInput.value))
 let previewBasePathRequestId = 0
-
-function buildPreviewMetadata(book: Audiobook): AudibleBookMetadata {
-  return {
-    title: book.title || 'Unknown Title',
-    subtitle: book.subtitle,
-    authors: book.authors || [],
-    publishedDate: book.publishedDate,
-    publishYear: book.publishYear,
-    series: book.series,
-    seriesNumber: book.seriesNumber,
-    seriesMemberships: book.seriesMemberships,
-    description: book.description,
-    genres: book.genres,
-    tags: book.tags,
-    narrators: book.narrators,
-    isbn: book.isbn,
-    asin: book.asin || '',
-    publisher: book.publisher,
-    language: book.language,
-    runtime: book.runtime,
-    edition: book.edition,
-    version: book.version,
-    imageUrl: book.imageUrl,
-    explicit: book.explicit,
-    abridged: book.abridged,
-    openLibraryId: book.openLibraryId,
-    qualityProfileId: book.qualityProfileId,
-  }
-}
 
 async function refreshPreviewBasePath() {
   const requestId = ++previewBasePathRequestId
-  const book = audiobook.value
-  // A preview belongs to the previous metadata/root until the server confirms a new one.
+  const input = previewInput.value
   previewBasePath.value = ''
-
-  if (!book || book.basePath?.trim()) {
-    return
-  }
+  if (!input) return
 
   try {
-    const destinationRoot = previewDestinationRoot.value || undefined
-    const response = await apiService.previewLibraryPath(
-      buildPreviewMetadata(book),
-      destinationRoot,
-    )
+    const response = await apiService.previewLibraryPath(input.metadata, input.root || undefined)
     if (requestId !== previewBasePathRequestId) return
 
     previewBasePath.value = response?.fullPath || response?.root || ''
@@ -1235,7 +1189,7 @@ async function refreshPreviewBasePath() {
     if (requestId !== previewBasePathRequestId) return
 
     logger.debug('Failed to load audiobook path preview', err)
-    previewBasePath.value = previewDestinationRoot.value
+    previewBasePath.value = input.root
   }
 }
 

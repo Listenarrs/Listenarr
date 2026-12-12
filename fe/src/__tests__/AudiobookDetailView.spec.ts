@@ -20,6 +20,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { describe, it, beforeEach, expect, vi } from 'vitest'
 import { API_BASE_PATH } from '@/services/apiBase'
 import { useLibraryStore } from '@/stores/library'
+import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useScanNotificationsStore } from '@/stores/scanNotifications'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import { apiService, ensureImageCached } from '@/services/api'
@@ -119,6 +120,133 @@ describe('AudiobookDetailView image recache behavior', () => {
     })
     await flushPromises()
     expect(wrapper.get('.file-path').text()).toBe('/library/Refreshed details')
+    wrapper.unmount()
+  })
+
+  it('does not request previews for display-only edits or equivalent replacements', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryStore()
+    store.audiobooks = [
+      { id: 5, title: 'Stable naming', files: [] },
+    ] as unknown as typeof store.audiobooks
+    const wrapper = mount(AudiobookDetailViewCmp, { global: { plugins: [pinia] } })
+    await flushPromises()
+    const requests = vi.mocked(apiService.previewLibraryPath).mock.calls.length
+    store.audiobooks = [
+      { ...store.audiobooks[0]!, description: 'Edited', tags: ['tag'], imageUrl: '/cover.jpg' },
+    ]
+    await flushPromises()
+    store.audiobooks = [{ ...store.audiobooks[0]! }]
+    await flushPromises()
+    expect(apiService.previewLibraryPath).toHaveBeenCalledTimes(requests)
+    expect(wrapper.get('.file-path').text()).toBe('/library/Preview')
+    wrapper.unmount()
+  })
+
+  it.each([
+    'title',
+    'subtitle',
+    'publishYear',
+    'series',
+    'seriesNumber',
+    'publisher',
+    'language',
+    'edition',
+    'asin',
+  ] as const)('refreshes the preview when %s changes', async (field) => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryStore()
+    store.audiobooks = [{ id: 5, title: 'Book', files: [] }] as unknown as typeof store.audiobooks
+    const wrapper = mount(AudiobookDetailViewCmp, { global: { plugins: [pinia] } })
+    await flushPromises()
+    const requests = vi.mocked(apiService.previewLibraryPath).mock.calls.length
+    store.audiobooks = [{ ...store.audiobooks[0]!, [field]: 'Changed' }]
+    await flushPromises()
+    expect(apiService.previewLibraryPath).toHaveBeenCalledTimes(requests + 1)
+    expect(vi.mocked(apiService.previewLibraryPath).mock.lastCall?.[0][field]).toBe('Changed')
+    wrapper.unmount()
+  })
+
+  it('tracks author, narrator and primary-series inputs and invalidates pending work on unmount', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryStore()
+    store.audiobooks = [{ id: 5, title: 'Book', files: [] }] as unknown as typeof store.audiobooks
+    const wrapper = mount(AudiobookDetailViewCmp, { global: { plugins: [pinia] } })
+    await flushPromises()
+    const requests = vi.mocked(apiService.previewLibraryPath).mock.calls.length
+    store.audiobooks = [
+      {
+        ...store.audiobooks[0]!,
+        authors: ['Author'],
+        narrators: ['Narrator'],
+        seriesMemberships: [
+          { seriesName: 'Primary series', seriesNumber: '2', isPrimary: true, sortOrder: 0 },
+        ],
+      },
+    ]
+    await flushPromises()
+    expect(apiService.previewLibraryPath).toHaveBeenCalledTimes(requests + 1)
+    expect(vi.mocked(apiService.previewLibraryPath).mock.lastCall?.[0]).toMatchObject({
+      authors: ['Author'],
+      narrators: ['Narrator'],
+      seriesMemberships: [{ seriesName: 'Primary series' }],
+    })
+    type Preview = Awaited<ReturnType<typeof apiService.previewLibraryPath>>
+    let resolvePending!: (value: Preview) => void
+    vi.mocked(apiService.previewLibraryPath).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePending = resolve
+        }),
+    )
+    store.audiobooks = [{ ...store.audiobooks[0]!, title: 'Pending unmount' }]
+    await flushPromises()
+    wrapper.unmount()
+    resolvePending({ fullPath: '/late', relativePath: 'late' })
+    await flushPromises()
+    expect(wrapper.exists()).toBe(false)
+  })
+
+  it('ignores late errors and responses after root and BasePath changes', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryStore()
+    store.audiobooks = [{ id: 5, title: 'Book', files: [] }] as unknown as typeof store.audiobooks
+    type Preview = Awaited<ReturnType<typeof apiService.previewLibraryPath>>
+    let rejectOld!: (error: Error) => void
+    vi.mocked(apiService.previewLibraryPath).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectOld = reject
+        }),
+    )
+    const wrapper = mount(AudiobookDetailViewCmp, { global: { plugins: [pinia] } })
+    await flushPromises()
+    const roots = useRootFoldersStore()
+    roots.folders = [{ id: 1, name: 'New root', path: '/new', isDefault: true }]
+    await flushPromises()
+    expect(vi.mocked(apiService.previewLibraryPath).mock.lastCall?.[1]).toBe('/new')
+    rejectOld(new Error('obsolete'))
+    await flushPromises()
+    expect(wrapper.get('.file-path').text()).toBe('/library/Preview')
+    let resolvePending!: (value: Preview) => void
+    vi.mocked(apiService.previewLibraryPath).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePending = resolve
+        }),
+    )
+    store.audiobooks = [{ ...store.audiobooks[0]!, title: 'Pending' }]
+    await flushPromises()
+    expect(wrapper.find('.file-path').exists()).toBe(false)
+    store.audiobooks = [{ ...store.audiobooks[0]!, basePath: '/stored' }]
+    await flushPromises()
+    resolvePending({ fullPath: '/obsolete', relativePath: 'obsolete' })
+    await flushPromises()
+    expect(wrapper.get('.file-path').text()).toBe('/stored')
     wrapper.unmount()
   })
 

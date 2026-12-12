@@ -40,21 +40,11 @@ namespace Listenarr.Api.Features.Library
                         $"Audiobook with ID {id} not found");
                 }
 
-                var plan = await PlanRootDestinationAsync(audiobook, rootPath, settings, scope.ServiceProvider, cancellationToken);
+                var plan = await PlanValidatedRootDestinationAsync(audiobook, rootPath, settings,
+                    scope.ServiceProvider, "root folder", cancellationToken);
                 if (plan.Error != null)
                     return new RootFolderRewriteOutcome(false, null, plan.Error);
                 var newBasePath = plan.Destination!;
-                if (!_fileSystem.TryValidateMutationTarget(
-                        newBasePath,
-                        [rootPath],
-                        out newBasePath,
-                        out var reason))
-                {
-                    return new RootFolderRewriteOutcome(
-                        false,
-                        null,
-                        $"Computed audiobook path is outside the selected root folder: {reason}");
-                }
 
                 await _destinationRewriteService.RewriteDestinationAsync(
                     id,
@@ -112,23 +102,8 @@ namespace Listenarr.Api.Features.Library
                         $"Audiobook with ID {id} not found");
                 }
 
-                var destinationRoot = destinationRootOrPath;
-                var plan = await PlanRootDestinationAsync(audiobook, destinationRoot, settings, scope.ServiceProvider, cancellationToken);
-                if (plan.Error != null)
-                    return plan;
-                var destination = plan.Destination!;
-                if (!_fileSystem.TryValidateMutationTarget(
-                        destination,
-                        [destinationRoot],
-                        out destination,
-                        out var reason))
-                {
-                    return new PhysicalPathChangePlan(
-                        null,
-                        $"Computed audiobook path is outside the selected destination root: {reason}");
-                }
-
-                return new PhysicalPathChangePlan(destination, null);
+                return await PlanValidatedRootDestinationAsync(audiobook, destinationRootOrPath, settings,
+                    scope.ServiceProvider, "destination root", cancellationToken);
             }
             catch (ListenarrApplicationException ex)
             {
@@ -148,6 +123,20 @@ namespace Listenarr.Api.Features.Library
             }
         }
 
+        private async Task<PhysicalPathChangePlan> PlanValidatedRootDestinationAsync(
+            Audiobook audiobook, string root, ApplicationSettings? settings,
+            IServiceProvider services, string rootDescription, CancellationToken ct)
+        {
+            var plan = await PlanRootDestinationAsync(audiobook, root, settings, services, ct);
+            if (plan.Error != null)
+                return plan;
+            if (!_fileSystem.TryValidateMutationTarget(plan.Destination!, [root],
+                    out var destination, out var reason))
+                return new PhysicalPathChangePlan(null,
+                    $"Computed audiobook path is outside the selected {rootDescription}: {reason}");
+            return new PhysicalPathChangePlan(destination, null);
+        }
+
         private async Task<PhysicalPathChangePlan> PlanRootDestinationAsync(
             Audiobook audiobook, string targetRoot, ApplicationSettings? settings,
             IServiceProvider services, CancellationToken ct)
@@ -163,9 +152,9 @@ namespace Listenarr.Api.Features.Library
 
             var roots = await services.GetRequiredService<IRootFolderService>().GetAllAsync();
             var resolver = services.GetRequiredService<IFileSystemSemanticsResolver>();
-            var candidates = roots.Select(root => (root.Path, root.CaseSensitivityMode)).ToList();
+            var candidates = roots.ToList();
             if (candidates.Count == 0 && !string.IsNullOrWhiteSpace(settings?.OutputPath))
-                candidates.Add((settings.OutputPath, FileSystemCaseSensitivityMode.Auto));
+                candidates.Add(new RootFolder { Path = settings.OutputPath, CaseSensitivityMode = FileSystemCaseSensitivityMode.Auto });
 
             foreach (var candidate in candidates
                 .Where(root => FileSystemPathIdentity.TryDetectAbsoluteSyntax(root.Path, out var syntax)
@@ -199,28 +188,16 @@ namespace Listenarr.Api.Features.Library
 
         private static async Task<FileSystemSemanticsResolution?> ResolveBulkTargetSemanticsAsync(
             string targetPath,
-            IReadOnlyList<(string Path, FileSystemCaseSensitivityMode CaseSensitivityMode)> roots,
+            IReadOnlyList<RootFolder> roots,
             IFileSystemSemanticsResolver resolver,
             CancellationToken ct)
         {
-            if (!FileSystemPathIdentity.TryDetectAbsoluteSyntaxForHost(targetPath, out var syntax))
+            var result = await Listenarr.Application.Common.LibraryRootBoundaryResolver.ResolveAsync(
+                targetPath, roots, resolver, ct);
+            if (result.State == Listenarr.Application.Common.LibraryRootBoundaryResolver.MatchState.Matched)
+                return result.Resolution;
+            if (result.State != Listenarr.Application.Common.LibraryRootBoundaryResolver.MatchState.Unmatched)
                 return null;
-
-            foreach (var root in roots
-                .Where(candidate => !string.IsNullOrWhiteSpace(candidate.Path)
-                    && FileSystemPathIdentity.StoredBoundaryMayContainPath(
-                        candidate.Path, targetPath, syntax, candidate.CaseSensitivityMode))
-                .OrderByDescending(candidate => candidate.Path.Length))
-            {
-                if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
-                        root.Path, out var canonicalRoot, out _))
-                    return null;
-                var resolution = await resolver.ResolveAsync(canonicalRoot, root.CaseSensitivityMode, ct);
-                if (resolution.State != PathIdentityState.Valid)
-                    return null;
-                if (FileSystemPathIdentity.IsSameOrInside(targetPath, canonicalRoot, resolution.Semantics))
-                    return resolution;
-            }
 
             // A caller's later destination authorization still decides whether
             // an unconfigured target is allowed; this does not grant authority.

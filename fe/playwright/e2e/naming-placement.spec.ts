@@ -583,6 +583,59 @@ test.describe('Audiobook naming and placement lifecycle', () => {
     expect((await listenarr.book(id)).basePath).toBe(logical)
   })
 
+  test('detail preview ignores display edits and clears an obsolete path until the real response arrives', async ({
+    listenarr,
+    page,
+  }) => {
+    await createRoot(listenarr, 'Placement Source', sourceRoot)
+    await naming(listenarr, '{Title}')
+    const id = await addBook(listenarr, 'Preview Before', sourceRoot + '/Preview Before')
+    await seedLegacyBasePath(id, null)
+    await page.goto('/audiobooks/' + id)
+    await expect(page.locator('.file-path')).toContainText('Preview Before')
+    let requests = 0
+    page.on('request', (request) => {
+      if (request.url().endsWith('/library/preview-path')) requests++
+    })
+    await listenarr.send('PUT', '/api/v1/library/' + id, {
+      description: 'Display-only preview edit',
+    })
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await expect(page.locator('.description-content')).toHaveText('Display-only preview edit')
+    await expect(page.locator('.file-path')).toContainText('Preview Before')
+    expect(requests).toBe(0)
+    let release!: () => void
+    let received!: () => void
+    const held = new Promise<void>((resolve) => {
+      received = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/api/v1/library/preview-path', async (route) => {
+      const response = await route.fetch()
+      expect(response.ok()).toBe(true)
+      received()
+      await gate
+      await route.fulfill({ response })
+    })
+    try {
+      await listenarr.send('PUT', '/api/v1/library/' + id, {
+        title: 'Preview After',
+      })
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await held
+      await expect(page.getByRole('heading', { name: 'Preview After', exact: true })).toBeVisible()
+      await expect(page.locator('.file-path')).toHaveCount(0)
+      release()
+      await expect(page.locator('.file-path')).toContainText('Preview After')
+      expect((await listenarr.book(id)).basePath ?? null).toBeNull()
+    } finally {
+      release()
+      await page.unroute('**/api/v1/library/preview-path')
+    }
+  })
+
   test('authoritative scan initializes missing placement with its first file claim', async ({
     listenarr,
   }) => {

@@ -8,15 +8,15 @@ public partial class LibraryAddService
         LibraryAddOperationRequest request,
         CancellationToken cancellationToken)
     {
+        var configuredRootFolders = await _rootFolderService.GetAllAsync();
+        cancellationToken.ThrowIfCancellationRequested();
         var plan = await Listenarr.Application.Common.AudiobookDestinationPlanner.ResolveAsync(
             audiobook, request.DestinationPath, request.DestinationRoot,
-            _rootFolderService, _configurationService, _fileSystem, _fileNamingService, cancellationToken);
+            configuredRootFolders, _rootFolderService, _configurationService, _fileSystem, _fileNamingService, cancellationToken);
         if (plan.ErrorCode != null)
             return ValidationFailure(plan.ErrorCode, plan.ErrorMessage!, plan.RejectedPath);
 
         audiobook.BasePath = plan.BasePath;
-
-        var configuredRootFolders = await _rootFolderService.GetAllAsync();
 
         cancellationToken.ThrowIfCancellationRequested();
         var existingDestinationOwner = await FindExistingDestinationOwnerAsync(
