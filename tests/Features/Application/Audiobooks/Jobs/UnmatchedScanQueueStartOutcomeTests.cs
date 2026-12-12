@@ -30,6 +30,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         private const string RootFolderPath = "/library/import";
         private const string OtherFolderPath = "/library/other";
         private const string ThirdFolderPath = "/library/third";
+        private const int ConcurrentStarts = 16;
+        private const int ConcurrentRounds = 200;
 
         [Fact]
         public async Task EnqueueAsync_WithNoActiveJob_Started()
@@ -176,6 +178,33 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var again = await queue.EnqueueAsync(RootFolderPath, id);
 
             Assert.Equal(new UnmatchedScanStartResult(id, UnmatchedScanStartOutcome.Started, null), again);
+        }
+
+        // A stress test, not a proof: the window between the sequence number and the worker's channel is
+        // microseconds, so it can't be forced without a hook. What it asserts holds in every interleaving
+        // of a correct queue: the worker gets the jobs in the order the starts were answered
+        [Fact]
+        public async Task EnqueueAsync_StartsAtTheSameTime_ReachTheWorkerInTheOrderTheyWereAnswered()
+        {
+            for (var iteration = 0; iteration < ConcurrentRounds; iteration++)
+            {
+                var queue = CreateQueue(new MovableClock());
+                using var allReady = new Barrier(ConcurrentStarts);
+                var starts = Enumerable.Range(0, ConcurrentStarts).Select(index => Task.Run(async () =>
+                {
+                    allReady.SignalAndWait();
+                    return await queue.EnqueueAsync($"/library/folder-{index}", Guid.NewGuid());
+                })).ToList();
+                var answers = await Task.WhenAll(starts);
+
+                var reached = new List<UnmatchedScanJob>();
+                while (queue.Reader.TryRead(out var job)) reached.Add(job);
+
+                Assert.Equal(ConcurrentStarts, reached.Count);
+                Assert.Equal(reached.OrderBy(job => job.Sequence).Select(job => job.Id), reached.Select(job => job.Id));
+                var started = Assert.Single(answers, answer => answer.Outcome == UnmatchedScanStartOutcome.Started);
+                Assert.Equal(reached[0].JobExternalId, started.JobExternalId);
+            }
         }
 
         [Fact]

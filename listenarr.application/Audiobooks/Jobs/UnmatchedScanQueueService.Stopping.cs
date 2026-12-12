@@ -45,7 +45,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         {
             UnmatchedScanJob? unmatchedScanJob;
             // Under the gate, as a start: a start that creates the job meanwhile is either seen here
-            // (and its job stopped below) or finds this record, never runs past it
+            // (and its job stopped below) or finds this record, never runs past it. The job's lock is
+            // taken inside it (gate, then job: the declared order), so a replace or a purge, which
+            // take the gate to drop the job, can't run between finding it and reading its status
             lock (_enqueueGate)
             {
                 if (!TryResolve(jobExternalId, out unmatchedScanJob) || unmatchedScanJob == null)
@@ -55,22 +57,23 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     RecordBeforeStart(jobExternalId, status, errorReason);
                     return status;
                 }
+
+                lock (unmatchedScanJob)
+                {
+                    // Only an active job is stopped, and once: so it is handed over once, the only
+                    // event of its stop
+                    if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status)) return unmatchedScanJob.Status;
+                    // The hour of retention starts now, although a scan that can't be interrupted (a
+                    // directory listing) may still run past it: the worker's late writes are dropped
+                    // (UpdateJob ignores a job the queue no longer has, and one stopped here)
+                    unmatchedScanJob.CompletedAt = UtcNow;
+                    unmatchedScanJob.Status = status;
+                    unmatchedScanJob.Error = error;
+                    unmatchedScanJob.ErrorReason = errorReason;
+                    unmatchedScanJob.RequestCancellation();
+                }
             }
 
-            lock (unmatchedScanJob)
-            {
-                // Only an active job is stopped, and once: so it is handed over once, the only
-                // event of its stop
-                if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status)) return unmatchedScanJob.Status;
-                // The hour of retention starts now, although a scan that can't be interrupted (a
-                // directory listing) may still run past it: the worker's late writes are dropped
-                // (UpdateJob ignores a job the queue no longer has, and one stopped here)
-                unmatchedScanJob.CompletedAt = UtcNow;
-                unmatchedScanJob.Status = status;
-                unmatchedScanJob.Error = error;
-                unmatchedScanJob.ErrorReason = errorReason;
-                unmatchedScanJob.RequestCancellation();
-            }
             // Unbounded: never full, so never lost
             _stopped.Writer.TryWrite(unmatchedScanJob);
             _logger.LogInformation("Stopped unmatched scan job {JobId} as {Status}", unmatchedScanJob.Id, status);

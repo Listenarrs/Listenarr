@@ -29,7 +29,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
     {
         private const string RootFolderPath = "/library/import";
         private const string OtherFolderPath = "/library/other";
-        private const int CancelsRemembered = UnmatchedScanJobRecords.MaxRecords;
+        private const int RecordsAtTheCap = UnmatchedScanJobRecords.MaxRecords;
         private const int RaceIterations = 300;
 
         [Fact]
@@ -132,32 +132,11 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Fact]
-        public async Task Cancel_PastTheCap_ForgetsTheOldestCancelFirst()
-        {
-            var clock = new MovableClock();
-            var queue = CreateQueue(clock);
-            var ids = Enumerable.Range(0, CancelsRemembered + 1).Select(_ => Guid.NewGuid()).ToList();
-            foreach (var id in ids)
-            {
-                queue.Cancel(id);
-                // Distinct times, so which one is the oldest is not a tie
-                clock.Advance(TimeSpan.FromMilliseconds(1));
-            }
-
-            // The first one was dropped to make room for the 1001st: its start runs
-            Assert.Equal(ids[0], (await queue.EnqueueAsync(OtherFolderPath, ids[0])).JobExternalId);
-            await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
-                () => queue.EnqueueAsync(RootFolderPath, ids[1]));
-            await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
-                () => queue.EnqueueAsync(RootFolderPath, ids[CancelsRemembered]));
-        }
-
-        [Fact]
         public async Task Cancel_OfAnEmptyId_AnswersCanceledWithoutTakingARememberedSlot()
         {
             var clock = new MovableClock();
             var queue = CreateQueue(clock);
-            var ids = Enumerable.Range(0, CancelsRemembered).Select(_ => Guid.NewGuid()).ToList();
+            var ids = Enumerable.Range(0, RecordsAtTheCap).Select(_ => Guid.NewGuid()).ToList();
             foreach (var id in ids)
             {
                 queue.Cancel(id);

@@ -718,6 +718,38 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Theory]
+        [InlineData(UnmatchedScanFailureReason.FolderChanged, UnmatchedScanFailureReason.FolderChanged)]
+        // A failure held without a reason is still one the page can explain, as in the results answer
+        [InlineData(null, UnmatchedScanFailureReason.ScanFailed)]
+        public async Task GetUnmatchedJob_AHeldFailedJob_GivesItsReason_AsTheRecordOfItDoes(string? failure, string expectedReason)
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var jobExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync(FileUtils.GetAbsolutePath("failing-scan-root"), jobExternalId);
+            Assert.True(queue.TryFindJob(jobExternalId, out var job));
+            queue.UpdateJob(job!.Id, UnmatchedScanStatus.Failed, error: "internal", errorReason: failure);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var answer = AnswerOf(controller.GetUnmatchedJob(jobExternalId));
+
+            Assert.Equal(UnmatchedScanStatus.Failed, answer.GetProperty("status").GetString());
+            Assert.Equal(expectedReason, answer.GetProperty("errorReason").GetString());
+        }
+
+        [Fact]
+        public async Task GetUnmatchedJob_AHeldJobThatDidNotFail_HasNoReason()
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var jobExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync(FileUtils.GetAbsolutePath("fine-scan-root"), jobExternalId);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            Assert.False(AnswerOf(controller.GetUnmatchedJob(jobExternalId)).TryGetProperty("errorReason", out _));
+        }
+
+        [Theory]
         [InlineData("status")]
         [InlineData("results")]
         public void UnmatchedJobAnswers_AnIdWithARecord_GiveItsStatusAndWhatItNames(string endpoint)

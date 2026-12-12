@@ -210,9 +210,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 };
                 _jobIdByJobExternalId[jobExternalId] = newUnmatchedScanJob.Id;
                 _jobs[newUnmatchedScanJob.Id] = newUnmatchedScanJob;
+                // Still under the gate, so the worker gets the jobs in the order of their Sequence, the
+                // one every blockedBy was told with. Unbounded: the write is synchronous and never refused
+                if (!_channel.Writer.TryWrite(newUnmatchedScanJob))
+                    throw new InvalidOperationException("The unbounded job channel refused a job.");
             }
             _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", newUnmatchedScanJob.Id, rootFolderPath);
-            await _channel.Writer.WriteAsync(newUnmatchedScanJob);
             return new UnmatchedScanStartResult(
                 jobExternalId,
                 blockedBy == null ? UnmatchedScanStartOutcome.Started : UnmatchedScanStartOutcome.Queued,
@@ -316,7 +319,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (status == UnmatchedScanStatus.Completed)
                 {
                     // The folder's results are now this scan's: the page can no longer show the
-                    // previous ones, so their job is dropped (asking about it gives a 404)
+                    // previous ones, so their job is dropped and leaves a Replaced record (asking about it answers that record)
                     var hadPreviousUnmatchedScanJob = _lastJobByPath.TryGetValue(job.RootFolderPath, out var previousUnmatchedScanJobId);
                     _lastJobByPath[job.RootFolderPath] = id;
                     if (hadPreviousUnmatchedScanJob && previousUnmatchedScanJobId != id)
