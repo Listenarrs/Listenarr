@@ -36,6 +36,15 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                 .ToListAsync();
         }
 
+        public Task<List<AudiobookPathReferenceSnapshot>> GetDestinationPathReferencesAsync(
+            CancellationToken ct = default) =>
+            _db.Audiobooks
+                .AsNoTracking()
+                .OrderBy(audiobook => audiobook.Title)
+                .Select(audiobook => new AudiobookPathReferenceSnapshot(
+                    audiobook.Id, audiobook.BasePath, audiobook.FilePath))
+                .ToListAsync(ct);
+
         public Task<AudiobookPathReferenceSnapshot?> GetPathReferenceSnapshotAsync(
             int audiobookId,
             CancellationToken ct = default) =>

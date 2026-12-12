@@ -12,6 +12,18 @@ public static class AudiobookDestinationPlanner
         IFileNamingService naming, CancellationToken ct = default)
     {
         var configuredRoots = await roots.GetAllAsync();
+        return await ResolveAsync(audiobook, destinationPath, destinationRoot, configuredRoots,
+            roots, configuration, fileSystem, naming, ct);
+    }
+
+    // Reuse root data only within this planning phase. Mutation authorization
+    // remains a separate, fresh check under the mutation coordinator.
+    public static async Task<Plan> ResolveAsync(
+        Audiobook audiobook, string? destinationPath, string? destinationRoot,
+        IReadOnlyCollection<RootFolder> configuredRoots,
+        IRootFolderService roots, IConfigurationService configuration, IFileSystem fileSystem,
+        IFileNamingService naming, CancellationToken ct = default)
+    {
         ct.ThrowIfCancellationRequested();
         ApplicationSettings? settings = null;
         if (configuredRoots.Count == 0 || string.IsNullOrWhiteSpace(destinationPath))

@@ -225,23 +225,12 @@ namespace Listenarr.Api.Features.Library
         private async Task<(int? RootId, FileSystemPathSemantics Semantics)?> ResolveComparisonBoundaryAsync(
             string path, IReadOnlyList<RootFolder> roots, CancellationToken ct)
         {
-            if (!FileSystemPathIdentity.TryDetectAbsoluteSyntaxForHost(path, out var syntax))
-                return null;
-            foreach (var root in roots
-                .Where(candidate => !string.IsNullOrWhiteSpace(candidate.Path)
-                    && FileSystemPathIdentity.StoredBoundaryMayContainPath(
-                        candidate.Path, path, syntax, candidate.CaseSensitivityMode))
-                .OrderByDescending(candidate => candidate.Path.Length))
-            {
-                if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(root.Path, out var boundary, out _))
-                    return null;
-                var resolution = await _fileSystemSemanticsResolver.ResolveAsync(boundary, root.CaseSensitivityMode, ct);
-                if (resolution.State != PathIdentityState.Valid)
-                    return null;
-                if (FileSystemPathIdentity.IsSameOrInside(path, boundary, resolution.Semantics))
-                    return (root.Id, resolution.Semantics);
-            }
-            if (roots.Count != 0)
+            var result = await Listenarr.Application.Common.LibraryRootBoundaryResolver.ResolveAsync(
+                path, roots, _fileSystemSemanticsResolver, ct);
+            if (result.State == Listenarr.Application.Common.LibraryRootBoundaryResolver.MatchState.Matched)
+                return (result.Root!.Id, result.Resolution!.Semantics);
+            if (result.State != Listenarr.Application.Common.LibraryRootBoundaryResolver.MatchState.Unmatched
+                || roots.Count != 0)
                 return null;
             var fallback = await _fileSystemSemanticsResolver.ResolveAsync(path, FileSystemCaseSensitivityMode.Auto, ct);
             return fallback.State == PathIdentityState.Valid ? (null, fallback.Semantics) : null;

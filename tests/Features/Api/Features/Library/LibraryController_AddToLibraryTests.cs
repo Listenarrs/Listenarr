@@ -95,6 +95,81 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
+        public async Task AddToLibrary_NewDestination_UsesFreshProjectionsWithoutCatalogMaterialization()
+        {
+            var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+            var roots = new Mock<IRootFolderService>(MockBehavior.Strict);
+            roots.Setup(service => service.GetAllAsync()).Returns(() => _rootFolderRepository.GetAllAsync());
+            repository.Setup(repo => repo.GetDestinationPathReferencesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            await ReinitializeAsync(builder => builder.WithScoped<IAudiobookRepository>(_ => repository.Object).WithSingleton(roots.Object));
+
+            var result = await _provider.GetRequiredService<LibraryController>().AddToLibrary(
+                new LibraryController.AddToLibraryRequest
+                {
+                    Metadata = new AudibleBookMetadata { Title = "Projected addition" },
+                    DestinationPath = Path.Join(tempRoot, "Projected addition")
+                });
+
+            Assert.IsType<OkObjectResult>(result);
+            repository.Verify(repo => repo.GetDestinationPathReferencesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+            repository.VerifyNoOtherCalls();
+            roots.Verify(service => service.GetAllAsync(), Times.Exactly(2));
+            roots.VerifyNoOtherCalls();
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task AddToLibrary_ProjectedOwnerRemovedOrChanged_StillRunsMutationGuard(bool changed)
+        {
+            var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+            await ReinitializeAsync(builder => builder.WithScoped<IAudiobookRepository>(_ => repository.Object));
+            var path = Path.Join(tempRoot, "Projected owner");
+            repository.Setup(repo => repo.GetDestinationPathReferencesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync([new AudiobookPathReferenceSnapshot(42, path, null)]);
+            repository.Setup(repo => repo.GetForScanSnapshotAsync(42, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(changed ? new AudiobookBuilder().WithId(42).WithTitle("Projected owner")
+                    .WithBasePath(Path.Join(tempRoot, "Changed")).Build() : null);
+            destinationGuardMock.Setup(guard => guard.GetBlockingReasonAsync(path, It.IsAny<CancellationToken>()))
+                .ReturnsAsync("Destination overlaps an active root folder relocation.");
+
+            var result = await _provider.GetRequiredService<LibraryController>().AddToLibrary(
+                new LibraryController.AddToLibraryRequest
+                {
+                    Metadata = new AudibleBookMetadata { Title = "Projected owner" },
+                    DestinationPath = path
+                });
+
+            Assert.IsType<BadRequestObjectResult>(result);
+            destinationGuardMock.Verify(guard => guard.GetBlockingReasonAsync(path, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task AddToLibrary_OwnerAppearsAfterPreflight_FinalProjectionPreventsDuplicate()
+        {
+            var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+            await ReinitializeAsync(builder => builder.WithScoped<IAudiobookRepository>(_ => repository.Object));
+            var path = Path.Join(tempRoot, "Concurrent owner");
+            var owner = new AudiobookBuilder().WithId(42).WithTitle("Concurrent owner").WithBasePath(path).Build();
+            repository.SetupSequence(repo => repo.GetDestinationPathReferencesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync([])
+                .ReturnsAsync([new AudiobookPathReferenceSnapshot(42, path, null)]);
+            repository.Setup(repo => repo.GetForScanSnapshotAsync(42, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(owner);
+
+            var result = await _provider.GetRequiredService<LibraryController>().AddToLibrary(
+                new LibraryController.AddToLibraryRequest
+                {
+                    Metadata = new AudibleBookMetadata { Title = "Concurrent owner" },
+                    DestinationPath = path
+                });
+
+            Assert.IsType<ConflictObjectResult>(result);
+            repository.Verify(repo => repo.GetForScanSnapshotAsync(42, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task AddToLibrary_FinalCommitWaitsForGlobalFilesystemMutation()
         {
             var coordinator = _provider.GetRequiredService<IFilesystemMutationCoordinator>();
