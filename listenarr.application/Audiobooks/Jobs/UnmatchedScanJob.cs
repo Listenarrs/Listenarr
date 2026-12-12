@@ -42,10 +42,17 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
     public static class UnmatchedScanPublicError
     {
-        public static string? FromInternal(string? error) =>
+        // The text of a failure the page reported itself: the server logs hold nothing about a start
+        // nobody answered, so the generic text would send the user to look for what isn't there
+        public const string StartUnansweredMessage =
+            "The server did not answer the start of this scan, even after several tries.";
+
+        public static string? FromInternal(string? error, string? errorReason = null) =>
             string.IsNullOrWhiteSpace(error)
                 ? null
-                : "The unmatched scan failed. Review the server logs for details.";
+                : UnmatchedScanFailureReason.IsReportedByPage(errorReason)
+                    ? StartUnansweredMessage
+                    : "The unmatched scan failed. Review the server logs for details.";
     }
 
     // The statuses of an unmatched scan job, as the answers and the page name them
@@ -102,7 +109,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // start's own id is recorded nowhere
         public Guid JobExternalId { get; init; }
 
-        // Canceled by the user: a queued job is skipped, a running one stops at its next checkpoint
+        // Canceled when the job is stopped from outside, by a cancel or by the page's fail: a queued job is
+        // skipped, a running one stops at its next checkpoint
         private readonly CancellationTokenSource _cancellation = new();
 
         public CancellationToken CancellationToken => _cancellation.Token;

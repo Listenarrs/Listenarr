@@ -218,11 +218,30 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.True(queue.TryFindJob(firstId, out var first));
             Assert.True(queue.TryFindJob(secondId, out var second));
 
-            Assert.Null(queue.FindBlocker(first!));
-            Assert.Equal(RootFolderPath, queue.FindBlocker(second!)!.RootFolderPath);
+            Assert.Null(queue.FindBlocker(first!, first!.Snapshot().Status));
+            Assert.Equal(RootFolderPath, queue.FindBlocker(second!, second!.Snapshot().Status)!.RootFolderPath);
 
             queue.UpdateJob(second!.Id, UnmatchedScanStatus.Failed, error: "boom");
-            Assert.Null(queue.FindBlocker(second));
+            Assert.Null(queue.FindBlocker(second, second.Snapshot().Status));
+        }
+
+        // The status answered comes with the blocker: a job read as Queued by the answer's snapshot gets
+        // its blocker even if the job has moved on since, and one read as anything else never gets one
+        [Fact]
+        public async Task FindBlocker_GoesByTheStatusItIsGiven_NotByTheJobsStatusNow()
+        {
+            var queue = CreateQueue(new MovableClock());
+            var firstId = Guid.NewGuid();
+            var secondId = Guid.NewGuid();
+            await queue.EnqueueAsync(RootFolderPath, firstId);
+            await queue.EnqueueAsync(OtherFolderPath, secondId);
+            Assert.True(queue.TryFindJob(secondId, out var second));
+            Assert.Equal(UnmatchedScanStatus.Queued, second!.Snapshot().Status);
+
+            Assert.Null(queue.FindBlocker(second, UnmatchedScanStatus.Processing));
+            // The job moves on after the snapshot was taken: the status of the snapshot still decides
+            queue.UpdateJob(second.Id, UnmatchedScanStatus.Processing);
+            Assert.Equal(RootFolderPath, queue.FindBlocker(second, UnmatchedScanStatus.Queued)!.RootFolderPath);
         }
 
         [Fact]
@@ -238,7 +257,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             queue.Cancel(firstId);
 
-            Assert.Null(queue.FindBlocker(second!));
+            Assert.Null(queue.FindBlocker(second!, second!.Snapshot().Status));
         }
 
         private static UnmatchedScanQueueService CreateQueue(TimeProvider clock) =>

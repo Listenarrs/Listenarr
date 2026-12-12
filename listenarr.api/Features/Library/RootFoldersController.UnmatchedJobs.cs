@@ -149,7 +149,9 @@ public partial class RootFoldersController
         {
             jobExternalId = jobExternalId.ToString(),
             status = unmatchedScanJobSnapshot.Status,
-            error = UnmatchedScanPublicError.FromInternal(unmatchedScanJobSnapshot.Error),
+            error = UnmatchedScanPublicError.FromInternal(
+                unmatchedScanJobSnapshot.Error,
+                unmatchedScanJobSnapshot.ErrorReason),
             errorReason = unmatchedScanJobSnapshot.Status == UnmatchedScanStatus.Failed
                 ? unmatchedScanJobSnapshot.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
                 : null,
@@ -183,7 +185,7 @@ public partial class RootFoldersController
             unmatchedScanJobSnapshot.Status,
             unmatchedScanJobSnapshot.ExpiresAt,
             // Only while it waits behind another active job
-            UnmatchedScanBlockerAnswer.From(_unmatchedQueue.FindBlocker(unmatchedScanJob)),
+            UnmatchedScanBlockerAnswer.From(_unmatchedQueue.FindBlocker(unmatchedScanJob, unmatchedScanJobSnapshot.Status)),
             // As the results answer: a failure always has a reason the page can explain
             unmatchedScanJobSnapshot.Status == UnmatchedScanStatus.Failed
                 ? unmatchedScanJobSnapshot.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed

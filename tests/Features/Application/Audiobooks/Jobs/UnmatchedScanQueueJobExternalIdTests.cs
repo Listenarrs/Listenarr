@@ -106,8 +106,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.False(queue.TryFindJob(joiningExternalId, out _));
         }
 
+        // Pins the join loop's check of the candidate's status under the job's lock, against a write to
+        // that job from elsewhere (the worker's UpdateJob or ForceFailed end a job under its lock only,
+        // without the gate). The real Cancel takes the gate first, so it can never interleave here: the
+        // test writes the status itself, as the worker would
         [Fact]
-        public async Task EnqueueAsync_TheFolderScanCanceledMeanwhile_StartsANewJobInsteadOfJoiningIt()
+        public async Task EnqueueAsync_TheFolderScanEndedMeanwhileUnderItsLock_StartsANewJobInsteadOfJoiningIt()
         {
             using var startArrived = new ManualResetEventSlim();
             using var resolutionReleased = new ManualResetEventSlim();
@@ -135,7 +139,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 });
             var queue = new UnmatchedScanQueueService(NullLogger<UnmatchedScanQueueService>.Instance, resolver.Object);
             // An absolute path on this host: only then does a start resolve the folder's semantics
-            var rootFolderPath = FileUtils.GetAbsolutePath("canceled-meanwhile-root");
+            var rootFolderPath = FileUtils.GetAbsolutePath("ended-meanwhile-root");
             var runningJobId = await queue.EnqueueJobIdAsync(rootFolderPath, Guid.NewGuid());
             queue.UpdateJob(runningJobId, UnmatchedScanStatus.Processing);
             Assert.True(queue.TryGetJob(runningJobId, out var runningJob));
@@ -147,39 +151,39 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var startThread = new Thread(() => startReturned.SetResult(queue.EnqueueAsync(rootFolderPath, startedExternalId)));
             startThread.Start();
             Assert.True(startArrived.Wait(HeldAtMost), "The start never asked for the folder's semantics.");
-            using var cancelHeld = new ManualResetEventSlim();
-            using var cancelReleased = new ManualResetEventSlim();
-            var cancel = Task.Factory.StartNew(
+            using var endHeld = new ManualResetEventSlim();
+            using var endReleased = new ManualResetEventSlim();
+            var endWrite = Task.Factory.StartNew(
                 () =>
                 {
                     lock (runningJob!)
                     {
-                        cancelHeld.Set();
-                        cancelReleased.Wait(TimeSpan.FromSeconds(30));
-                        // What a cancel does to the job under its lock (the queue's own Cancel takes the
-                        // start's gate first, so it can't run while this holds the job's lock)
+                        endHeld.Set();
+                        endReleased.Wait(TimeSpan.FromSeconds(30));
+                        // What the worker's write does to the job under its lock only (the queue's own Cancel
+                        // takes the start's gate first, so it can't run while this holds the job's lock)
                         runningJob.CompletedAt = DateTime.UtcNow;
-                        runningJob.Status = UnmatchedScanStatus.Canceled;
+                        runningJob.Status = UnmatchedScanStatus.Completed;
                     }
                 },
                 CancellationToken.None,
                 TaskCreationOptions.LongRunning,
                 TaskScheduler.Default);
-            Assert.True(cancelHeld.Wait(HeldAtMost));
-            // The start goes on: it is seen blocked on the job's lock, held by the cancel, before the
-            // cancel goes on (never a guess at how long that takes)
+            Assert.True(endHeld.Wait(HeldAtMost));
+            // The start goes on: it is seen blocked on the job's lock, held by the write, before the
+            // write goes on (never a guess at how long that takes)
             resolutionReleased.Set();
             // Waiting before then would see the thread still waiting for its release
             Assert.True(resolutionAnswered.Wait(HeldAtMost), "The held resolution never answered.");
             await ThreadObservation.WaitUntilBlockedAsync(startThread, "The start on the job's lock");
-            cancelReleased.Set();
-            await cancel.WaitAsync(HeldAtMost);
+            endReleased.Set();
+            await endWrite.WaitAsync(HeldAtMost);
             var start = await startReturned.Task.WaitAsync(HeldAtMost);
             var runsAs = (await start.WaitAsync(HeldAtMost)).JobExternalId;
 
-            // Its own new job, never the scan canceled at that moment
+            // Its own new job, never the scan that ended at that moment
             Assert.Equal(startedExternalId, runsAs);
-            Assert.Equal(UnmatchedScanStatus.Canceled, runningJob!.Snapshot().Status);
+            Assert.Equal(UnmatchedScanStatus.Completed, runningJob!.Snapshot().Status);
         }
 
         // How long the test waits for each step of the race it sets up

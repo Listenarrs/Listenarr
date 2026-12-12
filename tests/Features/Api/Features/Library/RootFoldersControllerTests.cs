@@ -47,7 +47,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 record = null;
                 return false;
             }
-            public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job) => null;
+            public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job, string status) => null;
             public string Fail(Guid jobExternalId, string reason) => UnmatchedScanStatus.Failed;
             public void UpdateJob(
                 Guid id,
@@ -823,6 +823,24 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Equal(UnmatchedScanStatus.Failed, answer.GetProperty("status").GetString());
             Assert.True(queue.TryFindJob(jobExternalId, out var job));
             Assert.Equal(UnmatchedScanFailureReason.StartUnanswered, job!.Snapshot().ErrorReason);
+        }
+
+        // The server logs hold nothing about a start nobody answered: the text sent with the results says
+        // what happened, as the page's own description of that reason does
+        [Fact]
+        public async Task GetUnmatchedResults_AJobTheStartOfWhichWasNeverAnswered_SaysSoInsteadOfPointingToTheLogs()
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var jobExternalId = (await queue.EnqueueAsync(FileUtils.GetAbsolutePath("unanswered-text-root"), Guid.NewGuid())).JobExternalId;
+            queue.Fail(jobExternalId, UnmatchedScanFailureReason.StartUnanswered);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var answer = AnswerOf(controller.GetUnmatchedResults(jobExternalId));
+
+            var error = answer.GetProperty("error").GetString();
+            Assert.Contains("did not answer the start", error);
+            Assert.DoesNotContain("server logs", error);
         }
 
         [Fact]

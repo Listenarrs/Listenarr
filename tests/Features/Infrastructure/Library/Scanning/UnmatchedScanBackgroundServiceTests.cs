@@ -798,7 +798,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             var notification = System.Text.Json.JsonDocument.Parse(Assert.Single(notifications)).RootElement;
             Assert.Equal(queuedExternalId.ToString(), notification.GetProperty("jobExternalId").GetString());
             Assert.Equal(UnmatchedScanFailureReason.StartUnanswered, notification.GetProperty("errorReason").GetString());
-            Assert.Equal(UnmatchedScanPublicError.FromInternal("any"), notification.GetProperty("error").GetString());
+            Assert.Equal(UnmatchedScanPublicError.StartUnansweredMessage, notification.GetProperty("error").GetString());
             Assert.False(notification.TryGetProperty("canceled", out _));
 
             // Reached by the worker afterwards: skipped without a second event
@@ -913,7 +913,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record) =>
             inner.TryFindRecord(jobExternalId, out record);
 
-        public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job) => inner.FindBlocker(job);
+        public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job, string status) => inner.FindBlocker(job, status);
 
         public string Fail(Guid jobExternalId, string reason) => inner.Fail(jobExternalId, reason);
 

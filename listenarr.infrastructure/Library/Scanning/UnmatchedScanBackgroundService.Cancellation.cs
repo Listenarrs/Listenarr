@@ -92,7 +92,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     {
                         jobExternalId = unmatchedScanJob.JobExternalId,
                         count = 0,
-                        error = UnmatchedScanPublicError.FromInternal(stopped.Error),
+                        error = UnmatchedScanPublicError.FromInternal(stopped.Error, stopped.ErrorReason),
                         errorReason = stopped.ErrorReason
                     }
                     : new { jobExternalId = unmatchedScanJob.JobExternalId, count = 0, canceled = true };
