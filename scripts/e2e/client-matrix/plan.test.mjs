@@ -51,10 +51,7 @@ test('hosted and cleanup selections reject unsupported combinations before Docke
   )
   assert.throws(() => planMatrix({ hosted: true, phase: 'before' }), /Hosted scenarios require/)
   assert.throws(() => planMatrix({ cleanup: 'remove' }), /Cleanup scenarios require/)
-  assert.throws(
-    () => planMatrix({ hosted: true, client: 'qbittorrent', cleanup: 'remove' }),
-    /Cleanup scenarios require/,
-  )
+  assert.equal(planMatrix({ hosted: true, cleanup: 'remove' }).length, 10)
   assert.throws(
     () => planMatrix({ hosted: true, client: 'nzbget', action: 'move' }),
     /Move scenarios require/,

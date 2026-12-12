@@ -56,6 +56,10 @@ assert.equal(
   1,
 )
 const expectRetainedSource = action !== 'move'
+// These adapters cannot currently prove release of client-owned completed
+// payloads. The safety assertion is retention, not successful removal.
+const cleanupBlocked = cleanupPolicy !== 'none' && ['deluge', 'sabnzbd'].includes(type)
+const expectRemoval = cleanupPolicy !== 'none' && !cleanupBlocked
 assert.ok(
   process.env.MATRIX_APP_IMAGE && process.env.MATRIX_IMAGE,
   'Run the matrix entry point to build images',
@@ -211,7 +215,7 @@ try {
     const remote = '/downloads'
     const title = `Matrix ${type}`
     try {
-      const { client, inspect, usenet, sab } = await startClient({
+      const { client, inspect, usenet, sab, releaseSource } = await startClient({
         stack,
         type,
         image: imageByType[type],
@@ -332,7 +336,23 @@ try {
         path: `${destination}/Chapters/${title} - Separate Subtitle - 0${i + 1}.wav`,
         sha256: hash(bytes),
       }))
-      if (hosted && cleanupPolicy !== 'none') {
+      if (hosted && cleanupPolicy !== 'none' && releaseSource) {
+        // Observe a full default cleanup polling interval with client ownership
+        // intact before explicitly stopping the real torrent.
+        await delay(40000)
+        assert.equal((await inspect()).length, 1, 'Active torrent must not be removed')
+        assert.equal((await get(`/api/v1/downloads/${downloadId}`)).status, 'Moved')
+        assert.equal(
+          (await readHistory()).filter((row) => row.eventType === 'CleanupRequested').length,
+          0,
+        )
+        for (const f of expected) {
+          const { stdout } = await docker('exec', stack.containerName, 'sha256sum', f.path)
+          assert.equal(stdout.split(/\s+/)[0], f.sha256)
+        }
+        await releaseSource()
+      }
+      if (hosted && expectRemoval) {
         await until(
           async () => {
             const rows = await inspect()
@@ -359,7 +379,7 @@ try {
           const { stdout } = await docker('exec', stack.containerName, 'sha256sum', f.path)
           assert.equal(stdout.split(/\s+/)[0], f.sha256)
         }
-        if (cleanupPolicy === 'none')
+        if (!expectRemoval)
           assert.equal((await get(`/api/v1/downloads/${downloadId}`)).status, 'Moved')
       }
       const sources = (await readdir(local, { recursive: true }))
@@ -368,7 +388,7 @@ try {
       assert.equal(sources.length, expectRetainedSource ? 2 : 0)
       for (let i = 0; i < sources.length; i++)
         assert.equal(hash(await readFile(join(local, sources[i]))), expected[i].sha256)
-      assert.equal((await inspect()).length, cleanupPolicy === 'none' ? 1 : 0)
+      assert.equal((await inspect()).length, expectRemoval ? 0 : 1)
       const identity = []
       for (let i = 0; i < sources.length; i++) {
         const source = `/e2e/${type}/${sources[i].replaceAll('\\', '/')}`
@@ -408,10 +428,12 @@ try {
         )
         assert.equal(
           history.filter((row) => row.eventType === 'CleanupSucceeded').length,
-          cleanupPolicy === 'none' ? 0 : 1,
+          expectRemoval ? 1 : 0,
           'Expected cleanup history event count',
         )
-        if (cleanupPolicy !== 'none') {
+        if (!expectRemoval)
+          assert.equal(history.filter((row) => row.eventType === 'CleanupRequested').length, 0)
+        if (expectRemoval) {
           const cleanup = history.find((row) => row.eventType === 'CleanupSucceeded')
           const details = typeof cleanup.data === 'string' ? JSON.parse(cleanup.data) : cleanup.data
           assert.equal(details.RemovalPolicy, cleanupPolicy)
@@ -451,6 +473,11 @@ try {
         sourceRetained: expectRetainedSource,
         hosted,
         cleanupPolicy,
+        cleanupOutcome: expectRemoval
+          ? 'removed'
+          : cleanupBlocked
+            ? 'ownership-unproven'
+            : 'retained-by-policy',
         identity,
         ...(hosted ? { observations: 3, observationSeconds: 40 } : { repeatedCycles: 3 }),
         status: status.status,

@@ -38,17 +38,30 @@ one committed import history event and the expected cleanup history.
 
 ```sh
 npm run test:e2e-client-matrix -- --hosted --volume same
+npm run test:e2e-client-matrix -- --hosted --volume same --cleanup remove
+npm run test:e2e-client-matrix -- --hosted --volume same --cleanup remove_and_delete
 npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove
 npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove_and_delete
 npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove_and_delete --action move
 ```
 
-With policy `none`, the completed client record and source must remain. The
-NZBGet removal cases require the client and operational record to be retired
-with durable cleanup proof. Hardlink/Copy must retain the source even with
-`remove_and_delete`; Move must retire it and permit destructive cleanup. These
-cases exercise a disposable isolated client only. Other clients' removal
-policies and hosted-worker crash injection are not covered by this mode.
+With policy `none`, the completed client record and source must remain.
+qBittorrent and Transmission removal cases first observe an actively seeding
+torrent for 40 seconds with no cleanup request, then stop the torrent with its
+seed limits disabled and require client and operational record retirement with
+durable cleanup proof. NZBGet removal cases require the same retirement proof
+without a torrent seeding gate. Hardlink/Copy must retain the source even with
+`remove_and_delete`; NZBGet Move must retire it and permit destructive cleanup.
+
+Deluge and SABnzbd currently lack positive completed-source release evidence
+([#1257](https://github.com/Listenarrs/Listenarr/issues/1257),
+[#1295](https://github.com/Listenarrs/Listenarr/issues/1295)). Their removal-policy
+cases assert that the worker retains the source and client/operational records
+without requesting cleanup. A passing case verifies data safety, not successful
+automatic removal. Replace these retention assertions with release-and-removal
+tests when the corresponding adapter support is implemented. These scenarios
+exercise disposable isolated clients only; configured nonzero torrent seed
+limits and hosted-worker crash injection are not covered by this mode.
 
 Known limitation: on a case-insensitive Windows-backed Docker bind mount,
 same-volume `--phase before` can fail when the published source files are
