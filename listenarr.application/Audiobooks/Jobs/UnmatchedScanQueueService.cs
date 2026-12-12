@@ -238,6 +238,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     }
                 }
 
+                // A job is about to be made (not a join, a resend or a refusal): the folder's earlier
+                // scans, all ended since a start of an active folder joins, give way to it now, so a new
+                // scan that fails or is canceled leaves the folder with its own outcome only
+                ReplaceEndedJobsOfFolder(rootFolderPath, rootSemantics, jobExternalId);
                 // Seen before the new job exists, so every active job is ahead of it
                 blockedBy = FindBlockerAhead(null);
                 newUnmatchedScanJob = new UnmatchedScanJob
@@ -260,6 +264,28 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 jobExternalId,
                 blockedBy == null ? UnmatchedScanStartOutcome.Started : UnmatchedScanStartOutcome.Queued,
                 blockedBy);
+        }
+
+        // Called under _enqueueGate (the lock is re-entrant: Forget takes it again, and the records are
+        // written with the removal in this same step). Each job's lock is taken briefly, after the gate
+        private void ReplaceEndedJobsOfFolder(string rootFolderPath, FileSystemPathSemantics? rootSemantics, Guid replacedBy)
+        {
+            var replaced = new List<UnmatchedScanJob>();
+            foreach (var candidateJob in _jobs.Values)
+            {
+                if (!AreEquivalentPaths(candidateJob.RootFolderPath, rootFolderPath, rootSemantics)) continue;
+                lock (candidateJob)
+                {
+                    if (!UnmatchedScanStatus.IsActive(candidateJob.Status)) replaced.Add(candidateJob);
+                }
+            }
+
+            var record = new UnmatchedScanJobRecord(UnmatchedScanStatus.Replaced, replacedBy, null, UtcNow);
+            foreach (var replacedJob in replaced)
+            {
+                Forget(replacedJob, record);
+                _lastJobByPath.TryRemove(KeyValuePair.Create(replacedJob.RootFolderPath, replacedJob.Id));
+            }
         }
 
         public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record)
@@ -341,7 +367,6 @@ namespace Listenarr.Application.Audiobooks.Jobs
             string? errorReason = null)
         {
             if (!_jobs.TryGetValue(id, out var job)) return;
-            UnmatchedScanJob? replacedUnmatchedScanJob = null;
             lock (job)
             {
                 // A canceled job stays canceled, and one the page failed stays failed (its token tells it
@@ -356,23 +381,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 job.ErrorReason = errorReason;
                 if (results != null) job.Results = results;
                 if (warnings != null) job.Warnings = warnings;
-                if (status == UnmatchedScanStatus.Completed)
-                {
-                    // The folder's results are now this scan's: the page can no longer show the
-                    // previous ones, so their job is dropped and leaves a Replaced record (asking about it answers that record)
-                    var hadPreviousUnmatchedScanJob = _lastJobByPath.TryGetValue(job.RootFolderPath, out var previousUnmatchedScanJobId);
-                    _lastJobByPath[job.RootFolderPath] = id;
-                    if (hadPreviousUnmatchedScanJob && previousUnmatchedScanJobId != id)
-                    {
-                        _jobs.TryGetValue(previousUnmatchedScanJobId, out replacedUnmatchedScanJob);
-                    }
-                }
+                // The folder's saved results are this scan's. No earlier job of the folder can be left to
+                // replace: the start that made this job dropped every ended one, and a start of the folder
+                // meanwhile joined this job (the start is the only place a folder's jobs are replaced)
+                if (status == UnmatchedScanStatus.Completed) _lastJobByPath[job.RootFolderPath] = id;
             }
-            // Outside this job's lock: Forget takes the replaced job's
-            if (replacedUnmatchedScanJob != null)
-                Forget(
-                    replacedUnmatchedScanJob,
-                    new UnmatchedScanJobRecord(UnmatchedScanStatus.Replaced, job.JobExternalId, null, UtcNow));
         }
 
         public void ForceFailed(Guid unmatchedScanJobId, string error, string errorReason)

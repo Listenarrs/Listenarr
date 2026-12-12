@@ -31,7 +31,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         private const string OtherFolderPath = "/library/other";
 
         [Fact]
-        public async Task UpdateJob_ANewerScanOfTheFolderCompletes_TheOlderIdIsRecordedReplacedByTheNewerOne()
+        public async Task EnqueueAsync_ANewerScanOfTheFolder_RecordsTheOlderIdReplacedByTheNewerOne()
         {
             var queue = CreateQueue(new MovableClock());
             var older = await CompleteAsync(queue, RootFolderPath);
@@ -60,7 +60,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Fact]
-        public async Task UpdateJob_ANewerScanOfAnotherFolderCompletes_RecordsNothingForTheFirst()
+        public async Task EnqueueAsync_ANewerScanOfAnotherFolder_RecordsNothingForTheFirst()
         {
             var queue = CreateQueue(new MovableClock());
             var first = await CompleteAsync(queue, RootFolderPath);

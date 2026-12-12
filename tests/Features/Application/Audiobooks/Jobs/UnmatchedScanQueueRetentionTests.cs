@@ -20,8 +20,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 {
-    // Jobs live in memory: an ended job is kept one hour, and a folder keeps only the results of its
-    // latest completed scan, the only ones the page can show
+    // Jobs live in memory: an ended job is kept one hour, and a folder keeps only its latest scan's job
+    // (see UnmatchedScanQueueReplaceAtStartTests)
     [Trait("Area", "Jobs")]
     [Trait("Name", "UnmatchedScanQueueRetentionTests")]
     [Trait("Category", "Application")]
@@ -110,7 +110,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         [Fact]
-        public async Task UpdateJob_ANewerScanOfTheFolderCompletes_TheOlderJobIsDropped()
+        public async Task EnqueueAsync_ANewerScanOfTheFolder_DropsTheOlderJob_AndItsResultsAreTheSavedOnesOnceItCompletes()
         {
             var queue = CreateQueue();
             var older = await CompletedJobAsync(queue, RootFolderPath);
@@ -122,23 +122,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out var last));
             Assert.Equal(newer, last!.Id);
             Assert.True(queue.TryGetJob(otherFolder, out _));
-        }
-
-        [Theory]
-        [InlineData(UnmatchedScanStatus.Failed)]
-        [InlineData(UnmatchedScanStatus.Canceled)]
-        public async Task UpdateJob_ANewerScanThatDoesNotComplete_KeepsTheFolderResults(string ending)
-        {
-            var queue = CreateQueue();
-            var older = await CompletedJobAsync(queue, RootFolderPath);
-            var newer = await queue.EnqueueAsync(RootFolderPath);
-
-            if (ending == UnmatchedScanStatus.Canceled) queue.TryCancelById(newer, out _);
-            else queue.UpdateJob(newer, UnmatchedScanStatus.Failed, error: "boom");
-
-            Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out var last));
-            Assert.Equal(older, last!.Id);
-            Assert.NotEmpty(last.Results!);
         }
 
         // An hour is the normal retention, but starts and cancels in a loop make ended jobs faster than an
