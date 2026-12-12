@@ -330,6 +330,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     scanTaskActive,
     scanStatus,
     elsewhereScanning,
+    refreshingResults,
+    setPageShown,
     waitingAnsweredFor,
     triggerScan,
     cancelScan,
@@ -341,6 +343,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   } = createScanTasks({
     rootFolderId,
     resultsLoaded,
+    matching: isProcessing,
+    hasRows: computed(() => itemList.value.length > 0),
+    lastScannedAt,
     showFolder: _showFolder,
     loadFolder: initFromRootFolder,
     showScanResults: _showScanResults,
@@ -781,6 +786,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     resultsLoaded,
     scanStatus,
     elsewhereScanning,
+    // The rows are being replaced by a newer scan's results (they fade out meanwhile)
+    refreshingResults,
+    // Library Import opened or left: its results are shown to the user while it is open
+    setPageShown,
     scanTask,
     scanHistory,
     scanTaskActive,

@@ -18,9 +18,11 @@
 import { installScanCancels } from '@/stores/libraryImportScanCancels'
 import { installScanChecks } from '@/stores/libraryImportScanChecks'
 import { installScanElsewhere } from '@/stores/libraryImportScanElsewhere'
+import { installNewerResults } from '@/stores/libraryImportNewerResults'
+import { installSeenResults } from '@/stores/libraryImportSeenResults'
 import { installScanHistory } from '@/stores/libraryImportScanHistory'
 import { installScanStarts } from '@/stores/libraryImportScanStarts'
-import { computed, type ComputedRef, onScopeDispose, ref, type Ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import type { UnmatchedFilesResponse } from '@/types'
@@ -40,78 +42,8 @@ import {
 } from '@/utils/libraryImportScanTask'
 import { logger } from '@/utils/logger'
 
-// What the scans need from the store: the folder it shows, and showing a folder or its results
-export interface ScanTaskContext {
-  rootFolderId: Ref<number | null>
-  resultsLoaded: Ref<boolean>
-  // Shows a folder (its rows cleared when it is another one): the load number it gives
-  showFolder: (folderId: number) => number
-  // Shows a folder and loads its saved results
-  loadFolder: (folderId: number) => Promise<void>
-  // Writes a scan's results to the rows, when its folder is the one shown
-  showScanResults: (
-    folderId: number,
-    unmatchedResults: UnmatchedFilesResponse,
-    finishedAt: string,
-  ) => void
-}
-
-// What the scan modules share: the state, and each one's functions the others call
-export interface ScanTaskCore {
-  context: ScanTaskContext
-  scanTask: Ref<LibraryImportScanTask | null>
-  scanHistory: Ref<LibraryImportScanTask[]>
-  scanTaskActive: ComputedRef<boolean>
-  // The scan this tab's own start answer put in waiting (see waitingAnsweredFor below)
-  waitingAnsweredFor: Ref<string | null>
-  // Only the latest scan may write its task: what a tab still has on its way for an earlier one is
-  // ignored
-  scanSequence: number
-  stopFollowingScan: (() => void) | null
-  // The store disposed (tests, hot reload): nothing it set up keeps running, and what it still has
-  // on its way (a start, a check) arms nothing more
-  disposed: boolean
-  syncSharedState: () => void
-  setTask: (scanTaskToSave: LibraryImportScanTask) => void
-  patchScan: (jobExternalId: string, patch: Partial<LibraryImportScanTask>) => void
-  // Ends the current scan failed or canceled by the page's own verdict (details: more of the task)
-  endTask: (
-    status: 'failed' | 'canceled',
-    error?: string | null,
-    errorReason?: string | null,
-    details?: Partial<LibraryImportScanTask>,
-  ) => void
-  applyScanResults: (
-    unmatchedResults: UnmatchedFilesResponse,
-    details?: Partial<LibraryImportScanTask>,
-  ) => void
-  scanOf: (jobExternalId: string) => LibraryImportScanTask | undefined
-  clearTask: () => void
-  followScan: (jobExternalId: string) => void
-  // Whether the scan (the current one unless given) is an active scan of the folder: its rows are
-  // not reloaded meanwhile, they stay until the scan ends
-  folderIsBeingScanned: (folderId: number, task?: LibraryImportScanTask | null) => boolean
-  folderLabels: (folderId: number) => Pick<LibraryImportScanTask, 'folderName' | 'folderPath'>
-  // The start steps (modules/starts): a start sent, a starting scan asked about, a start waited for
-  sendStart: (scanSequence: number, startingScanTask: LibraryImportScanTask) => Promise<void>
-  resumeStartingScan: () => void
-  retryStartLater: (startingScanTask: LibraryImportScanTask) => void
-  sendPendingCancels: () => void
-  armExpiryTimer: () => void
-  // Asks the server about the done scans of a folder (a new job of it just started)
-  askFolderDoneScans: (folderId: number) => void
-  listenToServer: () => void
-  // The scans other browsers started (modules/elsewhere): the server's jobs listed and merged into
-  // the history (foundAtOpen: the page just opened, so what it finds is not news), the active ones
-  // followed, and the results of one that completed written to the rows when its folder is shown
-  askServerJobs: (options?: { foundAtOpen?: boolean }) => Promise<void>
-  followElsewhereScans: () => void
-  finishElsewhereScan: (jobExternalId: string, unmatchedResults: UnmatchedFilesResponse) => void
-  saveHistory: (
-    historyToSave: LibraryImportScanTask[],
-    currentScanTask?: LibraryImportScanTask | null,
-  ) => void
-}
+export type { ScanTaskContext, ScanTaskCore } from '@/stores/libraryImportScanTaskTypes'
+import type { ScanTaskContext, ScanTaskCore } from '@/stores/libraryImportScanTaskTypes'
 
 // The scans of this browser (shared by its tabs), for the libraryImport store: started, followed,
 // canceled, kept in step with the server, and their history. Split over a few modules that share
@@ -475,8 +407,12 @@ export function createScanTasks(context: ScanTaskContext) {
   })
 
   installScanElsewhere(core)
+  const { refreshingResults, resultsBeingApplied } = installNewerResults(core)
+  const { setPageShown } = installSeenResults(core, resultsBeingApplied)
 
   return {
+    refreshingResults,
+    setPageShown,
     scanTask,
     scanHistory,
     scanTaskActive,

@@ -113,6 +113,8 @@ export function installScanElsewhere(core: ScanTaskCore) {
     if (found.length === 0) return
     core.saveHistory([...found, ...scanHistory.value].sort(startedNewestFirst))
     _followElsewhereScans()
+    // What the page found when it opened is not news: the folder's saved results come after it
+    if (!foundAtOpen) core.noticeNewerResults()
   }
 
   // Asks the server for the jobs it holds, and merges them. Never awaited by the page: a server that
@@ -195,8 +197,20 @@ export function installScanElsewhere(core: ScanTaskCore) {
     const finishedScan = scanHistory.value.find((scan) => scan.jobExternalId === jobExternalId)
     if (!finishedScan) return
     const finishedAt = unmatchedResults.completedAt ?? new Date().toISOString()
+    // The rows of the folder shown are not written here: they stay while this browser scans the
+    // folder or Start Matching works on them, and a visible page fades them out and loads the saved
+    // results (noticeNewerResults). A page nobody sees, or showing no rows, gets them plainly
+    const folderShown = core.context.rootFolderId.value === finishedScan.rootFolderId
+    const rowsStay =
+      core.folderIsBeingScanned(finishedScan.rootFolderId) ||
+      (folderShown &&
+        (core.context.matching.value || (core.isSeen() && core.context.hasRows.value)))
     try {
-      core.context.showScanResults(finishedScan.rootFolderId, unmatchedResults, finishedAt)
+      if (!rowsStay) {
+        core.context.showScanResults(finishedScan.rootFolderId, unmatchedResults, finishedAt)
+        // Seen as they arrived: nothing is played when the page is seen again
+        if (folderShown && core.isSeen()) core.rememberSeenResults(finishedScan.rootFolderId)
+      }
     } catch (resultsError) {
       logger.debug('[libraryImport] Failed to apply the results of another browser:', resultsError)
       core.patchScan(jobExternalId, {
@@ -215,6 +229,7 @@ export function installScanElsewhere(core: ScanTaskCore) {
       itemCount: unmatchedResults.items.length,
       expiresAt: unmatchedResults.expiresAt ?? null,
     })
+    if (rowsStay) core.noticeNewerResults()
   }
 
   core.askServerJobs = askServerJobs

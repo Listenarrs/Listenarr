@@ -649,12 +649,14 @@ export class ApiStubs {
     items: LibraryImportUnmatchedFile[],
     alias = 'savedLibraryImportResults',
     warnings?: string[],
+    // When the scan these results come from finished (a newer scan has a later one)
+    lastScannedAt = '2026-01-01T00:00:00Z',
   ) {
     // Empty once a job of the folder started: the server dropped the results with the replaced scans
     return this.register('GET', `**/api/v1/rootfolders/${rootFolderId}/unmatched`, alias, () => ({
       body: this.scanFolders.savedResultsDropped.has(rootFolderId)
         ? { items: [], lastScannedAt: null }
-        : { items, lastScannedAt: '2026-01-01T00:00:00Z', ...(warnings ? { warnings } : {}) },
+        : { items, lastScannedAt, ...(warnings ? { warnings } : {}) },
     }))
   }
 

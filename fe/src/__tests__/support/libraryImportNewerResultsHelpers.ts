@@ -1,0 +1,127 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+// What the specs of a scan another browser ran on the folder shown share: a page showing folder 1,
+// the server's list and the page clock helpers. A spec mocks the modules (see the harness)
+import { flushPromises } from '@vue/test-utils'
+import { expect, vi } from 'vitest'
+import { useRootFoldersStore } from '@/stores/rootFolders'
+import { useToast } from '@/services/toastService'
+import { NEWER_RESULTS_FADE_MS } from '@/stores/libraryImportNewerResults'
+import {
+  advancedSearch,
+  completed,
+  deferred,
+  getSavedUnmatchedFiles,
+  getUnmatchedJobs,
+  newStore,
+  reconnect,
+  running,
+  scanEnds,
+  serverSays,
+  unmatchedFile,
+} from './libraryImportScanHarness'
+
+export const SHOWN_AT = '2026-10-21T10:00:00Z'
+export const NEWER_AT = '2026-10-21T10:05:00Z'
+
+// A job another browser ran on folder 1, finished after the rows the page shows
+export function listedJob(extra: Record<string, unknown> = {}) {
+  return {
+    jobExternalId: 'elsewhere-1',
+    rootFolderPath: '/srv/1',
+    status: 'Completed',
+    enqueuedAt: '2026-10-21T10:01:00Z',
+    completedAt: NEWER_AT,
+    expiresAt: '2099-01-01T00:00:00Z',
+    itemCount: 1,
+    ...extra,
+  }
+}
+
+export const savedResults = (fullPath: string, lastScannedAt: string) =>
+  getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile(fullPath)], lastScannedAt })
+
+// The page shows folder 1, scanned at SHOWN_AT, and the server holds no other job yet
+export async function pageShowingFolder1() {
+  savedResults('/srv/1/A.mp3', SHOWN_AT)
+  const store = await newStore()
+  useRootFoldersStore().folders = [
+    { id: 1, name: 'Folder 1', path: '/srv/1' },
+    { id: 2, name: 'Folder 2', path: '/srv/2' },
+  ] as never
+  store.setPageShown(true)
+  await store.initFromRootFolder(1)
+  await store.checkScanResults()
+  await flushPromises()
+  getUnmatchedJobs.mockClear()
+  return store
+}
+
+// Another browser's scan of folder 1 completes: the page hears the end, and lists the jobs
+export function anotherBrowserCompletes() {
+  getUnmatchedJobs.mockResolvedValue([listedJob()])
+  savedResults('/srv/1/B.mp3', NEWER_AT)
+  scanEnds('elsewhere-1')
+}
+
+// Start Matching on the rows shown, held until the test lets its search end
+export async function matchingHeld(store: Awaited<ReturnType<typeof newStore>>) {
+  const search = deferred<never[]>()
+  advancedSearch.mockReturnValueOnce(search.promise)
+  store.startProcessing()
+  await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
+  return search
+}
+
+// The tab nobody sees: the document is hidden
+export function hideTab() {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+}
+
+// What the user who sees the page gets: the rows fade out, then the new ones, and a toast
+export async function expectFadeThenNewRows(store: Awaited<ReturnType<typeof newStore>>) {
+  await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
+  expect(paths(store)).toEqual(['/srv/1/A.mp3'])
+  expect(toastMessages()).toEqual([])
+  await vi.advanceTimersByTimeAsync(NEWER_RESULTS_FADE_MS)
+  await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
+  expect(store.refreshingResults).toBe(false)
+  expect(toastMessages()).toEqual(['Newer scan results received for Folder 1'])
+}
+
+// Another browser's scan of folder 1 that this page followed while it ran, ending now
+export async function followedScanCompletes(store: Awaited<ReturnType<typeof newStore>>) {
+  serverSays(running)
+  getUnmatchedJobs.mockResolvedValue([listedJob({ status: 'Processing', completedAt: null })])
+  reconnect()
+  reconnect()
+  await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
+  serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/B.mp3'))
+  savedResults('/srv/1/B.mp3', NEWER_AT)
+  scanEnds('elsewhere-1')
+}
+
+// The tab becomes visible again
+export function showTab() {
+  delete (document as { hidden?: boolean }).hidden
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+export const paths = (store: Awaited<ReturnType<typeof newStore>>) =>
+  store.itemList.map((item) => item.fullPath)
+export const toastMessages = () => useToast().toasts.map((toast) => toast.message)

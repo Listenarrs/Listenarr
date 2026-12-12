@@ -191,7 +191,22 @@
         <p>No unmatched audio files were found.</p>
       </div>
 
-      <div v-else-if="store.itemList.length > 0" class="results-section">
+      <div
+        v-else-if="store.itemList.length > 0"
+        class="results-section"
+        :class="{ 'results-refreshing': store.refreshingResults }"
+        :style="{ '--results-fade-ms': `${NEWER_RESULTS_FADE_MS}ms` }"
+        :aria-busy="store.refreshingResults"
+      >
+        <!-- Newer scan results are being loaded: the rows fade out under it -->
+        <div
+          v-if="store.refreshingResults"
+          class="results-loading"
+          role="status"
+          data-testid="results-refreshing"
+        >
+          <PhSpinner class="ph-spin state-icon" />
+        </div>
         <div class="table-toolbar">
           <div class="table-summary">
             <span class="summary-pill">{{ sortedItems.length }} items</span>
@@ -361,6 +376,7 @@ import {
   PhClockCounterClockwise,
 } from '@phosphor-icons/vue'
 import { useLibraryImportStore } from '@/stores/libraryImport'
+import { NEWER_RESULTS_FADE_MS } from '@/stores/libraryImportNewerResults'
 import { useLibraryImportScanControls } from '@/composables/useLibraryImportScanControls'
 import { useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
@@ -475,6 +491,8 @@ const {
 let pageLeft = false
 
 onMounted(async () => {
+  // What it shows is seen from now on: a newer scan's results are played to the user
+  store.setPageShown(true)
   if (rootFoldersStore.folders.length === 0) await rootFoldersStore.load()
   if (pageLeft) return
   await configStore.loadApplicationSettings()
@@ -534,6 +552,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   pageLeft = true
+  store.setPageShown(false)
   stopResize()
 })
 
@@ -889,9 +908,35 @@ async function refreshRootFolders(newFolder: RootFolder) {
 }
 
 .results-section {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+}
+
+/* The rows of the results a newer scan replaces fade out; the spinner shows over them */
+.results-section .table-wrap {
+  transition: opacity var(--results-fade-ms) ease;
+}
+
+.results-refreshing .table-wrap {
+  opacity: 0;
+}
+
+.results-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .results-section .table-wrap {
+    transition: none;
+  }
 }
 
 .table-toolbar {
