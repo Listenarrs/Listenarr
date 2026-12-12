@@ -923,6 +923,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job) =>
             inner.TryGetLastJobForPath(rootFolderPath, out job);
 
+        public IReadOnlyList<UnmatchedScanJobListing> ListJobs() => inner.ListJobs();
+
         public string Cancel(Guid jobExternalId) => inner.Cancel(jobExternalId);
 
         public void ForceFailed(Guid unmatchedScanJobId, string error, string errorReason) =>
