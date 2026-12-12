@@ -22,11 +22,11 @@
       },
       "Microsoft.AspNetCore.OpenApi": {
         "type": "Direct",
-        "requested": "[10.0.8, )",
-        "resolved": "10.0.8",
-        "contentHash": "cw24xHE2QaWwyEG9GQwFbjboyabub6Vd80DIItUGENzcQOa/BEnTrXsg2GADqWTmY/3ycqk9ToLGjgvF/VRlGA==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "NPHf2gF36awdM8oW1bDNGTuHaDCSoI1ir51LTHdbHDq4pk3T4tEtKXc17cFFmvMnZQNZZ6ZHIYKGj9120ILTbA==",
         "dependencies": {
-          "Microsoft.OpenApi": "2.0.0"
+          "Microsoft.OpenApi": "[2.13.0, 3.0.0)"
         }
       },
       "Serilog.AspNetCore": {
@@ -80,31 +80,31 @@
       },
       "Microsoft.EntityFrameworkCore.Abstractions": {
         "type": "Transitive",
-        "resolved": "10.0.8",
-        "contentHash": "jbKDXWPZQhuPHygMnwzNOqxBADVcpRVytcKYZsA++QqhPkpF93Ta8o5mbJQGrARSjlkr9WtOaADV97EDMOZ7DA=="
+        "resolved": "10.0.16",
+        "contentHash": "T2kfP0qUwgENbmSFgWUhzFeUw8UPXd+RVFju3lQCcGtYhTWZ3XSUy/jypA/FSVagvb1zqZzVPtLMmSJRGQIFlA=="
       },
       "Microsoft.EntityFrameworkCore.Analyzers": {
         "type": "Transitive",
-        "resolved": "10.0.8",
-        "contentHash": "M3BZ8JH8rB6BE7dO2g9iVbrHLnEz9wMXT6q+tDR6Nq3gyP3KmBj5OTiZGxyF3vesjOQNKanYoPGSNBR4kR2llg=="
+        "resolved": "10.0.16",
+        "contentHash": "dsNCStcFi8YYnW3XYCdhNaMtba5AGmSbTFM0VYxz6rzWGVffxkGn7o2QdMBIGdhv3foexwbWhXRkgkXP5btdVg=="
       },
       "Microsoft.EntityFrameworkCore.Relational": {
         "type": "Transitive",
-        "resolved": "10.0.8",
-        "contentHash": "UU3diAD2wwZveye2rnrwaF/wvJ9tm5iL2fuY9TTap6/iGQK1OO29M1BzXZRlRPVH/dByt5w/pISBSFtyR7hTqw==",
+        "resolved": "10.0.16",
+        "contentHash": "tIg2/qG9bgBhksejMon7Qm79H6p+pQZms28Z9u7qKaSFLExEzgLiPyYtjb0rn2ENkUHshtuNDYnCfBvSa/EwJA==",
         "dependencies": {
-          "Microsoft.EntityFrameworkCore": "10.0.8"
+          "Microsoft.EntityFrameworkCore": "10.0.16"
         }
       },
       "Microsoft.EntityFrameworkCore.Sqlite.Core": {
         "type": "Transitive",
-        "resolved": "10.0.8",
-        "contentHash": "cFRBlY3sCoVX5JFDrRHQQHcbSms7CwBjjeuVEgQ4KP8WzPopgwNk3sJ0k7xKkIl0b9eUFJ0IR0aZwElT9154Ag==",
+        "resolved": "10.0.16",
+        "contentHash": "3/uuI00ekuPAqqWhnKRHQNzaPgNkoar+L01WI/Wi482giAzQ6DZGUeo4H7s9TVbpxoy3cwKm7Yf5FeJ6hshR8g==",
         "dependencies": {
-          "Microsoft.Data.Sqlite.Core": "10.0.8",
-          "Microsoft.EntityFrameworkCore.Relational": "10.0.8",
-          "Microsoft.Extensions.DependencyModel": "10.0.8",
-          "SQLitePCLRaw.core": "2.1.11"
+          "Microsoft.Data.Sqlite.Core": "10.0.16",
+          "Microsoft.EntityFrameworkCore.Relational": "10.0.16",
+          "Microsoft.Extensions.DependencyModel": "10.0.16",
+          "SQLitePCLRaw.core": "2.1.14"
         }
       },
       "Microsoft.Extensions.ApiDescription.Server": {
@@ -114,13 +114,13 @@
       },
       "Microsoft.Extensions.DependencyModel": {
         "type": "Transitive",
-        "resolved": "10.0.8",
-        "contentHash": "vLyZVpxmduO2jx+76ggqnsA3m81kwMY3NkWciNTj5E+Nvqb0VihqCvQP89QsGONWp0AJwMZG+u9GzaCjDdFGNw=="
+        "resolved": "10.0.16",
+        "contentHash": "MTCvZDWqNy4bLfR2fHpndBnbBEz518Ptme0rpIZC1RFY1j5juGv8TLjk8JDlpF1s424bqza/50aGfPTOQqR/1g=="
       },
       "Microsoft.OpenApi": {
         "type": "Transitive",
-        "resolved": "2.7.5",
-        "contentHash": "0FA67RSnRM4tcBKqiqVu/HPdZ9+QOKbmeRjxRUGTCjPU4C0bmUhd97Dso7Yild5P7nOV6GxJ2xrK0Kv/O9xp0w=="
+        "resolved": "2.13.0",
+        "contentHash": "wavlgBYnn7uU/ZGhFHNl0UlDOlwz+6KRduKkqdCCbfxxANaQ1rmBpETVGdwXanAM6twQOxsvI3CBEGF4OScbeQ=="
       },
       "Polly.Core": {
         "type": "Transitive",
@@ -245,7 +245,7 @@
       "listenarr.application": {
         "type": "Project",
         "dependencies": {
-          "AsyncKeyedLock": "[8.1.3, )",
+          "AsyncKeyedLock": "[8.1.7, )",
           "Listenarr.Domain": "[1.0.0, )"
         }
       },
@@ -255,14 +255,14 @@
       "listenarr.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "AsyncKeyedLock": "[8.1.3, )",
+          "AsyncKeyedLock": "[8.1.7, )",
           "BencodeNET": "[4.0.0, )",
           "HtmlAgilityPack": "[1.12.4, )",
           "Listenarr.Application": "[1.0.0, )",
           "Listenarr.Domain": "[1.0.0, )",
-          "Microsoft.EntityFrameworkCore": "[10.0.8, )",
-          "Microsoft.EntityFrameworkCore.Sqlite": "[10.0.8, )",
-          "Microsoft.Extensions.Http.Polly": "[10.0.8, )",
+          "Microsoft.EntityFrameworkCore": "[10.0.16, )",
+          "Microsoft.EntityFrameworkCore.Sqlite": "[10.0.16, )",
+          "Microsoft.Extensions.Http.Polly": "[10.0.16, )",
           "Openur.FFprobeStatic": "[9.0.2.508, )",
           "Polly": "[8.6.6, )",
           "Serilog.Sinks.File": "[7.0.0, )",
@@ -273,9 +273,9 @@
       },
       "AsyncKeyedLock": {
         "type": "CentralTransitive",
-        "requested": "[8.1.3, )",
-        "resolved": "8.1.3",
-        "contentHash": "/4iI329KfH9KiQe09QjCf5iM4pTsOSNdVwTRxHyFRUXlOtEh4TwLFsX8isHpAAyz3HvmRRhs5eJRlwD7qcK7jA=="
+        "requested": "[8.1.7, )",
+        "resolved": "8.1.7",
+        "contentHash": "+q+I9BSi6mwBGZWfVv+Zlk8XO5GZ7ZSdEjkPK1HAySV7/NnthfkbwMB7FEIm0sl3EOX8zWln+QolHv8WNleKZQ=="
       },
       "BencodeNET": {
         "type": "CentralTransitive",
@@ -291,40 +291,40 @@
       },
       "Microsoft.Data.Sqlite.Core": {
         "type": "CentralTransitive",
-        "requested": "[10.0.8, )",
-        "resolved": "10.0.8",
-        "contentHash": "26t7WDiEjjAls/sFpWvVEFDxt+7Q5VPt6+blU2Lafuj9L8PzAv/GtGV4cqVPtrhWbfD2BX/z2v8hD1qXYtK6Aw==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "urQtOA8DwfmcgTXWWyXznvk1UkVkYDz8it3AT/6G6EZ5CREjBnPUFnX0OTB43qVeLRYau5ns1CZy5xsi9VA5zw==",
         "dependencies": {
-          "SQLitePCLRaw.core": "2.1.11"
+          "SQLitePCLRaw.core": "2.1.14"
         }
       },
       "Microsoft.EntityFrameworkCore": {
         "type": "CentralTransitive",
-        "requested": "[10.0.8, )",
-        "resolved": "10.0.8",
-        "contentHash": "EJx+fIBMgBlgD+ublKCn+GTOJkw3UqV7xOjYWBRVdUYyIm8UfvAsmSOPFiIInsWTHyMEYUJ9gCJY1jwX+6UB7w==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "qwoVrgJ22rLp++53XnK5LFG8xlPjIGggfjOITfwnOlzKdq5toumDSDMQED89e7m7q5N3esanEqkUaanW5EaYTw==",
         "dependencies": {
-          "Microsoft.EntityFrameworkCore.Abstractions": "10.0.8",
-          "Microsoft.EntityFrameworkCore.Analyzers": "10.0.8"
+          "Microsoft.EntityFrameworkCore.Abstractions": "10.0.16",
+          "Microsoft.EntityFrameworkCore.Analyzers": "10.0.16"
         }
       },
       "Microsoft.EntityFrameworkCore.Sqlite": {
         "type": "CentralTransitive",
-        "requested": "[10.0.8, )",
-        "resolved": "10.0.8",
-        "contentHash": "8BGSSKBDDBC8s6ye1Y2Ar1BToeZHLHOzUn0nAOng4Z+8dJ4KQKC/1qYFPgRYchDCOMQh98REHco8SrrMYsHuMQ==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "aAKzVE4WzVBPi2Vaf1+LXsOG8vC6qe4Z1QZK/+psCF9OqHowOoN8yDxAbtO49C3c/qqKqtNLOMUHmSr4Q5ycOw==",
         "dependencies": {
-          "Microsoft.EntityFrameworkCore.Sqlite.Core": "10.0.8",
-          "Microsoft.Extensions.DependencyModel": "10.0.8",
-          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.11",
-          "SQLitePCLRaw.core": "2.1.11"
+          "Microsoft.EntityFrameworkCore.Sqlite.Core": "10.0.16",
+          "Microsoft.Extensions.DependencyModel": "10.0.16",
+          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.14",
+          "SQLitePCLRaw.core": "2.1.14"
         }
       },
       "Microsoft.Extensions.Http.Polly": {
         "type": "CentralTransitive",
-        "requested": "[10.0.8, )",
-        "resolved": "10.0.8",
-        "contentHash": "XXYEV1G6ILrK7F3zwjQxxbYKZba79NUz7cgy1wEjctcxNHI5i8YI5eOCkPhcZ//vvuT8vd+GdNBfPdYDOPCL1A==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "T6Ljflr/Xg2jxlH4w9iRAe2xN2fcBPXu8uN7uFxF93LbMhDDc4riADwSVC58d/YS7KLCu0sYEiL6hZiG4IHZug==",
         "dependencies": {
           "Polly": "7.2.4",
           "Polly.Extensions.Http": "3.0.0"
