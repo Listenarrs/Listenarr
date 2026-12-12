@@ -141,6 +141,38 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.NotEmpty(last.Results!);
         }
 
+        // An hour is the normal retention, but starts and cancels in a loop make ended jobs faster than an
+        // hour removes them: past the cap the oldest ended job is dropped as the purge drops it
+        [Fact]
+        public async Task EnqueueAsync_PastTheCapOfEndedJobs_DropsTheOldestEndedJobToItsRecord_AndNeverAnActiveOne()
+        {
+            var queue = CreateQueue();
+            var activeExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync("/library/still-running", activeExternalId);
+            var oldestEndedExternalId = Guid.NewGuid();
+            await EndedJobAsync(queue, "/library/ended-0", oldestEndedExternalId);
+            var nextEndedExternalId = Guid.NewGuid();
+            await EndedJobAsync(queue, "/library/ended-1", nextEndedExternalId);
+            for (var ended = 2; ended <= UnmatchedScanQueueService.MaxEndedJobs; ended++)
+                await EndedJobAsync(queue, $"/library/ended-{ended}", Guid.NewGuid());
+            Assert.True(queue.TryFindJob(oldestEndedExternalId, out _));
+
+            await queue.EnqueueAsync("/library/one-more", Guid.NewGuid());
+
+            Assert.False(queue.TryFindJob(oldestEndedExternalId, out _));
+            Assert.True(queue.TryFindRecord(oldestEndedExternalId, out var record));
+            Assert.Equal(UnmatchedScanStatus.Expired, record!.Status);
+            Assert.True(queue.TryFindJob(nextEndedExternalId, out _));
+            Assert.True(queue.TryFindJob(activeExternalId, out var active));
+            Assert.Equal(UnmatchedScanStatus.Queued, active!.Snapshot().Status);
+        }
+
+        private static async Task EndedJobAsync(UnmatchedScanQueueService queue, string path, Guid jobExternalId)
+        {
+            var jobId = await queue.EnqueueJobIdAsync(path, jobExternalId);
+            queue.UpdateJob(jobId, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
+        }
+
         private static async Task<Guid> CompletedJobAsync(UnmatchedScanQueueService queue, string path)
         {
             var jobId = await queue.EnqueueAsync(path);

@@ -36,8 +36,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
         Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId);
         // What the server remembers of an id it holds no job for (see UnmatchedScanJobRecord)
         bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record);
-        // The active job a queued job waits behind (the running one, else the oldest queued ahead of it)
-        UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job);
+        // The active job a queued job waits behind (the running one, else the oldest queued ahead of it).
+        // status is the job's status in the snapshot the answer is made of: it is never read again, so
+        // the answer can't tell a status and a blocker taken at two moments
+        UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job, string status);
         // The page gave up on a start the server never answered: the job ends Failed, not Canceled, even
         // if the start arrives later. Answers the status it leaves, as Cancel does
         string Fail(Guid jobExternalId, string reason);
@@ -72,6 +74,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
     public partial class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
+        // The ended jobs held at most (the hour of retention is the normal way out): more than a page
+        // makes in an hour, so only a client starting and canceling in a loop reaches it. Past it the
+        // oldest ended job is dropped as the purge drops it. Active jobs are never counted
+        internal const int MaxEndedJobs = 1000;
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         // Lock order: _enqueueGate, then a job's lock. Nothing takes them the other way round
         private readonly object _enqueueGate = new();
@@ -120,18 +126,51 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 lock (unmatchedScanJob)
                 {
                     if (unmatchedScanJob.ExpiresAt is not { } expiresAt || expiresAt > now) continue;
-                    record = new UnmatchedScanJobRecord(
-                        // Told as Expired only when it had completed: a failed or canceled job keeps its own end
-                        unmatchedScanJob.Status == UnmatchedScanStatus.Completed
-                            ? UnmatchedScanStatus.Expired
-                            : unmatchedScanJob.Status,
-                        null,
-                        unmatchedScanJob.ErrorReason,
-                        now);
+                    record = DroppedRecord(unmatchedScanJob, now);
                 }
 
                 Forget(unmatchedScanJob, record);
                 _lastJobByPath.TryRemove(KeyValuePair.Create(unmatchedScanJob.RootFolderPath, unmatchedScanJobId));
+            }
+        }
+
+        // What the purge and the cap leave of an ended job. Told as Expired only when it had completed:
+        // a failed or canceled job keeps its own end. Called under the job's lock
+        private static UnmatchedScanJobRecord DroppedRecord(UnmatchedScanJob unmatchedScanJob, DateTime now) =>
+            new(
+                unmatchedScanJob.Status == UnmatchedScanStatus.Completed
+                    ? UnmatchedScanStatus.Expired
+                    : unmatchedScanJob.Status,
+                null,
+                unmatchedScanJob.ErrorReason,
+                now);
+
+        // The cap of MaxEndedJobs, checked when a job is about to be made (the only way the held jobs
+        // grow): the oldest ended jobs beyond it are dropped exactly as the purge drops them. A job
+        // that is queued or running is never dropped, whatever its age
+        private void DropEndedJobsBeyondCap()
+        {
+            var ended = new List<(UnmatchedScanJob Job, DateTime CompletedAt)>();
+            foreach (var unmatchedScanJob in _jobs.Values)
+            {
+                lock (unmatchedScanJob)
+                {
+                    if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status) && unmatchedScanJob.CompletedAt is { } completedAt)
+                        ended.Add((unmatchedScanJob, completedAt));
+                }
+            }
+
+            if (ended.Count <= MaxEndedJobs) return;
+            var now = UtcNow;
+            foreach (var (unmatchedScanJob, _) in ended
+                         .OrderBy(job => job.CompletedAt)
+                         .ThenBy(job => job.Job.Sequence)
+                         .Take(ended.Count - MaxEndedJobs))
+            {
+                UnmatchedScanJobRecord record;
+                lock (unmatchedScanJob) record = DroppedRecord(unmatchedScanJob, now);
+                Forget(unmatchedScanJob, record);
+                _lastJobByPath.TryRemove(KeyValuePair.Create(unmatchedScanJob.RootFolderPath, unmatchedScanJob.Id));
             }
         }
 
@@ -162,6 +201,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
             if (jobExternalId == Guid.Empty)
                 throw new ArgumentException("A job external id cannot be empty.", nameof(jobExternalId));
             PurgeExpired();
+            DropEndedJobsBeyondCap();
             var rootSemantics = await ResolvePathSemanticsAsync(rootFolderPath);
             UnmatchedScanJob newUnmatchedScanJob;
             UnmatchedScanBlocker? blockedBy;
@@ -229,11 +269,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
         }
 
         // Under the gate, as a start: a job made or ended meanwhile is either seen or not, never half
-        public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job)
+        public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job, string status)
         {
             PurgeExpired();
             lock (_enqueueGate)
-                return job.Snapshot().Status == UnmatchedScanStatus.Queued ? FindBlockerAhead(job) : null;
+                return status == UnmatchedScanStatus.Queued ? FindBlockerAhead(job) : null;
         }
 
         // The active job that runs before a job: the one Processing if any, else the oldest queued one

@@ -22,7 +22,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
     // The ways a job is stopped from outside: the user's cancel, and the page's fail
     public partial class UnmatchedScanQueueService
     {
-        // What the page's fail leaves as the job's own error: never shown (the answers say a generic text)
+        // What the page's fail leaves as the job's own error: it only marks the error as set, the answers
+        // and the event say UnmatchedScanPublicError.StartUnansweredMessage for it, never this text
         private const string FailedByPageError = "The page reported that the start of this scan was never answered.";
 
         public string Cancel(Guid jobExternalId)
