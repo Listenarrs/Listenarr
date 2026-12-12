@@ -21,7 +21,7 @@ export async function startClient({
   let username = '',
     password = '',
     apiKey = ''
-  let inspect
+  let inspect, releaseSource
   const port =
     type === 'qbittorrent'
       ? 8080
@@ -158,9 +158,21 @@ export async function startClient({
         pex: false,
         lsd: false,
         upnp: false,
+        max_ratio_enabled: false,
+        max_seeding_time_enabled: false,
       }),
     })
     inspect = async () => JSON.parse(await q('torrents/info'))
+    releaseSource = async () => {
+      const rows = await inspect()
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].progress, 1)
+      assert.ok(
+        !['pausedUP', 'stoppedUP'].includes(rows[0].state),
+        'Torrent must still be seeding before release',
+      )
+      await q('torrents/stop', { hashes: rows[0].hash })
+    }
   } else if (type === 'deluge') {
     password = 'deluge'
     const rpc = async (method, params = []) => {
@@ -277,6 +289,8 @@ export async function startClient({
         'lpd-enabled': false,
         'port-forwarding-enabled': false,
         'download-dir': remote,
+        seedRatioLimited: false,
+        'idle-seeding-limit-enabled': false,
       })
       return true
     }, 'Transmission RPC ready')
@@ -286,6 +300,13 @@ export async function startClient({
           fields: ['id', 'name', 'percentDone', 'status', 'downloadDir', 'hashString'],
         })
       ).torrents
+    releaseSource = async () => {
+      const rows = await inspect()
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].percentDone, 1)
+      assert.equal(rows[0].status, 6, 'Torrent must still be seeding before release')
+      await rpc('torrent-stop', { ids: [rows[0].id] })
+    }
   }
   const client = {
     id: `matrix-${type}`,
@@ -300,5 +321,5 @@ export async function startClient({
     removeCompletedDownloads: 'none',
     settings: { category: 'listenarr', ...(sab ? { apiKey } : {}) },
   }
-  return { client, inspect, usenet, sab }
+  return { client, inspect, usenet, sab, releaseSource }
 }
