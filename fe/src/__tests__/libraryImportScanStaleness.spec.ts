@@ -52,7 +52,7 @@ describe('staleScanIds', () => {
     },
   )
 
-  // The server still has its results: only the server says otherwise, the page does not infer it
+  // Only the server says it replaced it (at the newer scan's start): the page does not infer it
   it('keeps an older done scan current even when the newer scan of its folder failed', () => {
     const sessionScans = [scan('a2', 1, 'failed'), scan('a1', 1, 'done')]
 

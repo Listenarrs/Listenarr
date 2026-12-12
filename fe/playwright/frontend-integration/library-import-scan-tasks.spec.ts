@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test, type LibraryImportScanJob } from '../support/test.js'
+import { expect, test } from '../support/test.js'
 import {
   archive,
   cancelScanButton,
@@ -138,6 +138,48 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(error).toHaveCount(0)
     await folderSelect(page).selectOption(String(incoming.id))
     await expect(error).toContainText('Folder became unavailable')
+  })
+
+  // The server replaces a folder's scans when a new one starts and drops their results: the rows shown
+  // stay while the new scan runs (Start Matching goes on), the page never fetches the dropped results;
+  // if the new scan fails, its failure replaces the rows, and the earlier scan is stale
+  test('a scan that fails after a second start of its folder leaves the first one stale', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    await api.stubAccount(signedIn)
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncoming')
+    const first = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    first.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+    const savedLoadsBeforeSecondStart = api.calls('savedIncoming').length
+
+    const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    await startScan(page, api, 'scan-a2')
+    // Asked at the start, not at the next page: the older scan is stale here already
+    await openHistory(page)
+    await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Stale', jobEnd)
+    // "Scanning…" shows in place of the rows, which stay: the dropped saved results are not fetched
+    await expect(scanningPanel(page)).toBeVisible()
+    expect(api.calls('savedIncoming')).toHaveLength(savedLoadsBeforeSecondStart)
+    second.fail('The unmatched scan failed.', 'folder-unavailable')
+    await page.clock.runFor(SCAN_POLL_MS)
+    await expect(page.getByTestId('scan-error')).toContainText('Folder became unavailable', jobEnd)
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toHaveCount(0)
+
+    await page.goto('/jobs')
+    const rows = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
+    await expect(rows.getByTestId('job-phase')).toHaveText(['Failed', 'Stale'])
+    const staleLink = rows.getByTestId('job-action').last()
+    await expect(staleLink).toBeDisabled()
+    await expect(rows.locator('.job-action-wrap').last()).toHaveAttribute(
+      'title',
+      /replaced by a more recent scan of the same folder/,
+    )
   })
 
   // The folder's saved results carry warnings: they belong to rows the failure panel hides
@@ -289,7 +331,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     test('Clear stale in one tab clears the history of the others', async ({ page, api }) => {
       await page.context().clock.install()
-      let replacedScan: LibraryImportScanJob | null = null
       for (const [name, items] of [
         ['scan-a', []],
         ['scan-a2', [incomingBook]],
@@ -300,11 +341,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
         scan.finish([...items])
         await page.context().clock.runFor(SCAN_POLL_MS)
         await waitForScanStatus(page, 'done', jobEnd)
-        replacedScan ??= scan
       }
-      // The newer scan completed: the server no longer holds the older one. The new tab asks about
-      // every done scan when it opens, and is told
-      replacedScan!.replace('scan-a2')
+      // The server replaced the older scan when the newer one started
       await openHistory(page)
       await expect(historyLines(page)).toHaveCount(2)
 
@@ -428,20 +466,12 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page).toHaveURL(/[?&]rootFolder=1\b/)
     await expect(folderSelect(page)).toHaveValue(String(incoming.id))
 
-    // A newer scan of the folder is running: the older line stays what the server says, finished,
-    // until the newer one completes and the server replaces it
-    const newerScan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    // A newer scan of the folder started: the server replaced the older one at that start, and the
+    // page, asking about it, shows it stale at once, with no link left to its results
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
     await expect(historyLines(page).nth(0).getByTestId('job-phase')).toHaveText('In progress')
-    await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Finished')
-    newerScan.finish([incomingBook])
-    scan.replace('scan-a2')
-    await page.clock.runFor(SCAN_POLL_MS)
-    await waitForScanStatus(page, 'done', jobEnd)
-    // Asked again when the page opens: the older line goes stale, and no longer leads anywhere
-    await page.reload()
-    await openHistory(page)
-    await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Stale')
+    await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Stale', jobEnd)
     await expect(historyLines(page).nth(1).getByTestId('scan-history-link')).toHaveCount(0)
   })
 
@@ -615,8 +645,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await page.clock.install()
     // Signed in: the app's authenticated start restores the session's scans on any page
     await api.stubAccount(signedIn)
-    // The first scan of each folder: the server replaces it when the second one completes
-    const firstScanOf = new Map<number, LibraryImportScanJob>()
+    // The first scan of each folder: the server replaces it when the second one starts
     for (const [folder, name, items] of [
       [incoming, 'scan-a', []],
       [incoming, 'scan-a2', [incomingBook]],
@@ -630,8 +659,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       scan.finish([...items])
       await page.clock.runFor(SCAN_POLL_MS)
       await waitForScanStatus(page, 'done', jobEnd)
-      if (name.endsWith('2')) firstScanOf.get(folder.id)!.replace(name)
-      else firstScanOf.set(folder.id, scan)
     }
     // The server's saved results of a folder are those of its last completed scan
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingScanned')
@@ -660,7 +687,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(historyLines(page).getByTestId('job-phase')).toHaveText(['Finished', 'Finished'])
   })
 
-  // The server says it: a newer scan of the folder completed, so it no longer holds the older one
+  // The server says it: a newer scan of the folder started, so it no longer holds the older one
   test('a newer scan of the same folder makes the older one stale on the Jobs page', async ({
     page,
     api,
@@ -678,7 +705,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
     second.finish([incomingBook])
-    first.replace('scan-a2')
     await page.clock.runFor(SCAN_POLL_MS)
     await waitForScanStatus(page, 'done', jobEnd)
 

@@ -13,6 +13,7 @@ import {
   type LibraryImportScanJob,
   type LibraryImportScanJobOptions,
   registerLibraryImportScanJob,
+  ScanFolders,
 } from './library-import-scan-job-stub.js'
 
 export type {
@@ -649,12 +650,12 @@ export class ApiStubs {
     alias = 'savedLibraryImportResults',
     warnings?: string[],
   ) {
-    return this.stubJson(
-      'GET',
-      `**/api/v1/rootfolders/${rootFolderId}/unmatched`,
-      { items, lastScannedAt: '2026-01-01T00:00:00Z', ...(warnings ? { warnings } : {}) },
-      alias,
-    )
+    // Empty once a job of the folder started: the server dropped the results with the replaced scans
+    return this.register('GET', `**/api/v1/rootfolders/${rootFolderId}/unmatched`, alias, () => ({
+      body: this.scanFolders.savedResultsDropped.has(rootFolderId)
+        ? { items: [], lastScannedAt: null }
+        : { items, lastScannedAt: '2026-01-01T00:00:00Z', ...(warnings ? { warnings } : {}) },
+    }))
   }
 
   async stubLibraryImportScan(rootFolderId: number, items: LibraryImportUnmatchedFile[]) {
@@ -692,6 +693,9 @@ export class ApiStubs {
   /** The job external ids a Library Import scan stub has taken, so a later stub never takes them too. */
   private readonly takenJobExternalIds = new Set<string>()
 
+  /** What the stubbed server holds of each folder's scans (replaced at the start of a new one). */
+  private readonly scanFolders = new ScanFolders()
+
   /**
    * A Library Import scan job the test moves through the server's states (see `LibraryImportScanJob`):
    * it runs until the test ends it. The page names a scan with a UUID it makes: the stub takes the
@@ -711,6 +715,7 @@ export class ApiStubs {
     return registerLibraryImportScanJob(
       (method, url, alias, reply) => this.register(method, url, alias, reply),
       this.takenJobExternalIds,
+      this.scanFolders,
       rootFolderId,
       name,
       options,
