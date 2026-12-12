@@ -10,9 +10,44 @@ namespace Listenarr.FakeProviders.Routes;
 internal static class DownloadScenarioEndpoints
 {
     public const string EnableVariable = "LISTENARR_E2E_QBITTORRENT";
+    public const string MatrixEnableVariable = "LISTENARR_E2E_IMPORT_MATRIX";
 
     // This private, trackerless torrent carries no media and cannot contact peers.
     private const string Torrent = "d4:infod6:lengthi1e4:name9:probe.m4b12:piece lengthi16384e6:pieces20:000000000000000000007:privatei1eee";
+
+    public static void MapMatrix(WebApplication app)
+    {
+        var routes = app.MapGroup("/api/v1/test/downloads");
+        routes.MapPost("/matrix-reference/{client}", async (string client, IDownloadReferenceService references, CancellationToken ct) =>
+        {
+            var isTorrent = client is "qbittorrent" or "transmission" or "deluge";
+            if (!isTorrent && client is not ("sabnzbd" or "nzbget"))
+                return Results.BadRequest();
+            // Fixed fixture names only; no user-supplied path or external URL.
+            var locator = isTorrent
+                ? new DownloadSourceLocator(DownloadSourceLocatorKind.TorrentBytes,
+                    Convert.ToBase64String(await File.ReadAllBytesAsync("/e2e/matrix/bundle.torrent", ct)), "bundle.torrent")
+                : new DownloadSourceLocator(DownloadSourceLocatorKind.NzbUrl, $"http://127.0.0.1:18080/{client}.nzb", $"{client}.nzb");
+            var source = new DownloadSourceDescriptor(null, null,
+                isTorrent ? DownloadProtocol.Torrent : DownloadProtocol.Usenet, [locator]);
+            var candidate = new TrustedDownloadCandidate($"matrix-{client}", $"Matrix {client}", "", "",
+                "E2E fixture", null, null, 524288, null, source);
+            return Results.Ok(new { downloadReference = references.Create(candidate) });
+        });
+        routes.MapGet("/{id}/jobs", async (string id, IDownloadProcessingJobService jobs) =>
+        {
+            var rows = await jobs.GetJobsForDownloadAsync(id);
+            return Results.Ok(rows.Select(job => new
+            {
+                job.Id,
+                Status = job.Status.ToString(),
+                FilesImported = job.HasCheckpoint("FilesImported"),
+                ClientMarkedImported = job.HasCheckpoint("ClientMarkedImported"),
+                job.RetryCount,
+                job.ErrorMessage
+            }));
+        });
+    }
 
     public static void Map(WebApplication app)
     {

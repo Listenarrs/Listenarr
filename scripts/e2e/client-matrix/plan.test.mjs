@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { clientImages, fixtureImage, planMatrix } from './plan.mjs'
+
+test('the baseline matrix exercises all five clients on both storage layouts', () => {
+  const cases = planMatrix()
+  assert.equal(cases.length, 10)
+  assert.deepEqual(
+    new Set(cases.map((row) => row.client)),
+    new Set(['qbittorrent', 'transmission', 'deluge', 'sabnzbd', 'nzbget']),
+  )
+  assert.ok(cases.every((row) => row.phase === 'none'))
+  assert.equal(new Set(cases.map((row) => JSON.stringify(row))).size, 10)
+})
+
+test('full recovery matrix exercises each client, layout and crash boundary exactly once', () => {
+  const cases = planMatrix({ phase: 'all' })
+  assert.equal(cases.length, 30)
+  assert.equal(new Set(cases.map((row) => JSON.stringify(row))).size, 30)
+  for (const client of Object.keys(clientImages)) {
+    for (const volume of ['same', 'cross']) {
+      assert.deepEqual(
+        cases
+          .filter((row) => row.client === client && row.volume === volume)
+          .map((row) => row.phase),
+        ['none', 'before', 'after'],
+      )
+    }
+  }
+})
+
+test('individual repro cases are selectable and invalid selections fail before starting Docker', () => {
+  assert.deepEqual(planMatrix({ client: 'qbittorrent', volume: 'same', phase: 'before' }), [
+    { client: 'qbittorrent', volume: 'same', phase: 'before' },
+  ])
+  for (const key of ['client', 'volume', 'phase'])
+    assert.throws(() => planMatrix({ [key]: 'invalid' }), new RegExp(`Invalid --${key}`))
+})
+
+test('all fixture images are pinned to immutable digests', () => {
+  for (const image of [...Object.values(clientImages), fixtureImage])
+    assert.match(image, /@sha256:[a-f0-9]{64}$/)
+})
