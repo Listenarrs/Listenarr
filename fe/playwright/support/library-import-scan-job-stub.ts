@@ -110,6 +110,22 @@ export class ScanFolders {
   private readonly jobs = new Map<number, Set<EndedJobReplacer>>()
   /** The folders whose saved results the server dropped: they answer empty. */
   readonly savedResultsDropped = new Set<number>()
+  /** The path of each folder, as the server's list of jobs names it (set by `stubRootFolders`). */
+  readonly paths = new Map<number, string>()
+  /** What each job holds says of itself for the server's list of jobs, in the order they were stubbed. */
+  private readonly listings: Array<() => ListedJob | null> = []
+
+  addListing(listing: () => ListedJob | null) {
+    this.listings.push(listing)
+  }
+
+  /** GET unmatched-jobs: the jobs the server holds, whichever browser started them, newest first. */
+  listed(): ListedJob[] {
+    return this.listings
+      .map((listing) => listing())
+      .filter((job): job is ListedJob => job !== null)
+      .reverse()
+  }
 
   add(rootFolderId: number, job: EndedJobReplacer) {
     this.jobs.set(rootFolderId, (this.jobs.get(rootFolderId) ?? new Set()).add(job))
@@ -125,6 +141,19 @@ export class ScanFolders {
     for (const job of this.jobs.get(rootFolderId) ?? []) if (job !== startedJob) job(jobExternalId)
     this.savedResultsDropped.add(rootFolderId)
   }
+}
+
+/** One job in the server's list (UnmatchedJobsController: keys without a value are left out). */
+type ListedJob = {
+  jobExternalId: string
+  rootFolderPath: string
+  status: ServerStatus
+  enqueuedAt: string
+  completedAt?: string
+  expiresAt?: string
+  itemCount?: number
+  errorReason?: string
+  blockedBy?: ScanBlocker
 }
 
 /** Replaces the job, when it ended, by the job whose id is given. */
@@ -213,6 +242,24 @@ export async function registerLibraryImportScanJob(
     held = false
     forgotten = false
   }
+
+  // The list holds the jobs the server holds: not one it forgot, only remembers (replaced, expired,
+  // recorded), or never started
+  folders.addListing(() => {
+    if (jobExternalId === null || !held || unknown() || remembered()) return null
+    const { status, completedAt, expiresAt, items, errorReason } = state
+    return {
+      jobExternalId,
+      rootFolderPath: folders.paths.get(rootFolderId) ?? '',
+      status,
+      enqueuedAt,
+      ...(completedAt ? { completedAt } : {}),
+      ...(expiresAt ? { expiresAt } : {}),
+      ...(status === 'Completed' ? { itemCount: items?.length ?? 0 } : {}),
+      ...(status === 'Failed' ? { errorReason: errorReason ?? DEFAULT_FAILURE_REASON } : {}),
+      ...(status === 'Queued' && blocker() ? { blockedBy: blocker() } : {}),
+    }
+  })
 
   await register(
     'POST',

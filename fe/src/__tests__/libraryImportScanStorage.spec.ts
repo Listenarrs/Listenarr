@@ -17,9 +17,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  loadErasedScanIds,
   loadScanHistory,
   loadScanTask,
   onScanStateChanged,
+  rememberErasedScans,
   saveScanHistory,
   saveScanTask,
   SCAN_HISTORY_STORAGE_KEY,
@@ -28,6 +30,7 @@ import {
   withScanStateLock,
 } from '@/utils/libraryImportScanStorage'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
+import { ERASED_SCAN_IDS_KEPT } from '@/utils/libraryImportScanTask'
 
 const scan = (jobExternalId: string, extra: Partial<LibraryImportScanTask> = {}) =>
   ({
@@ -54,6 +57,26 @@ describe('libraryImportScanStorage', () => {
     sessionStorage.clear()
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it('keeps the marks of a job another browser started, and drops a scan with a wrong one', () => {
+    saveScanHistory([
+      scan('elsewhere', { startedElsewhere: true, foundAtOpenActive: false }),
+      scan('hand-edited', { startedElsewhere: 'yes' as never }),
+      scan('also-edited', { foundAtOpenActive: 1 as never }),
+    ])
+
+    expect(loadScanHistory().map((kept) => kept.jobExternalId)).toEqual(['elsewhere'])
+  })
+
+  it('remembers the scans erased, the oldest forgotten first', () => {
+    rememberErasedScans(['a', 'b'])
+    rememberErasedScans(Array.from({ length: ERASED_SCAN_IDS_KEPT }, (_, index) => `n${index}`))
+
+    const erased = loadErasedScanIds()
+    expect(erased).toHaveLength(ERASED_SCAN_IDS_KEPT)
+    expect(erased).not.toContain('a')
+    expect(erased.at(-1)).toBe(`n${ERASED_SCAN_IDS_KEPT - 1}`)
+  })
 
   // Every tab of the browser reads what one of them saved, and it survives a restart
   it('keeps the scans in localStorage, shared by every tab', () => {

@@ -29,6 +29,7 @@ import { withScanStateLock } from '@/utils/libraryImportScanStorage'
 import {
   CANCEL_RETRY_DELAYS_MS,
   cancelNotAnswered,
+  isFollowedScanStatus,
   SCAN_END_UNREADABLE_MESSAGE,
   START_TRIES_CLEARED,
 } from '@/utils/libraryImportScanTask'
@@ -46,7 +47,7 @@ export function installScanCancels(core: ScanTaskCore) {
     const canceledScan = await withScanStateLock(() => {
       core.syncSharedState()
       if (jobExternalId !== undefined && scanTask.value?.jobExternalId !== jobExternalId)
-        return null
+        return _cancelElsewhereScan(jobExternalId)
       return _cancelHere()
     })
     if (canceledScan) await _sendCancel(canceledScan)
@@ -63,6 +64,17 @@ export function installScanCancels(core: ScanTaskCore) {
       // The page's own start will not go out any more: the id made at the click is not kept
       core.setTask({ ...waitingScanTask, waitingForUser: undefined, ownJobExternalId: undefined })
     })
+  }
+
+  // The page's part of canceling a scan another browser started (it lives in the history, the
+  // page's current scan stays as it is): canceling until the server answers, as for the current one
+  function _cancelElsewhereScan(jobExternalId: string): string | null {
+    const elsewhereScan = scanHistory.value.find((scan) => scan.jobExternalId === jobExternalId)
+    if (!elsewhereScan?.startedElsewhere || !isFollowedScanStatus(elsewhereScan.status)) return null
+    core.patchScan(jobExternalId, { status: 'canceling', ...START_TRIES_CLEARED })
+    // Not followed any more: the server's answer to the cancel says how it ended
+    core.followElsewhereScans()
+    return jobExternalId
   }
 
   // The page's part of a cancel, under the lock. Gives the job external id to send the cancel for
@@ -153,7 +165,12 @@ export function installScanCancels(core: ScanTaskCore) {
         if (endedPatch) core.patchScan(jobExternalId, endedPatch)
         return
       }
-      if (scanTask.value?.jobExternalId !== jobExternalId) return
+      // A scan of another browser is in the history: its results go to the rows when its folder is
+      // shown
+      if (scanTask.value?.jobExternalId !== jobExternalId) {
+        core.finishElsewhereScan(jobExternalId, answeredState.response)
+        return
+      }
       try {
         core.applyScanResults(answeredState.response)
       } catch (applyError) {

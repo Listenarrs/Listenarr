@@ -707,11 +707,12 @@ export class ApiStubs {
    * `cancelLibraryImportScan-<name>`, `getLibraryImportScanStatus-<name>`,
    * `failLibraryImportScan-<name>`.
    */
-  stubLibraryImportScanJob(
+  async stubLibraryImportScanJob(
     rootFolderId: number,
     name: string,
     options: LibraryImportScanJobOptions = {},
   ): Promise<LibraryImportScanJob> {
+    await this.stubLibraryImportScanJobList()
     return registerLibraryImportScanJob(
       (method, url, alias, reply) => this.register(method, url, alias, reply),
       this.takenJobExternalIds,
@@ -719,6 +720,25 @@ export class ApiStubs {
       rootFolderId,
       name,
       options,
+    )
+  }
+
+  private scanJobListStubbed = false
+
+  /**
+   * The server's list of the jobs it holds (`getLibraryImportScanJobs`), whichever browser started
+   * them: the scan job stubs of a test make it, registered once, newest stub first.
+   */
+  private async stubLibraryImportScanJobList() {
+    if (this.scanJobListStubbed) return
+    this.scanJobListStubbed = true
+    await this.register(
+      'GET',
+      '**/api/v1/rootfolders/unmatched-jobs',
+      'getLibraryImportScanJobs',
+      () => ({
+        body: this.scanFolders.listed(),
+      }),
     )
   }
 
@@ -802,6 +822,7 @@ export class ApiStubs {
 
   /** `heldUntil` holds the answer back, for what the page shows while its folder list loads. */
   stubRootFolders(folders: RootFolder[] = [], heldUntil?: Promise<unknown>) {
+    for (const folder of folders) this.scanFolders.paths.set(folder.id, folder.path)
     return this.register('GET', '**/api/v1/rootfolders', 'getRootFolders', {
       body: folders,
       heldUntil,

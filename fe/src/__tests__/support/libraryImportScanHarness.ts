@@ -27,6 +27,7 @@ export const getUnmatchedScanStatus = vi.fn()
 export const cancelUnmatchedScan = vi.fn()
 export const failUnmatchedScan = vi.fn()
 export const getSavedUnmatchedFiles = vi.fn()
+export const getUnmatchedJobs = vi.fn()
 
 export const apiModule = {
   apiService: {
@@ -36,6 +37,7 @@ export const apiModule = {
     cancelUnmatchedScan,
     failUnmatchedScan,
     getSavedUnmatchedFiles,
+    getUnmatchedJobs,
     // What the store's other features call when it loads
     getApplicationSettings: vi.fn().mockResolvedValue({ defaultSearchRegion: 'fr' }),
   },
@@ -197,6 +199,9 @@ export function resetHarness() {
   cancelUnmatchedScan.mockResolvedValue({ status: 'Canceled' })
   getSavedUnmatchedFiles.mockReset()
   getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
+  getUnmatchedJobs.mockReset()
+  // A server that holds no job but the page's own
+  getUnmatchedJobs.mockResolvedValue([])
   getUnmatchedScanStatus.mockReset()
   getUnmatchedResults.mockReset()
   // A job the test says nothing about is running

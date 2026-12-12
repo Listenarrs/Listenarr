@@ -1,0 +1,100 @@
+import { expect, test } from '../support/test.js'
+import {
+  archive,
+  cancelScanButton,
+  cogButton,
+  folderSelect,
+  historyLines,
+  incoming,
+  incomingBook,
+  jobEnd,
+  openHistory,
+  openLibraryImport,
+  SCAN_POLL_MS,
+  scanningPanel,
+  scanRunningModal,
+  stubScanFolders,
+} from './support/library-import-scan-helpers.js'
+
+// The server lists every job it holds: a browser that never started a scan shows the ones other
+// browsers started, follows them to their end, and still scans on its own. The page's clock moves
+// the page's timers.
+test.describe('Library Import scans of other browsers, from the server (API-stubbed)', () => {
+  test.beforeEach(async ({ api }) => stubScanFolders(api))
+
+  test('a fresh browser lists the finished scan of another one, in the history and on the Jobs page', async ({
+    page,
+    api,
+  }) => {
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
+      startedElsewhere: true,
+    })
+    scan.finish([incomingBook])
+
+    await openLibraryImport(page, api)
+
+    await openHistory(page)
+    await expect(historyLines(page)).toHaveCount(1)
+    await expect(historyLines(page).first()).toContainText('Incoming')
+    await page.goto('/jobs')
+    await expect(page.getByTestId('job-row')).toContainText('Scan of Incoming finished')
+    await expect(page.getByTestId('job-row')).toContainText('1 unmatched book')
+    await expect(page.getByTestId('job-action')).toHaveText(/See job results/)
+    // Found when the page opened: not news for the cog
+    await expect(cogButton(page)).toHaveAccessibleName('Jobs')
+  })
+
+  test('a scan another browser is running appears as scanning, and its results show when it ends', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
+      startedElsewhere: true,
+    })
+
+    await openLibraryImport(page, api)
+
+    await expect(scanningPanel(page)).toBeVisible(jobEnd)
+    // Its cancel is on the Jobs page, which asks first
+    await expect(cancelScanButton(page)).toBeDisabled()
+    scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+
+    await expect(scanningPanel(page)).toHaveCount(0)
+    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+  })
+
+  test('does not stop this browser from scanning another folder', async ({ page, api }) => {
+    await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
+    await api.stubLibraryImportScanJob(archive.id, 'own')
+    await openLibraryImport(page, api)
+    await expect(scanningPanel(page)).toBeVisible(jobEnd)
+
+    await folderSelect(page).selectOption(String(archive.id))
+    await page.getByTestId('scan-button').click()
+
+    await api.wait('startLibraryImportScan-own')
+    await expect(scanRunningModal(page)).toHaveCount(0)
+  })
+
+  test('asks before canceling it from the Jobs page, which stops it for the other browser', async ({
+    page,
+    api,
+  }) => {
+    await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
+    await openLibraryImport(page, api)
+    await expect(scanningPanel(page)).toBeVisible(jobEnd)
+    const jobsTab = await page.context().newPage()
+    await jobsTab.goto('/jobs')
+
+    await jobsTab.getByTestId('job-cancel').click()
+    const question = jobsTab.getByTestId('cancel-joined-modal')
+    await expect(question).toContainText('started from another browser')
+    expect(api.calls('cancelLibraryImportScan-elsewhere')).toHaveLength(0)
+    await question.getByRole('button', { name: 'Cancel the scan' }).click()
+
+    await api.wait('cancelLibraryImportScan-elsewhere')
+    await expect(jobsTab.getByTestId('job-row')).toContainText('canceled')
+  })
+})
