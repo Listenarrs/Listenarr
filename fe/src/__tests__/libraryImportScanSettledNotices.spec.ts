@@ -22,6 +22,7 @@ import { useRootFoldersStore } from '@/stores/rootFolders'
 import {
   completed,
   disposeStores,
+  httpError,
   newStore,
   queued,
   resetHarness,
@@ -100,6 +101,14 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
       'Scan of Audiobooks A: settled automatically, the other scan was canceled: started your own',
     ],
     [
+      'starts its own scan when the server no longer knows the one it joined',
+      'joined',
+      () => {
+        throw httpError(404)
+      },
+      'Scan of Audiobooks A: settled automatically, the other scan is no longer known to the server: started your own',
+    ],
+    [
       'runs after the job ahead of it in the queue',
       'queued',
       running,
@@ -114,6 +123,17 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
     scanEnds(followed)
 
     await vi.waitFor(() => expect(toastMessages()).toEqual([message]))
+  })
+
+  // The toast says the scan settled: not before it did
+  it('says nothing when the results of the scan it joined cannot be read', async () => {
+    const store = await waitingStore('joined')
+    serverSays((jobExternalId) => ({ jobExternalId, status: 'Completed', items: [null] }))
+
+    scanEnds('other-job')
+
+    await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
+    expect(toastMessages()).toEqual([])
   })
 
   it('says nothing when the user decided to follow or wait', async () => {

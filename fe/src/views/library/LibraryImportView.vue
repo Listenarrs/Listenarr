@@ -80,17 +80,19 @@
           Scan
         </button>
 
-        <!-- Enabled only while the folder shown is being scanned -->
-        <button
-          class="btn btn-danger btn-sm"
-          data-testid="cancel-scan-button"
-          :disabled="store.scanStatus !== 'scanning' || !!cancelScanBlockedReason"
-          :title="cancelScanBlockedReason"
-          @click="requestCancelScan"
-        >
-          <PhStop :size="15" />
-          Cancel Scan
-        </button>
+        <!-- Enabled only while the folder shown is being scanned. The reason is on a wrapper: a
+             disabled button shows no tooltip in every browser -->
+        <span class="cancel-scan-wrap" :title="cancelScanBlockedReason">
+          <button
+            class="btn btn-danger btn-sm"
+            data-testid="cancel-scan-button"
+            :disabled="store.scanStatus !== 'scanning' || !!cancelScanBlockedReason"
+            @click="requestCancelScan"
+          >
+            <PhStop :size="15" />
+            Cancel Scan
+          </button>
+        </span>
       </div>
 
       <LibraryImportScanHistory
@@ -734,6 +736,11 @@ async function refreshRootFolders(newFolder: RootFolder) {
 </script>
 
 <style scoped>
+/* The wrapper carries the tooltip of a disabled Cancel Scan and takes the button's place in the row */
+.cancel-scan-wrap {
+  display: inline-flex;
+}
+
 .library-import-view {
   padding: 1.5rem;
   padding-bottom: 5rem;

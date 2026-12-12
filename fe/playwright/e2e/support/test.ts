@@ -65,7 +65,10 @@ export const test = base.extend<{ seededStack: void; jsCoverage: void; listenarr
     { auto: true, timeout: 180_000 },
   ],
   // V8 coverage of every page the test loads (LISTENARR_COVERAGE=1).
-  jsCoverage: [async ({ page }, use) => withPageCoverage(page, e2eCoverage, use), { auto: true }],
+  jsCoverage: [
+    async ({ page }, use) => withPageCoverage(page, e2eCoverage, use),
+    { auto: true },
+  ],
   listenarr: async ({ request }, use) => {
     await use(new ListenarrApi(request))
   },

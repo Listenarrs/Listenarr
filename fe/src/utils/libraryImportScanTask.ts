@@ -91,6 +91,9 @@ export interface LibraryImportScanTask {
   status: ScanTaskStatus
   // Consecutive tries of the start that got no answer at all, while starting
   startTries?: number
+  // When a tab began asking about the current try (ms since the epoch): the other tabs, which wait
+  // for the same slot, leave it to that tab
+  startTryClaimedAt?: number
   startedAt: string
   finishedAt: string | null
   error: string | null
@@ -149,6 +152,8 @@ export const EXPIRY_REASK_MS = 60_000
 export const START_MAX_TRIES = 5
 // A start that got no answer is asked about after this, and a followed scan is asked every so often
 export const START_RETRY_MS = 5_000
+// What a task keeps of its start's tries while starting, and drops once the start has an answer
+export const START_TRIES_CLEARED = { startTries: undefined, startTryClaimedAt: undefined }
 export const SCAN_POLL_INTERVAL_MS = 5_000
 // How long a cancel that got no answer waits before it is sent again: longer each time, reset by any
 // answer (a server that keeps failing is not asked every few seconds for good)
@@ -195,11 +200,7 @@ export function cancelNotAnswered(cancelError: unknown): boolean {
 
 // Why the server would not start a scan: an unavailable root folder is one the page can explain;
 // otherwise the server's own message, not the raw response
-export function startRefusal(startError: unknown): {
-  error: string
-  reason: string
-  code?: string
-} {
+export function startRefusal(startError: unknown): { error: string; reason: string } {
   const failure = startError as { body?: string } | undefined
   let body: { message?: string; code?: string } = {}
   try {
@@ -209,6 +210,6 @@ export function startRefusal(startError: unknown): {
   }
   const error = body.message || START_FAILED_MESSAGE
   if (body.code === 'root_folder_scan_unavailable')
-    return { error, reason: UNMATCHED_SCAN_FOLDER_INACCESSIBLE, code: body.code }
-  return { error, reason: 'start-failed', code: body.code }
+    return { error, reason: UNMATCHED_SCAN_FOLDER_INACCESSIBLE }
+  return { error, reason: 'start-failed' }
 }

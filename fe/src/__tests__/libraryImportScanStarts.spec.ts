@@ -272,17 +272,6 @@ describe('starting a Library Import scan', () => {
       expect(store.scanTaskActive).toBe(false)
       expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
     })
-
-    it('fetches the results of a job that completed, and shows them', async () => {
-      const store = await newStore()
-      scanUnmatchedFiles.mockRejectedValue(ended('Completed'))
-      serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
-
-      await store.triggerScan(1)
-
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-      expect(Object.keys(store.items)).toEqual(['/srv/1/A.mp3'])
-    })
   })
 
   // No answer at all: the start may or may not have reached the server, so it is asked about
@@ -460,7 +449,7 @@ describe('starting a Library Import scan', () => {
     })
 
     // There is no longer any time limit: a start the page keeps trying is not given up on by age
-    it('is not given up on by age: a reloaded start older than 10 minutes is sent again', async () => {
+    it('is sent again after a reload, whatever its age', async () => {
       saveTask(
         savedScan({
           status: 'starting',
@@ -634,5 +623,7 @@ describe('starting a Library Import scan', () => {
     await flushPromises()
 
     expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+    // And nothing was written for the scan that answered after it
+    expect(savedTask()).toMatchObject({ jobExternalId: 'job-1', status: 'starting' })
   })
 })

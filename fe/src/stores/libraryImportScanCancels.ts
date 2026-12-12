@@ -18,7 +18,7 @@
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { onScopeDispose } from 'vue'
 import { apiService } from '@/services/api'
-import { scanFailedState } from '@/services/unmatchedScanJob'
+import { resultsState, scanFailedState } from '@/services/unmatchedScanJob'
 import { SCAN_CANCELED_HERE } from '@/utils/libraryImportScanFailure'
 import {
   endedScanPatch,
@@ -30,6 +30,7 @@ import {
   CANCEL_RETRY_DELAYS_MS,
   cancelNotAnswered,
   SCAN_END_UNREADABLE_MESSAGE,
+  START_TRIES_CLEARED,
 } from '@/utils/libraryImportScanTask'
 import { logger } from '@/utils/logger'
 
@@ -59,7 +60,8 @@ export function installScanCancels(core: ScanTaskCore) {
       const waitingScanTask = scanTask.value
       if (waitingScanTask?.jobExternalId !== jobExternalId || !waitingScanTask.waitingForUser)
         return
-      core.setTask({ ...waitingScanTask, waitingForUser: undefined })
+      // The page's own start will not go out any more: the id made at the click is not kept
+      core.setTask({ ...waitingScanTask, waitingForUser: undefined, ownJobExternalId: undefined })
     })
   }
 
@@ -90,7 +92,7 @@ export function installScanCancels(core: ScanTaskCore) {
     core.setTask({
       ...canceledScanTask,
       status: 'canceling',
-      startTries: undefined,
+      ...START_TRIES_CLEARED,
       waitingForUser: undefined,
     })
     return canceledScanTask.jobExternalId
@@ -129,7 +131,7 @@ export function installScanCancels(core: ScanTaskCore) {
     let scanState: ScanServerState | null = null
     try {
       if (kind === 'completed')
-        scanState = { kind, response: await apiService.getUnmatchedResults(jobExternalId) }
+        scanState = resultsState(await apiService.getUnmatchedResults(jobExternalId))
       else if (kind === 'failed') scanState = await scanFailedState(jobExternalId)
       else if (kind === 'canceled' || kind === 'replaced' || kind === 'expired')
         scanState = { kind }
@@ -140,6 +142,7 @@ export function installScanCancels(core: ScanTaskCore) {
     if (!scanState) return
     const answeredState = scanState
     await withScanStateLock(() => {
+      if (core.disposed) return
       core.syncSharedState()
       // Another scan started meanwhile, or this one was erased: it stays as the page left it
       if (core.scanOf(jobExternalId)?.status !== 'canceling') return

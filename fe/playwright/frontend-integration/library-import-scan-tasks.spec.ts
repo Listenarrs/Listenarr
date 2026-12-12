@@ -64,6 +64,35 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(historyLines(page).first()).toContainText('Canceled')
   })
 
+  // Scan stays blocked, and Cancel Scan says why it can't be pressed, until the server answers
+  test('a cancel the server has not answered blocks Scan, and Cancel Scan says why', async ({
+    page,
+    api,
+  }) => {
+    const answer = heldFolderList()
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-a', { holdCancelUntil: answer.held })
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+
+    await cancelScanButton(page).click()
+    // Its answer is held: the call is seen, not an answer
+    await expect.poll(() => api.calls('cancelLibraryImportScan-scan-a').length).toBe(1)
+
+    await expect(cancelScanButton(page)).toBeDisabled()
+    // The reason is on the button's wrapper: a disabled button shows no tooltip in every browser
+    await expect(page.locator('.cancel-scan-wrap')).toHaveAttribute(
+      'title',
+      'The cancel is on its way to the server',
+    )
+    await folderSelect(page).selectOption(String(archive.id))
+    await page.getByTestId('scan-button').click()
+    await expect(scanRunningModal(page)).toContainText('A scan is already running')
+    expect(api.calls('startLibraryImportScan-scan-a')).toHaveLength(1)
+
+    answer.release()
+    await waitForScanStatus(page, 'canceled')
+  })
+
   // The server had completed the scan just before the cancel reached it: its results are shown
   test('a cancel that comes too late shows the results of the scan it was sent for', async ({
     page,
@@ -82,6 +111,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
   })
 
   test("a failed scan shows its reason in place of the folder's results", async ({ page, api }) => {
+    await page.clock.install()
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
@@ -90,6 +120,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       'The unmatched scan failed. Review the server logs for details.',
       'folder-unavailable',
     )
+    await page.clock.runFor(SCAN_POLL_MS)
     const error = page.getByTestId('scan-error')
     await expect(error).toContainText('Folder became unavailable', jobEnd)
     await expect(error).toContainText('Check the disk or network mount')
@@ -112,6 +143,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       page,
       api,
     }) => {
+      await page.clock.install()
       const scan = await joinScanElsewhere(page, api, { decide: false })
       await expect(waitingModal(page)).toContainText('/another-browser')
 
@@ -119,6 +151,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await expect(scanRunningModal(page)).toHaveCount(0)
       await expect(cancelScanButton(page)).toBeEnabled()
       scan.finish([incomingBook])
+      await page.clock.runFor(SCAN_POLL_MS)
 
       await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
       // The user decided: the page settles nothing by itself
@@ -129,22 +162,27 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       page,
       api,
     }) => {
-      const scan = await joinScanElsewhere(page, api, { decide: false })
+      await joinScanElsewhere(page, api, { decide: false })
 
       await page.getByTestId('waiting-cancel').click()
 
       await expect(scanError(page)).toContainText('You canceled this scan')
       expect(api.calls('cancelLibraryImportScan-elsewhere')).toHaveLength(0)
-      expect(scan).toBeDefined()
+      // The other browser's scan runs on, and nothing blocks Scan here: a new start joins it again
+      await page.getByTestId('scan-button').click()
+      await expect(waitingModal(page)).toBeVisible()
+      expect(api.calls('startLibraryImportScan-elsewhere')).toHaveLength(2)
     })
 
     test('says it was canceled from another browser when that browser cancels it', async ({
       page,
       api,
     }) => {
+      await page.clock.install()
       const scan = await joinScanElsewhere(page, api)
 
       scan.cancel()
+      await page.clock.runFor(SCAN_POLL_MS)
 
       await expect(scanError(page)).toContainText('Scan canceled from another browser', jobEnd)
       await expect(page.getByTestId('results-header')).toContainText('Scan canceled')
@@ -187,6 +225,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       page,
       api,
     }) => {
+      // The context's clock: it moves the polls of both tabs
+      await page.context().clock.install()
       const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
       await openLibraryImport(page, api)
       await startScan(page, api, 'scan-a')
@@ -205,6 +245,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       // The server's saved results of a folder are those of its last completed scan
       await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingScanned')
       scan.finish([incomingBook])
+      await page.context().clock.runFor(SCAN_POLL_MS)
       await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
       await expect(secondTab.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
       await openHistory(secondTab)
@@ -213,6 +254,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     })
 
     test('Clear stale in one tab clears the history of the others', async ({ page, api }) => {
+      await page.context().clock.install()
       let replacedScan: LibraryImportScanJob | null = null
       for (const [name, items] of [
         ['scan-a', []],
@@ -222,6 +264,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
         if (name === 'scan-a') await openLibraryImport(page, api)
         await startScan(page, api, name)
         scan.finish([...items])
+        await page.context().clock.runFor(SCAN_POLL_MS)
         await waitForScanStatus(page, 'done', jobEnd)
         replacedScan ??= scan
       }
@@ -241,10 +284,12 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     // The browser restarted: no page left open, the scans come back with the next one
     test('keeps the scans across a browser restart', async ({ page, api }) => {
+      await page.clock.install()
       const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
       await openLibraryImport(page, api)
       await startScan(page, api, 'scan-a')
       scan.finish([incomingBook])
+      await page.clock.runFor(SCAN_POLL_MS)
       await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
       const context = page.context()
       await page.close()
@@ -292,6 +337,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
   })
 
   test('the modal shows the scan as it goes, its end included', async ({ page, api }) => {
+    await page.clock.install()
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
@@ -299,6 +345,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(scanRunningModal(page)).toContainText('Running')
 
     scan.finish([])
+    await page.clock.runFor(SCAN_POLL_MS)
 
     await expect(scanRunningModal(page)).toContainText('Done', jobEnd)
   })
@@ -322,6 +369,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
   })
 
   test("a scan's results go to its folder while another folder is shown", async ({ page, api }) => {
+    await page.clock.install()
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
@@ -332,6 +380,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     // The server keeps the results of the folder it scanned
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingAfterScan')
     scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
     await openHistory(page)
     await expect(historyLines(page).first()).toContainText('1 unmatched book', jobEnd)
     await expect(page.getByTestId('results-header')).toContainText('Results for Archive')
@@ -353,6 +402,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Finished')
     newerScan.finish([incomingBook])
     scan.replace('scan-a2')
+    await page.clock.runFor(SCAN_POLL_MS)
     await waitForScanStatus(page, 'done', jobEnd)
     // Asked again when the page opens: the older line goes stale, and no longer leads anywhere
     await page.reload()
@@ -365,6 +415,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
+    await page.clock.install()
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
@@ -377,6 +428,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingAfterScan')
     scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
     await expect(cancelScanButton(page)).toBeDisabled()
   })
@@ -403,11 +455,13 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
   })
 
   test("a job's link followed while the page loads shows that folder", async ({ page, api }) => {
+    await page.clock.install()
     await api.stubAccount(signedIn)
     const scan = await api.stubLibraryImportScanJob(archive.id, 'scan-b')
     await openLibraryImport(page, api, archive.id)
     await startScan(page, api, 'scan-b')
     scan.finish([])
+    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
 
     // Back on another folder, and the scan's link followed before the folder list has arrived
@@ -428,12 +482,14 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
+    await page.clock.install()
     // Signed in: the app's authenticated start restores the session's scans on any page
     await api.stubAccount(signedIn)
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     await cogButton(page).click()
@@ -455,12 +511,14 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
+    await page.clock.install()
     // Signed in: the app's authenticated start restores the session's scans on any page
     await api.stubAccount(signedIn)
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     scan.forget()
@@ -573,18 +631,21 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
+    await page.clock.install()
     // Signed in: the app's authenticated start restores the session's scans on any page
     await api.stubAccount(signedIn)
     const first = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     first.finish([])
+    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
     // The latest stub answers first: the second click starts the second job
     const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
     second.finish([incomingBook])
     first.replace('scan-a2')
+    await page.clock.runFor(SCAN_POLL_MS)
     await waitForScanStatus(page, 'done', jobEnd)
 
     // Asked about when the Jobs page opens
@@ -620,12 +681,14 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
+    await page.clock.install()
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await page.goto(`/library-import?rootFolder=${incoming.id}&scan=1`)
     await api.wait('startLibraryImportScan-scan-a')
     await expect(page).not.toHaveURL(/scan=1/)
     await expect(folderSelect(page)).toHaveValue(String(incoming.id))
     scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     expect(api.calls('savedIncoming')).toHaveLength(0)
