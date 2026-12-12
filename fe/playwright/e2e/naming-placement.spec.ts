@@ -215,7 +215,7 @@ test.describe('Audiobook naming and placement lifecycle', () => {
       publishYear: '2024',
     }
     const folderPattern =
-      '{author}/{series}/{seriesnumber:00} - {title} - {subtitle}/{edition} - {narrator}/{publisher}/{language}/{asin}/{year}'
+      '{author}/{series}/{seriesnumber:00} - {title} - {subtitle} ({DiskNumber:00})/{edition} - {narrator}/{publisher}/{language}/{asin}/{year}/[{ChapterNumber:00}]'
     const filePattern =
       '{Title} - {Subtitle} - {Edition} - {Author} - {Narrator} - {Series} - {SeriesNumber:00} - {Publisher} - {Language} - {Asin} - {Year} - {Quality}'
     const multiFilePattern = `Disc {DiskNumber:00}/${filePattern} - Part {ChapterNumber:00}`
