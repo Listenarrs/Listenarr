@@ -11,7 +11,7 @@ import {
   waitFor,
 } from '../../lib/listenarr-stack.mjs'
 import { ensureClientImage } from '../../lib/e2e-client-images.mjs'
-import { clientImages as imageByType, fixtureImage, phases } from './plan.mjs'
+import { clientImages as imageByType, fixtureImage, planMatrix } from './plan.mjs'
 import { startClient } from './clients.mjs'
 
 const exec = promisify(execFile)
@@ -33,16 +33,29 @@ payload.write('data', 36)
 payload.writeUInt32LE(payload.length - 44, 40)
 const payloads = [Buffer.from(payload), Buffer.from(payload)]
 payloads[1].fill(1, 44)
-const action = 'hardlink/copy'
+const hosted = process.env.MATRIX_HOSTED === '1'
+const cleanupPolicy = process.env.MATRIX_CLEANUP || 'none'
+const action = process.env.MATRIX_ACTION || 'hardlink/copy'
 const crossVolume = process.env.MATRIX_CROSS_VOLUME === '1'
 const crashPhase = process.env.MATRIX_CRASH_PHASE || 'none'
-assert.ok(phases.includes(crashPhase), 'Invalid crash phase')
 const libraryRoot = crossVolume ? '/e2e-native/library' : '/e2e/library'
 const [type, ...extraArgs] = process.argv.slice(2)
 assert.ok(
   Object.hasOwn(imageByType, type) && !extraArgs.length,
   'Select exactly one supported client',
 )
+assert.equal(
+  planMatrix({
+    client: type,
+    phase: crashPhase,
+    volume: crossVolume ? 'cross' : 'same',
+    hosted,
+    cleanup: cleanupPolicy,
+    action,
+  }).length,
+  1,
+)
+const expectRetainedSource = action !== 'move'
 assert.ok(
   process.env.MATRIX_APP_IMAGE && process.env.MATRIX_IMAGE,
   'Run the matrix entry point to build images',
@@ -93,7 +106,13 @@ const stack = await startListenarrStack({
   hostImage: process.env.MATRIX_IMAGE,
   seedFile: join(repositoryRoot, 'scripts/e2e/seed-library.json'),
   rootFolders: [{ name: 'E2E Library', path: '/e2e/library', isDefault: true }],
-  environment: { LISTENARR_E2E_QBITTORRENT: '1', LISTENARR_E2E_IMPORT_MATRIX: '1' },
+  environment: {
+    LISTENARR_E2E_QBITTORRENT: '1',
+    LISTENARR_E2E_IMPORT_MATRIX: '1',
+    ...(hosted
+      ? { LISTENARR_DISABLE_HOSTED_SERVICES: 'false', LISTENARR_LOG_LEVEL: 'Information' }
+      : {}),
+  },
   dockerRunArguments: ['--dns', '127.0.0.1'],
   generateFixtures: async (dir) => {
     for (const path of ['library', 'matrix', ...Object.keys(imageByType)])
@@ -203,6 +222,7 @@ try {
         docker,
         until,
       })
+      client.removeCompletedDownloads = cleanupPolicy
       assert.equal((await post('/api/v1/download-clients/test', client)).success, true)
       await post('/api/v1/download-clients', client)
       await post('/api/v1/remotepathmappings', {
@@ -232,6 +252,12 @@ try {
         downloadReference,
       })
       assert.ok(downloadId)
+      // Imported history stores an uppercase download identifier, whereas the
+      // operational download API returns the original UUID spelling.
+      const readHistory = async () => {
+        const { history } = await get(`/api/v1/history?audiobookId=${audiobook.id}&limit=100`)
+        return history.filter((row) => row.downloadId?.toUpperCase() === downloadId.toUpperCase())
+      }
       const completed = await until(
         async () => {
           const rows = await inspect()
@@ -283,14 +309,20 @@ try {
         assert.equal(jobs[0].filesImported, crashPhase === 'after')
         assert.equal(jobs[0].clientMarkedImported, false)
       }
+      const jobsPath = `/api/v1/test/downloads/${downloadId}/jobs`
       const status = await until(
         async () => {
+          if (hosted) {
+            const jobs = await get(jobsPath)
+            const job = jobs.find((row) => ['Completed', 'Failed'].includes(row.status))
+            return job ? { status: job.status === 'Completed' ? 'Moved' : 'Failed' } : false
+          }
           await post('/api/v1/test/downloads/process')
           const d = await get(`/api/v1/downloads/${downloadId}`)
           return ['Moved', 'Failed', 'ImportBlocked'].includes(d.status) ? d : false
         },
         `${type} import moved`,
-        90000,
+        hosted ? 180000 : 90000,
       )
       if (status.status !== 'Moved') {
         const jobs = await get(`/api/v1/test/downloads/${downloadId}/jobs`)
@@ -300,8 +332,25 @@ try {
         path: `${destination}/Chapters/${title} - Separate Subtitle - 0${i + 1}.wav`,
         sha256: hash(bytes),
       }))
+      if (hosted && cleanupPolicy !== 'none') {
+        await until(
+          async () => {
+            const rows = await inspect()
+            const history = await readHistory()
+            return (
+              rows.length === 0 &&
+              history.filter((row) => row.eventType === 'CleanupSucceeded').length === 1
+            )
+          },
+          'hosted cleanup removed client record with durable history',
+          180000,
+        )
+      }
       for (let i = 0; i < 3; i++) {
-        if (i) await post('/api/v1/test/downloads/process')
+        if (i) {
+          if (hosted) await delay(20000)
+          else await post('/api/v1/test/downloads/process')
+        }
         const book = await get(`/api/v1/library/${audiobook.id}`)
         assert.equal(book.basePath, destination)
         assert.equal(book.files.length, 2)
@@ -310,17 +359,18 @@ try {
           const { stdout } = await docker('exec', stack.containerName, 'sha256sum', f.path)
           assert.equal(stdout.split(/\s+/)[0], f.sha256)
         }
-        assert.equal((await get(`/api/v1/downloads/${downloadId}`)).status, 'Moved')
+        if (cleanupPolicy === 'none')
+          assert.equal((await get(`/api/v1/downloads/${downloadId}`)).status, 'Moved')
       }
       const sources = (await readdir(local, { recursive: true }))
         .filter((f) => f.endsWith('.wav'))
         .sort()
-      assert.equal(sources.length, 2)
+      assert.equal(sources.length, expectRetainedSource ? 2 : 0)
       for (let i = 0; i < sources.length; i++)
         assert.equal(hash(await readFile(join(local, sources[i]))), expected[i].sha256)
-      assert.equal((await inspect()).length, 1)
+      assert.equal((await inspect()).length, cleanupPolicy === 'none' ? 1 : 0)
       const identity = []
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < sources.length; i++) {
         const source = `/e2e/${type}/${sources[i].replaceAll('\\', '/')}`
         const { stdout } = await docker(
           'exec',
@@ -349,6 +399,33 @@ try {
       assert.equal(jobs[0].status, 'Completed')
       assert.equal(jobs[0].filesImported, true)
       assert.equal(jobs[0].clientMarkedImported, true)
+      if (hosted) {
+        const history = await readHistory()
+        assert.equal(
+          history.filter((row) => row.eventType === 'Imported').length,
+          1,
+          'Exactly one committed import history event',
+        )
+        assert.equal(
+          history.filter((row) => row.eventType === 'CleanupSucceeded').length,
+          cleanupPolicy === 'none' ? 0 : 1,
+          'Expected cleanup history event count',
+        )
+        if (cleanupPolicy !== 'none') {
+          const cleanup = history.find((row) => row.eventType === 'CleanupSucceeded')
+          const details = typeof cleanup.data === 'string' ? JSON.parse(cleanup.data) : cleanup.data
+          assert.equal(details.RemovalPolicy, cleanupPolicy)
+          assert.equal(
+            details.DeleteFiles,
+            cleanupPolicy === 'remove_and_delete' && !expectRetainedSource,
+          )
+          assert.equal(details.ImportProof, 'CompletedProcessingJob')
+          const response = await fetch(`${stack.apiUrl}/api/v1/downloads/${downloadId}`, {
+            signal: AbortSignal.timeout(10000),
+          })
+          assert.equal(response.status, 404, 'Cleanup must retire the operational download record')
+        }
+      }
       const { stdout: physicalFiles } = await docker(
         'exec',
         stack.containerName,
@@ -371,9 +448,11 @@ try {
         crashPhase,
         downloadId,
         expected,
-        sourceRetained: true,
+        sourceRetained: expectRetainedSource,
+        hosted,
+        cleanupPolicy,
         identity,
-        repeatedCycles: 3,
+        ...(hosted ? { observations: 3, observationSeconds: 40 } : { repeatedCycles: 3 }),
         status: status.status,
       })
       console.log('PASS', JSON.stringify(results.at(-1)))

@@ -11,12 +11,15 @@ const { values } = parseArgs({
     client: { type: 'string', default: 'all' },
     phase: { type: 'string', default: 'none' },
     volume: { type: 'string', default: 'all' },
+    hosted: { type: 'boolean', default: false },
+    cleanup: { type: 'string', default: 'none' },
+    action: { type: 'string', default: 'hardlink/copy' },
     help: { type: 'boolean' },
   },
 })
 if (values.help) {
   console.log(
-    'npm run test:e2e-client-matrix -- [--client all|qbittorrent|transmission|deluge|sabnzbd|nzbget] [--phase all|none|before|after] [--volume all|same|cross]',
+    'npm run test:e2e-client-matrix -- [--client all|qbittorrent|transmission|deluge|sabnzbd|nzbget] [--phase all|none|before|after] [--volume all|same|cross] [--hosted] [--cleanup none|remove|remove_and_delete] [--action hardlink/copy|move]',
   )
   process.exit(0)
 }
@@ -30,7 +33,7 @@ let completed = 0
 try {
   await ensureImages({ appImage, hostImage })
   for (const { client, volume, phase } of cases) {
-    const label = `${client} / ${volume} / ${phase}`
+    const label = `${client} / ${volume} / ${phase} / ${values.hosted ? 'hosted' : 'manual'} / ${values.cleanup} / ${values.action}`
     console.log(`Running ${label}`)
     const child = start(process.execPath, [scenario, client], {
       env: {
@@ -39,6 +42,9 @@ try {
         MATRIX_IMAGE: hostImage,
         MATRIX_CROSS_VOLUME: volume === 'cross' ? '1' : '0',
         MATRIX_CRASH_PHASE: phase,
+        MATRIX_HOSTED: values.hosted ? '1' : '0',
+        MATRIX_CLEANUP: values.cleanup,
+        MATRIX_ACTION: values.action,
       },
     })
     try {

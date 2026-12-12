@@ -41,3 +41,24 @@ test('all fixture images are pinned to immutable digests', () => {
   for (const image of [...Object.values(clientImages), fixtureImage])
     assert.match(image, /@sha256:[a-f0-9]{64}$/)
 })
+
+test('hosted and cleanup selections reject unsupported combinations before Docker startup', () => {
+  assert.equal(planMatrix({ hosted: true }).length, 10)
+  assert.equal(
+    planMatrix({ hosted: true, client: 'nzbget', cleanup: 'remove_and_delete', action: 'move' })
+      .length,
+    2,
+  )
+  assert.throws(() => planMatrix({ hosted: true, phase: 'before' }), /Hosted scenarios require/)
+  assert.throws(() => planMatrix({ cleanup: 'remove' }), /Cleanup scenarios require/)
+  assert.throws(
+    () => planMatrix({ hosted: true, client: 'qbittorrent', cleanup: 'remove' }),
+    /Cleanup scenarios require/,
+  )
+  assert.throws(
+    () => planMatrix({ hosted: true, client: 'nzbget', action: 'move' }),
+    /Move scenarios require/,
+  )
+  assert.throws(() => planMatrix({ cleanup: 'invalid' }), /Invalid --cleanup/)
+  assert.throws(() => planMatrix({ action: 'invalid' }), /Invalid --action/)
+})
