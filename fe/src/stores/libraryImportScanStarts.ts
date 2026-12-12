@@ -27,6 +27,7 @@ import {
   noAnswer,
   START_MAX_TRIES,
   START_RETRY_MS,
+  START_TRIES_CLEARED,
   startRefusal,
   UNMATCHED_SCAN_JOB_ENDED,
   UNMATCHED_SCAN_START_UNANSWERED,
@@ -122,7 +123,7 @@ export function installScanStarts(core: ScanTaskCore) {
     answer: UnmatchedScanStartAnswer,
   ) {
     const followedJobExternalId = answer.jobExternalId
-    const base = { ...startedScanTask, startTries: undefined }
+    const base = { ...startedScanTask, ...START_TRIES_CLEARED }
     if (answer.outcome === 'joined' || followedJobExternalId !== startedScanTask.jobExternalId) {
       // That scan is the page's from now on, under its id; listed once, even if this browser held
       // it. The id made at the click is kept: the page may start its own scan under it later
@@ -208,20 +209,16 @@ export function installScanStarts(core: ScanTaskCore) {
     }
     const refusal = startRefusal(startError)
     core.endTask('failed', refusal.error, refusal.reason, {
-      startTries: undefined,
+      ...START_TRIES_CLEARED,
       startRefused: true,
     })
   }
 
   // Under the lock: the job the page tried to start already ended on the server, which says how
   function _adoptEndedJob(endedScanTask: LibraryImportScanTask, ended: EndedJobAnswer) {
+    // Only a record of a job that ended without results is refused as ended (never Completed: a
+    // completed job still has its results, and the start of its id is answered as started)
     const kind = serverStatusKind(ended.status)
-    if (kind === 'completed') {
-      // Its results are fetched by following it, as for any job that completed
-      core.setTask({ ...endedScanTask, startTries: undefined, status: 'running' })
-      core.followScan(endedScanTask.jobExternalId)
-      return
-    }
     const patch =
       kind === 'failed'
         ? endedScanPatch(
@@ -236,8 +233,8 @@ export function installScanStarts(core: ScanTaskCore) {
               new Date().toISOString(),
             )
           : null
-    if (patch) core.setTask({ ...endedScanTask, startTries: undefined, ...patch })
-    else core.endTask('failed', null, 'start-failed', { startTries: undefined })
+    if (patch) core.setTask({ ...endedScanTask, ...START_TRIES_CLEARED, ...patch })
+    else core.endTask('failed', null, 'start-failed', START_TRIES_CLEARED)
   }
 
   // Under the lock: the start, or the question about it, got no answer at all. After 5 tries in a
@@ -246,11 +243,14 @@ export function installScanStarts(core: ScanTaskCore) {
   function _noAnswer(unansweredScanTask: LibraryImportScanTask) {
     const startTries = (unansweredScanTask.startTries ?? 0) + 1
     if (startTries < START_MAX_TRIES) {
-      core.setTask({ ...unansweredScanTask, startTries })
-      _retryStartLater(unansweredScanTask)
+      core.setTask({ ...unansweredScanTask, ...START_TRIES_CLEARED, startTries })
+      _retryStartLater({ ...unansweredScanTask, startTries })
       return
     }
-    core.endTask('failed', null, UNMATCHED_SCAN_START_UNANSWERED, { startTries })
+    core.endTask('failed', null, UNMATCHED_SCAN_START_UNANSWERED, {
+      ...START_TRIES_CLEARED,
+      startTries,
+    })
     apiService
       .failUnmatchedScan(unansweredScanTask.jobExternalId, UNMATCHED_SCAN_START_UNANSWERED)
       .catch((failError) =>
@@ -296,7 +296,7 @@ export function installScanStarts(core: ScanTaskCore) {
         )
           return false
         if (unknown) {
-          core.setTask({ ...resumedScanTask, startTries: 0 })
+          core.setTask({ ...resumedScanTask, ...START_TRIES_CLEARED, startTries: 0 })
           return true
         }
         if (!statusAnswer) {
@@ -327,7 +327,7 @@ export function installScanStarts(core: ScanTaskCore) {
       const waiting = kind === 'queued' ? _waitingFor('queued', statusAnswer.blockedBy) : {}
       core.setTask({
         ...resumedScanTask,
-        startTries: undefined,
+        ...START_TRIES_CLEARED,
         // A completed job is fetched by following it
         status: kind === 'queued' ? 'queued' : 'running',
         ...waiting,
@@ -354,14 +354,43 @@ export function installScanStarts(core: ScanTaskCore) {
     if (core.disposed) return
     startRetryTimer = setTimeout(() => {
       startRetryTimer = null
-      const currentScanTask = scanTask.value
-      if (
-        currentScanTask?.jobExternalId === startingScanTask.jobExternalId &&
-        currentScanTask.status === 'starting' &&
-        !startsInFlight.has(startingScanTask.jobExternalId)
-      )
-        void _resumeStart(currentScanTask)
+      void _askIfNobodyDid(startingScanTask)
     }, START_RETRY_MS)
+  }
+
+  // Every tab holding a starting scan waits for the same slot, and the tries are the scan's, saved:
+  // under the lock, the tab that finds nobody asking claims the slot and asks, the others wait for
+  // the next one. Without it the tabs would each count a try and give up in a fraction of the time
+  async function _askIfNobodyDid(waitingScanTask: LibraryImportScanTask) {
+    let claimedScanTask: LibraryImportScanTask | null = null
+    try {
+      claimedScanTask = await withScanStateLock(() => {
+        core.syncSharedState()
+        const currentScanTask = scanTask.value
+        if (
+          core.disposed ||
+          currentScanTask?.jobExternalId !== waitingScanTask.jobExternalId ||
+          currentScanTask.status !== 'starting' ||
+          startsInFlight.has(currentScanTask.jobExternalId)
+        )
+          return null
+        // Another tab counted a try since this one waited, or is asking right now (a claim older
+        // than a slot is a tab that closed meanwhile)
+        const claimedAt = currentScanTask.startTryClaimedAt
+        if (
+          currentScanTask.startTries !== waitingScanTask.startTries ||
+          (claimedAt !== undefined && Date.now() - claimedAt < START_RETRY_MS)
+        ) {
+          _retryStartLater(currentScanTask)
+          return null
+        }
+        core.setTask({ ...currentScanTask, startTryClaimedAt: Date.now() })
+        return scanTask.value
+      })
+    } catch (lockError) {
+      logger.debug('[libraryImport] Failed to claim the next try of a starting scan:', lockError)
+    }
+    if (claimedScanTask) void _resumeStart(claimedScanTask)
   }
 
   function _resumeStartingScan() {

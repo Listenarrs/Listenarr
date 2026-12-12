@@ -55,6 +55,59 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await expect(cancelScanButton(page)).toBeDisabled()
   })
 
+  // The start never reached the server: it knows nothing of the id, which the page learns from the 404
+  // of its question, and sends the start again
+  test('a start the server never received is sent again once it answers', async ({ page, api }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'lost')
+    scan.setUnreachable(true)
+    await openLibraryImport(page, api)
+    await page.getByTestId('scan-button').click()
+    await api.wait('startLibraryImportScan-lost')
+
+    scan.setUnreachable(false)
+    await page.clock.runFor(START_RETRY_MS)
+
+    await expect.poll(() => api.calls('startLibraryImportScan-lost').length).toBe(2)
+    await waitForScanStatus(page, 'running')
+    expect(api.calls('failLibraryImportScan-lost')).toHaveLength(0)
+  })
+
+  // Canceled while its start is unanswered: the server did not know the id, and keeps it canceled
+  test('a scan canceled while its start is unanswered ends canceled, and its late start is refused', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'unanswered')
+    scan.setUnreachable(true)
+    await openLibraryImport(page, api)
+    await page.getByTestId('scan-button').click()
+    await api.wait('startLibraryImportScan-unanswered')
+    scan.setUnreachable(false)
+
+    await cancelScanButton(page).click()
+    await api.wait('cancelLibraryImportScan-unanswered')
+
+    await waitForScanStatus(page, 'canceled')
+    await expect(scanError(page)).toContainText('You canceled this scan')
+    // A start of the same id reaching the server now is refused as ended
+    const sentJobExternalId = api.calls('startLibraryImportScan-unanswered')[0]!.request.body
+      ?.jobExternalId
+    const lateStart = await page.evaluate(
+      async (jobExternalId) =>
+        (
+          await fetch('/api/v1/rootfolders/1/scan-unmatched', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jobExternalId }),
+          })
+        ).status,
+      sentJobExternalId,
+    )
+    expect(lateStart).toBe(409)
+  })
+
   test('a start of an id the server already ended shows how it ended, and runs nothing', async ({
     page,
     api,
@@ -115,6 +168,10 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await waitForScanStatus(page, 'invalid')
     await expect(page.getByTestId('results-gone')).toBeVisible()
     await expect(cancelScanButton(page)).toBeDisabled()
+    // The Jobs page does not say it finished: the server has no trace of it
+    await page.goto('/jobs')
+    await expect(page.getByTestId('job-row')).toContainText('no longer known to the server')
+    await expect(page.getByTestId('job-row')).not.toContainText('unmatched books')
   })
 
   // A link of Settings opened in a tab of its own: the tab has no scan in memory when it opens, and

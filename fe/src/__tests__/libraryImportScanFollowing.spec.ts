@@ -169,6 +169,39 @@ describe('a followed Library Import scan shows what the server says', () => {
     expect(store.scanTaskActive).toBe(false)
   })
 
+  // The status and the results are two requests: the server can drop the job between them, and the
+  // results then say so (no rows) instead of answering 404
+  it.each([
+    ['Replaced', { replacedBy: 'newer-job' }, { status: 'replaced', replacedBy: 'newer-job' }],
+    ['Expired', {}, { status: 'expired' }],
+    ['Canceled', {}, { status: 'canceled' }],
+    [
+      'Failed',
+      { errorReason: 'folder-changed' },
+      { status: 'failed', errorReason: 'folder-changed' },
+    ],
+  ])(
+    'takes the state its results say when they say %s after the status said Completed',
+    async (status, more, expected) => {
+      getUnmatchedScanStatus.mockImplementation(async (jobExternalId: string) => ({
+        jobExternalId,
+        status: 'Completed',
+      }))
+      getUnmatchedResults.mockImplementation(async (jobExternalId: string) => ({
+        jobExternalId,
+        status,
+        items: [],
+        ...more,
+      }))
+      const store = await newStore()
+
+      await store.triggerScan(1)
+
+      await vi.waitFor(() => expect(store.scanTask).toMatchObject(expected))
+      expect(store.scanTask?.itemCount).toBeNull()
+    },
+  )
+
   it('turns the scan invalid when the server has no trace of it any more', async () => {
     getUnmatchedScanStatus.mockRejectedValue(httpError(404))
     const store = await newStore()

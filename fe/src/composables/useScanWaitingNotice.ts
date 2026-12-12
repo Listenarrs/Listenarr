@@ -35,6 +35,9 @@ export function useScanWaitingNotice(): void {
   const route = useRoute()
   const toast = useToast()
   const notifiedScans = new Set<string>()
+  // The toast still on screen: closed when the scan no longer needs the user, so its link does not
+  // lead to a folder with no question left
+  let shownToastId: string | null = null
 
   const scanNeedingAttention = computed(() => {
     const waitingScan = store.scanTask
@@ -46,12 +49,25 @@ export function useScanWaitingNotice(): void {
   watch(
     scanNeedingAttention,
     (waitingScan) => {
-      if (!waitingScan || notifiedScans.has(waitingScan.jobExternalId)) return
+      if (!waitingScan) {
+        // Back on Library Import the scan still waits (its modal asks): the toast stays until it times out
+        if (shownToastId && !store.scanTask?.waitingForUser) {
+          toast.dismiss(shownToastId)
+          shownToastId = null
+        }
+        return
+      }
+      if (notifiedScans.has(waitingScan.jobExternalId)) return
       notifiedScans.add(waitingScan.jobExternalId)
-      toast.warning(ATTENTION_NOTICE_TITLE, ATTENTION_NOTICE_MESSAGE, ATTENTION_NOTICE_MS, {
-        label: ATTENTION_NOTICE_LINK_LABEL,
-        to: { name: 'library-import', query: { rootFolder: String(waitingScan.rootFolderId) } },
-      })
+      shownToastId = toast.warning(
+        ATTENTION_NOTICE_TITLE,
+        ATTENTION_NOTICE_MESSAGE,
+        ATTENTION_NOTICE_MS,
+        {
+          label: ATTENTION_NOTICE_LINK_LABEL,
+          to: { name: 'library-import', query: { rootFolder: String(waitingScan.rootFolderId) } },
+        },
+      )
     },
     { immediate: true },
   )

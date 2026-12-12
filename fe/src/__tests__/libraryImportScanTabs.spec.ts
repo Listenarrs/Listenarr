@@ -22,8 +22,10 @@ import {
   completed,
   deferred,
   disposeStores,
+  failUnmatchedScan,
   getSavedUnmatchedFiles,
   getUnmatchedScanStatus,
+  networkError,
   newStore,
   otherTabSaved,
   resetHarness,
@@ -156,6 +158,30 @@ describe('the Library Import scans shared by every tab of the browser', () => {
     expect(getSavedUnmatchedFiles).toHaveBeenCalledWith(1)
   })
 
+  // Both tabs ask the server about the done scan, and only the first to take the lock sees it turn
+  // replaced: the other finds it replaced already, and still shows the folder's older rows
+  it('reloads the folder in every tab showing it when the server says its scan was replaced', async () => {
+    const { firstTab, secondTab } = await twoTabs()
+    tabs.push(firstTab, secondTab)
+    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
+    await firstTab.triggerScan(1)
+    otherTabSaved()
+    await vi.waitFor(() => expect(secondTab.scanTask?.status).toBe('done'))
+    await firstTab.initFromRootFolder(1)
+    await secondTab.initFromRootFolder(1)
+    getSavedUnmatchedFiles.mockClear()
+
+    serverSays((jobExternalId) => ({
+      jobExternalId,
+      status: 'Replaced',
+      replacedBy: 'newer-job',
+      items: [],
+    }))
+    scanEnds('newer-job')
+
+    await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(2))
+  })
+
   it('follows the scan another tab made current, and no longer the one it followed', async () => {
     const { firstTab, secondTab } = await twoTabs()
     tabs.push(firstTab, secondTab)
@@ -206,6 +232,47 @@ describe('the Library Import scans shared by every tab of the browser', () => {
     await vi.advanceTimersByTimeAsync(5_000)
 
     expect(secondTab.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'running' })
+  })
+
+  // Every tab waits for the same slot: the tries are the scan's, saved, so one tab asks per slot and
+  // the scan gives up after 5 tries in a row, not after 5 asked by all the tabs together
+  it('counts one try per slot when two tabs wait on the same unanswered start', async () => {
+    vi.useFakeTimers({ toFake: [...FAKE_TIMERS] })
+    const { firstTab, secondTab } = await twoTabs()
+    tabs.push(firstTab, secondTab)
+    scanUnmatchedFiles.mockRejectedValue(networkError())
+    getUnmatchedScanStatus.mockRejectedValue(networkError())
+    await firstTab.triggerScan(1)
+    otherTabSaved()
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
+    expect(savedTask()).toMatchObject({ status: 'starting', startTries: 2 })
+    await vi.advanceTimersByTimeAsync(15_000)
+
+    // One start, four questions
+    expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(4)
+    expect(savedTask()).toMatchObject({ status: 'failed', errorReason: 'start-unanswered' })
+    expect(failUnmatchedScan).toHaveBeenCalledOnce()
+  })
+
+  // The question of one tab is still on its way when the other tab's wait ends: that is no slot
+  it('asks once for a slot while the question of the tab that asked is still unanswered', async () => {
+    vi.useFakeTimers({ toFake: [...FAKE_TIMERS] })
+    const { firstTab, secondTab } = await twoTabs()
+    tabs.push(firstTab, secondTab)
+    scanUnmatchedFiles.mockRejectedValue(networkError())
+    const question = deferred<never>()
+    getUnmatchedScanStatus.mockReturnValue(question.promise)
+    await firstTab.triggerScan(1)
+    otherTabSaved()
+
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
+    question.reject(networkError())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(savedTask()).toMatchObject({ status: 'starting', startTries: 2 })
   })
 
   it('follows a scan once when its start is answered in another tab while this tab asks about it', async () => {

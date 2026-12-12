@@ -18,7 +18,7 @@
 import { apiService } from '@/services/api'
 import { signalRService } from '@/services/signalr'
 import { HTTP_NOT_FOUND } from '@/services/httpStatus'
-import type { UnmatchedScanStatusAnswer } from '@/types'
+import type { UnmatchedFilesResponse, UnmatchedScanStatusAnswer } from '@/types'
 import { type ScanServerState, serverStatusKind } from '@/utils/libraryImportScanServerState'
 import { SCAN_POLL_INTERVAL_MS } from '@/utils/libraryImportScanTask'
 
@@ -41,6 +41,32 @@ export async function scanFailedState(
     }
   } catch {
     return { kind: 'failed', error: null, reason: UNKNOWN_FAILURE_REASON }
+  }
+}
+
+// What the results answer says the job is. The status and the results are two requests, and the
+// server can drop or end the job between them: the results then say so (a replaced, expired, failed
+// or canceled record with no rows) instead of answering 404, and they are not rows to show. Null for
+// a job that still runs: asked again
+export function resultsState(unmatchedResults: UnmatchedFilesResponse): ScanServerState | null {
+  switch (serverStatusKind(unmatchedResults.status)) {
+    case 'queued':
+    case 'running':
+      return null
+    case 'failed':
+      return {
+        kind: 'failed',
+        error: unmatchedResults.error ?? null,
+        reason: unmatchedResults.errorReason ?? UNKNOWN_FAILURE_REASON,
+      }
+    case 'canceled':
+      return { kind: 'canceled' }
+    case 'replaced':
+      return { kind: 'replaced', replacedBy: unmatchedResults.replacedBy }
+    case 'expired':
+      return { kind: 'expired' }
+    default:
+      return { kind: 'completed', response: unmatchedResults }
   }
 }
 
@@ -93,7 +119,7 @@ export function followUnmatchedScanJob(
       case 'completed':
         // Fetched once, when the server says it completed; a failed fetch is asked again at the
         // next poll
-        return { kind: 'completed', response: await apiService.getUnmatchedResults(jobExternalId) }
+        return resultsState(await apiService.getUnmatchedResults(jobExternalId))
       case 'failed':
         return scanFailedState(jobExternalId, statusAnswer.errorReason)
       case 'canceled':

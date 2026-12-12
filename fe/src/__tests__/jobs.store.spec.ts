@@ -311,6 +311,21 @@ describe('jobs store', () => {
       ])
     })
 
+    // Canceling a scan still waiting for the user's choice ends it here only: no other browser's scan is
+    // stopped, so the Jobs page has nothing to warn about (as on Library Import)
+    it('does not say it was started from another browser while the user has not decided', () => {
+      libraryImport.scanTask = scanTask({
+        jobExternalId: 'waiting',
+        joined: true,
+        waitingForUser: {
+          reason: 'joined',
+          blockedBy: { rootFolderPath: '/srv/other', startedAt: '2026-10-21T10:30:00Z' },
+        },
+      })
+
+      expect(useJobsStore().libraryImportJobs[0]?.startedElsewhere).toBe(false)
+    })
+
     it('lists the scans apart, for the Library Import scan history', () => {
       libraryImport.scanTask = scanTask({ jobExternalId: 'c', rootFolderId: 9, folderName: 'C' })
       libraryImport.scanHistory = [scanTask({ jobExternalId: 'b', status: 'done', itemCount: 2 })]
@@ -423,6 +438,20 @@ describe('jobs store', () => {
         'failed',
         'Scan of Audiobooks A failed',
         'Root unavailable',
+      ],
+      // The server restarted while it ran: it never finished, whatever the count says
+      [
+        { status: 'invalid', itemCount: 0 } as const,
+        'done',
+        'Scan of Audiobooks A is no longer known to the server',
+        'Library Import · the server has no trace of it',
+      ],
+      // Nothing in its error: the page says why from the reason (its start was never answered)
+      [
+        { status: 'failed', error: null, errorReason: 'start-unanswered' } as const,
+        'failed',
+        'Scan of Audiobooks A failed',
+        'The server did not answer the start of this scan, even after several tries. Scan again once the connection is back.',
       ],
       [
         { status: 'canceled' } as const,

@@ -141,6 +141,19 @@ describe('the toast of a Library Import scan that waits for the user', () => {
     expect(toasts()).toHaveLength(1)
   })
 
+  it('closes its toast once the scan no longer waits: the user decided in this tab or another, or it ended', async () => {
+    await mountApp('/jobs')
+    libraryImportStore.scanTask = waitingScan()
+    libraryImportStore.waitingAnsweredFor = 'job-1'
+    await flushPromises()
+    expect(toasts()).toHaveLength(1)
+
+    libraryImportStore.scanTask = waitingScan({ waitingForUser: undefined })
+    await flushPromises()
+
+    expect(toasts()).toHaveLength(0)
+  })
+
   it('says it again for the next scan that waits', async () => {
     await mountApp('/jobs')
     libraryImportStore.scanTask = waitingScan()

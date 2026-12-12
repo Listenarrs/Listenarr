@@ -17,6 +17,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
+import { flushPromises } from '@vue/test-utils'
 import { START_RETRY_MS } from '@/utils/libraryImportScanTask'
 import {
   completed,
@@ -82,6 +83,32 @@ describe('a Library Import scan that waits for another job', () => {
   afterEach(() => disposeStores(getActivePinia()))
 
   describe('the scan it joined', () => {
+    // Its rows can't be built: it ends failed, and a failed scan has nobody to wait for
+    it('is no longer waiting when the results of the scan it joined cannot be read', async () => {
+      const store = await waitingStore('joined')
+      serverSays((jobExternalId) => ({
+        jobExternalId,
+        status: 'Completed',
+        items: [null],
+      }))
+
+      scanEnds('other-job')
+
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
+      expect(store.scanTask?.waitingForUser).toBeUndefined()
+      expect(savedTask()?.waitingForUser).toBeUndefined()
+    })
+
+    it('forgets the id made at the click once it took the results of the scan it joined', async () => {
+      const store = await waitingStore('joined')
+      serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
+
+      scanEnds('other-job')
+
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+      expect(savedTask()?.ownJobExternalId).toBeUndefined()
+    })
+
     it('takes its results when it ends with some, and says the page settled it', async () => {
       serverSays(running)
       const store = await waitingStore('joined')
@@ -128,6 +155,52 @@ describe('a Library Import scan that waits for another job', () => {
         expect(savedTask()).toMatchObject({ jobExternalId: 'job-1', status: 'running' })
       },
     )
+
+    // The server restarted while the page waited: it knows nothing of the joined scan, which is no
+    // answer for the user either. The page's own scan still has to run
+    it('starts its own job, as when the scan it joined failed, when the server no longer knows the joined scan', async () => {
+      const store = await waitingStore('joined')
+      getUnmatchedScanStatus.mockImplementation(async (jobExternalId: string) => {
+        if (jobExternalId === 'other-job') throw httpError(404)
+        return { jobExternalId, status: 'Processing' }
+      })
+
+      scanEnds('other-job')
+
+      await vi.waitFor(() => expect(scanUnmatchedFiles).toHaveBeenLastCalledWith(1, 'job-1'))
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
+      expect(store.scanTask).toMatchObject({
+        jobExternalId: 'job-1',
+        resolvedAutomatically: 'started-after-joined-scan-ended',
+      })
+    })
+
+    // The store is disposed (the page gone, hot reload) just as the scan it joined ends: the start of
+    // its own that follows is another tab's to pick up
+    it('sends no start of its own from a store disposed while the joined scan ended', async () => {
+      const store = await waitingStore('joined')
+      serverSays((jobExternalId) =>
+        jobExternalId === 'other-job' ? endedAs('Failed')(jobExternalId) : running(jobExternalId),
+      )
+      vi.stubGlobal('navigator', {
+        locks: {
+          request: async (_name: string, change: () => unknown) => {
+            const decided = await change()
+            store.$dispose()
+            return decided
+          },
+        },
+      })
+      try {
+        scanEnds('other-job')
+        await vi.waitFor(() => expect(store.scanTask?.jobExternalId).toBe('job-1'))
+        await flushPromises()
+
+        expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
 
     it('saves its own start, starting with no try counted, before it is sent', async () => {
       const store = await waitingStore('joined')
@@ -360,6 +433,16 @@ describe('a Library Import scan that waits for another job', () => {
       expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'joined' })
     })
 
+    // Its own start will never go out: the id made at the click is not kept
+    it('forgets the id made at the click once the user decided to follow the scan', async () => {
+      const store = await waitingStore('joined')
+
+      await store.stopWaitingForUser('other-job')
+
+      expect(store.scanTask?.ownJobExternalId).toBeUndefined()
+      expect(savedTask()?.ownJobExternalId).toBeUndefined()
+    })
+
     it('settles nothing when the scan it joined ends with results', async () => {
       const store = await waitingStore('joined')
       await store.stopWaitingForUser('other-job')
@@ -369,6 +452,17 @@ describe('a Library Import scan that waits for another job', () => {
 
       await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
       expect(store.scanTask?.resolvedAutomatically).toBeUndefined()
+    })
+
+    it('turns invalid, and starts nothing, when the server no longer knows the scan it followed', async () => {
+      const store = await waitingStore('joined')
+      await store.stopWaitingForUser('other-job')
+      getUnmatchedScanStatus.mockRejectedValue(httpError(404))
+
+      scanEnds('other-job')
+
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('invalid'))
+      expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
     })
 
     it('starts nothing of its own when the scan it joined fails', async () => {

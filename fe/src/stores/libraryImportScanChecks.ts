@@ -164,6 +164,8 @@ export function installScanChecks(core: ScanTaskCore) {
   // folder is the one shown: they are the newer scan's now
   function _updateDoneScan(jobExternalId: string, patch: Partial<LibraryImportScanTask>) {
     return withScanStateLock(() => {
+      // Disposed while it waited for the lock: it writes nothing, and loads no folder
+      if (core.disposed) return
       core.syncSharedState()
       const doneScanTask = core.scanOf(jobExternalId)
       if (doneScanTask?.status !== 'done') return

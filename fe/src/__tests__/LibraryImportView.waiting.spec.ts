@@ -143,6 +143,10 @@ describe('LibraryImportView when a scan is being canceled', () => {
     expect(wrapper.get('[data-testid="results-header"]').text()).toContain('Canceling…')
     const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
     expect(cancel.attributes('disabled')).toBeDefined()
-    expect(cancel.attributes('title')).toBe('The cancel is on its way to the server')
+    // On a wrapper: a disabled button shows no tooltip in every browser
+    expect(cancel.attributes('title')).toBeUndefined()
+    expect(cancel.element.parentElement?.getAttribute('title')).toBe(
+      'The cancel is on its way to the server',
+    )
   })
 })

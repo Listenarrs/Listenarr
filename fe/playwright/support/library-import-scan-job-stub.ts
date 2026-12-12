@@ -91,6 +91,8 @@ export type LibraryImportScanJobOptions = {
   endedBeforeStart?: { status: ServerStatus; replacedBy?: string; errorReason?: string }
   /** The start's answer is held back until this settles: the page may leave Library Import meanwhile. */
   holdStartUntil?: Promise<unknown>
+  /** The cancel's answer is held back until this settles: the page's cancel is on its way meanwhile. */
+  holdCancelUntil?: Promise<unknown>
 }
 
 /** How the stub's routes are registered (ApiStubs's own, which records the calls). */
@@ -127,6 +129,7 @@ export async function registerLibraryImportScanJob(
     queuedBehind,
     endedBeforeStart,
     holdStartUntil,
+    holdCancelUntil,
   }: LibraryImportScanJobOptions = {},
 ): Promise<LibraryImportScanJob> {
   let jobExternalId: string | null = startedElsewhere ? `started-elsewhere-${name}` : null
@@ -135,14 +138,28 @@ export async function registerLibraryImportScanJob(
   let unseenEnd: JobState | null = null
   let forgotten = false
   let unreachable = false
+  // The server started the job. A start that never reached it (the server not answering) leaves the id
+  // unknown: its questions answer 404, and a cancel or a fail only records it
+  let held = startedElsewhere
+  // The server only holds a record of the job (a cancel or a fail of an id it did not know): it
+  // answers what became of it, with no results, and refuses a start of its id
+  let recorded = false
   const isOwn = (request: RecordedRequest) =>
     jobExternalId !== null && lastPathSegment(request) === jobExternalId
   // The job a start of its folder joins, or its own queue position
   const blocker = () => (startedElsewhere ? ELSEWHERE_BLOCKER : queuedBehind)
 
-  // The jobs the server holds answer with their state; those it only remembers (replaced, expired)
-  // with what became of them and no results
-  const remembered = () => state.status === 'Replaced' || state.status === 'Expired'
+  // The jobs the server holds answer with their state; those it only remembers (replaced, expired,
+  // recorded) with what became of them and no results
+  const remembered = () => recorded || state.status === 'Replaced' || state.status === 'Expired'
+  const unknown = () => forgotten || (!held && !recorded)
+  // What the server keeps of an id it did not know: its end, whoever asked
+  const record = (ended: JobState) => {
+    state = ended
+    recorded = true
+    held = false
+    forgotten = false
+  }
 
   await register(
     'POST',
@@ -160,16 +177,20 @@ export async function registerLibraryImportScanJob(
       }
       if (sent !== jobExternalId) return null
       if (unreachable) return UNREACHABLE
-      if (endedBeforeStart)
+      const ended =
+        endedBeforeStart ??
+        (recorded ? { status: state.status, errorReason: state.errorReason } : undefined)
+      if (ended)
         return {
           statusCode: 409,
           body: {
             message: 'This scan already ended',
             code: 'unmatched_scan_job_ended',
             jobExternalId,
-            ...endedBeforeStart,
+            ...ended,
           },
         }
+      held = true
       return {
         heldUntil: holdStartUntil,
         body: {
@@ -186,9 +207,9 @@ export async function registerLibraryImportScanJob(
     `getLibraryImportScanResults-${name}`,
     (request) => {
       if (!isOwn(request)) return null
-      if (forgotten) return NOT_FOUND
-      const { items, ...held } = state
-      return { body: { jobExternalId, ...held, items: remembered() ? [] : (items ?? []) } }
+      if (unknown()) return NOT_FOUND
+      const { items, ...answered } = state
+      return { body: { jobExternalId, ...answered, items: remembered() ? [] : (items ?? []) } }
     },
   )
   await register(
@@ -197,8 +218,8 @@ export async function registerLibraryImportScanJob(
     `getLibraryImportScanStatus-${name}`,
     (request) => {
       if (!isOwn(request)) return null
-      if (forgotten) return NOT_FOUND
       if (unreachable) return UNREACHABLE
+      if (unknown()) return NOT_FOUND
       const { status, expiresAt, replacedBy, errorReason } = state
       // A job the server remembers only: what became of it. One it holds: where it stands
       if (remembered()) return { body: { jobExternalId, status, replacedBy, errorReason } }
@@ -223,10 +244,10 @@ export async function registerLibraryImportScanJob(
         unseenEnd = null
       }
       // As the server: a queued or running job is canceled; one that ended keeps its status, and
-      // one it no longer knows is kept canceled (its start would be refused)
-      if (forgotten) return { body: { jobExternalId, status: 'Canceled' } }
-      if (isActive(state.status)) state = { status: 'Canceled' }
-      return { body: { jobExternalId, status: state.status } }
+      // one it does not know is kept canceled (its start would be refused)
+      if (unknown()) record({ status: 'Canceled' })
+      else if (isActive(state.status)) state = { status: 'Canceled' }
+      return { heldUntil: holdCancelUntil, body: { jobExternalId, status: state.status } }
     },
   )
   await register(
@@ -236,7 +257,8 @@ export async function registerLibraryImportScanJob(
     (request) => {
       if (jobExternalId === null || !request.url.endsWith(`/${jobExternalId}/fail`)) return null
       // As the server: the job ends failed with the page's reason, even if its start arrives later
-      if (isActive(state.status) || forgotten)
+      if (unknown()) record({ status: 'Failed', errorReason: request.body?.reason })
+      else if (isActive(state.status))
         state = { status: 'Failed', errorReason: request.body?.reason }
       return { body: { jobExternalId, status: state.status } }
     },

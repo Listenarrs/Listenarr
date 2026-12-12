@@ -175,6 +175,25 @@ describe('keeping the done Library Import scans in step with the server', () => 
       await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledWith(1))
     })
 
+    // A store disposed (the page gone, hot reload) while the server's answer is on its way
+    it('writes nothing, and reloads no folder, when the store was disposed while it waited for the answer', async () => {
+      saveTask(doneScan('job-a'))
+      const status = deferred<{ jobExternalId: string; status: string; replacedBy: string }>()
+      getUnmatchedScanStatus.mockReturnValue(status.promise)
+      const store = await newStore()
+      await store.initFromRootFolder(1)
+      store.checkScanResults()
+      await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalled())
+      getSavedUnmatchedFiles.mockClear()
+
+      store.$dispose()
+      status.resolve({ jobExternalId: 'job-a', status: 'Replaced', replacedBy: 'newer-job' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(savedTask()).toMatchObject({ jobExternalId: 'job-a', status: 'done' })
+      expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
+    })
+
     it('leaves the folder shown alone when the replaced scan was of another folder', async () => {
       saveTask(doneScan('job-a'))
       getUnmatchedScanStatus.mockResolvedValue(answers('Replaced', { replacedBy: 'newer-job' }))

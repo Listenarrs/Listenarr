@@ -20,6 +20,7 @@ import { computed, ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
 import { formatClockTime } from '@/utils/jobDisplay'
+import { describeScanFailure } from '@/utils/libraryImportScanFailure'
 import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
@@ -169,7 +170,7 @@ export const useJobsStore = defineStore('jobs', () => {
               ? {
                   status: 'failed' as const,
                   title: `Scan of ${folder} failed`,
-                  message: scanTask.error || 'The scan did not complete',
+                  message: scanTask.error || describeScanFailure(scanTask).description,
                   icon: 'ph ph-warning',
                 }
               : scanTask.status === 'canceled'
@@ -179,13 +180,22 @@ export const useJobsStore = defineStore('jobs', () => {
                     message: 'Library Import',
                     icon: 'ph ph-prohibit',
                   }
-                : {
-                    // Done, and the jobs the server no longer holds: they did finish
-                    status: 'done' as const,
-                    title: `Scan of ${folder} finished`,
-                    message: unmatchedBooks,
-                    icon: 'ph ph-check-circle',
-                  }
+                : scanTask.status === 'invalid'
+                  ? {
+                      // Queued, running or done when the server forgot it (a restart): the page
+                      // can't say it finished, nor how many books it found
+                      status: 'done' as const,
+                      title: `Scan of ${folder} is no longer known to the server`,
+                      message: 'Library Import · the server has no trace of it',
+                      icon: 'ph ph-question',
+                    }
+                  : {
+                      // Done, replaced or expired: they did finish
+                      status: 'done' as const,
+                      title: `Scan of ${folder} finished`,
+                      message: unmatchedBooks,
+                      icon: 'ph ph-check-circle',
+                    }
     const folderPage: RouteLocationRaw = {
       name: 'library-import',
       query: { rootFolder: String(scanTask.rootFolderId) },
@@ -216,7 +226,8 @@ export const useJobsStore = defineStore('jobs', () => {
       cancelable: active,
       // The cancel is on its way: asking again would send nothing
       cancelBlockedReason: scanTask.status === 'canceling' ? CANCEL_ON_ITS_WAY_REASON : undefined,
-      startedElsewhere: !!scanTask.joined,
+      // A joined scan still waiting is canceled here only: nothing of another browser's to stop
+      startedElsewhere: !!scanTask.joined && !scanTask.waitingForUser,
       stale,
       clearBlockedReason: clearableScan(scanTask) ? undefined : CANCEL_UNANSWERED_REASON,
       resultsLost,

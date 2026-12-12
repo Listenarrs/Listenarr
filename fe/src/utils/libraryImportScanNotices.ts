@@ -16,37 +16,45 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { useToast } from '@/services/toastService'
+import type { ScanServerState } from '@/utils/libraryImportScanServerState'
 import type { ScanResolvedAutomatically } from '@/utils/libraryImportScanTask'
 
 // How long the toast of a scan settled by itself stays: long enough to read a sentence
 export const SETTLED_NOTICE_MS = 10_000
 const SETTLED_NOTICE_TITLE = 'Library Import'
 
+// How a joined scan that ended without results is told to the user
+const OTHER_SCAN_ENDS: Partial<Record<ScanServerState['kind'], string>> = {
+  failed: 'failed',
+  canceled: 'was canceled',
+  invalid: 'is no longer known to the server',
+}
+
 // What the user is told when the page settled a waiting scan by itself. A scan that started its own
-// after the joined one ended says whether that one failed or was canceled (the task keeps only that
-// the page started its own)
+// after the joined one ended says whether that one failed, was canceled or is no longer known to the
+// server (the task keeps only that the page started its own)
 export function settledNoticeMessage(
   folderName: string,
   resolution: ScanResolvedAutomatically,
-  otherScanWasCanceled: boolean,
+  otherScanEnd: ScanServerState['kind'],
 ): string {
   const outcome =
     resolution === 'joined'
       ? "joined the other scan's results"
       : resolution === 'started-after-wait'
         ? 'started after the other scan'
-        : `the other scan ${otherScanWasCanceled ? 'was canceled' : 'failed'}: started your own`
+        : `the other scan ${OTHER_SCAN_ENDS[otherScanEnd] ?? OTHER_SCAN_ENDS.failed}: started your own`
   return `Scan of ${folderName}: settled automatically, ${outcome}`
 }
 
 export function announceSettledScan(
   folderName: string | null,
   resolution: ScanResolvedAutomatically,
-  otherScanWasCanceled: boolean,
+  otherScanEnd: ScanServerState['kind'],
 ): void {
   useToast().info(
     SETTLED_NOTICE_TITLE,
-    settledNoticeMessage(folderName || 'root folder', resolution, otherScanWasCanceled),
+    settledNoticeMessage(folderName || 'root folder', resolution, otherScanEnd),
     SETTLED_NOTICE_MS,
   )
 }

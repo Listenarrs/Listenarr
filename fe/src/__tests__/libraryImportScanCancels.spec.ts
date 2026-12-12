@@ -279,6 +279,36 @@ describe('canceling a Library Import scan', () => {
       expect(store.scanTask?.status).toBe(status)
     })
 
+    // A store disposed (the page gone, hot reload) while the results are on their way
+    it('writes nothing when the store was disposed while it read how the canceled scan ended', async () => {
+      const store = await newStore()
+      await store.triggerScan(1)
+      cancelUnmatchedScan.mockResolvedValue({ jobExternalId: 'job-1', status: 'Completed' })
+      const results = deferred<unknown>()
+      getUnmatchedResults.mockReturnValue(results.promise)
+      const canceling = store.cancelScan()
+      await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalled())
+
+      store.$dispose()
+      results.resolve(completed('job-1', '/srv/1/A.mp3'))
+      await canceling
+
+      expect(savedTask()).toMatchObject({ jobExternalId: 'job-1', status: 'canceling' })
+    })
+
+    // Completed when the cancel answered, dropped before the results were read: they say so
+    it('takes the state the results say when the cancel said Completed and they say Replaced', async () => {
+      const store = await cancelAScanTheServerEnded('Completed', {
+        jobExternalId: 'job-1',
+        status: 'Replaced',
+        replacedBy: 'newer-job',
+        items: [],
+      })
+
+      expect(store.scanTask).toMatchObject({ status: 'replaced', replacedBy: 'newer-job' })
+      expect(store.scanTask?.itemCount).toBeNull()
+    })
+
     // Nothing to show of a scan that completed when its results cannot be fetched: it stays
     // canceling, and the cancel is sent again, which will read them
     it('stays canceling when the results of a scan it had finished cannot be fetched yet', async () => {

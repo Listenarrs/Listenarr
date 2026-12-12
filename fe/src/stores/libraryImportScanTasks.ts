@@ -134,10 +134,25 @@ export function createScanTasks(context: ScanTaskContext) {
   // following one another tab ended
   function _syncSharedState() {
     const savedScanTask = loadScanTask()
+    // The scans this tab had as done, to see which another tab found replaced meanwhile
+    const doneJobExternalIds = new Set(
+      [scanTask.value, ...scanHistory.value]
+        .filter((keptScanTask) => keptScanTask?.status === 'done')
+        .map((keptScanTask) => keptScanTask!.jobExternalId),
+    )
     // One entry per scan: the current one is never also in the history
     scanHistory.value = loadScanHistory().filter(
       (historyScanTask) => historyScanTask.jobExternalId !== savedScanTask?.jobExternalId,
     )
+    // Only the tab that heard the server say it reloads the folder otherwise: the others show its
+    // older rows until they hear it here
+    for (const keptScanTask of [savedScanTask, ...scanHistory.value])
+      if (
+        keptScanTask?.status === 'replaced' &&
+        doneJobExternalIds.has(keptScanTask.jobExternalId) &&
+        rootFolderId.value === keptScanTask.rootFolderId
+      )
+        void loadFolder(keptScanTask.rootFolderId)
     const shownScanTask = scanTask.value
     if (savedScanTask?.jobExternalId !== shownScanTask?.jobExternalId) {
       // Another scan is the current one now (or none): what this tab still has on its way for the
@@ -219,7 +234,8 @@ export function createScanTasks(context: ScanTaskContext) {
       // so a change heard meanwhile doesn't start a second one
       void withScanStateLock(() => _applyFollowedState(jobExternalId, scanState))
         .then((ownStart) => {
-          if (ownStart) void core.sendStart(ownStart.scanSequence, ownStart.startingScanTask)
+          if (ownStart && !core.disposed)
+            void core.sendStart(ownStart.scanSequence, ownStart.startingScanTask)
         })
         .catch((followError) => {
           // An answer the page can't read: the scan ends failed, rather than running for good
@@ -240,7 +256,8 @@ export function createScanTasks(context: ScanTaskContext) {
     scanState: ScanServerState,
   ): { patch: Partial<LibraryImportScanTask>; startOwn: boolean } {
     const waiting = waitingScanTask.waitingForUser
-    const settled = { waitingForUser: undefined }
+    // Its own id (made at the click) is only for the page's own start: settled, it is not needed
+    const settled = { waitingForUser: undefined, ownJobExternalId: undefined }
     if (!waiting) return { patch: {}, startOwn: false }
     if (scanState.kind === 'queued') {
       // The job ahead of a queued scan may change while it waits: the page names the current one.
@@ -263,11 +280,12 @@ export function createScanTasks(context: ScanTaskContext) {
       }
     }
     if (scanState.kind === 'running') return { patch: {}, startOwn: false }
-    // The scan it joined: its results are this one's, or it ended without any and the page starts its
-    // own scan, under the id made at the click
+    // The scan it joined: its results are this one's, or it ended without any (or the server no
+    // longer knows it: it restarted) and the page starts its own scan, under the id made at the click
     if (scanState.kind === 'completed')
       return { patch: { ...settled, resolvedAutomatically: 'joined' }, startOwn: false }
-    const endedWithoutResults = scanState.kind === 'failed' || scanState.kind === 'canceled'
+    const endedWithoutResults =
+      scanState.kind === 'failed' || scanState.kind === 'canceled' || scanState.kind === 'invalid'
     return {
       patch: settled,
       startOwn: endedWithoutResults && !!waitingScanTask.ownJobExternalId,
@@ -293,10 +311,13 @@ export function createScanTasks(context: ScanTaskContext) {
     const resolution =
       settling.patch.resolvedAutomatically ??
       (settling.startOwn ? 'started-after-joined-scan-ended' : undefined)
-    if (resolution)
-      announceSettledScan(followedScanTask.folderName, resolution, scanState.kind === 'canceled')
+    // Told once it did settle: results that cannot be read end the scan failed, not settled
+    const announce = () => {
+      if (resolution) announceSettledScan(followedScanTask.folderName, resolution, scanState.kind)
+    }
     if (scanState.kind === 'queued' || scanState.kind === 'running') {
       _setTask({ ...followedScanTask, ...settling.patch, status: scanState.kind })
+      announce()
       return null
     }
     if (settling.startOwn) {
@@ -316,6 +337,7 @@ export function createScanTasks(context: ScanTaskContext) {
         errorReason: null,
       }
       _setTask(startingScanTask)
+      announce()
       return { scanSequence: ownScanSequence, startingScanTask }
     }
     if (scanState.kind === 'completed') _applyScanResults(scanState.response, settling.patch)
@@ -327,6 +349,7 @@ export function createScanTasks(context: ScanTaskContext) {
         ...endedScanPatch(scanState, false, endedAt),
       })
     }
+    announce()
     return null
   }
 
@@ -394,9 +417,15 @@ export function createScanTasks(context: ScanTaskContext) {
     core.armExpiryTimer()
   }
 
+  // A scan that is over waits for nobody, whichever way it ended: the flag is dropped here, where
+  // every scan is set, so no end can leave a modal, a Jobs row or a history line waiting
   function _setTask(scanTaskToSave: LibraryImportScanTask) {
-    scanTask.value = scanTaskToSave
-    saveScanTask(scanTaskToSave)
+    const savedScanTask =
+      scanTaskToSave.waitingForUser && !isActiveScanStatus(scanTaskToSave.status)
+        ? { ...scanTaskToSave, waitingForUser: undefined }
+        : scanTaskToSave
+    scanTask.value = savedScanTask
+    saveScanTask(savedScanTask)
     core.armExpiryTimer()
   }
 
