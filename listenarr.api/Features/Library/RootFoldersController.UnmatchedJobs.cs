@@ -70,7 +70,8 @@ public sealed record UnmatchedScanJobStatusAnswer(
     [property: JsonPropertyName("jobExternalId")] string JobExternalId,
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("expiresAt")] DateTime? ExpiresAt,
-    [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy);
+    [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy,
+    [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason = null);
 
 // The results of a job the server no longer holds: none, with what became of it
 public sealed record UnmatchedScanEndedResultsAnswer(
@@ -162,8 +163,8 @@ public partial class RootFoldersController
 
     /// <summary>
     /// Returns the status of an unmatched scan job, found by its job external id, without its results:
-    /// whether the server still has it (404 after a restart, once it expired, or before its start
-    /// arrived).
+    /// what the server holds or remembers of it (a record for 24 hours once it was dropped; 404 only
+    /// for an id it has no trace of: after a restart, or before its start arrived).
     /// </summary>
     [HttpGet("unmatched-jobs/{jobExternalId}")]
     public IActionResult GetUnmatchedJob(Guid jobExternalId)
@@ -182,7 +183,11 @@ public partial class RootFoldersController
             unmatchedScanJobSnapshot.Status,
             unmatchedScanJobSnapshot.ExpiresAt,
             // Only while it waits behind another active job
-            UnmatchedScanBlockerAnswer.From(_unmatchedQueue.FindBlocker(unmatchedScanJob))));
+            UnmatchedScanBlockerAnswer.From(_unmatchedQueue.FindBlocker(unmatchedScanJob)),
+            // As the results answer: a failure always has a reason the page can explain
+            unmatchedScanJobSnapshot.Status == UnmatchedScanStatus.Failed
+                ? unmatchedScanJobSnapshot.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
+                : null));
     }
 
     /// <summary>

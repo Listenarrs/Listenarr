@@ -164,6 +164,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.False(queue.TryFindRecord(ids[0], out _));
             Assert.True(queue.TryFindRecord(ids[1], out _));
             Assert.True(queue.TryFindRecord(ids[^1], out _));
+            // The dropped id has no trace left, so its start runs; a kept one is still refused
+            Assert.Equal(ids[0], (await queue.EnqueueAsync("/library/dropped", ids[0])).JobExternalId);
+            await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(() => queue.EnqueueAsync("/library/kept", ids[1]));
         }
 
         private static async Task<Guid> CompleteAsync(UnmatchedScanQueueService queue, string path)

@@ -20,7 +20,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
     // How a start went, as the page is told
     public static class UnmatchedScanStartOutcome
     {
-        // Its own job, and no other job is active: it runs next
+        // Its own job, and no other job is queued or processing: it runs next. A job stopped while its
+        // scan can't be interrupted (a directory listing) is no longer active but still holds the worker,
+        // so a start may be answered started and wait until that scan returns
         public const string Started = "started";
         // Its own job, with another active job ahead of it (any folder)
         public const string Queued = "queued";
