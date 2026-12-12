@@ -66,6 +66,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 job = LastJob;
                 return job != null && string.Equals(job.RootFolderPath, rootFolderPath, StringComparison.Ordinal);
             }
+            public IReadOnlyList<UnmatchedScanJobListing> Listed { get; set; } = [];
+            public IReadOnlyList<UnmatchedScanJobListing> ListJobs() => Listed;
             // By the job's external id only, as the queue: a controller asking by the job's Id finds nothing
             public bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? job)
             {

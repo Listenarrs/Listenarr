@@ -53,6 +53,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
             List<string>? warnings = null,
             string? errorReason = null);
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
+        // Every job the server holds, queued, running or ended within the hour (records are not listed),
+        // newest first: the page of a browser that did not start them lists them with its own. Each is
+        // read as one snapshot, all under the same gate, so the list is one moment of the queue
+        IReadOnlyList<UnmatchedScanJobListing> ListJobs();
         // The worker's last resort when the Failed write of a job did not go through: the job must
         // not stay active (every later start of its folder would join it, and it would never expire)
         void ForceFailed(Guid unmatchedScanJobId, string error, string errorReason);

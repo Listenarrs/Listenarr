@@ -73,6 +73,32 @@ public sealed record UnmatchedScanJobStatusAnswer(
     [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy,
     [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason = null);
 
+// A job in the list of the jobs the server holds: its status answer plus where it is and when it began, never
+// its results nor the job's own Id (itemCount is how many results a completed job has)
+public sealed record UnmatchedScanListedJobAnswer(
+    [property: JsonPropertyName("jobExternalId")] string JobExternalId,
+    [property: JsonPropertyName("rootFolderPath")] string RootFolderPath,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("enqueuedAt")] DateTime EnqueuedAt,
+    [property: JsonPropertyName("completedAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? CompletedAt,
+    [property: JsonPropertyName("expiresAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? ExpiresAt,
+    [property: JsonPropertyName("itemCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ItemCount,
+    [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason,
+    [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy)
+{
+    public static UnmatchedScanListedJobAnswer From(UnmatchedScanJobListing job) =>
+        new(
+            job.JobExternalId.ToString(),
+            job.RootFolderPath,
+            job.Status,
+            job.EnqueuedAt,
+            job.CompletedAt,
+            job.ExpiresAt,
+            job.ItemCount,
+            job.ErrorReason,
+            UnmatchedScanBlockerAnswer.From(job.BlockedBy));
+}
+
 // The results of a job the server no longer holds: none, with what became of it
 public sealed record UnmatchedScanEndedResultsAnswer(
     [property: JsonPropertyName("jobExternalId")] string JobExternalId,
@@ -162,6 +188,15 @@ public partial class RootFoldersController
             items = unmatchedScanJobSnapshot.Results ?? []
         });
     }
+
+    /// <summary>
+    /// Lists the scan jobs the server holds (queued, running, or ended within the hour), newest first, without
+    /// their results: what a browser that did not start them lists with its own. Records of dropped jobs
+    /// are not listed. A route of its own: it never matches <c>unmatched-jobs/{jobExternalId}</c>.
+    /// </summary>
+    [HttpGet("unmatched-jobs")]
+    public IActionResult GetUnmatchedJobs() =>
+        Ok(_unmatchedQueue.ListJobs().Select(UnmatchedScanListedJobAnswer.From).ToList());
 
     /// <summary>
     /// Returns the status of an unmatched scan job, found by its job external id, without its results:
