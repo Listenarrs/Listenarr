@@ -130,12 +130,7 @@ vi.mock('@/components/feedback', async (importOriginal) => {
         '<div class="modal-header"><component v-if="icon" :is="icon" /><h2 v-if="title">{{title}}</h2><button @click="$emit(\'close\')" class="close-btn">x</button></div>',
     },
     ModalBody: { template: '<div class="modal-body"><slot /></div>' },
-    // The real footer's two groups, which layouts measure
-    ModalFooter: {
-      template:
-        '<div class="modal-footer"><div class="modal-footer-left"><slot name="left" /></div>' +
-        '<div class="modal-footer-actions"><slot /></div></div>',
-    },
+    // ModalFooter stays the real one: it renders the buttons its props ask for
   }
 })
 
@@ -261,6 +256,15 @@ vi.mock('@/services/signalr', () => ({
       void cb
       return () => {}
     },
+    onDisconnected: (cb?: (...args: unknown[]) => void) => {
+      void cb
+      return () => {}
+    },
+    onUnmatchedScanComplete: (cb?: (...args: unknown[]) => void) => {
+      void cb
+      return () => {}
+    },
+    isConnected: false,
     onRootFolderRelocationUpdate: (cb?: (...args: unknown[]) => void) => {
       void cb
       return () => {}

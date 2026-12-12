@@ -1,0 +1,122 @@
+<!--
+  Listenarr - Audiobook Management System
+  Copyright (C) 2024-2026 Listenarr Contributors
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU Affero General Public License as published
+  by the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU Affero General Public License for more details.
+
+  You should have received a copy of the GNU Affero General Public License
+  along with this program. If not, see <https://www.gnu.org/licenses/>.
+-->
+<!-- Scan while a scan runs: one scan at a time, so nothing starts. Says so, and shows that scan as
+     it goes; the user can follow it (its folder shown) or close. Once it ended, it says so and
+     offers its results (or, without any, its folder, which says how it ended). -->
+<template>
+  <ConfirmModal
+    :visible="true"
+    :title="ended ? 'This scan has ended' : 'A scan is already running'"
+    :confirm-label="ended ? endedOffer : 'Follow its results'"
+    cancel-label="Close"
+    size="md"
+    data-testid="scan-running-modal"
+    @confirm="emit('follow')"
+    @cancel="emit('close')"
+  >
+    <p v-if="ended && hasResults" class="scan-running-text">
+      It ended while this was open. Show its results, or close to scan again.
+    </p>
+    <p v-else-if="ended" class="scan-running-text">
+      It ended while this was open, without results. Show its folder to see why, or close to scan
+      again.
+    </p>
+    <p v-else class="scan-running-text">
+      One scan runs at a time. Follow this one, or cancel it from its folder to start another.
+    </p>
+    <dl class="scan-running-details">
+      <dt>Folder</dt>
+      <dd>{{ folderName }}</dd>
+      <dt>Path</dt>
+      <dd>{{ folderPath || UNKNOWN_PATH }}</dd>
+      <dt>Started</dt>
+      <dd>{{ startedClock }}</dd>
+      <dt>Status</dt>
+      <dd>{{ statusLabel }}</dd>
+    </dl>
+  </ConfirmModal>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { ConfirmModal } from '@/components/feedback'
+import type { LibraryImportScanTask } from '@/stores/libraryImport'
+import { formatClockTime } from '@/utils/jobDisplay'
+import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
+
+const props = defineProps<{
+  // The scan of the page, kept up to date: it may end while the modal is open
+  scanTask: LibraryImportScanTask
+  folderName: string
+  folderPath: string
+}>()
+
+const emit = defineEmits<{
+  // Show that scan's folder, where it runs or shows its results
+  (event: 'follow'): void
+  (event: 'close'): void
+}>()
+
+const STATUS_LABELS: Record<LibraryImportScanTask['status'], string> = {
+  starting: 'Starting',
+  queued: 'Queued',
+  running: 'Running',
+  canceling: 'Canceling',
+  done: 'Done',
+  failed: 'Failed',
+  canceled: 'Canceled',
+  replaced: 'Replaced',
+  expired: 'Expired',
+  invalid: 'No longer known to the server',
+}
+
+const statusLabel = computed(() => STATUS_LABELS[props.scanTask.status])
+
+// A folder removed since, its path not kept
+const UNKNOWN_PATH = '-'
+
+const ended = computed(() => !isActiveScanStatus(props.scanTask.status))
+
+// Only a scan that finished has results; a failed or canceled one has its folder to show
+const hasResults = computed(() => props.scanTask.status === 'done')
+const endedOffer = computed(() => (hasResults.value ? 'Show its results' : 'Show the folder'))
+
+const startedClock = computed(() => formatClockTime(props.scanTask.startedAt))
+</script>
+
+<style scoped>
+.scan-running-text {
+  margin: 0 0 0.75rem;
+}
+
+.scan-running-details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+
+.scan-running-details dt {
+  color: #888;
+}
+
+.scan-running-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+</style>

@@ -67,6 +67,13 @@
   --status-progress-light: #5dade2;
   --status-idle: var(--gray-500);
 
+  /* Job and download states in list pages (Activity, Jobs): a status badge and a job's phase tag
+     of the same meaning share one colour, and a job waiting for the user is not the orange of a
+     canceled one */
+  --grid-status-done: #51cf66;
+  --grid-status-running: #4dabf7;
+  --grid-status-waiting: #9775fa;
+
   /* Neutral Colors */
   --gray-50: #f9fafb;
   --gray-100: #f3f4f6;

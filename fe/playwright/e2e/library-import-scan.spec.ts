@@ -191,9 +191,13 @@ test.describe('Library Import scan', () => {
     await openLibraryImport(page)
     await rm(hostPath('/e2e/import'), { recursive: true, force: true })
     await scanButton(page).click()
-    await expect(page.locator('.scan-error')).toBeVisible({ timeout: 60_000 })
-    await expect(page.locator('.scan-error')).not.toHaveText(/^\s*$/)
-    await expect(scanButton(page)).toBeEnabled()
+    // The results area says the scan failed, and why
+    await expect(page.getByTestId('scan-error')).toContainText('Folder not accessible', {
+      timeout: 60_000,
+    })
+    // The scan the server ended failed (not canceled, nor done with nothing), and Cancel Scan has nothing to cancel
+    await expect(page.locator('.scan-section')).toHaveAttribute('data-scan-status', 'failed')
+    await expect(page.getByTestId('cancel-scan-button')).toBeDisabled()
     await expect(page.locator('.import-row')).toHaveCount(0)
   })
 
@@ -203,7 +207,7 @@ test.describe('Library Import scan', () => {
     await openLibraryImport(page)
     await rm(hostPath('/e2e/import'), { recursive: true, force: true })
     await scanButton(page).click()
-    await expect(page.locator('.scan-error')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('scan-error')).toBeVisible({ timeout: 60_000 })
     await expect(page.locator('.import-row')).toHaveCount(0)
   })
 

@@ -135,73 +135,30 @@
             </div>
           </div>
         </div>
-        <div class="notification-wrapper" ref="notificationRef">
-          <button
-            class="nav-btn"
-            @click="toggleNotifications"
-            aria-haspopup="true"
-            :aria-expanded="notificationsOpen"
-          >
-            <PhBell class="notification-inline-icon" />
-            <span class="notification-badge" v-if="notificationCount > 0">{{
-              notificationCount
-            }}</span>
-          </button>
-          <div v-if="notificationsOpen" class="notification-dropdown" role="menu">
-            <div class="dropdown-header">
-              <strong>Notifications</strong>
-              <button class="clear-btn" @click.stop="clearNotifications" title="Clear">
-                Clear
-              </button>
-            </div>
-            <ul class="notification-list">
-              <li v-for="item in visibleNotifications" :key="item.id" class="notification-item">
-                <div class="notif-icon">
-                  <component
-                    v-if="notificationIconComponent(item.icon)"
-                    :is="notificationIconComponent(item.icon)"
-                  />
-                  <i v-else :class="item.icon"></i>
-                </div>
-                <div class="notif-content">
-                  <div class="notif-title">{{ item.title }}</div>
-                  <div class="notif-message">{{ item.message }}</div>
-                  <ProgressBar
-                    v-if="item.progress != null"
-                    :value="item.progress"
-                    variant="activity"
-                    height="small"
-                    :show-percentage="item.showProgressPercentage !== false"
-                    :show-size="false"
-                    :animating="item.active === true && item.indeterminate !== true"
-                    :indeterminate="item.indeterminate === true"
-                  />
-                  <div v-if="item.timestamp" class="notif-time">
-                    {{ formatTime(item.timestamp) }}
-                  </div>
-                </div>
-                <div class="notif-actions">
-                  <button
-                    v-if="!item.active"
-                    class="dismiss-btn"
-                    @click.stop="dismissNotification(item.id)"
-                    title="Dismiss"
-                  >
-                    <PhX />
-                  </button>
-                </div>
-              </li>
-              <li v-if="visibleNotifications.length === 0" class="notification-empty">
-                No recent activity
-              </li>
-            </ul>
-            <div class="dropdown-footer">
-              <RouterLink to="/activity" class="view-all-link" @click="notificationsOpen = false"
-                >View activity</RouterLink
-              >
-            </div>
-          </div>
-        </div>
+        <!-- Background jobs (Library Import scans, library moves): the cog spins while one runs -->
+        <HeaderMenu
+          label="Jobs"
+          :icon="PhGear"
+          :sections="jobMenuSections"
+          :read-storage-key="JOBS_MENU_READ_STORAGE_KEY"
+          :footer="{ to: '/jobs', label: 'View jobs' }"
+          empty-text="No jobs"
+          :icon-spinning="jobsStore.hasActiveJobs"
+          test-id="jobs-menu"
+          @dismiss="jobsStore.dismissNotification"
+          @clear="jobsStore.clearNotifications()"
+        />
+        <!-- Downloads and messages from the server -->
+        <HeaderMenu
+          label="Notifications"
+          :icon="PhBell"
+          :items="visibleNotifications"
+          :footer="{ to: '/activity', label: 'View activity' }"
+          empty-text="No recent activity"
+          test-id="notifications-menu"
+          @dismiss="dismissNotification"
+          @clear="clearNotifications"
+        />
         <template v-if="authEnabled">
           <template v-if="auth.user.authenticated">
             <div class="nav-user" ref="navUserRef">
@@ -462,16 +419,46 @@
             <RouterLink
               to="/system"
               class="nav-item"
-              :class="{ 'router-link-active': pendingNavPath === '/system' }"
-              @mouseenter="preload('system')"
-              @focus="preload('system')"
+              :class="{
+                'router-link-active': pendingNavPath === '/system' || route.path === '/jobs',
+              }"
+              @mouseenter="onPrimaryNavMouseEnter('system', 'system')"
+              @mouseleave="onNavMouseLeave('system')"
+              @focus="onPrimaryNavFocus('system', 'system')"
+              @blur="onNavBlur('system')"
               @touchstart.passive="preload('system')"
-              @click="closeMobileMenu"
+              @click="onPrimaryNavClick('system')"
             >
               <PhMonitor />
               <span>System</span>
               <Pill variant="error" v-if="systemIssues > 0">{{ systemIssues }}</Pill>
             </RouterLink>
+            <!-- Sub-navigation for System -->
+            <div
+              class="nav-sub"
+              @mouseenter="onNavMouseEnter('system')"
+              @mouseleave="onNavMouseLeave('system')"
+              @focusin="onNavFocus('system')"
+              @focusout="onNavBlur('system')"
+              :class="{
+                open:
+                  hoverNav === 'system' ||
+                  persistentNav === 'system' ||
+                  route.path === '/system' ||
+                  route.path === '/jobs',
+              }"
+            >
+              <RouterLink
+                to="/jobs"
+                class="nav-subitem"
+                :class="{ active: route.path === '/jobs' }"
+                @mouseenter="preload('jobs')"
+                @focus="preload('jobs')"
+                @click="closeMobileMenu"
+              >
+                <span>Jobs</span>
+              </RouterLink>
+            </div>
           </div>
         </nav>
         <div v-if="version && version.length > 0" class="sidebar-footer">
@@ -557,9 +544,6 @@ import {
   PhHeart,
   PhGear,
   PhMonitor,
-  PhFileMinus,
-  PhDownload,
-  PhCheckCircle,
   PhList,
   PhFolderOpen,
 } from '@phosphor-icons/vue'
@@ -575,22 +559,28 @@ import { useNotification } from '@/composables/useNotification'
 import { useDownloadsStore } from '@/stores/downloads'
 import { useLibraryStore } from '@/stores/library'
 import { useMoveJobsStore } from '@/stores/moveJobs'
-import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
 import { useScanNotificationsStore } from '@/stores/scanNotifications'
+import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
+import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useScanWaitingNotice } from '@/composables/useScanWaitingNotice'
+import { useJobsStore } from '@/stores/jobs'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import { useAuthStore } from '@/stores/auth'
 import { apiService } from '@/services/api'
 import { getStartupConfigCached } from '@/services/startupConfigCache'
 import { handleImageError } from '@/utils/imageFallback'
-import { Pill, ProgressBar } from '@/components/base'
+import { Pill } from '@/components/base'
 import { getPlaceholderUrl } from '@/utils/placeholder'
 import { useProtectedImages } from '@/composables/useProtectedImages'
 import { logSessionState, clearAllAuthData } from '@/utils/sessionDebug'
 import { signalRService } from '@/services/signalr'
 import { normalizeQueueSnapshot } from '@/utils/queueSnapshot'
 import type { QueueItem } from '@/types'
-import { ref as vueRef, ref as vueRef2, reactive } from 'vue'
+import { ref as vueRef, reactive } from 'vue'
 import GlobalToast from '@/components/ui/GlobalToast.vue'
+import HeaderMenu from '@/components/ui/HeaderMenu.vue'
+import type { HeaderMenuItem } from '@/types/headerMenu'
+import { JOBS_MENU_READ_STORAGE_KEY, toMenuSections } from '@/utils/jobDisplay'
 import { useToast } from '@/services/toastService'
 import { logger } from '@/utils/logger'
 import BrandLogo from '@/components/base/BrandLogo.vue'
@@ -607,8 +597,12 @@ const { getProtectedImageSrc } = useProtectedImages()
 const downloadsStore = useDownloadsStore()
 const libraryStore = useLibraryStore()
 const moveJobsStore = useMoveJobsStore()
-const deleteOperationsStore = useLibraryDeleteOperationsStore()
 const scanNotificationsStore = useScanNotificationsStore()
+const deleteOperationsStore = useLibraryDeleteOperationsStore()
+const libraryImportStore = useLibraryImportStore()
+// A Library Import scan waiting for the user's choice, away from Library Import: a toast
+useScanWaitingNotice()
+const jobsStore = useJobsStore()
 const filesystemReadinessStore = useFilesystemReadinessStore()
 const auth = useAuthStore()
 const authEnabled = ref(false)
@@ -878,52 +872,15 @@ const activityCount = computed(() => {
   return count
 })
 
-// Notification dropdown state
-const notificationsOpen = vueRef2(false)
-const notificationRef = vueRef<HTMLElement | null>(null)
-const handleNotificationDocumentClick = (e: MouseEvent) => {
-  const el = notificationRef.value
-  if (!el) return
-  const target = e.target as Node
-  if (!el.contains(target)) {
-    notificationsOpen.value = false
-  }
-}
-
-type HistoryNotification = {
-  id: string
-  title: string
-  message: string
-  icon?: string
-  timestamp?: string
-  dismissed?: boolean
-  progress?: number
-  phase?: string
-  active?: boolean
-  showProgressPercentage?: boolean
-  indeterminate?: boolean
-}
+// The bell: downloads, messages from the server, folder scans and deletes (Library Import scans
+// and moves are jobs, under the cog)
+type HistoryNotification = HeaderMenuItem & { dismissed?: boolean }
 
 const recentNotifications = reactive<HistoryNotification[]>([])
 const recentDownloadTitles = ref<Set<string>>(new Set()) // Track recent download titles to avoid spam
 
-const activeMoveNotifications = computed<HistoryNotification[]>(() =>
-  moveJobsStore.trackedJobs.map((job) => {
-    const audiobookTitle = job.audiobookId
-      ? libraryStore.audiobooks.find((book) => book.id === job.audiobookId)?.title
-      : undefined
-    const target = job.target ? ` to ${job.target}` : ''
-    return {
-      id: `move-${job.jobId}`,
-      title: audiobookTitle ? `Moving ${audiobookTitle}` : 'Moving audiobook',
-      message: `${job.phase || 'Preparing move'}${target}`,
-      icon: 'ph ph-folder-open',
-      progress: job.progress,
-      phase: job.phase,
-      active: true,
-    }
-  }),
-)
+// A folder scan's notification id: the scan job's id behind this prefix
+const FOLDER_SCAN_NOTIFICATION_PREFIX = 'scan-'
 
 const scanNotifications = computed<HistoryNotification[]>(() =>
   scanNotificationsStore.jobs
@@ -958,7 +915,7 @@ const scanNotifications = computed<HistoryNotification[]>(() =>
               : job.error || 'The folder scan did not complete'
 
       return {
-        id: `scan-${job.jobId}`,
+        id: `${FOLDER_SCAN_NOTIFICATION_PREFIX}${job.jobId}`,
         title,
         message,
         icon: 'ph ph-folder-open',
@@ -1017,13 +974,10 @@ const deleteNotifications = computed<HistoryNotification[]>(() =>
 )
 
 const visibleNotifications = computed(() => [
-  ...activeMoveNotifications.value,
   ...scanNotifications.value,
   ...deleteNotifications.value,
   ...recentNotifications.filter((notification) => !notification.dismissed),
 ])
-
-const notificationCount = computed(() => visibleNotifications.value.length)
 
 function pushNotification(n: HistoryNotification) {
   // Ensure new notifications are not dismissed
@@ -1042,8 +996,8 @@ function clearNotifications() {
 
 function dismissNotification(id: string) {
   deleteOperationsStore.dismiss(id)
-  if (id.startsWith('scan-')) {
-    scanNotificationsStore.dismiss(id.slice('scan-'.length))
+  if (id.startsWith(FOLDER_SCAN_NOTIFICATION_PREFIX)) {
+    scanNotificationsStore.dismiss(id.slice(FOLDER_SCAN_NOTIFICATION_PREFIX.length))
   }
   const notification = recentNotifications.find((n) => n.id === id)
   if (notification) {
@@ -1051,34 +1005,8 @@ function dismissNotification(id: string) {
   }
 }
 
-function toggleNotifications() {
-  notificationsOpen.value = !notificationsOpen.value
-}
-
-// Format timestamp for display - reuse the same formatTime helper used elsewhere
-function formatTime(ts: string) {
-  try {
-    const d = new Date(ts)
-    return d.toLocaleString()
-  } catch {
-    return ts
-  }
-}
-
-// Map legacy notification icon class strings to Ph components when possible.
-function notificationIconComponent(icon?: string) {
-  if (!icon) return null
-  switch (icon) {
-    case 'ph ph-file-remove':
-      return PhFileMinus
-    case 'ph ph-download':
-      return PhDownload
-    case 'ph ph-check-circle':
-      return PhCheckCircle
-    default:
-      return null
-  }
-}
+// The cog: the job notifications, apart from the job log (the Jobs page), by phase
+const jobMenuSections = computed(() => toMenuSections(jobsStore.notificationJobs))
 
 let unsubscribeQueue: (() => void) | null = null
 let unsubscribeFilesRemoved: (() => void) | null = null
@@ -1354,8 +1282,6 @@ watch(
   },
 )
 
-// (notificationRef and click-outside handler are declared earlier)
-
 // Initialize: Subscribe to SignalR for real-time updates (NO POLLING!)
 onMounted(async () => {
   filesystemReadinessStore.start()
@@ -1405,6 +1331,8 @@ onMounted(async () => {
     // Keep durable move jobs globally visible so the notification dropdown can
     // show progress even when the Activity page is not mounted.
     moveJobsStore.start()
+    // The session's Library Import scan, followed again from any page for the notification list
+    libraryImportStore.checkScanResults()
 
     // Hydrate the app once, then keep it current from SignalR updates.
     await Promise.all([downloadsStore.loadDownloads(), syncLibrarySnapshot()])
@@ -1573,7 +1501,6 @@ onMounted(async () => {
   // Use VueUse for automatic event listener cleanup
   useEventListener(document, 'click', handleDocumentClick)
   useEventListener(document, 'click', handleSearchDocumentClick)
-  useEventListener(document, 'click', handleNotificationDocumentClick)
   useEventListener(window, 'storage', (event: StorageEvent) => {
     if (event.key === SECURITY_WARNING_BANNER_PREF_KEY) {
       refreshSecurityWarningBannerPreference()
@@ -2165,26 +2092,6 @@ these are not present, the Google Fonts import in `fe/index.html` will be used a
   content: '🔔';
 }
 
-/* Badges - Now using Pill component from @/components/base */
-/* Legacy badge styles kept only for notification-badge positioning */
-.notification-badge {
-  background-color: #f39c12;
-  color: white;
-  border-radius: 6px;
-  padding: 0.1rem 0.3rem;
-  font-size: 0.65rem;
-  font-weight: 500;
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  min-width: 16px;
-  height: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10;
-}
-
 /* Page transition: new view fades in; old view leaves instantly to avoid blank flash */
 .page-fade-enter-active {
   transition: opacity 150ms ease;
@@ -2369,21 +2276,6 @@ these are not present, the Google Fonts import in `fe/index.html` will be used a
 }
 
 .search-inline-icon:hover {
-  background-color: #3a3a3a;
-  color: #fff;
-}
-
-.notification-inline-icon {
-  color: #c7cfd6;
-  font-size: 20px;
-  cursor: pointer;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.notification-inline-icon:hover {
   background-color: #3a3a3a;
   color: #fff;
 }
@@ -2768,182 +2660,5 @@ these are not present, the Google Fonts import in `fe/index.html` will be used a
     width: 44px;
     height: 44px;
   }
-}
-
-/* Notification dropdown styles */
-.notification-wrapper {
-  position: relative;
-}
-
-.notification-dropdown {
-  position: absolute;
-  top: 48px;
-  right: 0;
-  background: #252525;
-  border: 1px solid #3a3a3a;
-  border-radius: 6px;
-  min-width: 320px;
-  max-width: 400px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-  z-index: 1300;
-  max-height: 400px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.dropdown-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid #3a3a3a;
-  background: #2a2a2a;
-}
-
-.dropdown-header strong {
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.clear-btn {
-  background: none;
-  border: none;
-  color: #ccc;
-  font-size: 12px;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: background-color 0.2s;
-}
-
-.clear-btn:hover {
-  background-color: #3a3a3a;
-  color: #fff;
-}
-
-.notification-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 280px;
-  overflow-y: auto;
-}
-
-.notification-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid #333;
-  transition: background-color 0.2s;
-}
-
-.notification-item:hover {
-  background-color: #2a2a2a;
-}
-
-.notification-item:last-child {
-  border-bottom: none;
-}
-
-.notif-icon {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #2196f3;
-  font-size: 16px;
-}
-
-.notif-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.notif-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: #fff;
-  margin-bottom: 2px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.notif-message {
-  font-size: 12px;
-  color: #ccc;
-  line-height: 1.4;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.notif-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.dismiss-btn {
-  background: none;
-  border: none;
-  color: #888;
-  font-size: 12px;
-  cursor: pointer;
-  padding: 2px;
-  border-radius: 6px;
-  transition: all 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-}
-
-.dismiss-btn:hover {
-  background-color: #3a3a3a;
-  color: #ccc;
-}
-
-.notif-time {
-  font-size: 10px;
-  color: #888;
-  flex-shrink: 0;
-}
-
-.notification-empty {
-  padding: 24px 16px;
-  text-align: center;
-  color: #888;
-  font-size: 13px;
-  font-style: italic;
-}
-
-.dropdown-footer {
-  border-top: 1px solid #3a3a3a;
-  background: #2a2a2a;
-  padding: 8px 16px;
-}
-
-.view-all-link {
-  display: inline-block;
-  color: #2196f3;
-  text-decoration: none;
-  font-size: 12px;
-  font-weight: 500;
-  transition: color 0.2s;
-}
-
-.view-all-link:hover {
-  color: #42a5f5;
-  text-decoration: underline;
 }
 </style>

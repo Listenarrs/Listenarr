@@ -25,71 +25,82 @@
       </p>
     </div>
 
-    <div class="scan-controls">
-      <div class="folder-select-wrap">
-        <label class="control-label">Root folder</label>
-        <!-- Locked while a scan runs: its results belong to the folder it was started on -->
-        <select
-          v-model="selectedFolderId"
-          class="folder-select"
-          :disabled="store.scanStatus === 'scanning'"
-          @change="onFolderChange"
+    <!-- The form: which folder to scan, and the scan running or last run -->
+    <!-- data-scan-*: the current scan, for tests to follow it -->
+    <section
+      class="scan-section"
+      :data-scan-id="store.scanTask?.jobExternalId"
+      :data-scan-status="store.scanTask?.status"
+    >
+      <div class="scan-controls">
+        <div class="folder-select-wrap">
+          <label class="control-label" for="library-import-folder">Root folder</label>
+          <select
+            id="library-import-folder"
+            v-model="selectedFolderId"
+            class="folder-select"
+            @change="onFolderChange"
+          >
+            <option
+              v-for="rootFolder in rootFoldersStore.folders"
+              :key="rootFolder.id"
+              :value="rootFolder.id"
+            >
+              {{ rootFolder.name || rootFolder.path }}
+            </option>
+          </select>
+        </div>
+
+        <button
+          class="btn btn-secondary btn-sm"
+          :disabled="!filesystemReadinessStore.filesystemReady"
+          :title="
+            !filesystemReadinessStore.filesystemReady
+              ? 'Available after library filesystem initialization completes'
+              : undefined
+          "
+          @click="openAddRootFolder"
         >
-          <option v-for="f in rootFoldersStore.folders" :key="f.id" :value="f.id">
-            {{ f.name || f.path }}
-          </option>
-        </select>
+          <PhFolderPlus :size="15" />
+          Choose another folder...
+        </button>
+
+        <button
+          class="btn btn-primary btn-sm"
+          data-testid="scan-button"
+          :disabled="!selectedFolderId || !filesystemReadinessStore.filesystemReady"
+          :title="
+            !filesystemReadinessStore.filesystemReady
+              ? 'Available after library filesystem initialization completes'
+              : undefined
+          "
+          @click="startScan"
+        >
+          <PhMagnifyingGlass :size="15" />
+          Scan
+        </button>
+
+        <!-- Enabled only while the folder shown is being scanned. The reason is on a wrapper: a
+             disabled button shows no tooltip in every browser -->
+        <span class="cancel-scan-wrap" :title="cancelScanBlockedReason">
+          <button
+            class="btn btn-danger btn-sm"
+            data-testid="cancel-scan-button"
+            :disabled="store.scanStatus !== 'scanning' || !!cancelScanBlockedReason"
+            @click="requestCancelScan"
+          >
+            <PhStop :size="15" />
+            Cancel Scan
+          </button>
+        </span>
       </div>
 
-      <button
-        class="btn btn-secondary btn-sm"
-        :disabled="store.scanStatus === 'scanning' || !filesystemReadinessStore.filesystemReady"
-        :title="
-          !filesystemReadinessStore.filesystemReady
-            ? 'Available after library filesystem initialization completes'
-            : undefined
-        "
-        @click="openAddRootFolder"
-      >
-        <PhFolderPlus :size="15" />
-        Choose another folder...
-      </button>
-
-      <button
-        class="btn btn-primary btn-sm"
-        :disabled="
-          !selectedFolderId ||
-          store.scanStatus === 'scanning' ||
-          !filesystemReadinessStore.filesystemReady
-        "
-        :title="
-          !filesystemReadinessStore.filesystemReady
-            ? 'Available after library filesystem initialization completes'
-            : undefined
-        "
-        @click="startScan"
-      >
-        <PhSpinner v-if="store.scanStatus === 'scanning'" class="ph-spin" :size="15" />
-        <PhMagnifyingGlass v-else :size="15" />
-        {{ store.scanStatus === 'scanning' ? 'Scanning...' : 'Scan' }}
-      </button>
-
-      <span v-if="store.lastScannedAt" class="scan-meta">
-        Last scanned {{ timeAgo(store.lastScannedAt) }}
-        <span v-if="store.itemList.length > 0"> · {{ store.itemList.length }} unmatched</span>
-      </span>
-
-      <span v-if="store.scanStatus === 'error'" class="scan-error">
-        <PhWarning :size="14" /> {{ store.scanError ?? 'Scan failed' }}
-      </span>
-    </div>
-
-    <div v-if="store.scanWarnings.length > 0" class="scan-warnings" role="status">
-      <div v-for="warning in store.scanWarnings" :key="warning" class="scan-warning">
-        <PhWarning :size="14" />
-        <span>{{ warning }}</span>
-      </div>
-    </div>
+      <LibraryImportScanHistory
+        :scans="recentScans"
+        :jobs="jobsStore.libraryImportJobs"
+        :folder-name="scanTaskFolderName"
+      />
+    </section>
 
     <!-- The address asked for a root folder that no longer exists: say so above whatever the
          default folder shows, saved results included -->
@@ -109,143 +120,222 @@
       </div>
     </div>
 
-    <div v-if="store.scanStatus === 'scanning'" class="state-panel">
-      <PhSpinner class="ph-spin state-icon" />
-      <p>Scanning for unmatched audio files...</p>
-    </div>
+    <!-- The results, under the form: always those of the folder named in their heading -->
+    <section v-if="store.rootFolderId !== null" class="results-panel">
+      <header class="results-header" data-testid="results-header">
+        <h2>Results for {{ folderName(store.rootFolderId) }}</h2>
+        <span class="results-path">{{ folderPath(store.rootFolderId) }}</span>
+        <!-- Its latest scan failed or was canceled: the panel below hides the rows, so they are
+             neither counted nor dated here -->
+        <span v-if="folderScanNotice" class="scan-meta" data-testid="scan-notice">
+          {{ folderScanNotice }}
+        </span>
+        <span v-else-if="unfinishedScan" class="scan-meta">
+          Scan {{ unfinishedScan.status === 'canceled' ? 'canceled' : 'failed' }}
+          {{ timeAgo(unfinishedScan.finishedAt ?? unfinishedScan.startedAt) }}
+        </span>
+        <span v-else-if="store.lastScannedAt" class="scan-meta">
+          Last scanned {{ timeAgo(store.lastScannedAt) }}
+          <span v-if="store.itemList.length > 0"> · {{ store.itemList.length }} unmatched</span>
+        </span>
+      </header>
 
-    <div v-else-if="store.scanStatus === 'idle' && store.itemList.length === 0" class="state-panel">
-      <PhMagnifyingGlass class="state-icon" />
-      <h3>No scan results yet</h3>
-      <p>Select a root folder and click <strong>Scan</strong> to find unmatched audio files.</p>
-    </div>
-
-    <div v-else-if="store.scanStatus === 'done' && store.itemList.length === 0" class="state-panel">
-      <PhCheckCircle class="state-icon ok" />
-      <h3>All files are in your library</h3>
-      <p>No unmatched audio files were found.</p>
-    </div>
-
-    <div v-else-if="store.itemList.length > 0" class="results-section">
-      <div class="table-toolbar">
-        <div class="table-summary">
-          <span class="summary-pill">{{ sortedItems.length }} items</span>
-          <span class="summary-text">
-            Sorted by {{ currentSortLabel }} ({{ sortDirectionLabel }})
-          </span>
-        </div>
-
-        <div class="mobile-sort-controls">
-          <label class="mobile-sort-control">
-            <span>Sort</span>
-            <select v-model="sortKey" class="sort-select">
-              <option v-for="option in sortOptions" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
-          </label>
-
-          <label class="mobile-sort-control">
-            <span>Order</span>
-            <select v-model="sortDirection" class="sort-select">
-              <option value="asc">Ascending</option>
-              <option value="desc">Descending</option>
-            </select>
-          </label>
+      <div
+        v-if="store.scanWarnings.length > 0 && !unfinishedScan"
+        class="scan-warnings"
+        role="status"
+      >
+        <div v-for="warning in store.scanWarnings" :key="warning" class="scan-warning">
+          <PhWarning :size="14" />
+          <span>{{ warning }}</span>
         </div>
       </div>
 
-      <div class="table-wrap">
-        <table class="import-table" :style="{ minWidth: `${tableMinWidth}px` }">
-          <colgroup>
-            <col class="col-check" />
-            <col :style="{ width: `${columnWidths.folder}px` }" />
-            <col :style="{ width: `${columnWidths.path}px` }" />
-            <col :style="{ width: `${columnWidths.format}px` }" />
-            <col :style="{ width: `${columnWidths.match}px` }" />
-          </colgroup>
-
-          <thead>
-            <tr>
-              <th class="col-check">
-                <input
-                  type="checkbox"
-                  :checked="allMatchedSelected"
-                  :indeterminate="someSelected && !allMatchedSelected"
-                  @change="store.toggleSelectAll()"
-                  title="Select all matched"
-                />
-              </th>
-
-              <th class="sortable-header" :aria-sort="getAriaSort('folder')">
-                <button type="button" class="sort-button" @click="setSort('folder')">
-                  <span class="header-content">
-                    Book
-                    <component :is="getSortIcon('folder')" class="sort-icon" />
-                  </span>
-                </button>
-                <span
-                  class="resize-handle"
-                  :class="{ active: resizingColumn === 'folder' }"
-                  @pointerdown="startResize('folder', $event)"
-                />
-              </th>
-
-              <th class="sortable-header col-path" :aria-sort="getAriaSort('path')">
-                <button type="button" class="sort-button" @click="setSort('path')">
-                  <span class="header-content">
-                    Path
-                    <component :is="getSortIcon('path')" class="sort-icon" />
-                  </span>
-                </button>
-                <span
-                  class="resize-handle"
-                  :class="{ active: resizingColumn === 'path' }"
-                  @pointerdown="startResize('path', $event)"
-                />
-              </th>
-
-              <th class="sortable-header col-format" :aria-sort="getAriaSort('format')">
-                <button type="button" class="sort-button" @click="setSort('format')">
-                  <span class="header-content">
-                    Format
-                    <component :is="getSortIcon('format')" class="sort-icon" />
-                  </span>
-                </button>
-                <span
-                  class="resize-handle"
-                  :class="{ active: resizingColumn === 'format' }"
-                  @pointerdown="startResize('format', $event)"
-                />
-              </th>
-
-              <th class="sortable-header col-match" :aria-sort="getAriaSort('match')">
-                <button type="button" class="sort-button" @click="setSort('match')">
-                  <span class="header-content">
-                    Match
-                    <component :is="getSortIcon('match')" class="sort-icon" />
-                  </span>
-                </button>
-                <span
-                  class="resize-handle"
-                  :class="{ active: resizingColumn === 'match' }"
-                  @pointerdown="startResize('match', $event)"
-                />
-              </th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <LibraryImportRow v-for="item in sortedItems" :key="item.id" :item="item" />
-          </tbody>
-        </table>
+      <div v-if="store.scanStatus === 'scanning'" class="state-panel">
+        <PhSpinner class="ph-spin state-icon" />
+        <p>{{ folderScanNotice ?? 'Scanning for unmatched audio files...' }}</p>
       </div>
-    </div>
+
+      <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
+      <LibraryImportScanError v-else-if="unfinishedScan" :task="unfinishedScan" />
+
+      <!-- The folder's latest scan ended, but the server no longer has its results -->
+      <div
+        v-else-if="resultsGoneScan && store.itemList.length === 0"
+        class="state-panel"
+        data-testid="results-gone"
+      >
+        <PhClockCounterClockwise class="state-icon" />
+        <h3>Results no longer available</h3>
+        <p>
+          The server no longer has the results of the last scan of this folder (it restarted, or
+          they expired after an hour). Scan again to see them.
+        </p>
+      </div>
+
+      <div
+        v-else-if="store.scanStatus === 'idle' && !foundNothing && store.itemList.length === 0"
+        class="state-panel"
+      >
+        <PhMagnifyingGlass class="state-icon" />
+        <h3>No scan results yet</h3>
+        <p>Click <strong>Scan</strong> to find unmatched audio files in this folder.</p>
+      </div>
+
+      <div
+        v-else-if="(store.scanStatus === 'done' || foundNothing) && store.itemList.length === 0"
+        class="state-panel"
+      >
+        <PhCheckCircle class="state-icon ok" />
+        <h3>All files are in your library</h3>
+        <p>No unmatched audio files were found.</p>
+      </div>
+
+      <div v-else-if="store.itemList.length > 0" class="results-section">
+        <div class="table-toolbar">
+          <div class="table-summary">
+            <span class="summary-pill">{{ sortedItems.length }} items</span>
+            <span class="summary-text">
+              Sorted by {{ currentSortLabel }} ({{ sortDirectionLabel }})
+            </span>
+          </div>
+
+          <div class="mobile-sort-controls">
+            <label class="mobile-sort-control">
+              <span>Sort</span>
+              <select v-model="sortKey" class="sort-select">
+                <option v-for="option in sortOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </option>
+              </select>
+            </label>
+
+            <label class="mobile-sort-control">
+              <span>Order</span>
+              <select v-model="sortDirection" class="sort-select">
+                <option value="asc">Ascending</option>
+                <option value="desc">Descending</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="import-table" :style="{ minWidth: `${tableMinWidth}px` }">
+            <colgroup>
+              <col class="col-check" />
+              <col :style="{ width: `${columnWidths.folder}px` }" />
+              <col :style="{ width: `${columnWidths.path}px` }" />
+              <col :style="{ width: `${columnWidths.format}px` }" />
+              <col :style="{ width: `${columnWidths.match}px` }" />
+            </colgroup>
+
+            <thead>
+              <tr>
+                <th class="col-check">
+                  <input
+                    type="checkbox"
+                    :checked="allMatchedSelected"
+                    :indeterminate="someSelected && !allMatchedSelected"
+                    @change="store.toggleSelectAll()"
+                    title="Select all matched"
+                  />
+                </th>
+
+                <th class="sortable-header" :aria-sort="getAriaSort('folder')">
+                  <button type="button" class="sort-button" @click="setSort('folder')">
+                    <span class="header-content">
+                      Book
+                      <component :is="getSortIcon('folder')" class="sort-icon" />
+                    </span>
+                  </button>
+                  <span
+                    class="resize-handle"
+                    :class="{ active: resizingColumn === 'folder' }"
+                    @pointerdown="startResize('folder', $event)"
+                  />
+                </th>
+
+                <th class="sortable-header col-path" :aria-sort="getAriaSort('path')">
+                  <button type="button" class="sort-button" @click="setSort('path')">
+                    <span class="header-content">
+                      Path
+                      <component :is="getSortIcon('path')" class="sort-icon" />
+                    </span>
+                  </button>
+                  <span
+                    class="resize-handle"
+                    :class="{ active: resizingColumn === 'path' }"
+                    @pointerdown="startResize('path', $event)"
+                  />
+                </th>
+
+                <th class="sortable-header col-format" :aria-sort="getAriaSort('format')">
+                  <button type="button" class="sort-button" @click="setSort('format')">
+                    <span class="header-content">
+                      Format
+                      <component :is="getSortIcon('format')" class="sort-icon" />
+                    </span>
+                  </button>
+                  <span
+                    class="resize-handle"
+                    :class="{ active: resizingColumn === 'format' }"
+                    @pointerdown="startResize('format', $event)"
+                  />
+                </th>
+
+                <th class="sortable-header col-match" :aria-sort="getAriaSort('match')">
+                  <button type="button" class="sort-button" @click="setSort('match')">
+                    <span class="header-content">
+                      Match
+                      <component :is="getSortIcon('match')" class="sort-icon" />
+                    </span>
+                  </button>
+                  <span
+                    class="resize-handle"
+                    :class="{ active: resizingColumn === 'match' }"
+                    @pointerdown="startResize('match', $event)"
+                  />
+                </th>
+              </tr>
+            </thead>
+
+            <tbody>
+              <LibraryImportRow v-for="item in sortedItems" :key="item.id" :item="item" />
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
 
     <LibraryImportFooter
       v-if="rootFoldersStore.folders.length > 0"
       :folders="rootFoldersStore.folders"
       :source-folder="selectedSourceFolder"
+      :unfinished-scan="
+        unfinishedScan?.status === 'canceled' ? 'canceled' : unfinishedScan ? 'failed' : null
+      "
+    />
+
+    <!-- Scan while a scan runs: one at a time, nothing starts; that scan, to follow or leave -->
+    <LibraryImportScanRunningModal
+      v-if="store.scanTask && store.scanTask.jobExternalId === scanRunningShownFor"
+      :scan-task="store.scanTask"
+      :folder-name="scanTaskFolderName(store.scanTask)"
+      :folder-path="store.scanTask.folderPath ?? folderPath(store.scanTask.rootFolderId)"
+      @follow="followRunningScan"
+      @close="scanRunningShownFor = null"
+    />
+
+    <!-- This browser's scan waits for the user (it joined another browser's scan, or is queued behind
+         another job): asked on any folder -->
+    <LibraryImportWaitingPrompt @decided="followRunningScan" />
+
+    <!-- Cancel of a scan another browser started: asked first -->
+    <LibraryImportCancelJoinedModal
+      v-if="store.scanTask && store.scanTask.jobExternalId === cancelJoinedAskedFor"
+      @confirm="confirmCancelJoined"
+      @close="cancelJoinedAskedFor = null"
     />
   </div>
 
@@ -258,7 +348,6 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import {
   PhSpinner,
   PhMagnifyingGlass,
@@ -268,13 +357,22 @@ import {
   PhArrowUp,
   PhArrowsDownUp,
   PhFolderPlus,
+  PhStop,
+  PhClockCounterClockwise,
 } from '@phosphor-icons/vue'
 import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useLibraryImportScanControls } from '@/composables/useLibraryImportScanControls'
+import { useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import LibraryImportRow from '@/components/domain/audiobook/LibraryImportRow.vue'
 import LibraryImportFooter from '@/components/domain/audiobook/LibraryImportFooter.vue'
+import LibraryImportScanRunningModal from '@/components/domain/audiobook/LibraryImportScanRunningModal.vue'
+import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/LibraryImportCancelJoinedModal.vue'
+import LibraryImportWaitingPrompt from '@/components/domain/audiobook/LibraryImportWaitingPrompt.vue'
+import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
+import LibraryImportScanError from '@/components/domain/audiobook/LibraryImportScanError.vue'
 import {
   DEFAULT_LIBRARY_IMPORT_COLUMN_WIDTHS,
   LIBRARY_IMPORT_COLUMN_MIN_WIDTHS,
@@ -286,16 +384,16 @@ import {
 } from '@/utils/libraryImportTable'
 import RootFolderFormModal from '@/components/settings/RootFolderFormModal.vue'
 import type { RootFolder } from '@/types'
+import type { ScanTaskStatus } from '@/utils/libraryImportScanTask'
 
 const COLUMN_WIDTH_STORAGE_KEY = 'listenarr.libraryImport.columnWidths.v1'
 const MAX_COLUMN_WIDTH = 960
 const MOBILE_TABLE_BREAKPOINT = 720
 
 const store = useLibraryImportStore()
-const route = useRoute()
+const jobsStore = useJobsStore()
 // The address named a root folder that doesn't exist (any more)
 const requestedFolderMissing = ref(false)
-const router = useRouter()
 const rootFoldersStore = useRootFoldersStore()
 const configStore = useConfigurationStore()
 const filesystemReadinessStore = useFilesystemReadinessStore()
@@ -309,6 +407,9 @@ const sortDirection = ref<LibraryImportSortDirection>('asc')
 const columnWidths = ref<LibraryImportColumnWidths>({ ...DEFAULT_LIBRARY_IMPORT_COLUMN_WIDTHS })
 const resizingColumn = ref<LibraryImportResizableColumnKey | null>(null)
 const addRootFolder = ref<boolean>(false)
+
+// The server's states for a scan whose results are gone
+const RESULTS_GONE_STATUSES: readonly ScanTaskStatus[] = ['expired', 'invalid']
 
 const sortOptions: Array<{ value: LibraryImportSortKey; label: string }> = [
   { value: 'folder', label: 'Book' },
@@ -351,37 +452,75 @@ let resizeState: {
   startWidth: number
 } | null = null
 
+// Set once the page has its folder list and has read the address: until then, an address change is
+// left to the mount (which reads the address as it is by then), and a restored scan goes by its
+// saved folder name
+const folderListReady = ref(false)
+
+const {
+  readAddressRequest,
+  showFolderInAddress,
+  folderScanNotice,
+  cancelScanBlockedReason,
+  scanRunningShownFor,
+  startScan,
+  scanFolder,
+  followRunningScan,
+  cancelJoinedAskedFor,
+  requestCancelScan,
+  confirmCancelJoined,
+} = useLibraryImportScanControls({ selectedFolderId, requestedFolderMissing, folderListReady })
+
+// Set when the page is left, so its opening (which awaits) stops there
+let pageLeft = false
+
 onMounted(async () => {
   if (rootFoldersStore.folders.length === 0) await rootFoldersStore.load()
+  if (pageLeft) return
   await configStore.loadApplicationSettings()
+  // Left while it was opening: the store and the address belong to the next page by then
+  if (pageLeft) return
   loadColumnWidths()
 
-  // A folder asked for in the address ("Scan for unmatched files" in Settings > Root Folders), else
-  // the default one
-  const requestedId = Number(route.query.rootFolder)
-  const requestedFolder = rootFoldersStore.folders.find((f) => f.id === requestedId) ?? null
-  // An old link may name a folder removed since: open as usual on the default one, and say so
-  requestedFolderMissing.value = route.query.rootFolder !== undefined && !requestedFolder
-  const scanRequested = requestedFolder !== null && route.query.scan === '1'
+  // The browser's saved scans (running, finished, failed or canceled), restored before anything
+  // reads the scan: a tab opened while another folder is scanned would otherwise find none, and
+  // open on the default folder or start a second scan
+  await store.checkScanResults()
+  if (pageLeft) return
 
-  if (requestedFolderMissing.value) {
-    // Nothing left to ask for: a reload opens the page normally
-    void router.replace({ query: { ...route.query, rootFolder: undefined, scan: undefined } })
-  } else if (route.query.scan === '1') {
-    // Scan once: a reload of the page must not start another scan
-    void router.replace({ query: { ...route.query, scan: undefined } })
-  }
+  // A folder asked for in the address ("Scan for unmatched files" in Settings > Root Folders, a
+  // job's link), else the default one
+  const { requestedFolder, missing, scanRequested } = readAddressRequest()
+  folderListReady.value = true
+  requestedFolderMissing.value = missing
 
-  if (scanRequested) {
-    // The requested folder itself, whatever the list shows by then; this replaces any running scan
-    selectedFolderId.value = requestedFolder.id
-    await store.triggerScan(requestedFolder.id)
+  if (scanRequested && requestedFolder) {
+    // The requested folder itself, whatever the list shows by then
+    await scanFolder(requestedFolder.id)
     return
   }
 
-  if ((store.scanStatus === 'scanning' || store.isProcessing) && store.rootFolderId !== null) {
-    // Back on the page while a scan or Start Matching runs: show its folder rather than another one
-    selectedFolderId.value = store.rootFolderId
+  // Back on the page: the folder it showed when it was left (the one picked last, or being
+  // matched), as it was
+  const shownFolderId = store.rootFolderId
+  if (
+    !requestedFolder &&
+    shownFolderId !== null &&
+    rootFoldersStore.folders.some((f) => f.id === shownFolderId)
+  ) {
+    selectedFolderId.value = shownFolderId
+    return
+  }
+
+  const task = store.scanTask
+  if (
+    !requestedFolder &&
+    task &&
+    rootFoldersStore.folders.some((f) => f.id === task.rootFolderId)
+  ) {
+    // No folder shown yet (after a reload): the folder of the session's latest scan
+    selectedFolderId.value = task.rootFolderId
+    await store.initFromRootFolder(task.rootFolderId)
     return
   }
 
@@ -394,21 +533,67 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  pageLeft = true
   stopResize()
 })
 
 async function onFolderChange() {
   requestedFolderMissing.value = false
-  if (selectedFolderId.value && store.scanStatus !== 'scanning') {
-    store.stopProcessing()
-    await store.initFromRootFolder(selectedFolderId.value)
-  }
+  // Browsing another folder doesn't touch the scan running: its results stay with its folder
+  if (!selectedFolderId.value) return
+  showFolderInAddress(selectedFolderId.value)
+  await store.initFromRootFolder(selectedFolderId.value)
 }
 
-async function startScan() {
-  if (!selectedFolderId.value || store.scanStatus === 'scanning') return
-  requestedFolderMissing.value = false
-  await store.triggerScan(selectedFolderId.value)
+// The session's scans, newest first: the current one, then those before it
+const recentScans = computed(() =>
+  store.scanTask ? [store.scanTask, ...store.scanHistory] : store.scanHistory,
+)
+
+// The latest scan of the folder shown, when it ended without results: failed, or canceled
+const unfinishedScan = computed(() => {
+  if (store.rootFolderId === null) return null
+  const latest = store.latestScanOf(store.rootFolderId)
+  return latest?.status === 'failed' || latest?.status === 'canceled' ? latest : null
+})
+
+// The server says the results of the folder's latest scan are gone (they expired, or it has no trace
+// of the job)
+const resultsGoneScan = computed(() => {
+  if (store.rootFolderId === null) return null
+  const latest = store.latestScanOf(store.rootFolderId)
+  return latest && RESULTS_GONE_STATUSES.includes(latest.status) && latest.itemCount !== 0
+    ? latest
+    : null
+})
+
+// The folder's latest scan found nothing: still true once the server forgot the scan
+const foundNothing = computed(() => {
+  if (store.rootFolderId === null) return false
+  const latest = store.latestScanOf(store.rootFolderId)
+  return (
+    !!latest &&
+    (latest.status === 'done' || RESULTS_GONE_STATUSES.includes(latest.status)) &&
+    latest.itemCount === 0
+  )
+})
+
+function folderName(folderId: number | null): string {
+  const folder = rootFoldersStore.folders.find((f) => f.id === folderId)
+  return folder ? folder.name || folder.path : 'a removed folder'
+}
+
+// A scan restored before the folder list has arrived goes by the name it was started with
+function scanTaskFolderName(scanTask: { rootFolderId: number; folderName: string | null }): string {
+  if (!folderListReady.value && scanTask.folderName) {
+    const folder = rootFoldersStore.folders.find((f) => f.id === scanTask.rootFolderId)
+    if (!folder) return scanTask.folderName
+  }
+  return folderName(scanTask.rootFolderId)
+}
+
+function folderPath(folderId: number | null): string {
+  return rootFoldersStore.folders.find((f) => f.id === folderId)?.path ?? ''
 }
 
 function timeAgo(isoString: string): string {
@@ -544,12 +729,18 @@ async function refreshRootFolders(newFolder: RootFolder) {
 
   if (newFolder) {
     selectedFolderId.value = newFolder.id
+    showFolderInAddress(newFolder.id)
     await store.initFromRootFolder(newFolder.id)
   }
 }
 </script>
 
 <style scoped>
+/* The wrapper carries the tooltip of a disabled Cancel Scan and takes the button's place in the row */
+.cancel-scan-wrap {
+  display: inline-flex;
+}
+
 .library-import-view {
   padding: 1.5rem;
   padding-bottom: 5rem;
@@ -571,12 +762,41 @@ async function refreshRootFolders(newFolder: RootFolder) {
   margin: 0;
 }
 
+.scan-section {
+  margin-bottom: 1.5rem;
+  padding: 1.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  background: linear-gradient(135deg, rgba(42, 42, 42, 0.95) 0%, rgba(35, 35, 35, 0.95) 100%);
+}
+
 .scan-controls {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  margin-bottom: 1.25rem;
   flex-wrap: wrap;
+}
+
+.results-header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.results-header h2 {
+  margin: 0;
+  color: white;
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+
+.results-path {
+  color: #888;
+  font-family: monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
 }
 
 .control-label {
@@ -619,14 +839,6 @@ async function refreshRootFolders(newFolder: RootFolder) {
 .scan-meta {
   font-size: 0.8rem;
   color: #666;
-}
-
-.scan-error {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.8rem;
-  color: #ef4444;
 }
 
 .scan-warnings {

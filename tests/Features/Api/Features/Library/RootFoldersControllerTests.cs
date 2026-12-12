@@ -38,18 +38,27 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Reader =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
-            public Task<Guid> EnqueueAsync(string rootFolderPath) => Task.FromResult(Guid.NewGuid());
-            public bool TryGetJob(Guid id, out UnmatchedScanJob? job)
+            public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Stopped =>
+                System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
+            public Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
+                Task.FromResult(new UnmatchedScanStartResult(jobExternalId, UnmatchedScanStartOutcome.Started, null));
+            public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record)
             {
-                job = LastJob;
-                return job != null && job.Id == id;
+                record = null;
+                return false;
             }
+            public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job, string status) => null;
+            public string Fail(Guid jobExternalId, string reason) => UnmatchedScanStatus.Failed;
             public void UpdateJob(
                 Guid id,
                 string status,
                 List<UnmatchedFileResult>? results = null,
                 string? error = null,
-                List<string>? warnings = null)
+                List<string>? warnings = null,
+                string? errorReason = null)
+            {
+            }
+            public void ForceFailed(Guid unmatchedScanJobId, string error, string errorReason)
             {
             }
             public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job)
@@ -57,6 +66,19 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 job = LastJob;
                 return job != null && string.Equals(job.RootFolderPath, rootFolderPath, StringComparison.Ordinal);
             }
+            public IReadOnlyList<UnmatchedScanJobListing> Listed { get; set; } = [];
+            public IReadOnlyList<UnmatchedScanJobListing> ListJobs() => Listed;
+            // By the job's external id only, as the queue: a controller asking by the job's Id finds nothing
+            public bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? job)
+            {
+                job = LastJob;
+                return job != null && job.JobExternalId == jobExternalId;
+            }
+            // Like the queue: the job's status, Canceled for an id with no job
+            public string Cancel(Guid jobExternalId) =>
+                TryFindJob(jobExternalId, out var job) && job != null
+                    ? job.Snapshot().Status
+                    : UnmatchedScanStatus.Canceled;
         }
 
         private static readonly IUnmatchedScanQueueService _fakeQueue = new FakeUnmatchedQueue();
@@ -357,6 +379,72 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
+        public async Task CancelUnmatchedScan_QueuedJob_ReturnsCanceledStatus()
+        {
+            using var db = CreateDb();
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var jobExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync(FileUtils.GetAbsolutePath("cancel-scan-root"), jobExternalId);
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var result = controller.CancelUnmatchedScan(jobExternalId);
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
+            Assert.Contains("\"status\":\"Canceled\"", JsonSerializer.Serialize(ok.Value), StringComparison.Ordinal);
+            var status = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedResults(jobExternalId));
+            Assert.Contains("\"status\":\"Canceled\"", JsonSerializer.Serialize(status.Value), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void CancelUnmatchedScan_UnknownJob_AnswersOkCanceled()
+        {
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                new FakeUnmatchedQueue(),
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var jobExternalId = Guid.NewGuid();
+
+            var result = controller.CancelUnmatchedScan(jobExternalId);
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
+            var answer = JsonSerializer.SerializeToElement(ok.Value);
+            Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.Equal(UnmatchedScanStatus.Canceled, answer.GetProperty("status").GetString());
+        }
+
+        // A cancel that got there before its start stands: the start is refused, not run
+        [Fact]
+        public async Task ScanUnmatched_AfterItsCancelOfAnUnknownJob_IsAConflict()
+        {
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var (controller, folder) = ScanControllerOn(queue);
+            var jobExternalId = Guid.NewGuid();
+            controller.CancelUnmatchedScan(jobExternalId);
+
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobExternalId));
+
+            var conflict = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result);
+            var answer = JsonSerializer.SerializeToElement(conflict.Value);
+            Assert.Equal("unmatched_scan_job_ended", answer.GetProperty("code").GetString());
+            Assert.Equal(UnmatchedScanStatus.Canceled, answer.GetProperty("status").GetString());
+            Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.False(queue.TryFindJob(jobExternalId, out _));
+        }
+
+        [Fact]
         public async Task ScanUnmatched_NonScannableStorage_RejectsBeforeQueuePublication()
         {
             var svc = new FakeService();
@@ -389,7 +477,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new LocalFileSystem(),
                 storageHealthResolver: storageHealthResolver.Object);
 
-            var result = await controller.ScanUnmatched(10);
+            var result = await controller.ScanUnmatched(10, new UnmatchedScanStartRequest(Guid.NewGuid()));
 
             var conflict = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result);
             var payload = JsonSerializer.Serialize(conflict.Value);
@@ -410,9 +498,9 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             });
             using var db = CreateDb();
             var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
-            var expectedJobId = Guid.NewGuid();
-            queue.Setup(service => service.EnqueueAsync(svc.Store[0].Path))
-                .ReturnsAsync(expectedJobId);
+            var jobExternalId = Guid.NewGuid();
+            queue.Setup(service => service.EnqueueAsync(svc.Store[0].Path, jobExternalId))
+                .ReturnsAsync(new UnmatchedScanStartResult(jobExternalId, UnmatchedScanStartOutcome.Started, null));
             var storageHealthResolver = new Mock<IRootFolderStorageHealthResolver>(MockBehavior.Strict);
             storageHealthResolver
                 .Setup(resolver => resolver.ResolveAsync(
@@ -434,12 +522,539 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new LocalFileSystem(),
                 storageHealthResolver: storageHealthResolver.Object);
 
-            var result = await controller.ScanUnmatched(11);
+            var result = await controller.ScanUnmatched(11, new UnmatchedScanStartRequest(jobExternalId));
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
-            Assert.Contains(expectedJobId.ToString(), JsonSerializer.Serialize(ok.Value), StringComparison.Ordinal);
+            Assert.Contains(jobExternalId.ToString(), JsonSerializer.Serialize(ok.Value), StringComparison.Ordinal);
             queue.VerifyAll();
             storageHealthResolver.VerifyAll();
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_AnswersTheJobExternalId_NeverTheServersId()
+        {
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var (controller, folder) = ScanControllerOn(queue);
+            var jobExternalId = Guid.NewGuid();
+
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobExternalId));
+
+            var answer = JsonSerializer.SerializeToElement(
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
+            Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.True(queue.TryFindJob(jobExternalId, out var job));
+            Assert.DoesNotContain(job!.Id.ToString(), answer.GetRawText(), StringComparison.Ordinal);
+        }
+
+        // The page knows its job by its UUID only: the status, results and cancel answers give that
+        // UUID back, never the server's id
+        [Fact]
+        public async Task UnmatchedJobAnswers_ByTheJobExternalId_GiveTheUUIDNeverTheServersId()
+        {
+            using var db = CreateDb();
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var jobExternalId = Guid.NewGuid();
+            var jobId = await queue.EnqueueJobIdAsync(FileUtils.GetAbsolutePath("fallback-scan-root"), jobExternalId);
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var status = JsonSerializer.SerializeToElement(
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedJob(jobExternalId)).Value);
+            var results = JsonSerializer.SerializeToElement(
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.GetUnmatchedResults(jobExternalId)).Value);
+            var canceled = JsonSerializer.SerializeToElement(
+                Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(controller.CancelUnmatchedScan(jobExternalId)).Value);
+
+            foreach (var answer in new[] { status, results, canceled })
+            {
+                Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
+                Assert.DoesNotContain(jobId.ToString(), answer.GetRawText(), StringComparison.Ordinal);
+            }
+            Assert.Equal(UnmatchedScanStatus.Canceled, canceled.GetProperty("status").GetString());
+        }
+
+        // The job external id is the start's idempotency key: a start without one is refused
+        [Theory]
+        [InlineData("no body")]
+        [InlineData("no UUID")]
+        [InlineData("the empty UUID")]
+        public async Task ScanUnmatched_WithoutAJobExternalId_IsABadRequest(string request)
+        {
+            var (controller, queue, folder) = ScanController();
+
+            var result = await controller.ScanUnmatched(folder.Id, request switch
+            {
+                "no UUID" => new UnmatchedScanStartRequest(null),
+                "the empty UUID" => new UnmatchedScanStartRequest(Guid.Empty),
+                _ => null
+            });
+
+            Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(result);
+            queue.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_AJobExternalIdUsedForAnotherFolder_IsAConflict()
+        {
+            var requested = Guid.NewGuid();
+            var (controller, queue, folder) = ScanController();
+            queue.Setup(service => service.EnqueueAsync(folder.Path, requested))
+                .ThrowsAsync(new UnmatchedScanJobExternalIdConflictException(requested));
+
+            var result = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(requested));
+
+            var conflict = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result);
+            Assert.Equal(
+                "unmatched_scan_job_external_id_conflict",
+                JsonSerializer.SerializeToElement(conflict.Value).GetProperty("code").GetString());
+        }
+
+        private static UnmatchedScanQueueService RealQueue(TimeProvider? clock = null) =>
+            new(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object,
+                clock);
+
+        private static JsonElement AnswerOf(Microsoft.AspNetCore.Mvc.IActionResult result) =>
+            JsonSerializer.SerializeToElement(Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
+
+        private static JsonElement ConflictOf(Microsoft.AspNetCore.Mvc.IActionResult result) =>
+            JsonSerializer.SerializeToElement(Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result).Value);
+
+        [Fact]
+        public async Task ScanUnmatched_NoOtherJobIsActive_AnswersStartedWithoutABlocker()
+        {
+            var (controller, folder) = ScanControllerOn(RealQueue());
+            var jobExternalId = Guid.NewGuid();
+
+            var answer = AnswerOf(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobExternalId)));
+
+            Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.Equal("started", answer.GetProperty("outcome").GetString());
+            Assert.False(answer.TryGetProperty("blockedBy", out _));
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_AnotherFolderIsActive_AnswersQueuedWithWhatBlocksIt()
+        {
+            var clock = new MovableClock();
+            var queue = RealQueue(clock);
+            var otherFolder = FileUtils.GetAbsolutePath("other-scan-root");
+            await queue.EnqueueAsync(otherFolder, Guid.NewGuid());
+            var startedAt = clock.GetUtcNow().UtcDateTime;
+            var (controller, folder) = ScanControllerOn(queue);
+
+            var answer = AnswerOf(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(Guid.NewGuid())));
+
+            Assert.Equal("queued", answer.GetProperty("outcome").GetString());
+            var blockedBy = answer.GetProperty("blockedBy");
+            Assert.Equal(otherFolder, blockedBy.GetProperty("rootFolderPath").GetString());
+            Assert.Equal(startedAt, blockedBy.GetProperty("startedAt").GetDateTime());
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_TheFolderIsScannedUnderAnotherId_AnswersJoinedWithThatScanAsTheBlocker()
+        {
+            var queue = RealQueue();
+            var (controller, folder) = ScanControllerOn(queue);
+            var running = Guid.NewGuid();
+            await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(running));
+
+            var answer = AnswerOf(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(Guid.NewGuid())));
+
+            Assert.Equal(running.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.Equal("joined", answer.GetProperty("outcome").GetString());
+            Assert.Equal(folder.Path, answer.GetProperty("blockedBy").GetProperty("rootFolderPath").GetString());
+        }
+
+        [Fact]
+        public async Task ScanUnmatched_TheIdOfAReplacedJob_IsAConflictNamingWhatReplacedIt()
+        {
+            var queue = RealQueue();
+            var (controller, folder) = ScanControllerOn(queue);
+            var older = Guid.NewGuid();
+            var newer = Guid.NewGuid();
+            foreach (var id in new[] { older, newer })
+            {
+                await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(id));
+                Assert.True(queue.TryFindJob(id, out var job));
+                queue.UpdateJob(job!.Id, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
+            }
+
+            var answer = ConflictOf(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(older)));
+
+            Assert.Equal("unmatched_scan_job_ended", answer.GetProperty("code").GetString());
+            Assert.Equal(older.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.Equal(UnmatchedScanStatus.Replaced, answer.GetProperty("status").GetString());
+            Assert.Equal(newer.ToString(), answer.GetProperty("replacedBy").GetString());
+            Assert.False(answer.TryGetProperty("errorReason", out _));
+            Assert.False(string.IsNullOrWhiteSpace(answer.GetProperty("message").GetString()));
+        }
+
+        [Fact]
+        public async Task GetUnmatchedJob_AQueuedJobBehindAnother_NamesWhatBlocksIt_AndARunningOneDoesNot()
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var firstId = Guid.NewGuid();
+            var secondId = Guid.NewGuid();
+            var firstFolder = FileUtils.GetAbsolutePath("first-scan-root");
+            await queue.EnqueueAsync(firstFolder, firstId);
+            await queue.EnqueueAsync(FileUtils.GetAbsolutePath("second-scan-root"), secondId);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var behind = AnswerOf(controller.GetUnmatchedJob(secondId));
+            var first = AnswerOf(controller.GetUnmatchedJob(firstId));
+
+            Assert.Equal(UnmatchedScanStatus.Queued, behind.GetProperty("status").GetString());
+            Assert.Equal(firstFolder, behind.GetProperty("blockedBy").GetProperty("rootFolderPath").GetString());
+            Assert.False(first.TryGetProperty("blockedBy", out _));
+        }
+
+        [Theory]
+        [InlineData(UnmatchedScanFailureReason.FolderChanged, UnmatchedScanFailureReason.FolderChanged)]
+        // A failure held without a reason is still one the page can explain, as in the results answer
+        [InlineData(null, UnmatchedScanFailureReason.ScanFailed)]
+        public async Task GetUnmatchedJob_AHeldFailedJob_GivesItsReason_AsTheRecordOfItDoes(string? failure, string expectedReason)
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var jobExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync(FileUtils.GetAbsolutePath("failing-scan-root"), jobExternalId);
+            Assert.True(queue.TryFindJob(jobExternalId, out var job));
+            queue.UpdateJob(job!.Id, UnmatchedScanStatus.Failed, error: "internal", errorReason: failure);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var answer = AnswerOf(controller.GetUnmatchedJob(jobExternalId));
+
+            Assert.Equal(UnmatchedScanStatus.Failed, answer.GetProperty("status").GetString());
+            Assert.Equal(expectedReason, answer.GetProperty("errorReason").GetString());
+        }
+
+        [Fact]
+        public async Task GetUnmatchedJob_AHeldJobThatDidNotFail_HasNoReason()
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var jobExternalId = Guid.NewGuid();
+            await queue.EnqueueAsync(FileUtils.GetAbsolutePath("fine-scan-root"), jobExternalId);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            Assert.False(AnswerOf(controller.GetUnmatchedJob(jobExternalId)).TryGetProperty("errorReason", out _));
+        }
+
+        [Theory]
+        [InlineData("status")]
+        [InlineData("results")]
+        public void UnmatchedJobAnswers_AnIdWithARecord_GiveItsStatusAndWhatItNames(string endpoint)
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var jobExternalId = Guid.NewGuid();
+            queue.Fail(jobExternalId, UnmatchedScanFailureReason.StartUnanswered);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var answer = AnswerOf(endpoint == "status"
+                ? controller.GetUnmatchedJob(jobExternalId)
+                : controller.GetUnmatchedResults(jobExternalId));
+
+            Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.Equal(UnmatchedScanStatus.Failed, answer.GetProperty("status").GetString());
+            Assert.Equal(UnmatchedScanFailureReason.StartUnanswered, answer.GetProperty("errorReason").GetString());
+            Assert.False(answer.TryGetProperty("replacedBy", out _));
+            if (endpoint == "results") Assert.Empty(answer.GetProperty("items").EnumerateArray());
+        }
+
+        [Theory]
+        [InlineData("status")]
+        [InlineData("results")]
+        public void UnmatchedJobAnswers_AnIdTheServerNeverHeard_Are404(string endpoint)
+        {
+            using var db = CreateDb();
+            var controller = new RootFoldersController(new FakeService(), RealQueue(), new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var result = endpoint == "status"
+                ? controller.GetUnmatchedJob(Guid.NewGuid())
+                : controller.GetUnmatchedResults(Guid.NewGuid());
+
+            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(result);
+        }
+
+        [Fact]
+        public async Task CancelUnmatchedScan_AnIdWithARecord_AnswersTheRecordsStatus()
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var (_, folder) = ScanControllerOn(queue);
+            var older = await CompleteOnAsync(queue, folder.Path);
+            await CompleteOnAsync(queue, folder.Path);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var answer = AnswerOf(controller.CancelUnmatchedScan(older));
+
+            Assert.Equal(UnmatchedScanStatus.Replaced, answer.GetProperty("status").GetString());
+        }
+
+        private static async Task<Guid> CompleteOnAsync(UnmatchedScanQueueService queue, string path)
+        {
+            var jobExternalId = (await queue.EnqueueAsync(path, Guid.NewGuid())).JobExternalId;
+            Assert.True(queue.TryFindJob(jobExternalId, out var job));
+            queue.UpdateJob(job!.Id, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
+            return jobExternalId;
+        }
+
+        [Fact]
+        public async Task FailUnmatchedScan_AHeldJob_AnswersFailedAndTheJobFailsWithTheReason()
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var jobExternalId = (await queue.EnqueueAsync(FileUtils.GetAbsolutePath("fail-scan-root"), Guid.NewGuid())).JobExternalId;
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var answer = AnswerOf(controller.FailUnmatchedScan(jobExternalId, new UnmatchedScanFailRequest("start-unanswered")));
+
+            Assert.Equal(jobExternalId.ToString(), answer.GetProperty("jobExternalId").GetString());
+            Assert.Equal(UnmatchedScanStatus.Failed, answer.GetProperty("status").GetString());
+            Assert.True(queue.TryFindJob(jobExternalId, out var job));
+            Assert.Equal(UnmatchedScanFailureReason.StartUnanswered, job!.Snapshot().ErrorReason);
+        }
+
+        // The server logs hold nothing about a start nobody answered: the text sent with the results says
+        // what happened, as the page's own description of that reason does
+        [Fact]
+        public async Task GetUnmatchedResults_AJobTheStartOfWhichWasNeverAnswered_SaysSoInsteadOfPointingToTheLogs()
+        {
+            using var db = CreateDb();
+            var queue = RealQueue();
+            var jobExternalId = (await queue.EnqueueAsync(FileUtils.GetAbsolutePath("unanswered-text-root"), Guid.NewGuid())).JobExternalId;
+            queue.Fail(jobExternalId, UnmatchedScanFailureReason.StartUnanswered);
+            var controller = new RootFoldersController(new FakeService(), queue, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var answer = AnswerOf(controller.GetUnmatchedResults(jobExternalId));
+
+            var error = answer.GetProperty("error").GetString();
+            Assert.Contains("did not answer the start", error);
+            Assert.DoesNotContain("server logs", error);
+        }
+
+        [Fact]
+        public async Task FailUnmatchedScan_AnIdTheServerNeverHeard_AnswersFailedAndItsLaterStartIsAConflict()
+        {
+            var queue = RealQueue();
+            var (controller, folder) = ScanControllerOn(queue);
+            var jobExternalId = Guid.NewGuid();
+
+            var answer = AnswerOf(controller.FailUnmatchedScan(jobExternalId, new UnmatchedScanFailRequest("start-unanswered")));
+            var start = ConflictOf(await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(jobExternalId)));
+
+            Assert.Equal(UnmatchedScanStatus.Failed, answer.GetProperty("status").GetString());
+            Assert.Equal("unmatched_scan_job_ended", start.GetProperty("code").GetString());
+            Assert.Equal(UnmatchedScanStatus.Failed, start.GetProperty("status").GetString());
+            Assert.Equal(UnmatchedScanFailureReason.StartUnanswered, start.GetProperty("errorReason").GetString());
+            Assert.False(queue.TryFindJob(jobExternalId, out _));
+        }
+
+        [Theory]
+        [InlineData("no body")]
+        [InlineData("no reason")]
+        [InlineData("an unknown reason")]
+        [InlineData("a reason of the server's own")]
+        public void FailUnmatchedScan_WithoutAReasonAPageMaySend_IsABadRequestAndFailsNothing(string request)
+        {
+            using var db = CreateDb();
+            var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
+            var controller = new RootFoldersController(new FakeService(), queue.Object, new EfAudiobookFileRepository(db), new AudiobookRepository(db), new LocalFileSystem());
+
+            var result = controller.FailUnmatchedScan(Guid.NewGuid(), request switch
+            {
+                "no reason" => new UnmatchedScanFailRequest(null),
+                "an unknown reason" => new UnmatchedScanFailRequest("because"),
+                "a reason of the server's own" => new UnmatchedScanFailRequest(UnmatchedScanFailureReason.ScanFailed),
+                _ => null
+            });
+
+            var bad = Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(result);
+            Assert.Equal(
+                "unmatched_scan_fail_reason_invalid",
+                JsonSerializer.SerializeToElement(bad.Value).GetProperty("code").GetString());
+            queue.VerifyNoOtherCalls();
+        }
+
+        private (RootFoldersController Controller, Mock<IUnmatchedScanQueueService> Queue, RootFolder Folder) ScanController()
+        {
+            var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
+            var (controller, folder) = ScanControllerOn(queue.Object);
+            return (controller, queue, folder);
+        }
+
+        private (RootFoldersController Controller, RootFolder Folder) ScanControllerOn(IUnmatchedScanQueueService queue)
+        {
+            var svc = new FakeService();
+            var folder = new RootFolder { Id = 12, Name = "Import", Path = FileUtils.GetAbsolutePath("job-id-scan-root") };
+            svc.Store.Add(folder);
+            var db = CreateDb();
+            var storageHealthResolver = new Mock<IRootFolderStorageHealthResolver>();
+            storageHealthResolver
+                .Setup(resolver => resolver.ResolveAsync(folder, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new RootFolderStorageObservation(
+                    RootFolderStorageState.Limited,
+                    RootFolderStorageReason.IdentityUnsupported,
+                    "This storage can be read and scanned, but filesystem mutations are disabled.",
+                    CanConfirmCurrentFolder: false,
+                    CanChangePath: true,
+                    CanMutateFilesystem: false,
+                    ConfirmationToken: null));
+            var controller = new RootFoldersController(
+                svc,
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem(),
+                storageHealthResolver: storageHealthResolver.Object);
+            return (controller, folder);
+        }
+
+        // A start of a folder already queued or scanned under another external id joins that scan: the
+        // answer names it, for the page to follow; the same start sent again is still its own job
+        [Theory]
+        [InlineData(UnmatchedScanStatus.Queued)]
+        [InlineData(UnmatchedScanStatus.Processing)]
+        public async Task ScanUnmatched_AFolderAlreadyScanned_JoinsThatScan(string runningStatus)
+        {
+            var queue = new UnmatchedScanQueueService(
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+            var (controller, folder) = ScanControllerOn(queue);
+            var runningExternalId = Guid.NewGuid();
+            await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(runningExternalId));
+            Assert.True(queue.TryFindJob(runningExternalId, out var runningJob));
+            if (runningStatus == UnmatchedScanStatus.Processing) queue.UpdateJob(runningJob!.Id, UnmatchedScanStatus.Processing);
+
+            var joined = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(Guid.NewGuid()));
+            var sentAgain = await controller.ScanUnmatched(folder.Id, new UnmatchedScanStartRequest(runningExternalId));
+
+            foreach (var answer in new[] { joined, sentAgain })
+            {
+                var answered = JsonSerializer.SerializeToElement(
+                    Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(answer).Value);
+                Assert.Equal(runningExternalId.ToString(), answered.GetProperty("jobExternalId").GetString());
+            }
+        }
+
+        [Fact]
+        public void GetUnmatchedResults_ReturnsEnqueuedAndCompletedTimestamps()
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob
+                {
+                    JobExternalId = Guid.NewGuid(),
+                    Id = Guid.NewGuid(),
+                    RootFolderPath = "/library",
+                    Status = UnmatchedScanStatus.Completed,
+                    EnqueuedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+                    CompletedAt = new DateTime(2026, 1, 2, 3, 6, 7, DateTimeKind.Utc),
+                    Results = []
+                }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var result = controller.GetUnmatchedResults(queue.LastJob.JobExternalId);
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
+            var json = JsonSerializer.Serialize(ok.Value);
+            Assert.Contains("\"enqueuedAt\":", json, StringComparison.Ordinal);
+            Assert.Contains("\"completedAt\":", json, StringComparison.Ordinal);
+            Assert.Contains("2026-01-02T03:04:05", json, StringComparison.Ordinal);
+            Assert.Contains("2026-01-02T03:06:07", json, StringComparison.Ordinal);
+        }
+
+        // The page marks a scan's results gone when the job is removed, without asking: the answer
+        // says when (a time; a browser whose clock is off is the user's problem)
+        [Theory]
+        [InlineData("results")]
+        [InlineData("status")]
+        public void UnmatchedJobAnswers_SayWhenTheJobIsRemoved(string endpoint)
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob
+                {
+                    JobExternalId = Guid.NewGuid(),
+                    Id = Guid.NewGuid(),
+                    RootFolderPath = "/library",
+                    Status = UnmatchedScanStatus.Processing
+                }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+            JsonElement Answer()
+            {
+                var result = endpoint == "results"
+                    ? controller.GetUnmatchedResults(queue.LastJob.JobExternalId)
+                    : controller.GetUnmatchedJob(queue.LastJob.JobExternalId);
+                return JsonSerializer.SerializeToElement(
+                    Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result).Value);
+            }
+
+            Assert.Equal(JsonValueKind.Null, Answer().GetProperty("expiresAt").ValueKind);
+
+            queue.LastJob.Status = UnmatchedScanStatus.Completed;
+            queue.LastJob.CompletedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+            Assert.Equal(
+                new DateTime(2026, 1, 2, 4, 4, 5, DateTimeKind.Utc),
+                Answer().GetProperty("expiresAt").GetDateTime());
+            Assert.False(Answer().TryGetProperty("expiresInSeconds", out _));
+        }
+
+        [Fact]
+        public async Task GetUnmatchedResults_NeverAnswersWithHalfAnUpdate()
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob { Id = Guid.NewGuid(), JobExternalId = Guid.NewGuid(), RootFolderPath = "/library", Status = UnmatchedScanStatus.Processing }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+            var job = queue.LastJob;
+            using var update = new HalfDoneUpdate(job, () =>
+                job.Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }]);
+            await update.Started;
+
+            // Whether the read waits for the update is pinned where the lock is (the queue's Snapshot
+            // test); here the answer is only checked to be whole
+            var answer = Task.Run(() => controller.GetUnmatchedResults(job.JobExternalId));
+            await update.FinishAsync();
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
+            var payload = JsonSerializer.SerializeToElement(ok.Value);
+            Assert.Equal(UnmatchedScanStatus.Completed, payload.GetProperty("status").GetString());
+            Assert.Equal(1, payload.GetProperty("items").GetArrayLength());
         }
 
         [Fact]
@@ -449,9 +1064,10 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             {
                 LastJob = new UnmatchedScanJob
                 {
+                    JobExternalId = Guid.NewGuid(),
                     Id = Guid.NewGuid(),
                     RootFolderPath = "C:\\private\\library",
-                    Status = "Failed",
+                    Status = UnmatchedScanStatus.Failed,
                     Error = "C:\\private\\library failed with worker secret",
                     Warnings = ["One path could not be read and was skipped."],
                     Results =
@@ -472,7 +1088,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 new AudiobookRepository(db),
                 new LocalFileSystem());
 
-            var result = controller.GetUnmatchedResults(queue.LastJob.Id);
+            var result = controller.GetUnmatchedResults(queue.LastJob.JobExternalId);
 
             var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
             var json = JsonSerializer.Serialize(ok.Value);
@@ -480,6 +1096,82 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Contains("book.m4b", json, StringComparison.Ordinal);
             Assert.Contains("One path could not be read and was skipped.", json, StringComparison.Ordinal);
             Assert.DoesNotContain("worker secret", json, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public void GetUnmatchedJob_GivesTheStatusWithoutTheResults()
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob
+                {
+                    JobExternalId = Guid.NewGuid(),
+                    Id = Guid.NewGuid(),
+                    RootFolderPath = "/library",
+                    Status = UnmatchedScanStatus.Completed,
+                    Results = [new UnmatchedFileResult { FullPath = "/library/book.m4b" }]
+                }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var found = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
+                controller.GetUnmatchedJob(queue.LastJob.JobExternalId));
+            var payload = JsonSerializer.SerializeToElement(found.Value);
+            Assert.Equal(queue.LastJob.JobExternalId.ToString(), payload.GetProperty("jobExternalId").GetString());
+            Assert.Equal(UnmatchedScanStatus.Completed, payload.GetProperty("status").GetString());
+            Assert.False(payload.TryGetProperty("items", out _));
+
+            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(
+                controller.GetUnmatchedJob(Guid.NewGuid()));
+        }
+
+        [Theory]
+        [InlineData(UnmatchedScanStatus.Failed, "folder-changed", "folder-changed")]
+        // A failure recorded without a reason is still a failure the page can explain
+        [InlineData(UnmatchedScanStatus.Failed, null, "scan-failed")]
+        [InlineData(UnmatchedScanStatus.Completed, null, null)]
+        [InlineData(UnmatchedScanStatus.Canceled, null, null)]
+        public void GetUnmatchedResults_ReturnsThePublicFailureReason(
+            string status,
+            string? reason,
+            string? expected)
+        {
+            var queue = new FakeUnmatchedQueue
+            {
+                LastJob = new UnmatchedScanJob
+                {
+                    JobExternalId = Guid.NewGuid(),
+                    Id = Guid.NewGuid(),
+                    RootFolderPath = "/library",
+                    Status = status,
+                    Error = status == UnmatchedScanStatus.Failed ? "/library: worker secret" : null,
+                    ErrorReason = reason,
+                    Results = []
+                }
+            };
+            using var db = CreateDb();
+            var controller = new RootFoldersController(
+                new FakeService(),
+                queue,
+                new EfAudiobookFileRepository(db),
+                new AudiobookRepository(db),
+                new LocalFileSystem());
+
+            var result = controller.GetUnmatchedResults(queue.LastJob.JobExternalId);
+
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result);
+            var payload = JsonSerializer.SerializeToElement(ok.Value);
+            var errorReason = payload.GetProperty("errorReason");
+            if (expected == null)
+                Assert.Equal(JsonValueKind.Null, errorReason.ValueKind);
+            else
+                Assert.Equal(expected, errorReason.GetString());
         }
 
         [Fact]
@@ -1386,8 +2078,9 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 {
                     LastJob = new UnmatchedScanJob
                     {
+                        JobExternalId = Guid.NewGuid(),
                         RootFolderPath = rootPath,
-                        Status = "Completed",
+                        Status = UnmatchedScanStatus.Completed,
                         CompletedAt = DateTime.UtcNow,
                         Results =
                         [
@@ -1444,8 +2137,9 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 {
                     LastJob = new UnmatchedScanJob
                     {
+                        JobExternalId = Guid.NewGuid(),
                         RootFolderPath = rootPath,
-                        Status = "Completed",
+                        Status = UnmatchedScanStatus.Completed,
                         CompletedAt = DateTime.UtcNow,
                         Results =
                         [

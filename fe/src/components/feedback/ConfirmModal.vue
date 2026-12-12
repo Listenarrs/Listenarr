@@ -31,11 +31,13 @@
 
     <template #footer>
       <ModalFooter
-        :showCancel="true"
-        :showSave="true"
+        show-cancel
+        show-save
         :saving="confirming"
-        :cancelLabel="cancelLabel"
-        :saveLabel="confirmLabel"
+        :save-danger="danger"
+        :cancel-label="cancelLabel"
+        :save-label="confirmLabel"
+        :save-label-loading="CONFIRMING_LABEL"
         @cancel="onCancel"
         @save="onConfirm"
       />
@@ -47,6 +49,9 @@
 import { Modal, ModalHeader, ModalBody, ModalFooter } from '@/components/feedback'
 import type { Component } from 'vue'
 
+// The confirm button while confirming (a search, a delete: not only a save)
+const CONFIRMING_LABEL = 'Working...'
+
 withDefaults(
   defineProps<{
     visible?: boolean
@@ -56,6 +61,9 @@ withDefaults(
     cancelLabel?: string
     size?: 'sm' | 'md' | 'lg'
     confirming?: boolean
+    // The confirm destroys or stops something: shown as a danger action (red), a plain one is the
+    // primary action
+    danger?: boolean
     icon?: Component | undefined
     iconLabel?: string | undefined
   }>(),
@@ -67,6 +75,7 @@ withDefaults(
     cancelLabel: 'Cancel',
     size: 'sm',
     confirming: false,
+    danger: false,
   },
 )
 

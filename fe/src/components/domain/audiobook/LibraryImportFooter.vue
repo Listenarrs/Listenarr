@@ -84,8 +84,10 @@
     </div>
 
     <div class="footer-center">
+      <!-- Canary's rule (issue #1289 changes it), plus: not while the failure panel hides the rows
+           (the latest scan failed or was canceled), as for Import -->
       <button
-        v-if="store.hasUnprocessedItems && !store.isProcessing"
+        v-if="store.hasUnprocessedItems && !store.isProcessing && !unfinishedScan"
         class="btn btn-secondary btn-sm"
         :disabled="isImporting"
         @click="store.startProcessing()"
@@ -117,6 +119,7 @@
       <button
         class="btn btn-primary"
         :disabled="
+          !!unfinishedScan ||
           store.selectedCount === 0 ||
           store.isProcessing ||
           store.findMatchSearching ||
@@ -148,6 +151,9 @@ import type { RootFolder } from '@/types'
 const props = defineProps<{
   folders: RootFolder[]
   sourceFolder?: RootFolder
+  // The folder's latest scan ended without results, failed or canceled: its panel hides the rows,
+  // whose books can't be imported unseen
+  unfinishedScan?: 'failed' | 'canceled' | null
 }>()
 
 const store = useLibraryImportStore()
@@ -208,6 +214,10 @@ const qualityProfileMissing = computed(
 )
 
 const importDisabledReason = computed(() => {
+  if (props.unfinishedScan === 'failed')
+    return 'The last scan of this folder failed: scan it again to import its books'
+  if (props.unfinishedScan === 'canceled')
+    return 'The last scan of this folder was canceled: scan it again to import its books'
   if (!filesystemReadinessStore.filesystemReady) {
     return 'Available after library filesystem initialization completes'
   }
@@ -232,9 +242,11 @@ const usesCopyAndRetainMovePolicy = computed(() => {
   )
 })
 
-const displayImportCount = computed(() =>
-  isImporting.value ? importingCount.value : store.selectedCount,
-)
+// The rows of a failed latest scan are hidden behind its failure: none counts as selected
+const displayImportCount = computed(() => {
+  if (props.unfinishedScan) return 0
+  return isImporting.value ? importingCount.value : store.selectedCount
+})
 
 const importButtonLabel = computed(() => {
   const count = displayImportCount.value

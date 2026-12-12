@@ -16,10 +16,10 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { defineStore } from 'pinia'
+import { createScanTasks } from '@/stores/libraryImportScanTasks'
 import { ref, computed } from 'vue'
 import { apiService } from '@/services/api'
 import { getApiValidationError } from '@/services/apiErrors'
-import { signalRService } from '@/services/signalr'
 import { logger } from '@/utils/logger'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
 import {
@@ -41,7 +41,17 @@ import { normalizeSearchRegion, regionLabel } from '@/utils/languageMapping'
 import { useConfigurationStore } from '@/stores/configuration'
 import { buildSeriesFields } from '@/utils/seriesUtils'
 import type { SeriesEntry } from '@/utils/seriesUtils'
-import type { SearchResult, AudibleBookMetadata, UnmatchedFileItem } from '@/types'
+import type {
+  SearchResult,
+  AudibleBookMetadata,
+  UnmatchedFileItem,
+  UnmatchedFilesResponse,
+} from '@/types'
+
+// The scans live in their own modules (stores/libraryImportScanTasks): their type and the history's
+// length, said here too for the pages that use the store
+export type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
+export { SCAN_HISTORY_SHOWN } from '@/utils/libraryImportScanTask'
 
 export interface ImportMatchAssessment extends MatchAssessment {
   scanTitle?: string
@@ -241,9 +251,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   function findMatchSearchEnded() {
     findMatchSearchCount.value = Math.max(0, findMatchSearchCount.value - 1)
   }
+  // The root folder the page shows: its rows are the only ones in items
   const rootFolderId = ref<number | null>(null)
-  const scanStatus = ref<'idle' | 'scanning' | 'done' | 'error'>('idle')
-  const scanError = ref<string | null>(null)
+  // The folder shown has results: saved ones, or those of a scan that finished
+  const resultsLoaded = ref(false)
   const scanWarnings = ref<string[]>([])
   const lastScannedAt = ref<string | null>(null)
   const action = ref<'none' | 'move' | 'hardlink/copy'>('none')
@@ -263,145 +274,78 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   const processedCount = computed(() => itemList.value.filter((i) => i.hasSearched).length)
   const matchedCount = computed(() => itemList.value.filter((i) => i.selectedMatch).length)
 
-  // ─── Scan ─────────────────────────────────────────────────────────────────
+  // ─── Folder shown and its scans ──────────────────────────────────────────
 
-  // Only the latest load or scan may write the state: starting one stops listening to the previous
-  // scan, and an older one answering late is ignored
-  let currentOperation = 0
-  let stopCurrentScan: (() => void) | null = null
+  // Only the latest load of the folder shown may write its rows
+  let currentLoad = 0
 
-  function _beginOperation(folderId: number): number {
-    stopCurrentScan?.()
-    stopCurrentScan = null
+  function _showFolder(folderId: number): number {
     // Start Matching works on the rows shown: another folder's rows replace them, so it stops
-    if (folderId !== rootFolderId.value) stopProcessing()
-    return ++currentOperation
+    if (folderId !== rootFolderId.value) {
+      stopProcessing()
+      items.value = {}
+      lastScannedAt.value = null
+      resultsLoaded.value = false
+    }
+    rootFolderId.value = folderId
+    scanWarnings.value = []
+    return ++currentLoad
   }
 
   async function initFromRootFolder(id: number) {
-    const operation = _beginOperation(id)
-    rootFolderId.value = id
-    scanStatus.value = 'idle'
-    scanWarnings.value = []
+    const load = _showFolder(id)
     try {
       const saved = await apiService.getSavedUnmatchedFiles(id)
-      if (operation !== currentOperation) return
-      if (saved.lastScannedAt) lastScannedAt.value = saved.lastScannedAt
+      if (load !== currentLoad) return
+      lastScannedAt.value = saved.lastScannedAt ?? null
       scanWarnings.value = saved.warnings ?? []
-      const persisted = _loadPersistedMatches(id)
-      const newItems: Record<string, LibraryImportItem> = {}
-      for (const item of saved.items) {
-        newItems[item.fullPath] = restoreImportItem(
-          item,
-          items.value[item.fullPath] ?? persisted[item.fullPath],
-        )
-      }
-      items.value = newItems
-      if (saved.items.length > 0) scanStatus.value = 'done'
+      _populateFromItems(saved.items, _loadPersistedMatches(id))
+      // A past scan that found nothing is a result too
+      resultsLoaded.value = saved.items.length > 0 || !!saved.lastScannedAt
     } catch (e) {
       logger.debug('[libraryImport] Failed to load saved results:', e)
     }
   }
 
-  async function triggerScan(id: number) {
-    const operation = _beginOperation(id)
-    const isCurrent = () => operation === currentOperation
-    // Matches already made in this folder carry over to the new results, even when it wasn't loaded
-    const persisted = _loadPersistedMatches(id)
-    if (rootFolderId.value !== id) {
-      // Another folder's rows must not show under this one, even if the scan fails
-      items.value = {}
-      lastScannedAt.value = null
-    }
-    rootFolderId.value = id
-    scanStatus.value = 'scanning'
-    scanError.value = null
-    scanWarnings.value = []
-    // The saved matches stay until this scan's results replace them: a scan that replaces this one
-    // reads them again
-
-    let jobId = ''
-    let settled = false
-    let offSignalR: (() => void) | null = null
-    let pollInterval: ReturnType<typeof setInterval> | null = null
-
-    function cleanUp() {
-      offSignalR?.()
-      if (pollInterval) {
-        clearInterval(pollInterval)
-        pollInterval = null
-      }
-    }
-
-    stopCurrentScan = cleanUp
-
-    async function onComplete(completedJobId: string) {
-      if (settled || !isCurrent()) return
-      settled = true
-      cleanUp()
-      try {
-        const response = await apiService.getUnmatchedResults(completedJobId)
-        if (!isCurrent()) return
-        _populateFromItems(response.items, persisted)
-        scanWarnings.value = response.warnings ?? []
-        _persistMatches()
-        lastScannedAt.value = new Date().toISOString()
-        scanStatus.value = 'done'
-      } catch (e) {
-        if (!isCurrent()) return
-        scanStatus.value = 'error'
-        scanError.value = (e as Error)?.message ?? 'Failed to fetch results'
-      }
-    }
-
-    function onFailed(error?: string) {
-      if (settled || !isCurrent()) return
-      settled = true
-      cleanUp()
-      scanStatus.value = 'error'
-      scanError.value = error ?? 'Scan failed'
-    }
-
-    // Register before POST — if scan is fast, SignalR may fire before scanUnmatchedFiles() returns.
-    // Allow the event if jobId is not yet assigned (jobId === '') — it must be ours.
-    offSignalR = signalRService.onUnmatchedScanComplete(async (payload) => {
-      if (!jobId || payload.jobId !== jobId) return
-      if (payload.error) {
-        onFailed(payload.error)
-        return
-      }
-      await onComplete(payload.jobId)
-    })
-
-    try {
-      const result = await apiService.scanUnmatchedFiles(id)
-      jobId = result.jobId
-      if (settled || !isCurrent()) return // SignalR already handled it, or another scan replaced it
-      // Poll once immediately — handles fast scans
-      const check = await apiService.getUnmatchedResults(jobId)
-      if (!isCurrent()) return
-      if (check.status === 'Completed') {
-        await onComplete(jobId)
-      } else if (check.status === 'Failed') {
-        onFailed(check.error)
-      } else {
-        // Polling fallback — keeps checking every 2.5s if SignalR is unavailable or slow
-        pollInterval = setInterval(async () => {
-          if (settled || !jobId) return
-          try {
-            const poll = await apiService.getUnmatchedResults(jobId)
-            if (poll.status === 'Completed') await onComplete(jobId)
-            else if (poll.status === 'Failed') onFailed(poll.error)
-          } catch {
-            /* ignore transient errors, keep polling */
-          }
-        }, 2500)
-      }
-    } catch (e) {
-      onFailed((e as Error)?.message ?? 'Failed to start scan')
-    }
+  // A scan's results, written to the rows when its folder is the one shown
+  function _showScanResults(
+    folderId: number,
+    unmatchedResults: UnmatchedFilesResponse,
+    finishedAt: string,
+  ) {
+    if (rootFolderId.value !== folderId) return
+    _populateFromItems(unmatchedResults.items, _loadPersistedMatches(folderId))
+    // A load of this folder still pending would bring back older results
+    ++currentLoad
+    scanWarnings.value = unmatchedResults.warnings ?? []
+    _persistMatches()
+    lastScannedAt.value = finishedAt
+    resultsLoaded.value = true
   }
 
+  // The scans themselves (stores/libraryImportScanTasks)
+  const {
+    scanTask,
+    scanHistory,
+    scanTaskActive,
+    scanStatus,
+    elsewhereScanning,
+    waitingAnsweredFor,
+    triggerScan,
+    cancelScan,
+    stopWaitingForUser,
+    dismissScan,
+    deleteScans,
+    latestScanOf,
+    checkScanResults,
+  } = createScanTasks({
+    rootFolderId,
+    resultsLoaded,
+    showFolder: _showFolder,
+    loadFolder: initFromRootFolder,
+    showScanResults: _showScanResults,
+  })
+  // The rows of these results, keeping the matches already made (in the rows shown, or saved)
   function _populateFromItems(
     scanItems: UnmatchedFileItem[],
     persisted: Record<string, PersistedEntry> = {},
@@ -828,8 +772,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     findMatchSearchStarted,
     findMatchSearchEnded,
     rootFolderId,
+    resultsLoaded,
     scanStatus,
-    scanError,
+    elsewhereScanning,
+    scanTask,
+    scanHistory,
+    scanTaskActive,
     scanWarnings,
     lastScannedAt,
     action,
@@ -844,9 +792,17 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     hasUnprocessedItems,
     processedCount,
     matchedCount,
+    // The scan this tab's start answer put in waiting (not saved)
+    waitingAnsweredFor,
     // Actions
     initFromRootFolder,
     triggerScan,
+    cancelScan,
+    stopWaitingForUser,
+    dismissScan,
+    deleteScans,
+    latestScanOf,
+    checkScanResults,
     startProcessing,
     stopProcessing,
     processNext,

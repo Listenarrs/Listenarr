@@ -397,11 +397,15 @@ namespace Listenarr.Api.Features.Library
 
         /// <summary>
         /// Enqueues a background scan of a root folder to find audio files not in the library.
-        /// Returns a jobId; subscribe to the realtime "UnmatchedScanComplete" event for completion notification.
+        /// The body names the job with the browser's UUID (see <see cref="UnmatchedScanStartRequest"/>). The
+        /// answer gives back the UUID of the scan the start runs as (this one, or the scan of the folder it
+        /// joined), which the realtime "UnmatchedScanComplete" event names too.
         /// </summary>
         [HttpPost("{id}/scan-unmatched")]
-        public async Task<IActionResult> ScanUnmatched(int id)
+        public async Task<IActionResult> ScanUnmatched(int id, [FromBody] UnmatchedScanStartRequest? request = null)
         {
+            if (request?.JobExternalId is not { } jobExternalId || jobExternalId == Guid.Empty)
+                return BadRequest(new { message = "A scan needs a job external id.", code = "unmatched_scan_job_external_id_invalid" });
             _filesystemMutationGate.EnsureReady();
 
             var folder = await _service.GetByIdAsync(id);
@@ -418,27 +422,7 @@ namespace Listenarr.Api.Features.Library
                 });
             }
 
-            var jobId = await _unmatchedQueue.EnqueueAsync(folder.Path);
-            return Ok(new { jobId = jobId.ToString() });
-        }
-
-        /// <summary>
-        /// Returns the status and results of a previously enqueued unmatched scan job.
-        /// </summary>
-        [HttpGet("unmatched-results/{jobId}")]
-        public IActionResult GetUnmatchedResults(Guid jobId)
-        {
-            if (!_unmatchedQueue.TryGetJob(jobId, out var job) || job == null)
-                return NotFound(new { message = "Scan job not found" });
-
-            return Ok(new
-            {
-                jobId = job.Id.ToString(),
-                status = job.Status,
-                error = UnmatchedScanPublicError.FromInternal(job.Error),
-                warnings = job.Warnings,
-                items = job.Results ?? new List<UnmatchedFileResult>()
-            });
+            return await EnqueueUnmatchedScanAsync(folder.Path, jobExternalId);
         }
 
         /// <summary>
@@ -451,8 +435,9 @@ namespace Listenarr.Api.Features.Library
             var folder = await _service.GetByIdAsync(id);
             if (folder == null) return NotFound(new { message = "Root folder not found" });
 
-            if (_unmatchedQueue.TryGetLastJobForPath(folder.Path, out var job) && job != null)
+            if (_unmatchedQueue.TryGetLastJobForPath(folder.Path, out var lastUnmatchedScanJob) && lastUnmatchedScanJob != null)
             {
+                var lastUnmatchedScanJobSnapshot = lastUnmatchedScanJob.Snapshot();
                 // Filter out items already added to the library since the scan ran
                 var trackedPathSemantics = await ResolveFolderSemanticsAsync(folder);
                 var trackedFromFiles = await _fileRepository.GetAllFilePathsAsync(
@@ -468,7 +453,7 @@ namespace Listenarr.Api.Features.Library
                     .Select(path => path!)
                     .ToHashSet(trackedPathSemantics.Comparer);
 
-                var filtered = (job.Results ?? new List<UnmatchedFileResult>())
+                var filtered = (lastUnmatchedScanJobSnapshot.Results ?? [])
                     .Where(result =>
                     {
                         var canonicalPath = TryCanonicalizePathForComparison(
@@ -482,8 +467,8 @@ namespace Listenarr.Api.Features.Library
 
                 return Ok(new
                 {
-                    lastScannedAt = job.CompletedAt,
-                    warnings = job.Warnings,
+                    lastScannedAt = lastUnmatchedScanJobSnapshot.CompletedAt,
+                    warnings = lastUnmatchedScanJobSnapshot.Warnings,
                     items = filtered
                 });
             }

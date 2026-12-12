@@ -103,14 +103,37 @@ export async function rowFolders(page: Page) {
   return paths.map((path) => path.trim().split('/').slice(-2, -1)[0])
 }
 
-export const scanButton = (page: Page) =>
-  page.locator('.scan-controls button', { hasText: /^\s*(Scan|Scanning\.\.\.)\s*$/ })
+export const scanButton = (page: Page) => page.getByTestId('scan-button')
 export const startMatchingButton = (page: Page) =>
   page.locator('.footer-center button', { hasText: 'Start Matching' })
 export const importButton = (page: Page) => page.locator('.footer-right button')
 
-/** Scans the selected root folder and waits for its results. */
+/** The current scan, as the Library Import page names it: its id and status, or null. */
+async function currentScan(page: Page): Promise<{ id: string; status: string } | null> {
+  const section = page.locator('.scan-section')
+  const id = await section.getAttribute('data-scan-id')
+  return id ? { id, status: (await section.getAttribute('data-scan-status')) ?? '' } : null
+}
+
+/**
+ * Scans the selected root folder and waits for the scan to end. The Scan button stays the same
+ * while a scan runs: the end is that of the new scan the page names. The statuses it waits for are
+ * the server's final ones the scan itself ends with (a scan the server replaced or forgot is an
+ * older scan, never the one just started). A scan that waits for the user (another scan of the
+ * stack is running) is no end: it fails at once instead of timing out.
+ */
 export async function scan(page: Page) {
+  const before = (await currentScan(page))?.id
   await scanButton(page).click()
-  await expect(scanButton(page)).toHaveText(/^\s*Scan\s*$/, { timeout: 60_000 })
+  await expect
+    .poll(
+      async () => {
+        if (await page.getByTestId('waiting-modal').isVisible())
+          throw new Error('The scan waits for the user: another scan is running on the server')
+        const task = await currentScan(page)
+        return task && task.id !== before ? task.status : null
+      },
+      { timeout: 60_000 },
+    )
+    .toMatch(/^(done|failed|canceled)$/)
 }

@@ -273,7 +273,7 @@ namespace Listenarr.Tests.Features.Api.Services
             await processor.ProcessJobAsync(job, CancellationToken.None);
 
             Assert.True(queue.TryGetJob(job.Id, out var updatedJob));
-            Assert.Equal("Completed", updatedJob!.Status);
+            Assert.Equal(UnmatchedScanStatus.Completed, updatedJob!.Status);
             var result = Assert.Single(updatedJob.Results!);
             Assert.Equal(file, result.FullPath);
             Assert.Equal("M4B", result.Format);
@@ -326,7 +326,7 @@ namespace Listenarr.Tests.Features.Api.Services
             }
 
             Assert.True(queue.TryGetJob(job.Id, out var updatedJob));
-            Assert.Equal("Completed", updatedJob!.Status);
+            Assert.Equal(UnmatchedScanStatus.Completed, updatedJob!.Status);
             var result = Assert.Single(updatedJob.Results!);
             Assert.Equal(readableFile, result.FullPath);
             var warning = Assert.Single(updatedJob.Warnings);
@@ -395,7 +395,7 @@ namespace Listenarr.Tests.Features.Api.Services
             await processor.ProcessJobAsync(job, CancellationToken.None);
 
             Assert.True(queue.TryGetJob(job.Id, out var updatedJob));
-            Assert.Equal("Completed", updatedJob!.Status);
+            Assert.Equal(UnmatchedScanStatus.Completed, updatedJob!.Status);
             var result = Assert.Single(updatedJob.Results!);
             Assert.Equal(file, result.FullPath);
             Assert.Equal(expectedSize, result.Size);
@@ -686,7 +686,7 @@ namespace Listenarr.Tests.Features.Api.Services
                 "replacement description");
             var parsed = new PathParsedMetadata();
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var failure = await Assert.ThrowsAsync<UnmatchedScanFailureException>(() =>
                 UnmatchedScanProcessor.ApplyPinnedFolderMetadataAsync(
                     parsed,
                     bookDirectory,
@@ -694,6 +694,7 @@ namespace Listenarr.Tests.Features.Api.Services
                     semantics,
                     CancellationToken.None));
 
+            Assert.Equal(UnmatchedScanFailureReason.FolderChanged, failure.Reason);
             Assert.Null(parsed.Description);
             Assert.Equal(
                 "original description",
@@ -727,12 +728,12 @@ namespace Listenarr.Tests.Features.Api.Services
             await queue.EnqueueAsync(foreignRoot);
             Assert.True(queue.Reader.TryRead(out var job));
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
                 processor.ProcessJobAsync(job, CancellationToken.None));
 
             Assert.True(File.Exists(file));
             Assert.True(queue.TryGetJob(job.Id, out var current));
-            Assert.Equal("Processing", current!.Status);
+            Assert.Equal(UnmatchedScanStatus.Processing, current!.Status);
         }
 
         [Fact]
@@ -757,11 +758,13 @@ namespace Listenarr.Tests.Features.Api.Services
             Assert.True(queue.Reader.TryRead(out var job));
             Directory.Delete(missingRoot, recursive: true);
 
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var failure = await Assert.ThrowsAsync<UnmatchedScanFailureException>(() =>
                 processor.ProcessJobAsync(job, CancellationToken.None));
 
+            // The page explains it as a folder it cannot open
+            Assert.Equal(UnmatchedScanFailureReason.FolderInaccessible, failure.Reason);
             Assert.True(queue.TryGetJob(job.Id, out var updatedJob));
-            Assert.Equal("Processing", updatedJob!.Status);
+            Assert.Equal(UnmatchedScanStatus.Processing, updatedJob!.Status);
             clientProxy.Verify(
                 p => p.SendCoreAsync("UnmatchedScanComplete", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()),
                 Times.Never);
@@ -801,7 +804,7 @@ namespace Listenarr.Tests.Features.Api.Services
 
             Assert.True(File.Exists(replacementFile));
             Assert.True(queue.TryGetJob(job.Id, out var updatedJob));
-            Assert.Equal("Completed", updatedJob!.Status);
+            Assert.Equal(UnmatchedScanStatus.Completed, updatedJob!.Status);
             var result = Assert.Single(updatedJob.Results!);
             Assert.Equal(replacementFile, result.FullPath);
         }

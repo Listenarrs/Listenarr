@@ -1,0 +1,155 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+namespace Listenarr.Application.Audiobooks.Jobs
+{
+    public class UnmatchedFileResult
+    {
+        public string FullPath { get; set; } = string.Empty;
+        public List<string> SourceFiles { get; set; } = new();
+        public string RelativePath { get; set; } = string.Empty;
+        public string BookFolder { get; set; } = string.Empty;
+        public long Size { get; set; }
+        public int FileCount { get; set; }
+        // Sum of every scanned audio file, or null when any duration is unavailable.
+        public double? DurationSeconds { get; set; }
+        public string? Title { get; set; }
+        public string? Author { get; set; }
+        public string? Series { get; set; }
+        public string? SeriesNumber { get; set; }
+        public string? Year { get; set; }
+        public string? Narrator { get; set; }
+        public List<string> Narrators { get; set; } = new();
+        public string? Description { get; set; }
+        public string? CoverPath { get; set; }
+        public string? Asin { get; set; }
+        public string Format { get; set; } = string.Empty;
+    }
+
+    public static class UnmatchedScanPublicError
+    {
+        // The text of a failure the page reported itself: the server logs hold nothing about a start
+        // nobody answered, so the generic text would send the user to look for what isn't there
+        public const string StartUnansweredMessage =
+            "The server did not answer the start of this scan, even after several tries.";
+
+        public static string? FromInternal(string? error, string? errorReason = null) =>
+            string.IsNullOrWhiteSpace(error)
+                ? null
+                : UnmatchedScanFailureReason.IsReportedByPage(errorReason)
+                    ? StartUnansweredMessage
+                    : "The unmatched scan failed. Review the server logs for details.";
+    }
+
+    // The statuses of an unmatched scan job, as the answers and the page name them
+    public static class UnmatchedScanStatus
+    {
+        public const string Queued = "Queued";
+        public const string Processing = "Processing";
+        public const string Completed = "Completed";
+        public const string Failed = "Failed";
+        public const string Canceled = "Canceled";
+        // Only in a record: a newer completed scan of the same folder took the job's place
+        public const string Replaced = "Replaced";
+        // Only in a record: a completed job the server removed after its retention
+        public const string Expired = "Expired";
+
+        // Queued or running: it can still be canceled, and a new start of its folder joins it
+        public static bool IsActive(string status) => status is Queued or Processing;
+    }
+
+    // A job changes only under its lock, and only in the queue (UpdateJob, Cancel, ForceFailed): the setters
+    // are internal so nothing else can write one, half done or not. Read it whole
+    // with Snapshot(), never field by field.
+    public class UnmatchedScanJob
+    {
+        public Guid Id { get; init; } = Guid.NewGuid();
+        public string RootFolderPath { get; init; } = string.Empty;
+        public DateTime EnqueuedAt { get; internal set; } = DateTime.UtcNow;
+        // The order the queue took the jobs in (the clock may stand still between two): what is "ahead"
+        internal long Sequence { get; init; }
+        public DateTime? CompletedAt { get; internal set; }
+        public string Status { get; internal set; } = UnmatchedScanStatus.Queued;
+        public string? Error { get; internal set; }
+        // UnmatchedScanFailureReason of a failed job: what the page may say about the failure
+        public string? ErrorReason { get; internal set; }
+        public List<UnmatchedFileResult>? Results { get; internal set; }
+        public List<string> Warnings { get; internal set; } = new();
+
+        // How long an ended job stays: the page shows its results until then
+        private const int RetentionHours = 1;
+        public static readonly TimeSpan RetainedFor = TimeSpan.FromHours(RetentionHours);
+
+        // When the server removes this job; none while it is queued or running, nor until it has its
+        // end time. Read under the job's lock (Snapshot, the purge): it reads two fields
+        internal DateTime? ExpiresAt => (Status is UnmatchedScanStatus.Completed or UnmatchedScanStatus.Failed or UnmatchedScanStatus.Canceled)
+            && CompletedAt is { } completedAt
+            ? completedAt + RetainedFor
+            : null;
+
+        // EXTERNAL: made by the client (the browser), not by the server. Never take it for Id, nor
+        // trust it as a server identity: any client can send any UUID. Only the answers and events
+        // sent to clients name the job by it (jobExternalId, the same name in the JSON and the front
+        // end); the server keys its jobs by Id. The id of the start that created the job: a job has
+        // one. A start of its folder while it runs joins it and is answered with this id; the joining
+        // start's own id is recorded nowhere
+        public Guid JobExternalId { get; init; }
+
+        // Canceled when the job is stopped from outside, by a cancel or by the page's fail: a queued job is
+        // skipped, a running one stops at its next checkpoint
+        private readonly CancellationTokenSource _cancellation = new();
+
+        public CancellationToken CancellationToken => _cancellation.Token;
+
+        internal void RequestCancellation() => _cancellation.Cancel();
+
+        // Status, error, times and the list references are read together under the lock: the queue
+        // updates a job field by field, so a reader without it could see Completed before the
+        // results, or Failed before its reason. The Results and Warnings lists themselves are
+        // shared, not copied: the queue assigns each once and never changes it afterwards
+        public UnmatchedScanJobSnapshot Snapshot()
+        {
+            lock (this)
+            {
+                return new UnmatchedScanJobSnapshot(
+                    Id,
+                    Status,
+                    Error,
+                    ErrorReason,
+                    EnqueuedAt,
+                    CompletedAt,
+                    ExpiresAt,
+                    Results,
+                    Warnings,
+                    JobExternalId);
+            }
+        }
+    }
+
+    // A job as it was at one moment (see UnmatchedScanJob.Snapshot)
+    public sealed record UnmatchedScanJobSnapshot(
+        Guid Id,
+        string Status,
+        string? Error,
+        string? ErrorReason,
+        DateTime EnqueuedAt,
+        DateTime? CompletedAt,
+        DateTime? ExpiresAt,
+        IReadOnlyList<UnmatchedFileResult>? Results,
+        IReadOnlyList<string> Warnings,
+        Guid JobExternalId);
+}
