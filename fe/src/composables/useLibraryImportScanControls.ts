@@ -199,6 +199,10 @@ export function useLibraryImportScanControls({
   const SCAN_WAITING_FOR_USER_NOTICE = 'Waiting for your choice'
   const SCAN_CANCELING_NOTICE = 'Canceling…'
   const CANCEL_ON_ITS_WAY_REASON = 'The cancel is on its way to the server'
+  // Another browser's scan of the folder shown is not the page's current scan, so Cancel Scan can't
+  // reach it: it is canceled from the Jobs page, which asks first (it stops it for that browser too)
+  const ELSEWHERE_SCAN_CANCEL_REASON =
+    'Another browser started this scan: cancel it from the Jobs page, where you are asked first'
   const scanOfAnotherFolderReason = (folderName: string | null) =>
     `The scan running is of ${folderName ?? 'another folder'}: show that folder to cancel it`
   const folderScanNotice = computed(() => {
@@ -212,6 +216,10 @@ export function useLibraryImportScanControls({
   const cancelScanBlockedReason = computed(() => {
     const shownScan = store.scanTask
     if (shownScan?.status === 'canceling') return CANCEL_ON_ITS_WAY_REASON
+    const shownFolderIsBeingScannedHere =
+      !!shownScan && store.scanTaskActive && shownScan.rootFolderId === store.rootFolderId
+    if (store.elsewhereScanning && !shownFolderIsBeingScannedHere)
+      return ELSEWHERE_SCAN_CANCEL_REASON
     if (shownScan && store.scanTaskActive && shownScan.rootFolderId !== store.rootFolderId)
       return scanOfAnotherFolderReason(shownScan.folderName)
     return undefined

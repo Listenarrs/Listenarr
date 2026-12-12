@@ -17,6 +17,7 @@
  */
 import { installScanCancels } from '@/stores/libraryImportScanCancels'
 import { installScanChecks } from '@/stores/libraryImportScanChecks'
+import { installScanElsewhere } from '@/stores/libraryImportScanElsewhere'
 import { installScanHistory } from '@/stores/libraryImportScanHistory'
 import { installScanStarts } from '@/stores/libraryImportScanStarts'
 import { computed, type ComputedRef, onScopeDispose, ref, type Ref } from 'vue'
@@ -100,6 +101,12 @@ export interface ScanTaskCore {
   // Asks the server about the done scans of a folder (a new job of it just started)
   askFolderDoneScans: (folderId: number) => void
   listenToServer: () => void
+  // The scans other browsers started (modules/elsewhere): the server's jobs listed and merged into
+  // the history (foundAtOpen: the page just opened, so what it finds is not news), the active ones
+  // followed, and the results of one that completed written to the rows when its folder is shown
+  askServerJobs: (options?: { foundAtOpen?: boolean }) => Promise<void>
+  followElsewhereScans: () => void
+  finishElsewhereScan: (jobExternalId: string, unmatchedResults: UnmatchedFilesResponse) => void
   saveHistory: (
     historyToSave: LibraryImportScanTask[],
     currentScanTask?: LibraryImportScanTask | null,
@@ -127,9 +134,21 @@ export function createScanTasks(context: ScanTaskContext) {
   // one after a reload, finds the scan waiting without having been the one answered
   const waitingAnsweredFor = ref<string | null>(null)
 
+  // Another browser's scan of the folder shown is running (or being canceled): the folder reads
+  // "Scanning…" like a joined scan, though the scan is in the history, not the page's current one
+  const elsewhereScanning = computed(() =>
+    scanHistory.value.some(
+      (historyScanTask) =>
+        historyScanTask.startedElsewhere &&
+        historyScanTask.rootFolderId === rootFolderId.value &&
+        isActiveScanStatus(historyScanTask.status),
+    ),
+  )
+
   const scanStatus = computed<'idle' | 'scanning' | 'done'>(() => {
     if (scanTaskActive.value && scanTask.value?.rootFolderId === rootFolderId.value)
       return 'scanning'
+    if (elsewhereScanning.value) return 'scanning'
     return resultsLoaded.value ? 'done' : 'idle'
   })
 
@@ -198,6 +217,7 @@ export function createScanTasks(context: ScanTaskContext) {
       )
         void loadFolder(savedScanTask.rootFolderId)
     }
+    core.followElsewhereScans()
     core.armExpiryTimer()
   }
 
@@ -454,11 +474,14 @@ export function createScanTasks(context: ScanTaskContext) {
     core.stopFollowingScan = null
   })
 
+  installScanElsewhere(core)
+
   return {
     scanTask,
     scanHistory,
     scanTaskActive,
     scanStatus,
+    elsewhereScanning,
     waitingAnsweredFor,
     ...installScanStarts(core),
     ...installScanCancels(core),

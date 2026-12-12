@@ -249,6 +249,32 @@ describe('LibraryImportView when the scan running is of another folder', () => {
     expect(cancel.element.parentElement?.getAttribute('title')).toBeNull()
   })
 
+  // Another browser's scan, found in the server's list: in the history, not the page's current scan
+  it('reads Scanning for a scan of the folder shown another browser started, and sends the cancel to Jobs', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('select.folder-select').setValue(3)
+
+    store.scanHistory = [scanOf(3, { startedElsewhere: true })]
+    await flushPromises()
+
+    expect(wrapper.get('.state-panel').text()).toContain('Scanning for unmatched')
+    const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
+    expect(cancel.attributes('disabled')).toBeDefined()
+    expect(cancel.element.parentElement?.getAttribute('title')).toBe(
+      'Another browser started this scan: cancel it from the Jobs page, where you are asked first',
+    )
+  })
+
+  it('does not read Scanning on another folder than the one the other browser scans', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('select.folder-select').setValue(2)
+
+    store.scanHistory = [scanOf(3, { startedElsewhere: true })]
+    await flushPromises()
+
+    expect(wrapper.find('.state-panel').text()).not.toContain('Scanning for unmatched')
+  })
+
   it('gives no reason when no scan runs', async () => {
     const { wrapper } = await mountView()
 

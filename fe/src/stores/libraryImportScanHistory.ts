@@ -17,7 +17,11 @@
  */
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
-import { saveScanHistory, withScanStateLock } from '@/utils/libraryImportScanStorage'
+import {
+  rememberErasedScans,
+  saveScanHistory,
+  withScanStateLock,
+} from '@/utils/libraryImportScanStorage'
 import {
   type LibraryImportScanTask,
   SCAN_JOB_STALE_HISTORY_KEPT,
@@ -52,6 +56,13 @@ export function installScanHistory(core: ScanTaskCore) {
     const historyErased = scanHistory.value.some((historyScanTask) =>
       toErase.has(historyScanTask.jobExternalId),
     )
+    // The server's job list must not bring back what the user erased
+    rememberErasedScans([
+      ...(currentErased ? [currentScanTask.jobExternalId] : []),
+      ...scanHistory.value
+        .filter((historyScanTask) => toErase.has(historyScanTask.jobExternalId))
+        .map((historyScanTask) => historyScanTask.jobExternalId),
+    ])
     if (currentErased) core.clearTask()
     if (historyErased)
       _saveHistory(

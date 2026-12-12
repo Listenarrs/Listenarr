@@ -153,6 +153,13 @@ describe('toMenuItem', () => {
   })
 })
 
+describe('a job another browser started, found when the page opened', () => {
+  it('is not counted as unread while it is as it was found, and is once it changed', () => {
+    expect(toMenuItem(job({ foundAtOpen: true })).countsAsUnread).toBe(false)
+    expect(toMenuItem(job({ foundAtOpen: false })).countsAsUnread).toBe(true)
+  })
+})
+
 describe('a job waiting for the user in the cog', () => {
   it('counts as unread, and again once it waits after being read while it ran', () => {
     const waiting = toMenuItem(job({ status: 'waiting' }))

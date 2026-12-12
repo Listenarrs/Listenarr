@@ -1258,6 +1258,22 @@ export interface UnmatchedScanStatusAnswer {
   errorReason?: string | null
 }
 
+// One job the server holds, in the list of GET unmatched-jobs (every browser's: queued, running, or
+// ended within the hour), newest first
+export interface UnmatchedScanJobListItem {
+  jobExternalId: string
+  rootFolderPath: string
+  status: UnmatchedScanServerStatus
+  enqueuedAt: string
+  completedAt?: string
+  expiresAt?: string
+  // The results count, once Completed
+  itemCount?: number
+  errorReason?: string
+  // The job ahead of it, while Queued
+  blockedBy?: UnmatchedScanBlockedBy
+}
+
 export interface UnmatchedFilesResponse {
   jobExternalId: string
   status: UnmatchedScanServerStatus

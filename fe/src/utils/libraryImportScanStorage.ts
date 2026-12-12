@@ -19,6 +19,7 @@
 // across restarts. Changes are made one at a time across tabs (withScanStateLock), and every tab
 // hears of another one's (onScanStateChanged).
 import {
+  ERASED_SCAN_IDS_KEPT,
   type LibraryImportScanTask,
   SCAN_RESOLUTIONS,
   SCAN_TASK_STATUSES,
@@ -29,11 +30,15 @@ import {
 export const SCAN_TASK_STORAGE_KEY = 'listenarr.libraryImport.scanTask.v2'
 // The earlier scans, newest first: the Jobs page lists them
 export const SCAN_HISTORY_STORAGE_KEY = 'listenarr.libraryImport.scanHistory.v2'
+// The scans the user erased (Clear stale, Dismiss, the trim), so the server's job list does not bring
+// them back
+export const SCAN_ERASED_STORAGE_KEY = 'listenarr.libraryImport.scanErased.v2'
 // The browser-wide lock (Web Locks) every change of the scans is made under
 export const SCAN_STATE_LOCK = 'listenarr.libraryImport.scans'
 
 const SCAN_STATE_KEYS = new Set([SCAN_TASK_STORAGE_KEY, SCAN_HISTORY_STORAGE_KEY])
 
+const isOptionalBoolean = (value: unknown) => value === undefined || typeof value === 'boolean'
 const isOptionalText = (value: unknown) => value === undefined || typeof value === 'string'
 
 // The scan another job holds this one back for, as the server described it
@@ -63,6 +68,8 @@ export function isSavedScan(savedValue: unknown): savedValue is LibraryImportSca
     Number.isFinite(Date.parse(savedScan.startedAt)) &&
     isOptionalText(savedScan.ownJobExternalId) &&
     isOptionalText(savedScan.replacedBy) &&
+    isOptionalBoolean(savedScan.startedElsewhere) &&
+    isOptionalBoolean(savedScan.foundAtOpenActive) &&
     (savedScan.expiresAt === undefined ||
       savedScan.expiresAt === null ||
       typeof savedScan.expiresAt === 'string') &&
@@ -116,6 +123,18 @@ export function loadScanHistory(): LibraryImportScanTask[] {
 
 export function saveScanHistory(scanHistory: LibraryImportScanTask[]) {
   writeSaved(SCAN_HISTORY_STORAGE_KEY, scanHistory)
+}
+
+export function loadErasedScanIds(): string[] {
+  const savedIds = readSaved(SCAN_ERASED_STORAGE_KEY)
+  return Array.isArray(savedIds) ? savedIds.filter((id) => typeof id === 'string') : []
+}
+
+// Under the scan lock, with the erasing
+export function rememberErasedScans(jobExternalIds: string[]) {
+  if (jobExternalIds.length === 0) return
+  const kept = [...loadErasedScanIds(), ...jobExternalIds].slice(-ERASED_SCAN_IDS_KEPT)
+  writeSaved(SCAN_ERASED_STORAGE_KEY, kept)
 }
 
 // Without Web Locks (an older browser, the tests): the changes of this tab, one at a time. Tabs

@@ -30,7 +30,8 @@ import {
 
 // Keeping the done scans in step with the server: it may have replaced or expired their results, or
 // forgotten them. The page asks (it never concludes): at the page load, on a reconnection, when a
-// scan ends, when the tab is shown again, and when a scan's results are due to expire
+// scan ends, when the tab is shown again, and when a scan's results are due to expire. The same
+// moments list the jobs the server holds for other browsers (modules/elsewhere)
 export function installScanChecks(core: ScanTaskCore) {
   const { scanTask, scanHistory } = core
 
@@ -63,6 +64,9 @@ export function installScanChecks(core: ScanTaskCore) {
       checkedSinceLoad = true
       for (const doneScanTask of _doneScans())
         if (firstCheck || !doneScanTask.expiresAt) void _checkDoneScan(doneScanTask.jobExternalId)
+      // The jobs of other browsers, after the restore (never awaited). What the first check finds is
+      // not news for the cog: the user opened the page to see it
+      void core.askServerJobs({ foundAtOpen: firstCheck })
       _armExpiryTimer()
     })
   }
@@ -101,12 +105,16 @@ export function installScanChecks(core: ScanTaskCore) {
       connectionLost = false
       core.resumeStartingScan()
       _askAboutDoneScans()
+      void core.askServerJobs()
       void withScanStateLock(() => {
         core.syncSharedState()
         core.sendPendingCancels()
       })
     })
-    const scanEnded = signalRService.onUnmatchedScanComplete(() => _askAboutDoneScans())
+    const scanEnded = signalRService.onUnmatchedScanComplete(() => {
+      _askAboutDoneScans()
+      void core.askServerJobs()
+    })
     // Another tab changed the scans: this one follows
     const otherTabChanged = onScanStateChanged(() => core.syncSharedState())
     stopListening.push(disconnected, connected, scanEnded, otherTabChanged)
@@ -121,6 +129,7 @@ export function installScanChecks(core: ScanTaskCore) {
           core.sendPendingCancels()
           core.resumeStartingScan()
         })
+        void core.askServerJobs()
       }
       document.addEventListener('visibilitychange', shown)
       stopListening.push(() => document.removeEventListener('visibilitychange', shown))

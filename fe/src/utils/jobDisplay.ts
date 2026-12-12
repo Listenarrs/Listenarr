@@ -80,8 +80,8 @@ function newestFirst(left: JobEntry, right: JobEntry): number {
 // A job in the cog. A running job shows a spinner, or its progress bar when it knows a
 // percentage, and can be dismissed: it goes on, and a scan is notified again when it ends (a move
 // leaves the log once done, so it does not come back). A job whose results the server lost (a
-// restart) is listed but not counted as unread; one replaced while the user works counts like any
-// other change.
+// restart), or one of another browser still as the page found it when it opened, is listed but not
+// counted as unread; one replaced while the user works counts like any other change.
 export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
   return {
     id: jobEntry.id,
@@ -97,7 +97,7 @@ export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
     to: jobEntry.to,
     testId:
       jobEntry.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
-    countsAsUnread: !jobEntry.resultsLost,
+    countsAsUnread: !jobEntry.resultsLost && !jobEntry.foundAtOpen,
     // Going stale, or coming to wait for the user, is news too: the read mark is for what the job was
     // when read, so a scan replaced, or asking a question, while the user works counts again
     readKey: `${jobEntry.id}\n${jobEntry.title}${jobEntry.stale ? '\nstale' : ''}${jobEntry.status === 'waiting' ? '\nwaiting' : ''}`,

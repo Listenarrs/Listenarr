@@ -107,6 +107,13 @@ export interface LibraryImportScanTask {
   // Started by another browser: this page's start joined it (the server answered with its id).
   // Canceling it stops it for that browser too, so the page asks first
   joined?: boolean
+  // A job another browser started that this page only learnt of from the server's list: it lives in
+  // the history, never as the page's current scan, and is followed like any scan while it is active.
+  // Canceling it stops it for that browser too (asked first, as for a joined one)
+  startedElsewhere?: boolean
+  // Set when the page first found the job (at its open): whether the job was active then. The job
+  // is not news for the cog while it is still in that state; once it ends, it is
+  foundAtOpenActive?: boolean
   // Waits for another job; cleared when the user decides, or the other job ends
   waitingForUser?: ScanWaitingForUser
   // Settled by itself once the other job ended (not by the user)
@@ -137,6 +144,9 @@ export const UNMATCHED_SCAN_START_UNANSWERED = 'start-unanswered'
 // The server's refusal of a start whose job id it already has an end for (a cancel or a failure that
 // came first, a purged job): its answer says how the job ended
 export const UNMATCHED_SCAN_JOB_ENDED = 'unmatched_scan_job_ended'
+// The scans the user erased that another browser's job list could bring back, kept so the list
+// does not list them again; the oldest are forgotten first
+export const ERASED_SCAN_IDS_KEPT = 200
 // The stale scans the browser keeps, newest first (what the server says is gone: replaced, expired,
 // unknown; and the failed or canceled scans a newer scan of their folder superseded): the Jobs page
 // lists them, under Stale. Older stale scans are erased; the current scan is never erased.

@@ -57,6 +57,21 @@ describe('ApiService unmatched scan jobs', () => {
     expect(result).toEqual({ jobExternalId: 'job-1', status: 'Failed' })
   })
 
+  it('lists the jobs the server holds, whichever browser started them', async () => {
+    const jobs = [
+      {
+        jobExternalId: 'job-9',
+        rootFolderPath: '/srv/1',
+        status: 'Processing',
+        enqueuedAt: '2026-10-21T10:00:00Z',
+      },
+    ]
+    const { url, result } = await callApi(jobs, (api) => api.getUnmatchedJobs())
+
+    expect(url).toMatch(/\/rootfolders\/unmatched-jobs$/)
+    expect(result).toEqual(jobs)
+  })
+
   it('gives how the start went, as the server says it', async () => {
     const answer = {
       jobExternalId: 'job-1',

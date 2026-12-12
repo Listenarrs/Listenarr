@@ -63,6 +63,7 @@ import type {
   UnmatchedFilesResponse,
   UnmatchedScanServerStatus,
   UnmatchedScanStartAnswer,
+  UnmatchedScanJobListItem,
   UnmatchedScanStatusAnswer,
   SavedUnmatchedResponse,
   RenamePreview,
@@ -1025,6 +1026,11 @@ class ApiService {
   // it, or before its start arrived)
   async getUnmatchedScanStatus(jobExternalId: string): Promise<UnmatchedScanStatusAnswer> {
     return this.request<UnmatchedScanStatusAnswer>(`/rootfolders/unmatched-jobs/${jobExternalId}`)
+  }
+
+  // Every unmatched scan job the server holds, whichever browser started it
+  async getUnmatchedJobs(): Promise<UnmatchedScanJobListItem[]> {
+    return this.request<UnmatchedScanJobListItem[]>('/rootfolders/unmatched-jobs')
   }
 
   async cancelUnmatchedScan(

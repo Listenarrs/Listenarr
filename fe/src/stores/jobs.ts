@@ -67,9 +67,12 @@ export interface JobEntry {
   cancelable: boolean
   // Why Cancel is shown but can't be pressed: the cancel is on its way to the server
   cancelBlockedReason?: string
-  // A scan another browser started (this page's start joined it): canceling it stops it there too,
-  // so the page asks first
+  // A scan another browser started (this page's start joined it, or the server's list showed it):
+  // canceling it stops it there too, so the page asks first
   startedElsewhere?: boolean
+  // A scan of another browser the page found when it opened, still in the state it was found in
+  // (running, or already over): not news for the cog until it changes
+  foundAtOpen?: boolean
   // Replaced by a more recent job on the same target, or its results lost: its results are no
   // longer the ones shown
   stale: boolean
@@ -227,7 +230,9 @@ export const useJobsStore = defineStore('jobs', () => {
       // The cancel is on its way: asking again would send nothing
       cancelBlockedReason: scanTask.status === 'canceling' ? CANCEL_ON_ITS_WAY_REASON : undefined,
       // A joined scan still waiting is canceled here only: nothing of another browser's to stop
-      startedElsewhere: !!scanTask.joined && !scanTask.waitingForUser,
+      startedElsewhere:
+        (!!scanTask.joined && !scanTask.waitingForUser) || !!scanTask.startedElsewhere,
+      foundAtOpen: scanTask.foundAtOpenActive === active,
       stale,
       clearBlockedReason: clearableScan(scanTask) ? undefined : CANCEL_UNANSWERED_REASON,
       resultsLost,

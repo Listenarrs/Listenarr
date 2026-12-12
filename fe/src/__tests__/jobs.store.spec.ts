@@ -46,6 +46,8 @@ type ScanTask = {
     blockedBy: { rootFolderPath: string; startedAt: string }
   }
   resolvedAutomatically?: 'joined' | 'started-after-wait' | 'started-after-joined-scan-ended'
+  startedElsewhere?: boolean
+  foundAtOpenActive?: boolean
 }
 
 const libraryImport = reactive({
@@ -309,6 +311,35 @@ describe('jobs store', () => {
         ['library-import-scan-joined', true],
         ['library-import-scan-own', false],
       ])
+    })
+
+    it('says a job the server listed for another browser was started elsewhere', () => {
+      libraryImport.scanHistory = [
+        scanTask({ jobExternalId: 'listed', startedElsewhere: true, status: 'running' }),
+      ]
+
+      const [listedJob] = useJobsStore().libraryImportJobs
+
+      expect(listedJob).toMatchObject({ startedElsewhere: true, cancelable: true, active: true })
+    })
+
+    // The cog counts it when it changes, not for what the page found when it opened
+    it.each([
+      ['is still as it was found', 'running', true, true],
+      ['ended since', 'done', true, false],
+      ['was found ended', 'done', false, true],
+      ['was not found at the page opening', 'running', undefined, false],
+    ])('a job another browser started %s: found at open %s', (_, status, found, expected) => {
+      libraryImport.scanHistory = [
+        scanTask({
+          jobExternalId: 'listed',
+          startedElsewhere: true,
+          status: status as ScanTask['status'],
+          foundAtOpenActive: found,
+        }),
+      ]
+
+      expect(useJobsStore().libraryImportJobs[0]?.foundAtOpen).toBe(expected)
     })
 
     // Canceling a scan still waiting for the user's choice ends it here only: no other browser's scan is
