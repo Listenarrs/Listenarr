@@ -65,9 +65,10 @@ public static class AudiobookNamingTokens
             ["ChapterNumber"] = chapterNumber is > 0 ? (object)chapterNumber.Value : string.Empty
         };
 
+    // ffprobe reports bits per second; the displayed quality token is in kilobits per second.
     private static string? MediaQuality(AudioMetadata? metadata) =>
-        metadata?.BitRate is int bitRate
-            ? bitRate.ToString(CultureInfo.InvariantCulture) + "kbps"
+        metadata?.BitRate is int bitRate && bitRate > 0
+            ? (bitRate / 1000).ToString(CultureInfo.InvariantCulture) + "kbps"
             : metadata?.Format;
 
     private static string FirstNonEmpty(params string?[] candidates) =>

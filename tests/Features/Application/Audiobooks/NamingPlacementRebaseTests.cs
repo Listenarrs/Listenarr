@@ -135,7 +135,7 @@ public sealed class NamingPlacementRebaseTests : BaseTests
         var naming = _provider.GetRequiredService<IFileNamingService>();
         Assert.Equal(Path.Join("Author", "Book"), AudiobookDestinationPlanner.Render(book, settings, naming));
         Assert.Equal(Path.Join("64kbps", "Book.m4b"), AudiobookDestinationPlanner.RenderFile(
-            settings, naming, AudiobookNamingTokens.ForBook(book, new AudioMetadata { BitRate = 64 }), ".m4b", false));
+            settings, naming, AudiobookNamingTokens.ForBook(book, new AudioMetadata { BitRate = 64000 }), ".m4b", false));
     }
 
     [Fact]
