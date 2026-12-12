@@ -519,6 +519,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
+    // The page clock: each scan's end is seen at the next status poll, without waiting for it
+    await page.clock.install()
     // Signed in: the app's authenticated start restores the session's scans on any page
     await api.stubAccount(signedIn)
     // The first scan of each folder: the server replaces it when the second one completes
@@ -534,6 +536,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       if (name === 'scan-b') await folderSelect(page).selectOption(String(archive.id))
       await startScan(page, api, name)
       scan.finish([...items])
+      await page.clock.runFor(SCAN_POLL_MS)
       await waitForScanStatus(page, 'done', jobEnd)
       if (name.endsWith('2')) firstScanOf.get(folder.id)!.replace(name)
       else firstScanOf.set(folder.id, scan)
