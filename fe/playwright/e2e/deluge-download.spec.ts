@@ -4,10 +4,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, test } from './support/test.js'
+import { delugeImage as image, ensureClientImage } from '../../../scripts/lib/e2e-client-images.mjs'
 
 const exec = promisify(execFile)
-const image =
-  'lscr.io/linuxserver/deluge@sha256:52314116ba684ae5cdcbd380758be2a5f7cc866b4235f44ba7af8ff7c35c42b7'
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 async function docker(...args: string[]) {
@@ -72,13 +71,10 @@ for (const mapped of [false, true]) {
     await mkdir(join(filesystem, 'deluge-downloads'), { recursive: true })
     await writeFile(join(filesystem, 'deluge-source.wav'), payload)
     await writeFile(join(filesystem, 'deluge-fixture.torrent'), torrent(payload))
-    try {
-      await docker('image', 'inspect', image)
-    } catch {
-      await docker('pull', image)
-    }
+    await ensureClientImage(image)
     await docker(
       'run',
+      '--pull=never',
       '--detach',
       '--name',
       name,

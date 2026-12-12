@@ -3,35 +3,15 @@ import { promisify } from 'node:util'
 import type { APIRequestContext } from '@playwright/test'
 import { antiforgeryHeaders } from '../support/docker-stack.js'
 import { expect, test, type ListenarrApi } from './support/test.js'
+import { qbitImage, ensureClientImage } from '../../../scripts/lib/e2e-client-images.mjs'
 
 const exec = promisify(execFile)
-const qbitImage =
-  'ghcr.io/linuxserver/qbittorrent@sha256:e887804fa9de4c60f5f0fb1f3a7e4febe40a8f69fe736f70c4e8589b1f868dab'
 const clientId = 'e2e-qbittorrent'
 const clientName = 'E2E qBittorrent'
 const downloadPath = '/api/v1/download/send'
 
 async function docker(...args: string[]) {
   return exec('docker', args, { timeout: 120_000 })
-}
-
-async function ensureQbitImage() {
-  try {
-    await docker('image', 'inspect', qbitImage)
-    return
-  } catch {
-    // Pull once before starting the sidecar; an uncached CI runner may hit a transient registry limit.
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await docker('pull', qbitImage)
-        return
-      } catch (error) {
-        const detail = (error as { stderr?: string }).stderr ?? ''
-        if (attempt >= 2 || !/toomanyrequests|too many requests|\b429\b/i.test(detail)) throw error
-        await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)))
-      }
-    }
-  }
 }
 
 const downloadTest = test.extend<{
@@ -46,9 +26,10 @@ const downloadTest = test.extend<{
       const app = process.env.LISTENARR_E2E_CONTAINER
       if (!app) throw new Error('The download scenarios need the Docker E2E stack.')
       const name = `${app}-qbittorrent`
-      await ensureQbitImage()
+      await ensureClientImage(qbitImage)
       await docker(
         'run',
+        '--pull=never',
         '--detach',
         '--name',
         name,
