@@ -210,6 +210,14 @@
     background: transparent;
   }
 
+  /* The page scrolls, not the grid. In CSS because the grid learns it is on a phone only when
+     mounted (matchMedia): until then its first render would be a fixed-height scrolling box.
+     The selector matches the specificity of the desktop rule it overrides. */
+  .data-grid:not(.is-static) {
+    height: auto;
+    overflow-y: visible;
+  }
+
   .data-grid-header {
     display: none;
   }

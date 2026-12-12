@@ -150,10 +150,11 @@ export const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
 export const EXPIRY_REASK_MS = 60_000
 // A start gives up after this many consecutive tries that got no answer at all
 export const START_MAX_TRIES = 5
-// A start that got no answer is asked about after this, and a followed scan is asked every so often
+// A start that got no answer is asked about after this
 export const START_RETRY_MS = 5_000
 // What a task keeps of its start's tries while starting, and drops once the start has an answer
 export const START_TRIES_CLEARED = { startTries: undefined, startTryClaimedAt: undefined }
+// A followed scan is asked about this often, whatever SignalR does
 export const SCAN_POLL_INTERVAL_MS = 5_000
 // How long a cancel that got no answer waits before it is sent again: longer each time, reset by any
 // answer (a server that keeps failing is not asked every few seconds for good)

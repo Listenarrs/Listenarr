@@ -228,7 +228,7 @@ describe('LibraryImportScanHistory', () => {
   it.each([
     ['replaced', 'Replaced by a newer scan'],
     ['expired', 'Results expired'],
-    ['invalid', 'No longer on the server'],
+    ['invalid', 'No longer known to the server'],
   ] as const)('says what became of a %s scan', async (status, said) => {
     const wrapper = mountHistory([scan(1, status, { itemCount: 4 })])
 

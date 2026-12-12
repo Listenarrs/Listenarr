@@ -84,8 +84,8 @@
     </div>
 
     <div class="footer-center">
-      <!-- Canary's rule (issue #1289 changes it); not over the rows of a failed scan, which the
-           failure panel hides -->
+      <!-- Canary's rule (issue #1289 changes it), plus: not while the failure panel hides the rows
+           (the latest scan failed or was canceled), as for Import -->
       <button
         v-if="store.hasUnprocessedItems && !store.isProcessing && !unfinishedScan"
         class="btn btn-secondary btn-sm"

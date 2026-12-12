@@ -30,32 +30,22 @@
     </template>
 
     <template #footer>
-      <ModalFooter>
-        <template #left>
-          <button type="button" class="cancel-button btn" @click="onCancel">
-            <PhX />
-            {{ cancelLabel }}
-          </button>
-        </template>
-        <!-- A danger confirm destroys or stops something (red); a plain one is the primary action -->
-        <button
-          type="button"
-          class="btn"
-          :class="danger ? 'btn-danger' : 'btn-primary'"
-          :disabled="confirming"
-          @click="onConfirm"
-        >
-          <PhSpinner v-if="confirming" class="ph-spin" />
-          <PhCheck v-else />
-          {{ confirming ? CONFIRMING_LABEL : confirmLabel }}
-        </button>
-      </ModalFooter>
+      <ModalFooter
+        show-cancel
+        show-save
+        :saving="confirming"
+        :save-danger="danger"
+        :cancel-label="cancelLabel"
+        :save-label="confirmLabel"
+        :save-label-loading="CONFIRMING_LABEL"
+        @cancel="onCancel"
+        @save="onConfirm"
+      />
     </template>
   </Modal>
 </template>
 
 <script setup lang="ts">
-import { PhCheck, PhSpinner, PhX } from '@phosphor-icons/vue'
 import { Modal, ModalHeader, ModalBody, ModalFooter } from '@/components/feedback'
 import type { Component } from 'vue'
 
@@ -71,7 +61,8 @@ withDefaults(
     cancelLabel?: string
     size?: 'sm' | 'md' | 'lg'
     confirming?: boolean
-    // The confirm destroys or stops something: shown as a danger action
+    // The confirm destroys or stops something: shown as a danger action (red), a plain one is the
+    // primary action
     danger?: boolean
     icon?: Component | undefined
     iconLabel?: string | undefined

@@ -26,14 +26,14 @@ describe('LibraryImportCancelJoinedModal', () => {
     const wrapper = mount(LibraryImportCancelJoinedModal, {
       global: { stubs: { teleport: true } },
     })
-    const cancelScan = wrapper.get('.modal-footer .btn-danger')
-    const close = wrapper
-      .findAll('.modal-footer button')
-      .find((button) => !button.classes('btn-danger'))!
+    // Looked up again for each click: the footer's own buttons are re-drawn when the modal settles
+    const cancelScan = () => wrapper.get('.modal-footer .btn-danger')
+    const close = () =>
+      wrapper.findAll('.modal-footer button').find((button) => !button.classes('btn-danger'))!
 
-    await close.trigger('click')
+    await close().trigger('click')
     expect(wrapper.emitted('confirm')).toBeUndefined()
-    await cancelScan.trigger('click')
+    await cancelScan().trigger('click')
 
     expect(wrapper.emitted('close')).toHaveLength(1)
     expect(wrapper.emitted('confirm')).toHaveLength(1)

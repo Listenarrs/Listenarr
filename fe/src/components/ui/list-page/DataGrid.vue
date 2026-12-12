@@ -46,13 +46,27 @@
           isVirtual ? { transform: `translateY(${range.start * virtual!.rowHeight}px)` } : undefined
         "
       >
-        <!-- A row re-renders only when its memo keys change, when the page gives them (rows
-             without sections) -->
-        <template v-if="rowMemo">
+        <!-- One template for rows and headings. v-memo can't be switched off, so memoKeys gives a
+             plain grid keys that never match: it re-renders every time -->
+        <!-- eslint-disable vue/no-useless-template-attributes -- Vue's compiler reads the memo of a v-for from its template -->
+        <template
+          v-for="gridEntry in shownEntries"
+          :key="gridEntry.key"
+          v-memo="memoKeys(gridEntry)"
+        >
           <div
-            v-for="gridEntry in shownRows"
-            :key="gridEntry.key"
-            v-memo="rowMemo(gridEntry.row)"
+            v-if="gridEntry.kind === 'section'"
+            :class="[
+              'data-grid-section',
+              `${classPrefix}-section`,
+              `${classPrefix}-section--${gridEntry.id}`,
+            ]"
+            :data-testid="`${classPrefix}-section`"
+          >
+            {{ gridEntry.label }} ({{ gridEntry.count }})
+          </div>
+          <div
+            v-else
             :class="['data-grid-row', `${classPrefix}-row`, rowClass?.(gridEntry.row)]"
             v-bind="rowAttrs?.(gridEntry.row)"
           >
@@ -73,42 +87,7 @@
             </div>
           </div>
         </template>
-        <template v-else>
-          <template v-for="gridEntry in shownEntries" :key="gridEntry.key">
-            <div
-              v-if="gridEntry.kind === 'section'"
-              :class="[
-                'data-grid-section',
-                `${classPrefix}-section`,
-                `${classPrefix}-section--${gridEntry.id}`,
-              ]"
-              :data-testid="`${classPrefix}-section`"
-            >
-              {{ gridEntry.label }} ({{ gridEntry.count }})
-            </div>
-            <div
-              v-else
-              :class="['data-grid-row', `${classPrefix}-row`, rowClass?.(gridEntry.row)]"
-              v-bind="rowAttrs?.(gridEntry.row)"
-            >
-              <div
-                v-for="column in columns"
-                :key="column.key"
-                :class="cellClass(column)"
-                :style="cellStyle(column)"
-                :data-mobile-hidden="column.mobile === 'hidden' ? '' : undefined"
-                :title="cellTitle(column, gridEntry.row)"
-              >
-                <slot :name="`cell-${column.key}`" :row="gridEntry.row">
-                  <template v-if="hasValue(gridEntry.row, column)">{{
-                    cellValue(gridEntry.row, column)
-                  }}</template>
-                  <span v-else class="muted">-</span>
-                </slot>
-              </div>
-            </div>
-          </template>
-        </template>
+        <!-- eslint-enable vue/no-useless-template-attributes -->
       </div>
     </div>
   </div>
@@ -157,7 +136,7 @@ const props = defineProps<{
   // Render only the rows in view (fixed-height rows), on desktop. Rows only, not sections: every
   // entry is taken for a row of rowHeight
   virtual?: { rowHeight: number; buffer?: number }
-  // v-memo keys of a row. Rows only, not sections: the memoized list renders no headings
+  // v-memo keys of a row: it re-renders only when one of them changes
   rowMemo?: (row: T) => unknown[]
   // Below this width the columns stop shrinking and the grid scrolls sideways (desktop)
   minWidth?: string
@@ -165,9 +144,9 @@ const props = defineProps<{
 
 defineSlots<Record<`cell-${string}`, (props: { row: T }) => unknown>>()
 
-if (props.sections && (props.virtual || props.rowMemo))
+if (props.sections && props.virtual)
   logger.warn(
-    'DataGrid: virtual and rowMemo work with rows only; with sections they are not applied as expected',
+    'DataGrid: virtual works with rows only; with sections the headings take a row height',
   )
 
 type Entry =
@@ -206,11 +185,13 @@ const range = ref({ start: 0, end: INITIAL_RENDERED_ROWS })
 const shownEntries = computed(() =>
   isVirtual.value ? entries.value.slice(range.value.start, range.value.end) : entries.value,
 )
-const shownRows = computed(() =>
-  shownEntries.value.filter(
-    (gridEntry): gridEntry is Extract<Entry, { kind: 'row' }> => gridEntry.kind === 'row',
-  ),
-)
+
+// The v-memo keys of an entry: a heading's own text, a row's keys from the page, and for a row
+// of a page without keys a new object, which never equals the last render's
+function memoKeys(gridEntry: Entry): unknown[] {
+  if (gridEntry.kind === 'section') return [gridEntry.label, gridEntry.count]
+  return props.rowMemo ? props.rowMemo(gridEntry.row) : [{}]
+}
 
 function updateLayoutMode() {
   if (typeof window === 'undefined') return

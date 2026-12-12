@@ -690,7 +690,8 @@ let wrapper: VueWrapper | undefined
 // The last queue update handler the page registered with SignalR
 let queueUpdate: ((queue: Item[]) => void) | undefined
 
-async function mountActivity({ queue = [] as Item[], mobile = false } = {}) {
+// queue: a promise holds the first answer back
+async function mountActivity({ queue = [] as Item[] | Promise<Item[]>, mobile = false } = {}) {
   vi.stubGlobal(
     'matchMedia',
     vi.fn().mockImplementation(() => ({
@@ -782,6 +783,24 @@ describe('ActivityView on the shared list-page components', () => {
     expect(rows(w)[0]!.find('[title="Remove from Queue"]').exists()).toBe(false)
   })
 
+  // The Cached badge's tooltip reads the snapshot's age and failure: a row of the same status and
+  // progress must still re-render when they change
+  it('updates the Cached tooltip of a stale row when the snapshot ages or its failure changes', async () => {
+    const stale = (snapshotAgeSeconds: number, snapshotFailureReason: string) =>
+      queueItem(1, { isStaleSnapshot: true, snapshotAgeSeconds, snapshotFailureReason })
+    const w = await mountActivity({ queue: [stale(120, 'timeout')] })
+    const tooltip = () => rows(w)[0]!.find('.stale-badge').attributes('title')
+    expect(tooltip()).toContain('captured 2m old after a timeout')
+
+    queueUpdate!([stale(180, 'timeout')])
+    await flushPromises()
+    expect(tooltip()).toContain('captured 3m old')
+
+    queueUpdate!([stale(180, 'canceled')])
+    await flushPromises()
+    expect(tooltip()).toContain('after a canceled request')
+  })
+
   it('lists the downloads under its columns, with each cell', async () => {
     const w = await mountActivity({
       queue: [
@@ -860,52 +879,28 @@ describe('ActivityView on the shared list-page components', () => {
 
   it('says it is loading while the first queue is on its way', async () => {
     let resolveQueue!: (queue: Item[]) => void
-    api.getQueue.mockImplementation(() => new Promise((resolve) => (resolveQueue = resolve)))
-    vi.stubGlobal(
-      'matchMedia',
-      vi.fn().mockImplementation(() => ({ matches: false })),
-    )
-    vi.doMock('@/services/signalr', () => ({
-      signalRService: { onQueueUpdate: vi.fn(() => () => undefined) },
-    }))
-    vi.doMock('@/services/api', () => ({ apiService: api }))
-    vi.doMock('@/stores/configuration', () => ({
-      useConfigurationStore: () => ({
-        applicationSettings: {},
-        loadApplicationSettings: vi.fn(async () => undefined),
-      }),
-    }))
-    vi.doMock('@/stores/library', () => ({ useLibraryStore: () => ({ audiobooks: [] }) }))
-    vi.doMock('@/stores/downloads', () => ({ useDownloadsStore: () => downloads }))
-    const { default: ActivityView } = await import('@/views/activity/ActivityView.vue')
-    wrapper = mount(ActivityView, { global: { stubs: { RouterLink: RouterLinkStub } } })
-    await flushPromises()
+    const w = await mountActivity({
+      queue: new Promise<Item[]>((resolve) => (resolveQueue = resolve)),
+    })
 
-    expect(wrapper.text()).toContain('Loading queue...')
+    expect(w.text()).toContain('Loading queue...')
 
     resolveQueue([queueItem(1)])
     await flushPromises()
-    expect(wrapper.text()).not.toContain('Loading queue...')
-    expect(rows(wrapper)).toHaveLength(1)
+    expect(w.text()).not.toContain('Loading queue...')
+    expect(rows(w)).toHaveLength(1)
   })
 
-  it('renders only the rows in view on desktop, and follows the scroll', async () => {
+  // Rendering only the rows in view, and following the scroll, is DataGrid's (its own tests): here,
+  // that Activity asks for it, with rows of its own height
+  it('gives its rows a fixed height, to render only those in view on desktop', async () => {
     const w = await mountActivity({
       queue: Array.from({ length: 100 }, (_, index) => queueItem(index + 1)),
     })
-    const container = w.get('.queue-grid-container')
-    expect(container.classes()).not.toContain('is-static')
-    // 37 px rows: the whole list's height, for the scrollbar
+
+    expect(w.get('.queue-grid-container').classes()).not.toContain('is-static')
     expect(w.get('.queue-body-spacer').attributes('style')).toContain('height: 3700px')
-
-    Object.defineProperty(container.element, 'clientHeight', { value: 370, configurable: true })
-    container.element.scrollTop = 37 * 50
-    await container.trigger('scroll')
-
-    // 10 rows in view, and 5 more on each side
-    expect(rows(w)).toHaveLength(20)
-    expect(rows(w)[0]!.find('.col-title').text()).toBe('Item 46')
-    expect(w.get('.queue-body').attributes('style')).toContain('translateY(1665px)')
+    expect(rows(w).length).toBeLessThan(100)
   })
 
   describe('remove', () => {

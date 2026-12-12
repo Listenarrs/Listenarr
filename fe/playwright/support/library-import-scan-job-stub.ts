@@ -47,12 +47,18 @@ type JobState = {
   error?: string
   errorReason?: string
   replacedBy?: string
+  warnings?: string[]
+  completedAt?: string
 }
 
 /** A Library Import scan stubbed by `stubLibraryImportScanJob`, running until the test ends it. */
 export type LibraryImportScanJob = {
   /** Completed with these items; `expiresAt`: when the server says it removes the job (default in an hour). */
-  finish: (items: LibraryImportUnmatchedFile[], options?: { expiresAt?: string }) => void
+  finish: (
+    items: LibraryImportUnmatchedFile[],
+    options?: { expiresAt?: string; warnings?: string[] },
+  ) => void
+  /** Failed with the reason the status and the results both carry (default `scan-failed`, as the server). */
   fail: (error: string, errorReason?: string) => void
   /** The server restarted: it no longer knows the job (every question about it answers 404). */
   forget: () => void
@@ -69,7 +75,7 @@ export type LibraryImportScanJob = {
   replace: (replacedBy: string) => void
   /** The hour the server keeps an ended job passed: it no longer holds it. */
   expire: () => void
-  /** The server does not answer (the network, a proxy's 503): its start and status answers fail, not 404. */
+  /** The server does not answer (the network, a proxy's 503): every answer about the job fails, not 404. */
   setUnreachable: (unreachable: boolean) => void
 }
 
@@ -105,6 +111,14 @@ export type RegisterScanRoute = (
 
 const NOT_FOUND: ApiReply = { statusCode: 404, body: { message: 'Scan job not found' } }
 const UNREACHABLE: ApiReply = { statusCode: 503, body: { message: 'Service unavailable' } }
+// The fail route's 400 for a reason the page may not send (UnmatchedScanFailureReason.IsReportedByPage)
+const FAIL_REASON_INVALID: ApiReply = {
+  statusCode: 400,
+  body: { message: 'A fail needs a known reason.', code: 'unmatched_scan_fail_reason_invalid' },
+}
+const REASONS_REPORTED_BY_PAGE = new Set(['start-unanswered'])
+// What the server says of a failure that named no reason
+const DEFAULT_FAILURE_REASON = 'scan-failed'
 // The hour a finished job is kept, as the server says it
 const RESULTS_KEPT_MS = 3_600_000
 // Where the job elsewhere is, for the page to name in its waiting modal
@@ -138,6 +152,8 @@ export async function registerLibraryImportScanJob(
   let unseenEnd: JobState | null = null
   let forgotten = false
   let unreachable = false
+  // When the server queued the job, as its results say
+  const enqueuedAt = new Date().toISOString()
   // The server started the job. A start that never reached it (the server not answering) leaves the id
   // unknown: its questions answer 404, and a cancel or a fail only records it
   let held = startedElsewhere
@@ -207,9 +223,27 @@ export async function registerLibraryImportScanJob(
     `getLibraryImportScanResults-${name}`,
     (request) => {
       if (!isOwn(request)) return null
+      if (unreachable) return UNREACHABLE
       if (unknown()) return NOT_FOUND
-      const { items, ...answered } = state
-      return { body: { jobExternalId, ...answered, items: remembered() ? [] : (items ?? []) } }
+      const { status, items, error, errorReason, replacedBy, expiresAt, warnings, completedAt } =
+        state
+      // A job the server remembers only: what became of it, and no results
+      if (remembered())
+        return { body: { jobExternalId, status, replacedBy, errorReason, items: [] } }
+      // One it holds, as the controller: every field is there, null when it has no value
+      return {
+        body: {
+          jobExternalId,
+          status,
+          error: error ?? null,
+          errorReason: status === 'Failed' ? (errorReason ?? DEFAULT_FAILURE_REASON) : null,
+          enqueuedAt,
+          completedAt: completedAt ?? null,
+          expiresAt: expiresAt ?? null,
+          warnings: warnings ?? [],
+          items: items ?? [],
+        },
+      }
     },
   )
   await register(
@@ -221,7 +255,8 @@ export async function registerLibraryImportScanJob(
       if (unreachable) return UNREACHABLE
       if (unknown()) return NOT_FOUND
       const { status, expiresAt, replacedBy, errorReason } = state
-      // A job the server remembers only: what became of it. One it holds: where it stands
+      // A job the server remembers only: what became of it. One it holds: where it stands, and for a
+      // failed one why, as the controller does
       if (remembered()) return { body: { jobExternalId, status, replacedBy, errorReason } }
       return {
         body: {
@@ -229,6 +264,7 @@ export async function registerLibraryImportScanJob(
           status,
           expiresAt: expiresAt ?? null,
           ...(status === 'Queued' && blocker() ? { blockedBy: blocker() } : {}),
+          ...(status === 'Failed' ? { errorReason: errorReason ?? DEFAULT_FAILURE_REASON } : {}),
         },
       }
     },
@@ -239,6 +275,7 @@ export async function registerLibraryImportScanJob(
     `cancelLibraryImportScan-${name}`,
     (request) => {
       if (jobExternalId === null || !request.url.endsWith(`/${jobExternalId}/cancel`)) return null
+      if (unreachable) return UNREACHABLE
       if (unseenEnd) {
         state = unseenEnd
         unseenEnd = null
@@ -256,6 +293,9 @@ export async function registerLibraryImportScanJob(
     `failLibraryImportScan-${name}`,
     (request) => {
       if (jobExternalId === null || !request.url.endsWith(`/${jobExternalId}/fail`)) return null
+      if (unreachable) return UNREACHABLE
+      // Only the reasons the page may send are taken
+      if (!REASONS_REPORTED_BY_PAGE.has(request.body?.reason)) return FAIL_REASON_INVALID
       // As the server: the job ends failed with the page's reason, even if its start arrives later
       if (unknown()) record({ status: 'Failed', errorReason: request.body?.reason })
       else if (isActive(state.status))
@@ -269,9 +309,11 @@ export async function registerLibraryImportScanJob(
         status: 'Completed',
         items,
         expiresAt: options.expiresAt ?? new Date(Date.now() + RESULTS_KEPT_MS).toISOString(),
+        completedAt: new Date().toISOString(),
+        warnings: options.warnings,
       }
     },
-    fail: (error, errorReason = 'scan-failed') => {
+    fail: (error, errorReason = DEFAULT_FAILURE_REASON) => {
       state = { status: 'Failed', error, errorReason }
     },
     forget: () => {

@@ -17,7 +17,7 @@
  */
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, it, expect } from 'vitest'
-import { ConfirmModal } from '@/components/feedback'
+import { ConfirmModal, ModalFooter } from '@/components/feedback'
 
 describe('ConfirmModal', () => {
   it('renders message and emits confirm', async () => {
@@ -59,6 +59,31 @@ describe('ConfirmModal', () => {
     const confirm = document.querySelector('.modal-footer-actions button') as HTMLButtonElement
     expect(confirm.textContent).toContain('Working...')
     expect(confirm.disabled).toBe(true)
+    wrapper.unmount()
+  })
+
+  // The footer's own buttons carry its phone layout (full width at 480 px and under): a button
+  // rebuilt in its slot does not
+  it('leaves the buttons to ModalFooter', () => {
+    const wrapper = mount(ConfirmModal, {
+      props: {
+        visible: true,
+        confirmLabel: 'Cancel it',
+        cancelLabel: 'Keep',
+        danger: true,
+        confirming: true,
+      },
+    })
+
+    expect(wrapper.findComponent(ModalFooter).props()).toMatchObject({
+      showCancel: true,
+      showSave: true,
+      saving: true,
+      saveDanger: true,
+      cancelLabel: 'Keep',
+      saveLabel: 'Cancel it',
+      saveLabelLoading: 'Working...',
+    })
     wrapper.unmount()
   })
 })

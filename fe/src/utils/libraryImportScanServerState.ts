@@ -60,6 +60,16 @@ export function serverStatusKind(serverStatus: unknown): ScanServerStatusKind | 
 // goes on, and for a completed one, which the module that has the rows shows through its results.
 // canceledHere: this browser canceled it, the other cancels came from another browser
 export function endedScanPatch(
+  state: Exclude<ScanServerState, { kind: 'queued' | 'running' | 'completed' }>,
+  canceledHere: boolean,
+  endedAt: string,
+): Partial<LibraryImportScanTask>
+export function endedScanPatch(
+  state: ScanServerState,
+  canceledHere: boolean,
+  endedAt: string,
+): Partial<LibraryImportScanTask> | null
+export function endedScanPatch(
   state: ScanServerState,
   canceledHere: boolean,
   endedAt: string,

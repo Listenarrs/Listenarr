@@ -56,6 +56,8 @@
           queueItem.downloadSpeed,
           queueItem.downloadClient,
           queueItem.isStaleSnapshot,
+          queueItem.snapshotAgeSeconds,
+          queueItem.snapshotFailureReason,
           queueItem.canRemove,
         ]
       "

@@ -98,8 +98,8 @@ export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
     testId:
       jobEntry.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
     countsAsUnread: !jobEntry.resultsLost,
-    // Going stale is news too: a scan replaced while the user works counts again
-    // A scan that comes to wait for the user is news too, like one going stale
+    // Going stale, or coming to wait for the user, is news too: the read mark is for what the job was
+    // when read, so a scan replaced, or asking a question, while the user works counts again
     readKey: `${jobEntry.id}\n${jobEntry.title}${jobEntry.stale ? '\nstale' : ''}${jobEntry.status === 'waiting' ? '\nwaiting' : ''}`,
   }
 }

@@ -329,7 +329,7 @@
 
     <!-- This browser's scan waits for the user (it joined another browser's scan, or is queued behind
          another job): asked on any folder -->
-    <LibraryImportWaitingPrompt />
+    <LibraryImportWaitingPrompt @decided="followRunningScan" />
 
     <!-- Cancel of a scan another browser started: asked first -->
     <LibraryImportCancelJoinedModal

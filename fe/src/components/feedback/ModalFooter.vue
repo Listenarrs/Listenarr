@@ -43,7 +43,8 @@
         <button
           v-if="showSave"
           type="button"
-          class="btn btn-primary"
+          class="btn"
+          :class="saveDanger ? 'btn-danger' : 'btn-primary'"
           @click="$emit('save')"
           :disabled="saving"
         >
@@ -65,6 +66,8 @@ defineProps({
   showSave: { type: Boolean, default: false },
   testing: { type: Boolean, default: false },
   saving: { type: Boolean, default: false },
+  // The save destroys or stops something: red instead of the primary colour
+  saveDanger: { type: Boolean, default: false },
   cancelLabel: { type: String, default: 'Cancel' },
   testLabel: { type: String, default: 'Test' },
   testLabelLoading: { type: String, default: 'Testing...' },

@@ -22,6 +22,8 @@ import {
 // tab opens. The page's clock moves the page's timers.
 const START_RETRY_MS = 5_000
 const START_MAX_TRIES = 5
+// The first wait before a cancel the server did not answer is sent again
+const CANCEL_RESEND_MS = 5_000
 
 test.describe('Library Import scans as the server says (API-stubbed)', () => {
   test.beforeEach(async ({ api }) => stubScanFolders(api))
@@ -71,6 +73,28 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await expect.poll(() => api.calls('startLibraryImportScan-lost').length).toBe(2)
     await waitForScanStatus(page, 'running')
     expect(api.calls('failLibraryImportScan-lost')).toHaveLength(0)
+  })
+
+  // The cancel is saved before it is sent: the server not answering it leaves the scan canceling,
+  // blocked, until a later send gets its answer
+  test('a cancel the server does not answer is sent again, and ends the scan once answered', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'cancel-down')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'cancel-down')
+    scan.setUnreachable(true)
+
+    await cancelScanButton(page).click()
+    await api.wait('cancelLibraryImportScan-cancel-down')
+    await waitForScanStatus(page, 'canceling')
+    scan.setUnreachable(false)
+    await page.clock.runFor(CANCEL_RESEND_MS)
+
+    await waitForScanStatus(page, 'canceled')
+    expect(api.calls('cancelLibraryImportScan-cancel-down')).toHaveLength(2)
   })
 
   // Canceled while its start is unanswered: the server did not know the id, and keeps it canceled

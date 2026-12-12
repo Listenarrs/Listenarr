@@ -18,6 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { getActivePinia } from 'pinia'
+import { START_RETRY_MS } from '@/utils/libraryImportScanTask'
 import {
   cancelUnmatchedScan,
   completed,
@@ -28,6 +29,7 @@ import {
   httpError,
   networkError,
   newStore,
+  otherTabSaved,
   reconnect,
   resetHarness,
   running,
@@ -55,6 +57,21 @@ vi.mock(
 
 const FAKE_TIMERS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] as const
 const BLOCKED_BY = { rootFolderPath: '/srv/other', startedAt: '2026-10-21T10:30:00Z' }
+
+// Every lock request resolves its change, but the nth, which fails as a lost lock; the count so far
+function failLockRequest(failingRequest: number): () => number {
+  let lockRequests = 0
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    locks: {
+      request: (_name: string, change: () => unknown) =>
+        ++lockRequests === failingRequest
+          ? Promise.reject(new Error('lock lost'))
+          : Promise.resolve().then(change),
+    },
+  })
+  return () => lockRequests
+}
 
 describe('starting a Library Import scan', () => {
   beforeEach(resetHarness)
@@ -567,28 +584,175 @@ describe('starting a Library Import scan', () => {
     // check, not left marked as on its way for good
     it('asks again about a starting scan whose decision the lock failed', async () => {
       saveTask(startingScan())
-      let lockRequests = 0
-      vi.stubGlobal('navigator', {
-        ...navigator,
-        locks: {
-          request: (_name: string, change: () => unknown) =>
-            // The second change is the decision about the starting scan
-            ++lockRequests === 2
-              ? Promise.reject(new Error('lock lost'))
-              : Promise.resolve().then(change),
-        },
-      })
+      const lockRequests = failLockRequest(2)
       try {
         const store = await newStore()
         store.checkScanResults()
         await vi.advanceTimersByTimeAsync(0)
-        expect(lockRequests).toBeGreaterThanOrEqual(2)
+        expect(lockRequests()).toBeGreaterThanOrEqual(2)
         expect(store.scanTask?.status).toBe('starting')
 
         store.checkScanResults()
         await vi.advanceTimersByTimeAsync(0)
 
         expect(store.scanTask?.status).toBe('running')
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('asks again in 5 seconds when the lock failed the claim of the next try', async () => {
+      saveTask(startingScan())
+      getUnmatchedScanStatus.mockRejectedValueOnce(networkError())
+      // 1: the page-open check, 2: its decision (a try with no answer), 3: the claim of the retry
+      failLockRequest(3)
+      try {
+        const store = await newStore()
+        store.checkScanResults()
+        await vi.advanceTimersByTimeAsync(START_RETRY_MS)
+        expect(store.scanTask?.status).toBe('starting')
+        expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(1)
+
+        await vi.advanceTimersByTimeAsync(START_RETRY_MS)
+
+        expect(store.scanTask?.status).toBe('running')
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('asks again in 5 seconds when the lock failed the answer of its start', async () => {
+      // 1: the click's decision, 2: the answer of the start
+      failLockRequest(2)
+      try {
+        const store = await newStore()
+        await store.triggerScan(1)
+        expect(store.scanTask?.status).toBe('starting')
+
+        await vi.advanceTimersByTimeAsync(START_RETRY_MS)
+
+        expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-1')
+        expect(store.scanTask?.status).toBe('running')
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    // A hidden tab's timers are held back: shown again, the scan is asked about at once, not at the
+    // next of its 5 seconds
+    it('is asked about at once when the tab is shown again', async () => {
+      const store = await newStore()
+      store.checkScanResults()
+      await vi.advanceTimersByTimeAsync(0)
+      saveTask(startingScan())
+      otherTabSaved()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(store.scanTask?.status).toBe('starting')
+      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(getUnmatchedScanStatus).toHaveBeenCalledWith('uuid-picked')
+      expect(store.scanTask?.status).toBe('running')
+    })
+
+    it('is not asked about by a tab that is still hidden', async () => {
+      const store = await newStore()
+      store.checkScanResults()
+      await vi.advanceTimersByTimeAsync(0)
+      saveTask(startingScan())
+      otherTabSaved()
+      await vi.advanceTimersByTimeAsync(0)
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      try {
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+        expect(store.scanTask?.status).toBe('starting')
+      } finally {
+        hidden.mockRestore()
+      }
+    })
+  })
+
+  describe('a store disposed while a start is undecided', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: [...FAKE_TIMERS] }))
+
+    // The start got no answer just as the page went: no try is armed for a page that is gone
+    it('arms no try for a start that gets no answer after it', async () => {
+      const store = await newStore()
+      const start = deferred<never>()
+      scanUnmatchedFiles.mockReturnValue(start.promise)
+      const scan = store.triggerScan(1)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
+      store.$dispose()
+
+      start.reject(networkError())
+      await scan
+      await vi.advanceTimersByTimeAsync(START_RETRY_MS * 2)
+
+      expect(vi.getTimerCount()).toBe(0)
+      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+      // No try counted for it either: it stays as it was saved, for another tab to pick up
+      expect(savedTask()).toMatchObject({
+        jobExternalId: 'job-1',
+        status: 'starting',
+        startTries: 0,
+      })
+    })
+
+    // The lock fails for a page that is gone: nobody is left to ask again
+    it('arms no try when the lock fails after it was disposed', async () => {
+      const store = await newStore()
+      let lockRequests = 0
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        locks: {
+          request: async (_name: string, change: () => unknown) => {
+            // The first request decides the click; the second would apply the answer
+            if (++lockRequests === 1) return change()
+            store.$dispose()
+            throw new Error('lock lost')
+          },
+        },
+      })
+      try {
+        await store.triggerScan(1)
+        await vi.advanceTimersByTimeAsync(START_RETRY_MS * 2)
+
+        expect(vi.getTimerCount()).toBe(0)
+        expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    // Disposed between the decision to send the start again and the send, a microtask apart: the
+    // start is another tab's to pick up
+    it('sends no start again when it was disposed just after deciding to', async () => {
+      saveTask(savedScan({ status: 'starting', jobExternalId: 'uuid-picked', startTries: 0 }))
+      getUnmatchedScanStatus.mockRejectedValue(httpError(404))
+      const store = await newStore()
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        locks: {
+          request: async (_name: string, change: () => unknown) => {
+            const decided = await change()
+            // The decision about the starting scan: send again; the page goes right after
+            if (decided === true) store.$dispose()
+            return decided
+          },
+        },
+      })
+      try {
+        store.checkScanResults()
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
+        expect(scanUnmatchedFiles).not.toHaveBeenCalled()
       } finally {
         vi.unstubAllGlobals()
       }

@@ -84,6 +84,8 @@ export function installScanCancels(core: ScanTaskCore) {
         errorReason: SCAN_CANCELED_HERE,
         finishedAt: new Date().toISOString(),
         waitingForUser: undefined,
+        // Its own start will not go out any more
+        ownJobExternalId: undefined,
       })
       return null
     }

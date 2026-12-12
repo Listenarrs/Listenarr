@@ -1262,7 +1262,8 @@ export interface UnmatchedFilesResponse {
   jobExternalId: string
   status: UnmatchedScanServerStatus
   replacedBy?: string
-  error?: string
+  // null for a held job (the server sends it), absent in a record's answer
+  error?: string | null
   // Why a failed scan failed: folder-inaccessible, folder-changed, folder-unavailable, scan-failed
   errorReason?: string | null
   enqueuedAt?: string

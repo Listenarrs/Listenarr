@@ -116,6 +116,15 @@ export function useLibraryImportScanControls({
     },
   )
 
+  // The scan starts waiting for the user (its start was answered joined or queued): the waiting
+  // modal asks the question, which supersedes the notice that a scan is running
+  watch(
+    () => !!store.scanTask?.waitingForUser,
+    (waiting) => {
+      if (waiting) scanRunningShownFor.value = null
+    },
+  )
+
   // Starts the scan; one that started nothing met a scan running (another tab may have started it
   // since the page looked), which the page then shows
   async function scanOrShowRunning(folderId: number) {
@@ -190,6 +199,8 @@ export function useLibraryImportScanControls({
   const SCAN_WAITING_FOR_USER_NOTICE = 'Waiting for your choice'
   const SCAN_CANCELING_NOTICE = 'Canceling…'
   const CANCEL_ON_ITS_WAY_REASON = 'The cancel is on its way to the server'
+  const scanOfAnotherFolderReason = (folderName: string | null) =>
+    `The scan running is of ${folderName ?? 'another folder'}: show that folder to cancel it`
   const folderScanNotice = computed(() => {
     const shownScan = store.scanTask
     if (!shownScan || shownScan.rootFolderId !== store.rootFolderId) return null
@@ -197,9 +208,14 @@ export function useLibraryImportScanControls({
     return shownScan.waitingForUser ? SCAN_WAITING_FOR_USER_NOTICE : null
   })
   // Cancel Scan can't be pressed again while the first cancel is unanswered
-  const cancelScanBlockedReason = computed(() =>
-    store.scanTask?.status === 'canceling' ? CANCEL_ON_ITS_WAY_REASON : undefined,
-  )
+  // (and it works on the folder being scanned only: on another one the user is told why)
+  const cancelScanBlockedReason = computed(() => {
+    const shownScan = store.scanTask
+    if (shownScan?.status === 'canceling') return CANCEL_ON_ITS_WAY_REASON
+    if (shownScan && store.scanTaskActive && shownScan.rootFolderId !== store.rootFolderId)
+      return scanOfAnotherFolderReason(shownScan.folderName)
+    return undefined
+  })
 
   return {
     folderScanNotice,

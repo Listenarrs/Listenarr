@@ -195,7 +195,9 @@ test.describe('Library Import scan', () => {
     await expect(page.getByTestId('scan-error')).toContainText('Folder not accessible', {
       timeout: 60_000,
     })
-    await expect(scanButton(page)).toBeEnabled()
+    // The scan the server ended failed (not canceled, nor done with nothing), and Cancel Scan has nothing to cancel
+    await expect(page.locator('.scan-section')).toHaveAttribute('data-scan-status', 'failed')
+    await expect(page.getByTestId('cancel-scan-button')).toBeDisabled()
     await expect(page.locator('.import-row')).toHaveCount(0)
   })
 

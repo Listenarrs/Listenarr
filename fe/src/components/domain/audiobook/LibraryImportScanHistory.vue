@@ -127,7 +127,7 @@ function isActive(historyScanTask: LibraryImportScanTask): boolean {
 const GONE_RESULTS: Partial<Record<LibraryImportScanTask['status'], string>> = {
   replaced: 'Replaced by a newer scan',
   expired: 'Results expired',
-  invalid: 'No longer on the server',
+  invalid: 'No longer known to the server',
 }
 
 function resultOf(historyScanTask: LibraryImportScanTask): string {

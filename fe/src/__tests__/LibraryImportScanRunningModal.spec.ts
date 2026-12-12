@@ -67,7 +67,7 @@ describe('LibraryImportScanRunningModal', () => {
     ['canceled', 'Canceled'],
     ['replaced', 'Replaced'],
     ['expired', 'Expired'],
-    ['invalid', 'No longer on the server'],
+    ['invalid', 'No longer known to the server'],
   ] as const)('says the scan is %s as it goes', async (status, shown) => {
     const wrapper = mountModal(status)
 
@@ -110,12 +110,13 @@ describe('LibraryImportScanRunningModal', () => {
 
   it('follows its results, or closes', async () => {
     const wrapper = mountModal()
-    const [close, follow] = wrapper.findAll('.modal-footer button')
-    expect(follow!.text()).toBe('Follow its results')
-    expect(close!.text()).toBe('Close')
+    // Looked up again for each click: the footer's own buttons are re-drawn when the modal settles
+    const button = (index: number) => wrapper.findAll('.modal-footer button')[index]!
+    expect(button(1).text()).toBe('Follow its results')
+    expect(button(0).text()).toBe('Close')
 
-    await follow!.trigger('click')
-    await close!.trigger('click')
+    await button(1).trigger('click')
+    await button(0).trigger('click')
 
     expect(wrapper.emitted('follow')).toHaveLength(1)
     expect(wrapper.emitted('close')).toHaveLength(1)

@@ -17,7 +17,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
 
 const libraryImportStore = reactive({
@@ -91,6 +91,31 @@ describe('LibraryImportWaitingPrompt', () => {
 
     expect(libraryImportStore.stopWaitingForUser).toHaveBeenCalledExactlyOnceWith('job-1')
     expect(libraryImportStore.cancelScan).not.toHaveBeenCalled()
+  })
+
+  it('tells the page the user decided, for it to show the scan’s folder', async () => {
+    libraryImportStore.scanTask = waitingScan('joined')
+    libraryImportStore.stopWaitingForUser.mockResolvedValue(undefined)
+    const wrapper = mountPrompt()
+
+    await wrapper.get('[data-testid="waiting-decide"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('decided')).toHaveLength(1)
+  })
+
+  it('tells the page nothing when the scan is no longer the one asked about', async () => {
+    libraryImportStore.scanTask = waitingScan('joined')
+    // Another tab replaced it while the decision was being saved
+    libraryImportStore.stopWaitingForUser.mockImplementation(async () => {
+      libraryImportStore.scanTask = { ...waitingScan('joined'), jobExternalId: 'job-2' }
+    })
+    const wrapper = mountPrompt()
+
+    await wrapper.get('[data-testid="waiting-decide"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('decided')).toBeUndefined()
   })
 
   it('cancels this page’s own scan on Cancel my scan', async () => {
