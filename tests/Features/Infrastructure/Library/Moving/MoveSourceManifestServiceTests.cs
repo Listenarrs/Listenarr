@@ -46,6 +46,59 @@ public sealed class MoveSourceManifestServiceTests : BaseTests
     }
 
     [Fact]
+    public async Task BuildAsync_ManagedBookWithSingleDisc_PreservesTrackedMoveCoordinate()
+    {
+        var root = FileService.GetTempDirectory("move-manifest-single-disc");
+        await AddAuthorizedRootAsync(root);
+        var book = Path.Join(root, "Author", "Book");
+        var disc = Path.Join(book, "Disc 01");
+        Directory.CreateDirectory(disc);
+        var tracked = await FileService.GetFileAsync(disc, "Book.m4b", "tracked");
+        await FileService.GetFileAsync(disc, "untracked.m4b", "foreign audio");
+        var audiobook = await _audiobookRepository.AddAsync(
+            new AudiobookBuilder().WithTitle("Book").WithBasePath(book).Build());
+        await AddTrackedFileAsync(audiobook, tracked, root);
+
+        var manifest = await _provider.GetRequiredService<IMoveSourceManifestService>()
+            .BuildAsync(audiobook);
+        var plan = await _provider.GetRequiredService<IMoveSourcePlanService>()
+            .BuildPlanAsync(new AudiobookPathReferenceSnapshot(audiobook.Id, book, audiobook.FilePath));
+
+        Assert.Equal(disc, manifest.SourceRoot);
+        Assert.Equal(disc, plan.SourceRoot);
+        Assert.Equal("Book.m4b", Assert.Single(
+            manifest.Entries, entry => entry.EntryType == MoveJobEntryType.File).RelativePath);
+        Assert.Equal(manifest.Entries.Select(entry => entry.RelativePath),
+            plan.Entries.Select(entry => entry.RelativePath));
+    }
+
+    [Fact]
+    public async Task BuildAsync_SharedBookDirectoryWithSingleDisc_DoesNotBroadenSource()
+    {
+        var root = FileService.GetTempDirectory("move-manifest-shared-disc");
+        await AddAuthorizedRootAsync(root);
+        var book = Path.Join(root, "Shared");
+        var disc = Path.Join(book, "Disc 01");
+        var otherDisc = Path.Join(book, "Disc 02");
+        Directory.CreateDirectory(disc);
+        Directory.CreateDirectory(otherDisc);
+        var tracked = await FileService.GetFileAsync(disc, "First.m4b", "first");
+        var other = await FileService.GetFileAsync(otherDisc, "Second.m4b", "second");
+        var audiobook = await _audiobookRepository.AddAsync(
+            new AudiobookBuilder().WithTitle("First").WithBasePath(book).Build());
+        var otherBook = await _audiobookRepository.AddAsync(
+            new AudiobookBuilder().WithTitle("Second").WithBasePath(otherDisc).Build());
+        await AddTrackedFileAsync(audiobook, tracked, root);
+        await AddTrackedFileAsync(otherBook, other, root);
+
+        var manifest = await _provider.GetRequiredService<IMoveSourceManifestService>()
+            .BuildAsync(audiobook);
+
+        Assert.Equal(disc, manifest.SourceRoot);
+        Assert.Equal("First.m4b", Assert.Single(manifest.Entries).RelativePath);
+    }
+
+    [Fact]
     public async Task BuildPlanAsync_ProducesStructuralManifestWithoutReadingContentHash()
     {
         var root = FileService.GetTempDirectory("move-plan-metadata-only");

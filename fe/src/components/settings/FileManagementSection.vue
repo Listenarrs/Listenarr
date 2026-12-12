@@ -277,57 +277,33 @@ function applyPattern(
 ): string {
   if (!pattern) return ''
 
-  let result = pattern
+  const render = (part?: number) =>
+    pattern.replace(/\{(\w+)(?::([^}]+))?\}/gi, (match, name: string, format?: string) => {
+      const key = (Object.keys(sampleVariables) as (keyof typeof sampleVariables)[]).find(
+        (candidate) => candidate.toLowerCase() === name.toLowerCase(),
+      )
+      if (!key) return match
+      const numbered = key === 'DiskNumber' || key === 'ChapterNumber'
+      const value = numbered && part !== undefined ? String(part) : sampleVariables[key]
+      return format && /^0+$/.test(format) && /^\d+$/.test(value)
+        ? value.padStart(format.length, '0')
+        : value
+    })
 
-  // Replace all variables with sample values
-  for (const [key, value] of Object.entries(sampleVariables)) {
-    if (key === 'DiskNumber' || key === 'ChapterNumber' || key === 'SeriesNumber') {
-      // Handle zero-padding for disk, chapter, and series numbers using the sample value
-      const paddedRegex = new RegExp(`\\{${key}:00\\}`, 'g')
-      const paddedSample = value.toString().padStart(2, '0')
-      result = result.replace(paddedRegex, paddedSample)
-      result = result.replace(new RegExp(`\\{${key}\\}`, 'g'), value)
-    } else {
-      const regex = new RegExp(`\\{${key}\\}`, 'g')
-      result = result.replace(regex, value)
-    }
-  }
+  const result = render()
 
   // For multi-file preview, show how files would be named
   if (type === 'file' && multiFile) {
     // Check if pattern includes DiskNumber or ChapterNumber for uniqueness
-    const hasDiskNumber = pattern.includes('{DiskNumber')
-    const hasChapterNumber = pattern.includes('{ChapterNumber')
+    const hasNumber = /\{(?:DiskNumber|ChapterNumber)(?::[^}]+)?\}/i.test(pattern)
 
-    if (!hasDiskNumber && !hasChapterNumber) {
+    if (!hasNumber) {
       // Pattern doesn't differentiate files - show warning
       return `⚠️ ${result}.ext (all files would have the same name!)`
     }
 
-    // Generate unique filenames by simulating different disk/chapter numbers
-    let file1 = result
-    let file2 = result
-    const file3 = result
-
-    // Replace DiskNumber variants
-    if (hasDiskNumber) {
-      const diskSample = sampleVariables.DiskNumber.toString().padStart(2, '0')
-      const diskRegex = new RegExp(diskSample, 'g')
-      file1 = file1.replace(diskRegex, '01')
-      file2 = file2.replace(diskRegex, '02')
-      // file3 already contains the sample value for the third file — no-op replacement removed
-    }
-
-    // Replace ChapterNumber variants
-    if (hasChapterNumber) {
-      const chapterSample = sampleVariables.ChapterNumber.toString().padStart(2, '0')
-      const chapterRegex = new RegExp(chapterSample, 'g')
-      file1 = file1.replace(chapterRegex, '01')
-      file2 = file2.replace(chapterRegex, '02')
-      // file3 already contains the sample value for the third file — no-op replacement removed
-    }
-
-    return `${file1}.ext, ${file2}.ext, ${file3}.ext...`
+    // Render each sample from the original tokens. Never replace digit strings in other metadata.
+    return [1, 2, 3].map((part) => `${render(part)}.ext`).join(', ') + '...'
   }
 
   return result

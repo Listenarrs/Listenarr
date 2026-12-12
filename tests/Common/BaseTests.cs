@@ -86,7 +86,7 @@ namespace Listenarr.Tests.Common
         /// Rebuilds the services on a SQLite file database, for code under test that relies on set-based
         /// updates (ExecuteUpdate), which the in-memory provider cannot run.
         /// </summary>
-        protected async Task InitWithSqliteDatabaseAsync(Action<ServiceCollectionBuilder>? configureBuilder = null)
+        protected async Task InitWithSqliteDatabaseAsync(Action<ServiceCollectionBuilder>? configureBuilder = null, bool migrate = false)
         {
             var databasePath = Path.Join(FileService.GetTempDirectory("sqlite-database"), "listenarr.db");
             _services = null!;
@@ -98,7 +98,10 @@ namespace Listenarr.Tests.Common
 
             var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
             await using var db = await factory.CreateDbContextAsync();
-            await db.Database.EnsureCreatedAsync();
+            if (migrate)
+                await db.Database.MigrateAsync();
+            else
+                await db.Database.EnsureCreatedAsync();
         }
 
         public virtual async Task DisposeAsync()

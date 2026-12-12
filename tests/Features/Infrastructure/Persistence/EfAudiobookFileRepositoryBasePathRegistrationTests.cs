@@ -243,6 +243,43 @@ public sealed class EfAudiobookFileRepositoryBasePathRegistrationTests : BaseTes
     }
 
     [Fact]
+    public async Task ClaimWithBasePathAsync_CompetingInitialClaims_OnlyWinnerGetsPlacement()
+    {
+        var root = FileService.GetTempDirectory("competing-initial-placement");
+        var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+            .UseSqlite($"Data Source={Path.Join(root, "claims.db")};Default Timeout=15")
+            .Options;
+        await using (var seed = new ListenArrDbContext(options))
+            await seed.Database.EnsureCreatedAsync();
+        await SeedAudiobooksAsync(options,
+            new Audiobook { Id = 1, Title = "First" },
+            new Audiobook { Id = 2, Title = "Second" });
+        var destination = Path.Join(root, "Book");
+        var path = Path.Join(destination, "Book.m4b");
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = 0;
+        async Task<(int Id, AudiobookFileClaimResult Result)> Claim(int id)
+        {
+            await using var db = new ListenArrDbContext(options);
+            if (Interlocked.Increment(ref waiting) == 2) ready.TrySetResult();
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var result = await new EfAudiobookFileRepository(db).ClaimWithBasePathAsync(
+                CreateFile(id, path, destination, "same-generation"),
+                new AudiobookBasePathMutation(id, null, destination));
+            return (id, result);
+        }
+        var results = await Task.WhenAll(Task.Run(() => Claim(1)), Task.Run(() => Claim(2)))
+            .WaitAsync(TimeSpan.FromSeconds(40));
+        var winner = Assert.Single(results, item => item.Result.Created);
+        var loser = Assert.Single(results, item => !item.Result.Created);
+        Assert.Equal(AudiobookFileClaimOutcome.OwnedByOtherAudiobook, loser.Result.Outcome);
+        await using var verification = new ListenArrDbContext(options);
+        Assert.Equal(destination, (await verification.Audiobooks.AsNoTracking().SingleAsync(book => book.Id == winner.Id)).BasePath);
+        Assert.Null((await verification.Audiobooks.AsNoTracking().SingleAsync(book => book.Id == loser.Id)).BasePath);
+        Assert.Equal(winner.Id, (await verification.AudiobookFiles.AsNoTracking().SingleAsync()).AudiobookId);
+    }
+
+    [Fact]
     public async Task ClaimWithBasePathAsync_OwnershipConflict_PreservesBasePath()
     {
         await using var connection = await OpenDatabaseAsync();

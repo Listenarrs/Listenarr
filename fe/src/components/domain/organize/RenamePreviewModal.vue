@@ -309,7 +309,7 @@ async function confirm() {
       currentFolderSemantics: preview.currentFolderSemantics,
       newFolderPath: preview.folderChanged ? preview.newFolderPath : undefined,
       fileRenames: preview.fileRenames
-        .filter((entry) => entry.changed)
+        .filter((entry) => preview.folderChanged || entry.changed)
         .map((entry) => ({
           fileId: entry.fileId,
           currentPath: entry.currentPath || '',

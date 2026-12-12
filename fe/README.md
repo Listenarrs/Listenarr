@@ -79,6 +79,27 @@ The specs live under `playwright/e2e/` and run with `playwright.e2e.config.ts`, 
 
 `node ../scripts/e2e/run.mjs -- <playwright arguments>` runs a subset, such as a spec, `--grep` or `--repeat-each`, on one stack, since a filter can leave a shard without tests (`--stacks=N` still shards it, except with `--coverage`, where an empty shard fails its report). `--coverage` collects coverage (off by default). `--serve` starts a single stack (no sharding) and prints the variables to run Playwright against it repeatedly.
 
+### Placement upgrade validation
+
+Run the placement lifecycle tests with the ordinary E2E runner:
+
+```sh
+node ../scripts/e2e/run.mjs -- naming-placement.spec.ts deluge-download.spec.ts
+```
+
+The placement suite also creates missing, malformed and duplicate legacy BasePaths in the isolated database while its test host is stopped. The API, scan workers, moves and audio verification run against the restarted app; the production add API remains unchanged.
+
+Naming compatibility: stored catalog identity is used consistently by preview, import and organize. Optional catalog tokens (for example subtitle, series, narrator and publisher) remain empty when absent rather than silently adopting conflicting embedded tags from an individual file. Source title/author fallback and file-specific quality and numbering remain supported. Legacy full-path patterns establish the book directory from the single-file pattern; additional multi-file directories and file-specific quality/numbering directories are rendered beneath that placement.
+
+For release validation, build a candidate production Docker image from the repository root, then run the separate upgrade check from `fe`:
+
+```sh
+docker build -t listenarr-placement-candidate ..
+npm run test:e2e:placement-upgrade -- listenarr-placement-candidate
+```
+
+This runner uses Linux amd64 Docker images, starts the digest-pinned 1.3.4 release, provisions the candidate's packaged static ffprobe, creates a fresh legacy database through the released API, and starts the candidate with the same volumes. It checks metadata, naming settings, custom placement, root, quality profile and audio checksum across the upgrade and a second startup. It creates and cleans up unique containers and volumes, never reuses an existing library, and requires access to the pinned release image on the first run. It is a separate release-validation command, not part of the ordinary browser test invocation. For local iteration, `LISTENARR_UPGRADE_PUBLISH` can select freshly published Linux API binaries in a candidate runtime image.
+
 ### Test Coverage
 
 Coverage is off by default, locally and in CI. To get it in CI, run the `Run Tests` workflow manually with the `coverage` input (`gh workflow run run-tests.yml --ref <branch> -f coverage=true`): every test job then collects coverage and uploads it as a `coverage-<job>` artifact, and the last job, `coverage`, merges them (`scripts/test-coverage/aggregate.mjs`) into a job summary, per side of the app, with each job's share of the coverable lines, the lines no other job covers and the total, plus a `coverage-report` artifact (HTML report, merged lcov). It is reported, not gated. Locally:

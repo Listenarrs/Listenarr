@@ -62,6 +62,70 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Renaming
         }
 
         [Fact]
+        public async Task PreviewRename_NestedFilePattern_DoesNotNarrowLogicalBookDirectory()
+        {
+            var bookPath = Path.Join(_tempRoot, "Author", "Book");
+            var settings = new ApplicationSettings
+            {
+                OutputPath = _tempRoot,
+                FolderNamingPattern = "{Author}/{Title}",
+                FileNamingPattern = "Chapters/MP3/{Title}"
+            };
+            var (service, db, _) = BuildService(settings);
+            db.Audiobooks.Add(new Audiobook
+            {
+                Id = 101,
+                Title = "Book",
+                Authors = ["Author"],
+                BasePath = bookPath,
+                Files = [new AudiobookFile
+                {
+                    Id = 1011, AudiobookId = 101,
+                    Path = Path.Join(bookPath, "old.m4b"), Format = "m4b"
+                }]
+            });
+            await db.SaveChangesAsync();
+            var preview = Assert.Single(await service.PreviewRenameAsync([101]));
+            Assert.Equal(bookPath, preview.NewFolderPath);
+            Assert.False(preview.FolderChanged);
+            Assert.Equal(Path.Join(bookPath, "Chapters", "MP3", "Book.m4b"),
+                Assert.Single(preview.FileRenames).NewPath);
+        }
+
+        [Fact]
+        public async Task PreviewRename_TitleAndSubtitleTokensAreIndependent()
+        {
+            var previous = Path.Join(_tempRoot, "Inbox");
+            Directory.CreateDirectory(previous);
+            var settings = new ApplicationSettings
+            {
+                OutputPath = _tempRoot,
+                FolderNamingPattern = "{Author}/{Title}/{Subtitle}",
+                FileNamingPattern = "{Title}"
+            };
+            var (service, db, _) = BuildService(settings);
+            db.Audiobooks.Add(new Audiobook
+            {
+                Id = 1,
+                Title = "The Book",
+                Subtitle = "The Subtitle",
+                Authors = ["The Author"],
+                BasePath = previous,
+                Files = [new AudiobookFile
+                {
+                    Id = 11, AudiobookId = 1, Path = Path.Join(previous, "old.m4b"), Format = "m4b"
+                }]
+            });
+            await db.SaveChangesAsync();
+
+            var preview = Assert.Single(await service.PreviewRenameAsync([1]));
+            var destination = Path.Join(_tempRoot, "The Author", "The Book", "The Subtitle");
+            Assert.Equal(destination, preview.NewFolderPath);
+            Assert.Equal(Path.Join(destination, "The Book.m4b"),
+                Assert.Single(preview.FileRenames).NewPath);
+        }
+
+        [Fact]
         public async Task PreviewRename_UsesExtendedMetadataVariables()
         {
             var settings = new ApplicationSettings

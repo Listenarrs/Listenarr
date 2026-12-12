@@ -24,6 +24,8 @@ public sealed partial class AudiobookDestinationRewriteService : IAudiobookDesti
     private readonly IRootFolderRelocationService _relocationService;
     private readonly IFilesystemMutationCoordinator _mutationCoordinator;
     private readonly IAudiobookOperationCoordinator _audiobookOperationCoordinator;
+    private readonly IMoveQueueService _moveQueueService;
+    private readonly IFileNamingService _fileNamingService;
     private readonly ILogger<AudiobookDestinationRewriteService> _logger;
 
     public AudiobookDestinationRewriteService(
@@ -35,7 +37,9 @@ public sealed partial class AudiobookDestinationRewriteService : IAudiobookDesti
         ILogger<AudiobookDestinationRewriteService> logger,
         IRootFolderRelocationService relocationService,
         IFilesystemMutationCoordinator mutationCoordinator,
-        IAudiobookOperationCoordinator audiobookOperationCoordinator)
+        IAudiobookOperationCoordinator audiobookOperationCoordinator,
+        IMoveQueueService moveQueueService,
+        IFileNamingService fileNamingService)
     {
         _repo = repo;
         _configService = configService;
@@ -46,6 +50,8 @@ public sealed partial class AudiobookDestinationRewriteService : IAudiobookDesti
         _relocationService = relocationService ?? throw new ArgumentNullException(nameof(relocationService));
         _mutationCoordinator = mutationCoordinator ?? throw new ArgumentNullException(nameof(mutationCoordinator));
         _audiobookOperationCoordinator = audiobookOperationCoordinator ?? throw new ArgumentNullException(nameof(audiobookOperationCoordinator));
+        _moveQueueService = moveQueueService ?? throw new ArgumentNullException(nameof(moveQueueService));
+        _fileNamingService = fileNamingService ?? throw new ArgumentNullException(nameof(fileNamingService));
     }
 
     public Task<AudiobookDestinationRewriteResult> RewriteDestinationAsync(
@@ -70,6 +76,9 @@ public sealed partial class AudiobookDestinationRewriteService : IAudiobookDesti
         string? expectedSourcePath,
         CancellationToken cancellationToken)
     {
+        // Metadata-only destination changes also rewrite durable file references.
+        // They must not invalidate an active or interrupted filesystem operation.
+        await _moveQueueService.EnsureFilesystemMutationAllowedAsync(audiobookId, cancellationToken);
         var destination = await ResolveDestinationAsync(destinationPath, cancellationToken);
         var currentAudiobook = await _repo.GetByIdAsync(audiobookId);
         if (currentAudiobook == null)

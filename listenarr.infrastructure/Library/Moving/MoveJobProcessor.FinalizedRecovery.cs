@@ -42,7 +42,7 @@ namespace Listenarr.Infrastructure.Library.Moving
             {
                 return FileSystemPathIdentity.AreEquivalent(
                     currentBasePath,
-                    target,
+                    job.GetPlacement()?.TargetBasePath ?? target,
                     targetSemantics);
             }
             catch (Exception exception) when (exception is

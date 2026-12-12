@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Domain.Common;
+using Listenarr.Application.Common;
 using Microsoft.Extensions.Logging;
 namespace Listenarr.Application.Downloads.Import
 {
@@ -75,6 +76,9 @@ namespace Listenarr.Application.Downloads.Import
             var normalizedBasePath = NormalizeAuthoritativeBasePath(
                 expectedBasePath,
                 destinationResolution);
+            // The live semantics resolver canonicalizes the same directory, including
+            // Windows short-name aliases. A lexical equivalence check would reject
+            // those supported aliases. Persist only via the expected-source update.
             var destinationOwnershipBoundary = await ResolveDestinationOwnershipBoundaryAsync(
                 normalizedBasePath,
                 destinationResolution,
@@ -118,7 +122,6 @@ namespace Listenarr.Application.Downloads.Import
                 }
 
                 var results = recoveredResults;
-                var folderPattern = settings.FolderNamingPattern;
                 var candidateFiles = files.Where(file => !FileUtils.IsBlacklistedFile(file, settings.ImportBlacklistExtensions)).ToList();
                 var sourceRootPath = FileUtils.GetCommonDirectory(candidateFiles);
                 FileSystemPathSemantics? sourceSemantics = null;
@@ -262,7 +265,7 @@ namespace Listenarr.Application.Downloads.Import
                                 results.Add(ImportResult.ImportFailure(
                                     completedFileAction,
                                     file,
-                                    audiobook.BasePath));
+                                    audiobook.BasePath ?? normalizedBasePath));
                                 continue;
                             }
 
@@ -287,65 +290,24 @@ namespace Listenarr.Application.Downloads.Import
                                 logger.LogDebug(exception, $"ImportFilesFromDirectory: Failed to evaluate quality for multi-file import {file}");
                             }
 
-                            string destDirForFile = audiobook.BasePath;
-                            var namingMetadata = BuildNamingMetadata(audiobook, candidateMetadata, Path.GetFileNameWithoutExtension(file));
-                            var effectiveDiskNumber = namingDiskNumber > 0 ? namingDiskNumber : (namingMetadata.DiscNumber ?? plan?.DiskNumberHint);
-                            var effectiveChapterNumber = namingChapterNumber > 0 ? namingChapterNumber : (namingMetadata.TrackNumber ?? plan?.ChapterNumberHint);
+                            string destDirForFile = audiobook.BasePath ?? normalizedBasePath;
+                            var effectiveDiskNumber = namingDiskNumber > 0 ? namingDiskNumber : (candidateMetadata?.DiscNumber ?? plan?.DiskNumberHint);
+                            var effectiveChapterNumber = namingChapterNumber > 0 ? namingChapterNumber : (candidateMetadata?.TrackNumber ?? plan?.ChapterNumberHint);
                             if (isMultiFileBatch)
                             {
                                 effectiveDiskNumber ??= effectiveChapterNumber;
                                 effectiveChapterNumber ??= effectiveDiskNumber;
                             }
 
-                            var variablesForFile = new Dictionary<string, object>
-                            {
-                                { "Author", namingMetadata.Artist ?? "Unknown Author" },
-                                { "Series", string.IsNullOrWhiteSpace(namingMetadata.Series) ? string.Empty : namingMetadata.Series },
-                                { "Title", namingMetadata.Title ?? Path.GetFileNameWithoutExtension(file) },
-                                { "Subtitle", string.IsNullOrWhiteSpace(namingMetadata.Subtitle) ? string.Empty : namingMetadata.Subtitle },
-                                { "Edition", string.IsNullOrWhiteSpace(namingMetadata.Edition) ? string.Empty : namingMetadata.Edition },
-                                { "Narrator", string.IsNullOrWhiteSpace(namingMetadata.Narrator) ? string.Empty : namingMetadata.Narrator },
-                                { "Publisher", string.IsNullOrWhiteSpace(namingMetadata.Publisher) ? string.Empty : namingMetadata.Publisher },
-                                { "Language", string.IsNullOrWhiteSpace(namingMetadata.Language) ? string.Empty : namingMetadata.Language },
-                                { "Asin", string.IsNullOrWhiteSpace(namingMetadata.Asin) ? string.Empty : namingMetadata.Asin },
-                                { "SeriesNumber", namingMetadata.SeriesPosition?.ToString() ?? effectiveChapterNumber?.ToString() ?? string.Empty },
-                                { "Year", namingMetadata.Year?.ToString() ?? string.Empty },
-                                { "Quality", (namingMetadata.BitRate.HasValue ? $"{namingMetadata.BitRate}kbps" : null) ?? namingMetadata.Format ?? string.Empty },
-                                { "DiskNumber", effectiveDiskNumber?.ToString() ?? string.Empty },
-                                { "ChapterNumber", effectiveChapterNumber?.ToString() ?? string.Empty }
-                            };
+                            var variablesForFile = AudiobookNamingTokens.ForBook(
+                                audiobook, candidateMetadata, effectiveDiskNumber, effectiveChapterNumber,
+                                Path.GetFileNameWithoutExtension(file));
 
-                            var folderRelative = fileNamingService.ApplyNamingPattern(folderPattern, variablesForFile, treatAsFilename: false);
-                            if (string.IsNullOrEmpty(audiobook.BasePath) && !string.IsNullOrWhiteSpace(folderRelative))
-                            {
-                                if (!destinationPlanner.TryResolve(destDirForFile, folderRelative, destinationSemantics, out destDirForFile))
-                                {
-                                    results.Add(ImportResult.ImportFailure(completedFileAction, file, audiobook.BasePath));
-                                    logger.LogWarning("Blocked folder pattern outside audiobook base path. Audiobook {AudiobookId}, Source {Source}, FolderRelative {FolderRelative}, BasePath {BasePath}", audiobook.Id, file, folderRelative, audiobook.BasePath);
-                                    continue;
-                                }
-                            }
-
-                            var baseFilePattern = isMultiFileBatch ? settings.MultiFileNamingPattern : settings.FileNamingPattern;
-                            var ext = Path.GetExtension(file);
-                            var patternAllowsSubfolders = baseFilePattern.IndexOf("DiskNumber", StringComparison.OrdinalIgnoreCase) >= 0 || baseFilePattern.Contains("ChapterNumber", StringComparison.OrdinalIgnoreCase) || baseFilePattern.Contains('/') || baseFilePattern.Contains('\\');
-                            var filename = fileNamingService.ApplyNamingPattern(baseFilePattern, variablesForFile, !patternAllowsSubfolders);
-                            if (!filename.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) filename += ext;
-                            if (!patternAllowsSubfolders)
-                            {
-                                try
-                                {
-                                    var forced = Path.GetFileName(filename);
-                                    var invalid = Path.GetInvalidFileNameChars();
-                                    var sb = new System.Text.StringBuilder();
-                                    foreach (var c in forced) sb.Append(invalid.Contains(c) ? '_' : c);
-                                    filename = sb.ToString();
-                                }
-                                catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
-                                {
-                                    filename = Path.GetFileName(filename);
-                                }
-                            }
+                            // Keep collision reservations in this workflow: automatic
+                            // retries must reuse the same content-proven destination.
+                            var filename = AudiobookDestinationPlanner.RenderFile(
+                                settings, fileNamingService, variablesForFile,
+                                Path.GetExtension(file), isMultiFileBatch);
 
                             if (!destinationPlanner.TryResolve(destDirForFile, filename, destinationSemantics, out var destination))
                             {

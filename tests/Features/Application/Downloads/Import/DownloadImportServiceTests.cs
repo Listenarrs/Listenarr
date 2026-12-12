@@ -38,6 +38,37 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Import_PreservesBookBasePathAcrossRetries(bool custom)
+        {
+            var root = FileService.GetTempDirectory("placement-download-root");
+            var observed = Path.Join(root, custom ? "Favorites" : "Author", "Book");
+            Directory.CreateDirectory(observed);
+            var source = FileService.GetTempDirectory("placement-download-source");
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettingsBuilder()
+                .WithCopyFileOnCompleted().WithoutMetadataProcessing()
+                .WithOutputPath(root).WithFolderNamingPattern("{Author}/{Title}")
+                .WithFileNamingPattern("{Title}")
+                .WithMultiFileNamingPattern("{Title}-{DiskNumber:00}").Build());
+            var book = new Audiobook { Title = "Book", Subtitle = "Subtitle", Authors = ["Author"], BasePath = observed };
+            book = await _audiobookRepository.AddAsync(book);
+            var files = new List<string>();
+            for (var i = 1; i <= 2; i++) files.Add(await FileService.GetFileAsync(source, $"part{i}.mp3", $"audio-{i}"));
+            var importer = _provider.GetRequiredService<IDownloadImportService>();
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var results = await importer.ImportDownloadFilesAsync(book, files);
+                Assert.True(results.Count(result => result.Success) == 2, System.Text.Json.JsonSerializer.Serialize(new { attempt, results }));
+                foreach (var i in new[] { 1, 2 })
+                    Assert.Contains(results, result => result.FinalPath == Path.Join(observed, $"Book-{i:00}.mp3"));
+            }
+            Assert.Equal(2, (await _audiobookFileRepository.GetByAudiobookIdAsync(book.Id)).Count);
+            var current = await _audiobookRepository.GetByIdAsync(book.Id);
+            Assert.Equal(observed, current!.BasePath);
+        }
+
+        [Theory]
         [InlineData(1)]
         [InlineData(2)]
         public async Task Import_ClientOwnedMove_RetainsAudioAndCompanionsAcrossRecovery(int audioCount)

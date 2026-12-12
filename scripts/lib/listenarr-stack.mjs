@@ -264,6 +264,14 @@ export async function startListenarrStack({
         `${configDirectory}:/app/config`,
         '--volume',
         `${filesystemDirectory}:/e2e`,
+        // Native permissions and durable file-generation identities cannot be
+        // assumed on host bind mounts, particularly on Docker Desktop.
+        '--mount', 'type=volume,destination=/e2e-native',
+        // Windows hosts have no getuid(). When the test host runs as root,
+        // remove permission-bypass capabilities so mode 000 really denies reads.
+        ...((process.getuid?.() ?? 0) === 0
+          ? ['--cap-drop', 'DAC_OVERRIDE', '--cap-drop', 'DAC_READ_SEARCH']
+          : []),
         ...volumes.flatMap((volume) => ['--volume', volume]),
         ...dockerRunArguments,
         hostImage,

@@ -10,6 +10,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Listenarr.Application.Common;
+using Listenarr.Domain.Common;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Audiobooks.Jobs;
@@ -119,6 +120,10 @@ public partial class ScanQueueService : IScanQueueService
         }
 
         claim.TargetIdentity.ValidateForPath(claim.TargetPath);
+        var expectedBasePath = claim.PlacementTargetPath ?? claim.TargetPath;
+        if (!FileSystemPathIdentity.IsSameOrInside(
+                claim.TargetPath, expectedBasePath, claim.TargetIdentity.Semantics))
+            throw new InvalidOperationException("The move scan scope escaped the durable audiobook placement.");
 
         var job = new ScanJob
         {
@@ -128,7 +133,9 @@ public partial class ScanQueueService : IScanQueueService
             CorrelationId = $"move:{claim.MoveJobId:N}",
             MoveScanHandoffId = claim.HandoffId,
             MoveScanAttemptGeneration = claim.AttemptGeneration,
-            IsAuthoritativeScope = true,
+            ExpectedMoveBasePath = expectedBasePath,
+            IsAuthoritativeScope = FileSystemPathIdentity.AreEquivalent(
+                expectedBasePath, claim.TargetPath, claim.TargetIdentity.Semantics),
             AuthorizationMode = ScanAuthorizationMode.MoveHandoff,
             Status = "Queued"
         };

@@ -65,7 +65,8 @@ public sealed partial class RootFolderRelocationService
         AudiobookPathCandidate Candidate,
         MoveSourceManifest Manifest,
         string RequestedPath,
-        PathIdentitySnapshot TargetIdentity);
+        PathIdentitySnapshot TargetIdentity,
+        MovePlacementCoordinates? Placement);
 
     private static (
         List<AudiobookPathCandidate> Affected,

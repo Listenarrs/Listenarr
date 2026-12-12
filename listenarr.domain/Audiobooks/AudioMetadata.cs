@@ -36,6 +36,7 @@ namespace Listenarr.Domain.Audiobooks
         public string? Container { get; set; }
         // Audio codec: e.g., aac, mp3, opus
         public string? Codec { get; set; }
+        // Bits per second, as reported by ffprobe (not kbps).
         public int? BitRate { get; set; }
         public int? SampleRate { get; set; }
         public int? Channels { get; set; }

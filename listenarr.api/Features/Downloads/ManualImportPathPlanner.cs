@@ -9,6 +9,7 @@
  */
 
 using Listenarr.Api.Dtos.ManualImport;
+using Listenarr.Application.Common;
 using Listenarr.Domain.Common;
 
 namespace Listenarr.Api.Features.Downloads;
@@ -44,14 +45,18 @@ public sealed class ManualImportPathPlanner
         await Task.CompletedTask;
 
         var sourceFilePath = item.FullPath ?? string.Empty;
-        var folderPattern = settings.FolderNamingPattern;
-        var filePattern = isMultiFile ? settings.MultiFileNamingPattern : settings.FileNamingPattern;
 
         var basePath = string.IsNullOrWhiteSpace(destinationBasePath)
             ? string.Empty
             : FileUtils.NormalizeStoredPath(destinationBasePath);
         var configuredOutput = settings.OutputPath ?? string.Empty;
         var isCustomBasePath = IsCustomBasePath(basePath, configuredOutput, rootFolders, destinationSemantics);
+        // A stored root is a valid flat placement, even before the first file.
+        // There is no evidence distinguishing an old root placeholder from an
+        // intentionally flat book. Only missing placement may be initialized.
+        if (!isCustomBasePath && !string.IsNullOrWhiteSpace(audiobook.BasePath)
+            && FileSystemPathIdentity.AreEquivalent(audiobook.BasePath, basePath, destinationSemantics))
+            isCustomBasePath = true;
 
         var extension = Path.GetExtension(sourceFilePath).ToLowerInvariant();
         if (string.IsNullOrEmpty(extension))
@@ -59,88 +64,18 @@ public sealed class ManualImportPathPlanner
             extension = ".m4b";
         }
 
-        var variables = BuildNamingVariables(audiobook, metadata, item, folderPattern, filePattern, isMultiFile, out var stableSuffixNumber);
+        var variables = BuildNamingVariables(audiobook, metadata, item, isMultiFile, out var stableSuffixNumber);
 
-        string relativePath;
-        string? plannedFolderRelative = null;
-        var patternHasNumberTokens = !string.IsNullOrWhiteSpace(filePattern)
-            && (filePattern.IndexOf("DiskNumber", StringComparison.OrdinalIgnoreCase) >= 0
-                || filePattern.IndexOf("ChapterNumber", StringComparison.OrdinalIgnoreCase) >= 0);
-
-        if (string.IsNullOrWhiteSpace(folderPattern))
-        {
-            var legacyPattern = string.IsNullOrWhiteSpace(filePattern)
-                ? "{Author}/{Title}/{Title}"
-                : filePattern;
-
-            relativePath = _fileNamingService.ApplyNamingPattern(legacyPattern, variables, treatAsFilename: false);
-        }
-        else if (isCustomBasePath)
-        {
-            var effectiveFilePattern = string.IsNullOrWhiteSpace(filePattern) ? "{Title}" : filePattern;
-            var patternAllowsSubfolders = PatternAllowsSubfolders(effectiveFilePattern);
-
-            relativePath = _fileNamingService.ApplyNamingPattern(effectiveFilePattern, variables, treatAsFilename: !patternAllowsSubfolders);
-        }
-        else
-        {
-            var effectiveFilePattern = string.IsNullOrWhiteSpace(filePattern) ? "{Title}" : filePattern;
-            var folderRelative = _fileNamingService.ApplyNamingPattern(folderPattern, variables, treatAsFilename: false);
-            plannedFolderRelative = folderRelative;
-            var patternAllowsSubfolders = PatternAllowsSubfolders(effectiveFilePattern);
-            var fileRelative = _fileNamingService.ApplyNamingPattern(effectiveFilePattern, variables, treatAsFilename: !patternAllowsSubfolders);
-
-            if (isMultiFile && !patternHasNumberTokens && stableSuffixNumber.HasValue)
-                fileRelative = FileUtils.AppendSequenceSuffix(fileRelative, stableSuffixNumber.Value);
-
-            relativePath = string.IsNullOrWhiteSpace(folderRelative)
-                ? fileRelative
-                : CombineWithOptionalBase(folderRelative, fileRelative);
-        }
-
-        if ((string.IsNullOrWhiteSpace(folderPattern) || isCustomBasePath)
-            && isMultiFile
-            && !patternHasNumberTokens
-            && stableSuffixNumber.HasValue)
-        {
-            relativePath = FileUtils.AppendSequenceSuffix(relativePath, stableSuffixNumber.Value);
-        }
-
-        if (!relativePath.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
-        {
-            relativePath += extension;
-        }
-
-        var destinationPath = string.IsNullOrWhiteSpace(basePath)
-            ? relativePath
-            : CombineWithOptionalBase(basePath, relativePath);
-        var audiobookBasePath = ResolveAudiobookBasePath(
-            basePath,
-            relativePath,
-            plannedFolderRelative,
-            string.IsNullOrWhiteSpace(folderPattern),
-            isCustomBasePath);
+        var folderRelative = isCustomBasePath ? string.Empty
+            : AudiobookDestinationPlanner.Render(audiobook, settings, _fileNamingService, isMultiFile);
+        var fileRelative = AudiobookDestinationPlanner.RenderFile(
+            settings, _fileNamingService, variables, extension, isMultiFile, stableSuffixNumber);
+        var audiobookBasePath = string.IsNullOrWhiteSpace(basePath) || string.IsNullOrWhiteSpace(folderRelative)
+            ? basePath : CombineWithOptionalBase(basePath, folderRelative);
+        var destinationPath = CombineWithOptionalBase(
+            string.IsNullOrWhiteSpace(folderRelative) ? basePath
+                : CombineWithOptionalBase(basePath, folderRelative), fileRelative);
         return new ManualImportPathPlan(destinationPath, audiobookBasePath);
-    }
-
-    private static string ResolveAudiobookBasePath(
-        string basePath,
-        string relativePath,
-        string? plannedFolderRelative,
-        bool usesLegacyPattern,
-        bool isCustomBasePath)
-    {
-        if (isCustomBasePath || string.IsNullOrWhiteSpace(basePath))
-        {
-            return basePath;
-        }
-
-        var relativeDirectory = usesLegacyPattern
-            ? Path.GetDirectoryName(relativePath)
-            : plannedFolderRelative;
-        return string.IsNullOrWhiteSpace(relativeDirectory)
-            ? basePath
-            : CombineWithOptionalBase(basePath, relativeDirectory);
     }
 
     public static string CombineWithOptionalBase(string? basePath, string candidatePath)
@@ -215,7 +150,7 @@ public sealed class ManualImportPathPlanner
             }
 
             var configuredFull = string.Empty;
-            var hasConfiguredOutput = !string.IsNullOrWhiteSpace(configuredOutput)
+            var hasConfiguredOutput = rootFolders.Count == 0 && !string.IsNullOrWhiteSpace(configuredOutput)
                 && FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
                     configuredOutput,
                     out configuredFull,
@@ -253,45 +188,13 @@ public sealed class ManualImportPathPlanner
         Audiobook audiobook,
         AudioMetadata metadata,
         ManualImportItemDto item,
-        string? folderPattern,
-        string? filePattern,
         bool isMultiFile,
         out int? stableSuffixNumber)
     {
-        var variables = new Dictionary<string, object>();
-
-        var author = audiobook.Authors?.FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(author)) variables["Author"] = author;
-
-        var narrator = audiobook.Narrators != null
-            ? string.Join(", ", audiobook.Narrators.Where(n => !string.IsNullOrWhiteSpace(n)))
-            : string.Empty;
-        if (!string.IsNullOrWhiteSpace(narrator)) variables["Narrator"] = narrator;
-
-        if (!string.IsNullOrWhiteSpace(audiobook.Publisher)) variables["Publisher"] = audiobook.Publisher;
-        if (!string.IsNullOrWhiteSpace(audiobook.Language)) variables["Language"] = audiobook.Language;
-        if (!string.IsNullOrWhiteSpace(audiobook.Asin)) variables["Asin"] = audiobook.Asin;
-        if (!string.IsNullOrWhiteSpace(audiobook.Subtitle)) variables["Subtitle"] = audiobook.Subtitle;
-        if (!string.IsNullOrWhiteSpace(audiobook.Edition)) variables["Edition"] = audiobook.Edition;
-
-        var usesSubtitleToken = (!string.IsNullOrWhiteSpace(folderPattern) && folderPattern.IndexOf("Subtitle", StringComparison.OrdinalIgnoreCase) >= 0)
-            || (!string.IsNullOrWhiteSpace(filePattern) && filePattern.IndexOf("Subtitle", StringComparison.OrdinalIgnoreCase) >= 0);
-
-        var titleFull = !usesSubtitleToken
-            && !string.IsNullOrWhiteSpace(audiobook.Subtitle)
-            && !string.IsNullOrWhiteSpace(audiobook.Title)
-            && !audiobook.Title.Contains(audiobook.Subtitle, StringComparison.OrdinalIgnoreCase)
-            ? $"{audiobook.Title}: {audiobook.Subtitle}"
-            : audiobook.Title;
-        variables["Title"] = !string.IsNullOrWhiteSpace(titleFull) ? titleFull : "Unknown Title";
-
-        if (!string.IsNullOrWhiteSpace(audiobook.Series)) variables["Series"] = audiobook.Series;
-        if (!string.IsNullOrWhiteSpace(audiobook.PublishYear)) variables["Year"] = audiobook.PublishYear;
-
         var effectiveDiskNumber = item.DiskNumberHint
-            ?? (metadata.DiscNumber.HasValue && metadata.DiscNumber.Value > 0 ? metadata.DiscNumber.Value : null);
+            ?? (metadata.DiscNumber is > 0 ? metadata.DiscNumber : null);
         var effectiveChapterNumber = item.ChapterNumberHint
-            ?? (metadata.TrackNumber.HasValue && metadata.TrackNumber.Value > 0 ? metadata.TrackNumber.Value : null);
+            ?? (metadata.TrackNumber is > 0 ? metadata.TrackNumber : null);
 
         if (isMultiFile)
         {
@@ -299,18 +202,8 @@ public sealed class ManualImportPathPlanner
             effectiveChapterNumber ??= effectiveDiskNumber;
         }
 
-        if (effectiveDiskNumber.HasValue && effectiveDiskNumber.Value > 0) variables["DiskNumber"] = effectiveDiskNumber.Value;
-        if (effectiveChapterNumber.HasValue && effectiveChapterNumber.Value > 0) variables["ChapterNumber"] = effectiveChapterNumber.Value;
-
         stableSuffixNumber = effectiveChapterNumber ?? effectiveDiskNumber ?? item.SequenceNumberHint;
-        return variables;
+        return AudiobookNamingTokens.ForBook(audiobook, metadata, effectiveDiskNumber, effectiveChapterNumber);
     }
 
-    private static bool PatternAllowsSubfolders(string effectiveFilePattern)
-    {
-        return effectiveFilePattern.IndexOf("DiskNumber", StringComparison.OrdinalIgnoreCase) >= 0
-            || effectiveFilePattern.IndexOf("ChapterNumber", StringComparison.OrdinalIgnoreCase) >= 0
-            || effectiveFilePattern.IndexOf('/') >= 0
-            || effectiveFilePattern.IndexOf('\\') >= 0;
-    }
 }

@@ -19,7 +19,8 @@ internal static class MovedAudiobookPathRewriter
         ILogger logger,
         CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string> targetPhysicalObjectIdentities,
-        FileSystemCaseSensitivityMode targetCaseSensitivityMode = FileSystemCaseSensitivityMode.Auto)
+        FileSystemCaseSensitivityMode targetCaseSensitivityMode = FileSystemCaseSensitivityMode.Auto,
+        MovePlacementCoordinates? placement = null)
     {
         ArgumentNullException.ThrowIfNull(audiobookRepository);
         ArgumentNullException.ThrowIfNull(logger);
@@ -28,7 +29,12 @@ internal static class MovedAudiobookPathRewriter
         bool rewritten;
         try
         {
-            rewritten = await audiobookRepository.RewriteMovedPathReferencesAsync(
+            rewritten = placement != null
+                ? await audiobookRepository.RewriteRelocatedPathReferencesAsync(
+                    audiobookId, source, target, placement, sourceSemantics, targetSemantics,
+                    targetPhysicalObjectIdentities, DateTime.UtcNow, cancellationToken,
+                    targetCaseSensitivityMode)
+                : await audiobookRepository.RewriteMovedPathReferencesAsync(
                 audiobookId,
                 source,
                 target,

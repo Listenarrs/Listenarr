@@ -114,6 +114,19 @@ internal partial class MoveJobProcessor
                     return;
                 }
                 recoverySourceSemantics = resolvedSourceIdentity.Semantics;
+                var placement = job.GetPlacement();
+                if (placement != null
+                    && (!placement.MatchesPhysicalEndpoints(
+                            source, target, resolvedSourceIdentity.Semantics, targetSemantics)
+                        || !IsSourceInsideMetadataBasePath(
+                            placement.SourceBasePath, job.SourceCleanupBoundary, resolvedSourceIdentity.Semantics)
+                        || !IsSourceInsideMetadataBasePath(
+                            placement.TargetBasePath, targetIdentity.BoundaryPath, targetSemantics)))
+                {
+                    await MarkSourceStateNeedsAttentionAsync(
+                        job, "The durable move placement does not match its authorized physical endpoints.", stoppingToken);
+                    return;
+                }
                 if (!await EnsureNoExternalRecoveryBoundaryOwnerAsync(
                         job,
                         source,

@@ -63,7 +63,8 @@ public partial class MoveQueueService
                 command.TargetPolicyRevision,
                 command.SourceStorageContractRevision,
                 command.TargetStorageContractRevision,
-                command.ForceCopyAndRetainSource))
+                command.ForceCopyAndRetainSource,
+                command.Placement))
         {
             return;
         }
@@ -87,7 +88,8 @@ public partial class MoveQueueService
         int? targetPolicyRevision,
         int? sourceStorageContractRevision,
         int? targetStorageContractRevision,
-        bool forceCopyAndRetainSource) =>
+        bool forceCopyAndRetainSource,
+        MovePlacementCoordinates? placement) =>
         MoveExecutionContract.Matches(
             existingJob,
             sourceIdentity,
@@ -102,5 +104,6 @@ public partial class MoveQueueService
             targetPolicyRevision,
             sourceStorageContractRevision,
             targetStorageContractRevision,
-            forceCopyAndRetainSource);
+            forceCopyAndRetainSource,
+            placement);
 }

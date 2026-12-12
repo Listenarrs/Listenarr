@@ -6,6 +6,8 @@ public partial class AudiobookFileService
 {
     private sealed class AudiobookBasePathCommitContext
     {
+        public string? ExpectedBasePath { get; init; }
+        public bool AllowScanRepair { get; init; }
         public AudiobookBasePathMutation? Mutation { get; set; }
     }
 
@@ -122,7 +124,7 @@ public partial class AudiobookFileService
                 registration = authoritativeBasePath == null
                     ? new BasePathRegistrationOutcome(true, null)
                     : await ApplyAuthoritativeBasePathAsync(
-                        audiobook.Id,
+                        audiobook,
                         authoritativeBasePath,
                         cancellationToken);
                 break;
@@ -234,7 +236,7 @@ public partial class AudiobookFileService
                             var basePathCommit = authoritativeBasePath == null
                                 ? new BasePathRegistrationOutcome(true, null)
                                 : await ApplyAuthoritativeBasePathAsync(
-                                    audiobook.Id,
+                                    audiobook,
                                     authoritativeBasePath,
                                     cancellationToken);
                             if (!basePathCommit.Success)
@@ -409,45 +411,6 @@ public partial class AudiobookFileService
             audiobook.BasePath = basePathMutation.ExpectedCurrentBasePath;
         }
     }
-
-    private Task<BasePathRegistrationOutcome> ApplyAuthoritativeBasePathAsync(
-        int audiobookId,
-        string authoritativeBasePath,
-        CancellationToken cancellationToken) =>
-        filesystemMutationCoordinator.ExecuteExclusiveAsync(
-            globalToken => audiobookOperationCoordinator.ExecuteExclusiveAsync(
-                audiobookId,
-                async token =>
-                {
-                    var current = await audiobookRepository.GetByIdSnapshotAsync(
-                        audiobookId,
-                        token);
-                    if (current == null)
-                    {
-                        return new BasePathRegistrationOutcome(false, null);
-                    }
-
-                    if (string.Equals(
-                            current.BasePath,
-                            authoritativeBasePath,
-                            StringComparison.Ordinal))
-                    {
-                        return new BasePathRegistrationOutcome(true, null);
-                    }
-
-                    var mutation = new AudiobookBasePathMutation(
-                        audiobookId,
-                        current.BasePath,
-                        authoritativeBasePath);
-                    var applied = await audiobookFileRepository.ApplyBasePathAsync(
-                        mutation,
-                        token);
-                    return new BasePathRegistrationOutcome(
-                        applied,
-                        applied ? mutation : null);
-                },
-                globalToken),
-            cancellationToken);
 
     private static void ApplyCommittedBasePath(
         Audiobook audiobook,

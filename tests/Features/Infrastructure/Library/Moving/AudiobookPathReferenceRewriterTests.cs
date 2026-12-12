@@ -10,6 +10,59 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Moving;
 [Trait("Category", "Infrastructure")]
 public sealed class AudiobookPathReferenceRewriterTests : BaseTests
 {
+    [Theory]
+    [InlineData("Disc 01")]
+    [InlineData("Chapters")]
+    [InlineData("English/MP3")]
+    public void Rewrite_RelocationPreservesLogicalPlacementAndPhysicalFileCoordinates(string subdirectory)
+    {
+        var semantics = new FileSystemPathSemantics(
+            FileSystemPathSyntax.Unix, FileSystemCaseSensitivity.Sensitive);
+        var source = "/library/Book/" + subdirectory;
+        var target = "/target/Book/" + subdirectory;
+        var placement = new MovePlacementCoordinates("/library/Book", "/target/Book");
+        var audiobook = new Audiobook
+        {
+            BasePath = placement.SourceBasePath,
+            FilePath = source + "/chapter.m4b",
+            Files =
+            [
+                new AudiobookFile { Path = source + "/chapter.m4b" },
+                new AudiobookFile { Path = subdirectory + "/second.m4b" }
+            ]
+        };
+
+        // Recovery can execute the metadata rewrite again after the first commit.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            AudiobookPathReferenceRewriter.Rewrite(audiobook, source, target,
+                semantics, semantics, placement: placement);
+            Assert.Equal(placement.TargetBasePath, audiobook.BasePath);
+            Assert.Equal(target + "/chapter.m4b", audiobook.FilePath);
+            Assert.Equal(target + "/chapter.m4b", audiobook.Files![0].CanonicalPath);
+            Assert.Equal(target + "/second.m4b", audiobook.Files[1].CanonicalPath);
+            Assert.Equal(target, audiobook.Files[1].PathIdentityBoundary);
+        }
+    }
+
+    [Fact]
+    public void Rewrite_RelocationRejectsChangedPlacementBeforeChangingReferences()
+    {
+        var semantics = new FileSystemPathSemantics(
+            FileSystemPathSyntax.Unix, FileSystemCaseSensitivity.Sensitive);
+        var audiobook = new Audiobook
+        {
+            BasePath = "/library/Book/Chapters",
+            FilePath = "/library/Book/Chapters/book.m4b"
+        };
+        Assert.Throws<AudiobookPathRewriteException>(() =>
+            AudiobookPathReferenceRewriter.Rewrite(audiobook,
+                "/library/Book/Chapters", "/target/Book/Chapters", semantics, semantics,
+                placement: new MovePlacementCoordinates("/library/Book", "/target/Book")));
+        Assert.Equal("/library/Book/Chapters", audiobook.BasePath);
+        Assert.Equal("/library/Book/Chapters/book.m4b", audiobook.FilePath);
+    }
+
     [WindowsFact]
     public void Rewrite_ForeignSourceAlias_DoesNotMatchNativeCurrentBasePath()
     {

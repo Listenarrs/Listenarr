@@ -232,6 +232,7 @@ public partial class ManualImportController : ControllerBase
                     .ToArray(),
                 async (recoveryReceipts, operationToken) =>
                 {
+                    await VerifyExpectedImportPlacementsAsync(orderedItems, operationToken);
                     rootFolders = await _rootFolderService.GetAllAsync();
                     var appSettings = await _configService.GetApplicationSettingsAsync();
                     var planningBasePaths = new Dictionary<int, string>();

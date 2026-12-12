@@ -4,6 +4,44 @@ namespace Listenarr.Infrastructure.Persistence.Repositories;
 
 public sealed partial class EfMoveScanHandoffStore
 {
+    public async Task<bool> DeferActiveScanAsync(
+        Guid handoffId,
+        Guid scanJobId,
+        int attemptGeneration,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var nowUtc = now.UtcDateTime;
+        var eligible = db.MoveScanHandoffs.Where(handoff =>
+            handoff.Id == handoffId
+            && handoff.Status == MoveScanHandoffStatus.Claimed
+            && handoff.ActiveScanJobId == scanJobId
+            && handoff.AttemptGeneration == attemptGeneration
+            && handoff.LeaseExpiresAt > nowUtc);
+        if (db.Database.IsRelational())
+        {
+            return await eligible.ExecuteUpdateAsync(updates => updates
+                .SetProperty(handoff => handoff.Status, MoveScanHandoffStatus.Pending)
+                .SetProperty(handoff => handoff.LeaseOwner, (string?)null)
+                .SetProperty(handoff => handoff.LeaseExpiresAt, (DateTime?)null)
+                .SetProperty(handoff => handoff.ActiveScanJobId, (Guid?)null)
+                .SetProperty(handoff => handoff.NextAttemptAt, nowUtc.AddSeconds(5))
+                .SetProperty(handoff => handoff.LastError, (string?)null)
+                .SetProperty(handoff => handoff.UpdatedAt, nowUtc),
+                cancellationToken) == 1;
+        }
+
+        var current = await eligible.SingleOrDefaultAsync(cancellationToken);
+        if (current == null)
+            return false;
+
+        ApplyRequeueState(current, null, nowUtc);
+        current.NextAttemptAt = nowUtc.AddSeconds(5);
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     public async Task<bool> ReleaseClaimAsync(
         Guid handoffId,
         string leaseOwner,

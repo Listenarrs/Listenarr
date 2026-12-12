@@ -120,6 +120,18 @@ namespace Listenarr.Application.Audiobooks.Jobs
             var persistedSourceBoundary = command.SourceCleanupBoundary == null
                 ? null
                 : sourceAuthorizationBoundary;
+            if (command.Placement is { } placement
+                && (!placement.MatchesPhysicalEndpoints(
+                        source, target, command.SourceIdentity.Semantics, command.TargetIdentity.Semantics)
+                    || persistedSourceBoundary == null
+                    || !FileSystemPathIdentity.IsSameOrInside(
+                        placement.SourceBasePath, persistedSourceBoundary, command.SourceIdentity.Semantics)
+                    || !FileSystemPathIdentity.IsSameOrInside(
+                        placement.TargetBasePath, command.TargetIdentity.BoundaryPath, command.TargetIdentity.Semantics)))
+            {
+                throw new ArgumentException(
+                    "The logical placement does not match the authorized move endpoints.", nameof(command));
+            }
             // v3 persists path/content/config evidence only. Boundary object identity
             // is acquired fresh by each live execution attempt and is never durable
             // mutation authority.
@@ -177,6 +189,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     EnqueuedAt = _timeProvider.GetUtcNow().UtcDateTime,
                     Status = MoveJobStatus.Queued,
                     SourcePath = source,
+                    PlacementSourcePath = command.Placement?.SourceBasePath,
+                    PlacementTargetPath = command.Placement?.TargetBasePath,
                     SourceCleanupBoundary = persistedSourceBoundary,
                     DeleteEmptySource = command.DeleteEmptySource,
                     SourceCleanupMode = command.SourceCleanupMode,

@@ -1,0 +1,639 @@
+{
+  "baseline": "88350505dfcb65d881d3d191f93a35811cd3b68c",
+  "candidate": "uncommitted implementation on refactor/pr579-efficiency",
+  "runtime": "10.0.16",
+  "os": "Microsoft Windows NT 10.0.26300.0",
+  "caveat": "Sequential runs during concurrent validation; latency is exploratory, not an isolated speedup claim. Root reads include default-root queries. Raw SQL/sample logs retained under .tmp.",
+  "rows": [
+    {
+      "revision": "baseline",
+      "count": 100,
+      "mode": "explicit",
+      "samples": 30,
+      "medianMs": 273.36945000000003,
+      "p95Ms": 413.4961,
+      "medianAllocatedBytes": 4888616,
+      "medianLockHoldMs": 142.58365,
+      "p95LockHoldMs": 241.8549,
+      "medianLockWaitMs": 0.0146,
+      "sqlCommandCounts": [
+        14
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 100,
+      "mode": "generated-root",
+      "samples": 30,
+      "medianMs": 267.21270000000004,
+      "p95Ms": 333.7027,
+      "medianAllocatedBytes": 4956316,
+      "medianLockHoldMs": 148.1802,
+      "p95LockHoldMs": 196.2734,
+      "medianLockWaitMs": 0.01,
+      "sqlCommandCounts": [
+        16
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 100,
+      "mode": "generated-default",
+      "samples": 30,
+      "medianMs": 331.5152,
+      "p95Ms": 608.464,
+      "medianAllocatedBytes": 5079276,
+      "medianLockHoldMs": 174.78845,
+      "p95LockHoldMs": 334.1644,
+      "medianLockWaitMs": 0.0086,
+      "sqlCommandCounts": [
+        18
+      ],
+      "rootReadCounts": [
+        8
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 100,
+      "mode": "retry",
+      "samples": 30,
+      "medianMs": 91.06195,
+      "p95Ms": 148.374,
+      "medianAllocatedBytes": 1461184,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        2
+      ],
+      "fullCatalogReadCounts": [
+        1
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 100,
+      "mode": "conflict",
+      "samples": 30,
+      "medianMs": 77.03725,
+      "p95Ms": 127.2977,
+      "medianAllocatedBytes": 1460704,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        2
+      ],
+      "fullCatalogReadCounts": [
+        1
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 1000,
+      "mode": "explicit",
+      "samples": 30,
+      "medianMs": 603.53585,
+      "p95Ms": 829.5846,
+      "medianAllocatedBytes": 41031476,
+      "medianLockHoldMs": 320.91585,
+      "p95LockHoldMs": 414.7337,
+      "medianLockWaitMs": 0.00675,
+      "sqlCommandCounts": [
+        14
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 1000,
+      "mode": "generated-root",
+      "samples": 30,
+      "medianMs": 409.62199999999996,
+      "p95Ms": 500.6836,
+      "medianAllocatedBytes": 41302684,
+      "medianLockHoldMs": 222.2384,
+      "p95LockHoldMs": 274.4757,
+      "medianLockWaitMs": 0.00605,
+      "sqlCommandCounts": [
+        16
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 1000,
+      "mode": "generated-default",
+      "samples": 30,
+      "medianMs": 435.4425,
+      "p95Ms": 568.1841,
+      "medianAllocatedBytes": 41538276,
+      "medianLockHoldMs": 223.44065,
+      "p95LockHoldMs": 302.4069,
+      "medianLockWaitMs": 0.00685,
+      "sqlCommandCounts": [
+        18
+      ],
+      "rootReadCounts": [
+        8
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 1000,
+      "mode": "retry",
+      "samples": 30,
+      "medianMs": 161.82209999999998,
+      "p95Ms": 212.0532,
+      "medianAllocatedBytes": 12276428,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        2
+      ],
+      "fullCatalogReadCounts": [
+        1
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 1000,
+      "mode": "conflict",
+      "samples": 30,
+      "medianMs": 130.62465,
+      "p95Ms": 308.0921,
+      "medianAllocatedBytes": 12278976,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        2
+      ],
+      "fullCatalogReadCounts": [
+        1
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 10000,
+      "mode": "explicit",
+      "samples": 30,
+      "medianMs": 3411.6806500000002,
+      "p95Ms": 4496.9748,
+      "medianAllocatedBytes": 404220728,
+      "medianLockHoldMs": 1671.6823,
+      "p95LockHoldMs": 2343.3825,
+      "medianLockWaitMs": 0.00655,
+      "sqlCommandCounts": [
+        14
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 10000,
+      "mode": "generated-root",
+      "samples": 30,
+      "medianMs": 3036.6728,
+      "p95Ms": 4447.8731,
+      "medianAllocatedBytes": 405938404,
+      "medianLockHoldMs": 1621.4609,
+      "p95LockHoldMs": 2412.4651,
+      "medianLockWaitMs": 0.00655,
+      "sqlCommandCounts": [
+        16
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 10000,
+      "mode": "generated-default",
+      "samples": 30,
+      "medianMs": 2864.1451500000003,
+      "p95Ms": 4122.4716,
+      "medianAllocatedBytes": 407292132,
+      "medianLockHoldMs": 1425.1950000000002,
+      "p95LockHoldMs": 2177.6268,
+      "medianLockWaitMs": 0.0057,
+      "sqlCommandCounts": [
+        18
+      ],
+      "rootReadCounts": [
+        8
+      ],
+      "fullCatalogReadCounts": [
+        2
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 10000,
+      "mode": "retry",
+      "samples": 30,
+      "medianMs": 1162.6486,
+      "p95Ms": 1486.1312,
+      "medianAllocatedBytes": 120453696,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        2
+      ],
+      "fullCatalogReadCounts": [
+        1
+      ]
+    },
+    {
+      "revision": "baseline",
+      "count": 10000,
+      "mode": "conflict",
+      "samples": 30,
+      "medianMs": 1105.6446500000002,
+      "p95Ms": 1617.1434,
+      "medianAllocatedBytes": 120453288,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        2
+      ],
+      "fullCatalogReadCounts": [
+        1
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 100,
+      "mode": "explicit",
+      "samples": 30,
+      "medianMs": 172.40425,
+      "p95Ms": 219.5377,
+      "medianAllocatedBytes": 2822936,
+      "medianLockHoldMs": 98.27425,
+      "p95LockHoldMs": 137.0106,
+      "medianLockWaitMs": 0.014849999999999999,
+      "sqlCommandCounts": [
+        12
+      ],
+      "rootReadCounts": [
+        4
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 100,
+      "mode": "generated-root",
+      "samples": 30,
+      "medianMs": 138.65425,
+      "p95Ms": 172.7504,
+      "medianAllocatedBytes": 2890256,
+      "medianLockHoldMs": 76.057,
+      "p95LockHoldMs": 96.5673,
+      "medianLockWaitMs": 0.0074,
+      "sqlCommandCounts": [
+        14
+      ],
+      "rootReadCounts": [
+        4
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 100,
+      "mode": "generated-default",
+      "samples": 30,
+      "medianMs": 207.67205,
+      "p95Ms": 297.6896,
+      "medianAllocatedBytes": 3017092,
+      "medianLockHoldMs": 112.7457,
+      "p95LockHoldMs": 200.1736,
+      "medianLockWaitMs": 0.01175,
+      "sqlCommandCounts": [
+        16
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 100,
+      "mode": "retry",
+      "samples": 30,
+      "medianMs": 42.11105,
+      "p95Ms": 50.6985,
+      "medianAllocatedBytes": 448488,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        1
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 100,
+      "mode": "conflict",
+      "samples": 30,
+      "medianMs": 40.42745,
+      "p95Ms": 44.4403,
+      "medianAllocatedBytes": 448008,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        1
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 1000,
+      "mode": "explicit",
+      "samples": 30,
+      "medianMs": 207.3129,
+      "p95Ms": 288.4587,
+      "medianAllocatedBytes": 21592088,
+      "medianLockHoldMs": 110.29105,
+      "p95LockHoldMs": 170.4558,
+      "medianLockWaitMs": 0.0076,
+      "sqlCommandCounts": [
+        12
+      ],
+      "rootReadCounts": [
+        4
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 1000,
+      "mode": "generated-root",
+      "samples": 30,
+      "medianMs": 262.60625000000005,
+      "p95Ms": 350.3751,
+      "medianAllocatedBytes": 21854896,
+      "medianLockHoldMs": 136.5104,
+      "p95LockHoldMs": 203.5522,
+      "medianLockWaitMs": 0.0083,
+      "sqlCommandCounts": [
+        14
+      ],
+      "rootReadCounts": [
+        4
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 1000,
+      "mode": "generated-default",
+      "samples": 30,
+      "medianMs": 196.75295,
+      "p95Ms": 300.6971,
+      "medianAllocatedBytes": 22099688,
+      "medianLockHoldMs": 111.4722,
+      "p95LockHoldMs": 161.0613,
+      "medianLockWaitMs": 0.00725,
+      "sqlCommandCounts": [
+        16
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 1000,
+      "mode": "retry",
+      "samples": 30,
+      "medianMs": 37.78175,
+      "p95Ms": 46.367,
+      "medianAllocatedBytes": 2565848,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        1
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 1000,
+      "mode": "conflict",
+      "samples": 30,
+      "medianMs": 53.864450000000005,
+      "p95Ms": 80.3296,
+      "medianAllocatedBytes": 2565256,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        1
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 10000,
+      "mode": "explicit",
+      "samples": 30,
+      "medianMs": 666.42875,
+      "p95Ms": 958.8637,
+      "medianAllocatedBytes": 211216400,
+      "medianLockHoldMs": 345.20825,
+      "p95LockHoldMs": 547.5844,
+      "medianLockWaitMs": 0.00755,
+      "sqlCommandCounts": [
+        12
+      ],
+      "rootReadCounts": [
+        4
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 10000,
+      "mode": "generated-root",
+      "samples": 30,
+      "medianMs": 722.7854500000001,
+      "p95Ms": 1065.4518,
+      "medianAllocatedBytes": 212918416,
+      "medianLockHoldMs": 365.44345,
+      "p95LockHoldMs": 606.4965,
+      "medianLockWaitMs": 0.0072,
+      "sqlCommandCounts": [
+        14
+      ],
+      "rootReadCounts": [
+        4
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 10000,
+      "mode": "generated-default",
+      "samples": 30,
+      "medianMs": 687.8758,
+      "p95Ms": 986.7221,
+      "medianAllocatedBytes": 214315208,
+      "medianLockHoldMs": 347.4098,
+      "p95LockHoldMs": 523.4948,
+      "medianLockWaitMs": 0.0077,
+      "sqlCommandCounts": [
+        16
+      ],
+      "rootReadCounts": [
+        6
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 10000,
+      "mode": "retry",
+      "samples": 30,
+      "medianMs": 127.8449,
+      "p95Ms": 209.4461,
+      "medianAllocatedBytes": 23984592,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        1
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    },
+    {
+      "revision": "candidate",
+      "count": 10000,
+      "mode": "conflict",
+      "samples": 30,
+      "medianMs": 126.4984,
+      "p95Ms": 204.6976,
+      "medianAllocatedBytes": 23984112,
+      "medianLockHoldMs": null,
+      "p95LockHoldMs": null,
+      "medianLockWaitMs": null,
+      "sqlCommandCounts": [
+        4
+      ],
+      "rootReadCounts": [
+        1
+      ],
+      "fullCatalogReadCounts": [
+        0
+      ]
+    }
+  ]
+}

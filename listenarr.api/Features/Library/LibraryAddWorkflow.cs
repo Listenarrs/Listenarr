@@ -18,7 +18,6 @@
 
 using System.Security.Cryptography;
 using System.Text;
-using Listenarr.Domain.Common;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Api.Features.Library
@@ -91,6 +90,7 @@ namespace Listenarr.Api.Features.Library
                 QualityProfileId = request.QualityProfileId,
                 AutoSearch = request.AutoSearch,
                 DestinationPath = request.DestinationPath,
+                DestinationRoot = request.DestinationRoot,
                 SearchResult = request.SearchResult,
                 HistorySource = "AddNew",
                 HistoryMessage = $"Audiobook '{request.Metadata.Title}' added to library from Add New page"
@@ -166,62 +166,18 @@ namespace Listenarr.Api.Features.Library
                 return profileFailure;
             }
 
-            if (!string.IsNullOrWhiteSpace(request.DestinationPath))
+            using (var destinationScope = _scopeFactory.CreateScope())
             {
-                // Preserve valid Unix path-segment whitespace, but reject values that only become
-                // absolute after trimming accidental leading whitespace.
-                if (FileUtils.HasLeadingWhitespaceBeforeRootedPath(request.DestinationPath))
-                {
-                    return DestinationValidationResult(
-                        "destination_path_invalid",
-                        "DestinationPath is invalid: leading whitespace before an absolute path is not allowed.",
-                        request.DestinationPath);
-                }
-
-                if (!FileUtils.TryNormalizeUserProvidedDirectoryPathForCurrentOs(
-                    request.DestinationPath,
-                    out var normalizedDestinationPath,
-                    out var validationReason,
-                    rejectParentTraversal: true))
-                {
-                    return DestinationValidationResult(
-                        "destination_path_invalid",
-                        $"DestinationPath is invalid: {validationReason}",
-                        request.DestinationPath);
-                }
-
-                using var destinationScope = _scopeFactory.CreateScope();
-                var rootFolderService = destinationScope.ServiceProvider
-                    .GetRequiredService<IRootFolderService>();
-                var fileSystem = destinationScope.ServiceProvider.GetRequiredService<IFileSystem>();
-                var rootFolders = await rootFolderService.GetAllAsync();
-                ApplicationSettings? settings = null;
-                if (rootFolders.Count == 0)
-                {
-                    var configurationService = destinationScope.ServiceProvider
-                        .GetRequiredService<IConfigurationService>();
-                    settings = await configurationService.GetApplicationSettingsAsync();
-                }
-                var allowedDestinationRoots = FileUtils.GetValidMutationRootsForCurrentOs(
-                    rootFolders.Count > 0
-                        ? rootFolders.Select(root => root.Path)
-                        : [settings!.OutputPath]);
-                if (allowedDestinationRoots.Count == 0
-                    || !fileSystem.TryValidateMutationTarget(
-                        normalizedDestinationPath,
-                        allowedDestinationRoots,
-                        out normalizedDestinationPath,
-                        out _))
-                {
-                    return DestinationValidationResult(
-                        "destination_path_outside_roots",
-                        "DestinationPath must be inside a configured root folder or output path",
-                        normalizedDestinationPath);
-                }
-
-                audiobook.BasePath = normalizedDestinationPath;
-                _logger.LogInformation("Using requested destination path for audiobook '{Title}': {BasePath}",
-                    audiobook.Title, audiobook.BasePath);
+                var services = destinationScope.ServiceProvider;
+                var plan = await Listenarr.Application.Common.AudiobookDestinationPlanner.ResolveAsync(
+                    audiobook, request.DestinationPath, request.DestinationRoot,
+                    services.GetRequiredService<IRootFolderService>(),
+                    services.GetRequiredService<IConfigurationService>(),
+                    services.GetRequiredService<IFileSystem>(),
+                    services.GetRequiredService<IFileNamingService>());
+                if (plan.ErrorCode != null)
+                    return DestinationValidationResult(plan.ErrorCode, plan.ErrorMessage!, plan.RejectedPath);
+                audiobook.BasePath = plan.BasePath;
             }
 
             if (!string.IsNullOrWhiteSpace(audiobook.BasePath))

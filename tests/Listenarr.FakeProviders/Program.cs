@@ -4,6 +4,9 @@ using Listenarr.Infrastructure.DependencyInjection;
 using Listenarr.Infrastructure.DependencyInjection.Workers;
 using Listenarr.Infrastructure.FileSystem;
 using Listenarr.Infrastructure.Realtime.DependencyInjection;
+using Listenarr.Infrastructure.Persistence;
+using Listenarr.Infrastructure.Library.Moving;
+using Listenarr.Application.Downloads.Contracts;
 
 namespace Listenarr.FakeProviders;
 
@@ -28,13 +31,40 @@ public static class FakeProvidersHost
         // The background workers are off in this host (LISTENARR_DISABLE_HOSTED_SERVICES); the import
         // tests driving this host still need the unmatched scan to run.
         builder.Services.AddUnmatchedScanWorker();
+        // Only the isolated E2E fixture writes this marker after restoring its
+        // seed. Other browser tests keep their existing disabled-worker behavior.
+        if (File.Exists(Path.Join(builder.Environment.ContentRootPath, "config", "e2e-placement-workers")))
+        {
+            builder.Services.AddLibraryMoveAndScanWorkers();
+            builder.Services.AddSingleton<IMoveFaultInjector>(new PlacementMoveCrashInjector(
+                Path.Join(builder.Environment.ContentRootPath, "config")));
+            builder.Services.ConfigureDbContext<ListenArrDbContext>(options =>
+                options.AddInterceptors(new PlacementCrashInterceptor(
+                    Path.Join(builder.Environment.ContentRootPath, "config"))));
+        }
         var enableDownloadScenarios = builder.Configuration[DownloadScenarioEndpoints.EnableVariable] == "1";
-        builder.Services.AddListenarrExternalApiTestStub(enableDownloadScenarios);
+        var enableImportMatrix = builder.Configuration[DownloadScenarioEndpoints.MatrixEnableVariable] == "1";
+        if (enableImportMatrix)
+        {
+            builder.Services.ConfigureDbContext<ListenArrDbContext>(options =>
+                options.AddInterceptors(new DownloadImportCrashInterceptor(
+                    Path.Join(builder.Environment.ContentRootPath, "config"))));
+        }
+        var enablePublicDirect = builder.Configuration[DirectDownloadScenarioEndpoints.EnableVariable] == "1";
+        builder.Services.AddListenarrExternalApiTestStub(enableDownloadScenarios, enableImportMatrix, enablePublicDirect);
 
         var app = builder.Build();
 
         app.Services.ApplyListenarrDatabaseMigrations();
         await app.RunListenarrStartupTasksAsync();
+
+        // The normal worker performs this recovery on startup. Matrix tests drive
+        // its cycles explicitly, so invoke the same recovery service once here.
+        if (enableImportMatrix)
+        {
+            using var scope = app.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<IDownloadProcessingJobService>().ResetStuckJobsAsync();
+        }
 
         realtimeLogSink.InitializeListenarrRealtimeLogging(app.Services);
 
@@ -42,6 +72,14 @@ public static class FakeProvidersHost
         if (enableDownloadScenarios)
         {
             DownloadScenarioEndpoints.Map(app);
+        }
+        if (enableImportMatrix)
+        {
+            DownloadScenarioEndpoints.MapMatrix(app);
+        }
+        if (enablePublicDirect)
+        {
+            DirectDownloadScenarioEndpoints.Map(app);
         }
 
         app.Run();

@@ -144,6 +144,8 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
         {
             var repoMock = new Mock<IAudiobookRepository>();
             repoMock.Setup(r => r.GetByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => id == book.Id ? book : null);
+            repoMock.Setup(r => r.GetByIdSnapshotAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((int id, CancellationToken _) => id == book.Id ? book : null);
             repoMock.Setup(r => r.UpdateAsync(It.IsAny<Audiobook>())).ReturnsAsync(true);
 
             return repoMock;
@@ -708,6 +710,30 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
         }
 
         [Fact]
+        public async Task Start_ChangedExpectedPlacement_BlocksBeforeFilesystemImport()
+        {
+            var root = CreateTempDirectory("listenarr-import-placement-current");
+            var source = CreateTempDirectory("listenarr-import-placement-source");
+            var file = Path.Join(source, "chapter.mp3");
+            await File.WriteAllTextAsync(file, "audio");
+            var book = new Audiobook { Id = 40, Title = "Book", BasePath = root };
+            var mover = new Mock<IFileMover>(MockBehavior.Strict);
+            var controller = GetController(book, new ApplicationSettings { OutputPath = root }, fileMover: mover.Object);
+            var result = await controller.Start(new ManualImportRequestDto
+            {
+                Path = source,
+                Mode = "interactive",
+                Action = FileAction.Move,
+                Items = [new ManualImportItemDto { FullPath = file, MatchedAudiobookId = book.Id,
+                    ExpectedBasePath = Path.Join(root, "previous-placement") }]
+            });
+            var conflict = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result.Result);
+            Assert.Contains("import_destination_changed", System.Text.Json.JsonSerializer.Serialize(conflict.Value), StringComparison.Ordinal);
+            Assert.True(File.Exists(file));
+            mover.VerifyNoOtherCalls();
+        }
+
+        [Fact]
         public async Task Start_UnresolvedMoveExecution_BlocksBeforeFilesystemImport()
         {
             var basePath = CreateTempDirectory("listenarr-manual-unresolved-destination");
@@ -914,6 +940,37 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             Assert.Contains(diskFiles, f => f.Equals("Batch Book.mp3", StringComparison.OrdinalIgnoreCase) || f.StartsWith("Batch Book"));
             // Expect at least two files (the second should be suffixed)
             Assert.True(diskFiles.Count >= 2, "Expected at least two files in destination (one suffixed for the collision)");
+        }
+
+        [Fact]
+        public async Task InteractiveManualImport_MissingBasePathWithExistingFile_RequiresRepair()
+        {
+            var outputRoot = CreateTempDirectory("listenarr-manual-legacy-destination");
+            var sourceRoot = CreateTempDirectory("listenarr-manual-legacy-source");
+            var sourceFile = Path.Join(sourceRoot, "chapter.mp3");
+            await File.WriteAllTextAsync(sourceFile, "new audio");
+            var legacyPath = Path.Join(outputRoot, "legacy.mp3");
+            await File.WriteAllTextAsync(legacyPath, "legacy audio");
+            var book = new Audiobook { Id = 421, Title = "Legacy Book", FilePath = legacyPath };
+            var controller = GetController(book, new ApplicationSettings
+            {
+                OutputPath = outputRoot,
+                FolderNamingPattern = "{Author}/{Title}",
+                FileNamingPattern = "{Title}"
+            });
+            var result = await controller.Start(new ManualImportRequestDto
+            {
+                Path = sourceRoot,
+                Mode = "interactive",
+                Action = FileAction.Copy,
+                Items = [new ManualImportItemDto { FullPath = sourceFile, MatchedAudiobookId = book.Id }]
+            });
+            var ok = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(result.Result);
+            Assert.Contains("repair its placement", System.Text.Json.JsonSerializer.Serialize(ok.Value));
+            Assert.Null(book.BasePath);
+            Assert.Equal(legacyPath, Assert.Single(Directory.GetFiles(outputRoot, "*.mp3", SearchOption.AllDirectories)));
+            Assert.Equal("legacy audio", await File.ReadAllTextAsync(legacyPath));
+            Assert.Equal("new audio", await File.ReadAllTextAsync(sourceFile));
         }
 
         [Fact]
@@ -1706,7 +1763,9 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             var outputRoot = CreateTempDirectory("listenarr-manual-scan-root");
             var srcDir = CreateTempDirectory("listenarr-manual-scan-src");
 
-            var book = new Audiobook { Id = 222, Title = "Jack of Shadows", Authors = new System.Collections.Generic.List<string> { "Roger Zelazny" }, BasePath = outputRoot };
+            // Missing placement is initialized from the naming pattern. An
+            // explicitly stored library root would instead be a flat placement.
+            var book = new Audiobook { Id = 222, Title = "Jack of Shadows", Authors = new System.Collections.Generic.List<string> { "Roger Zelazny" } };
 
             var disc1 = Path.Join(srcDir, "Disc 1.mp3");
             var disc2 = Path.Join(srcDir, "Disc 2.mp3");

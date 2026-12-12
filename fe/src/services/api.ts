@@ -1195,6 +1195,7 @@ class ApiService {
       autoSearch?: boolean
       searchResult?: SearchResult
       destinationPath?: string
+      destinationRoot?: string
     },
   ): Promise<{ message: string; audiobook: Audiobook }> {
     const normalizedMetadata = this.normalizeMetadataForApi(metadata)
@@ -1212,6 +1213,7 @@ class ApiService {
       autoSearch: options?.autoSearch ?? false,
       searchResult: normalizedSearchResult,
       destinationPath: options?.destinationPath,
+      destinationRoot: options?.destinationRoot,
     }
     return this.request<{ message: string; audiobook: Audiobook }>('/library/add', {
       method: 'POST',
@@ -1355,6 +1357,13 @@ class ApiService {
         body: JSON.stringify(body),
       },
     )
+  }
+
+  async prepareLibraryImportDestination(id: number, root: string): Promise<{ target: string }> {
+    return this.request<{ target: string }>(`/library/${id}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ importDestinationRoot: root, moveFiles: false }),
+    })
   }
 
   async getActiveMoveJobs(): Promise<
