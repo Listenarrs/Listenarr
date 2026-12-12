@@ -14,16 +14,17 @@ const { values } = parseArgs({
     hosted: { type: 'boolean', default: false },
     cleanup: { type: 'string', default: 'none' },
     action: { type: 'string', default: 'hardlink/copy' },
+    'seed-limit': { type: 'boolean', default: false },
     help: { type: 'boolean' },
   },
 })
 if (values.help) {
   console.log(
-    'npm run test:e2e-client-matrix -- [--client all|qbittorrent|transmission|deluge|sabnzbd|nzbget] [--phase all|none|before|after] [--volume all|same|cross] [--hosted] [--cleanup none|remove|remove_and_delete] [--action hardlink/copy|move]',
+    'npm run test:e2e-client-matrix -- [--client all|qbittorrent|transmission|deluge|sabnzbd|nzbget] [--phase all|none|before|after] [--volume all|same|cross] [--hosted] [--cleanup none|remove|remove_and_delete] [--action hardlink/copy|move] [--seed-limit]',
   )
   process.exit(0)
 }
-const cases = planMatrix(values)
+const cases = planMatrix({ ...values, seedLimit: values['seed-limit'] })
 const tag = randomUUID()
 const appImage = `listenarr-client-matrix:${tag}`
 const hostImage = `listenarr-client-matrix-host:${tag}`
@@ -45,6 +46,7 @@ try {
         MATRIX_HOSTED: values.hosted ? '1' : '0',
         MATRIX_CLEANUP: values.cleanup,
         MATRIX_ACTION: values.action,
+        MATRIX_SEED_LIMIT: values['seed-limit'] ? '1' : '0',
       },
     })
     try {

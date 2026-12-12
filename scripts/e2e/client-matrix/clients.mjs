@@ -21,7 +21,7 @@ export async function startClient({
   let username = '',
     password = '',
     apiKey = ''
-  let inspect, releaseSource
+  let inspect, releaseSource, setSeedRatioLimit
   const port =
     type === 'qbittorrent'
       ? 8080
@@ -163,6 +163,24 @@ export async function startClient({
       }),
     })
     inspect = async () => JSON.parse(await q('torrents/info'))
+    setSeedRatioLimit = async (limit) => {
+      const rows = await inspect()
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].ratio_limit, -2, 'Fixture torrent must inherit the global limit')
+      await q('app/setPreferences', {
+        json: JSON.stringify({ max_ratio_enabled: limit !== null, max_ratio: limit ?? 2 }),
+      })
+      await until(async () => {
+        const current = (await inspect())[0]
+        const prefs = JSON.parse(await q('app/preferences'))
+        if (!current || current.ratio_limit !== -2 || prefs.max_ratio_enabled !== (limit !== null))
+          return false
+        if (limit !== null) assert.equal(prefs.max_ratio, limit)
+        if (limit !== null)
+          assert.ok(current.ratio < limit, 'Fixture ratio must remain below its limit')
+        return true
+      }, 'qBittorrent effective ratio limit')
+    }
     releaseSource = async () => {
       const rows = await inspect()
       assert.equal(rows.length, 1)
@@ -297,9 +315,38 @@ export async function startClient({
     inspect = async () =>
       (
         await rpc('torrent-get', {
-          fields: ['id', 'name', 'percentDone', 'status', 'downloadDir', 'hashString'],
+          fields: [
+            'id',
+            'name',
+            'percentDone',
+            'status',
+            'downloadDir',
+            'hashString',
+            'uploadRatio',
+            'seedRatioMode',
+            'seedRatioLimit',
+          ],
         })
       ).torrents
+    setSeedRatioLimit = async (limit) => {
+      const rows = await inspect()
+      assert.equal(rows.length, 1)
+      await rpc('torrent-set', {
+        ids: [rows[0].id],
+        seedRatioMode: limit === null ? 2 : 1,
+        ...(limit === null ? {} : { seedRatioLimit: limit }),
+        seedIdleMode: 2,
+      })
+      await until(async () => {
+        const current = (await inspect())[0]
+        if (!current || current.seedRatioMode !== (limit === null ? 2 : 1)) return false
+        if (limit !== null) {
+          assert.equal(current.seedRatioLimit, limit)
+          assert.ok(current.uploadRatio < limit, 'Fixture ratio must remain below its limit')
+        }
+        return true
+      }, 'Transmission effective ratio limit')
+    }
     releaseSource = async () => {
       const rows = await inspect()
       assert.equal(rows.length, 1)
@@ -321,5 +368,5 @@ export async function startClient({
     removeCompletedDownloads: 'none',
     settings: { category: 'listenarr', ...(sab ? { apiKey } : {}) },
   }
-  return { client, inspect, usenet, sab, releaseSource }
+  return { client, inspect, usenet, sab, releaseSource, setSeedRatioLimit }
 }

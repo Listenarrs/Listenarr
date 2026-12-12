@@ -28,6 +28,7 @@ export function planMatrix({
   hosted = false,
   cleanup = 'none',
   action = 'hardlink/copy',
+  seedLimit = false,
 } = {}) {
   if (!['none', 'remove', 'remove_and_delete'].includes(cleanup))
     throw new Error(`Invalid --cleanup: ${cleanup}`)
@@ -36,6 +37,11 @@ export function planMatrix({
   if (cleanup !== 'none' && !hosted) throw new Error('Cleanup scenarios require --hosted')
   if (action === 'move' && (!hosted || client !== 'nzbget' || cleanup === 'none'))
     throw new Error('Move scenarios require hosted NZBGet cleanup')
+  if (
+    seedLimit &&
+    (!hosted || cleanup === 'none' || !['qbittorrent', 'transmission'].includes(client))
+  )
+    throw new Error('Seed-limit scenarios require hosted qBittorrent or Transmission cleanup')
   const selectedClients = select(client, Object.keys(clientImages), 'client')
   const selectedPhases = select(phase, phases, 'phase')
   const selectedVolumes = select(volume, volumes, 'volume')

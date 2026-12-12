@@ -63,6 +63,9 @@ one committed import history event and the expected cleanup history.
 npm run test:e2e-client-matrix -- --hosted --volume same
 npm run test:e2e-client-matrix -- --hosted --volume same --cleanup remove
 npm run test:e2e-client-matrix -- --hosted --volume same --cleanup remove_and_delete
+npm run test:e2e-client-matrix -- --hosted --volume cross --cleanup remove_and_delete
+npm run test:e2e-client-matrix -- --hosted --client qbittorrent --volume cross --cleanup remove_and_delete --seed-limit
+npm run test:e2e-client-matrix -- --hosted --client transmission --volume cross --cleanup remove_and_delete --seed-limit
 npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove
 npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove_and_delete
 npm run test:e2e-client-matrix -- --hosted --client nzbget --volume same --cleanup remove_and_delete --action move
@@ -83,8 +86,15 @@ cases assert that the worker retains the source and client/operational records
 without requesting cleanup. A passing case verifies data safety, not successful
 automatic removal. Replace these retention assertions with release-and-removal
 tests when the corresponding adapter support is implemented. These scenarios
-exercise disposable isolated clients only; configured nonzero torrent seed
-limits and hosted-worker crash injection are not covered by this mode.
+exercise disposable isolated clients only. With `--seed-limit`, qBittorrent
+and Transmission also configure and verify a ratio goal of 2.0 (inherited
+global limit for qBittorrent, per-torrent limit for Transmission),
+stop the torrent while its real upload ratio is below that goal, and assert
+that no cleanup request occurs across a further 40-second observation. The
+test then explicitly clears the ratio limit and verifies normal cleanup. It
+does not simulate uploaded bytes or claim the goal was reached naturally.
+Hosted-worker crash injection and natural seed-goal attainment are not
+covered by this mode.
 
 Known limitation: on a case-insensitive Windows-backed Docker bind mount,
 same-volume `--phase before` can fail when the published source files are
