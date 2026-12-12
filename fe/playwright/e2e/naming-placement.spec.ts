@@ -197,6 +197,118 @@ async function assertMoveScans(api: ListenarrApi, id: number, physicalTarget: st
 test.describe('Audiobook naming and placement lifecycle', () => {
   test.use({ placementWorkers: true })
 
+  test('every naming variable agrees across catalog preview and real multi-file import', async ({
+    listenarr,
+  }) => {
+    await createRoot(listenarr, 'Placement Source', sourceRoot)
+    const metadata = {
+      title: 'Token Book',
+      subtitle: 'Extra',
+      edition: 'Revised',
+      authors: ['Token Author'],
+      narrators: ['Token Narrator'],
+      publisher: 'Token Press',
+      language: 'English',
+      series: 'Token Series',
+      seriesNumber: '4.5',
+      asin: 'B0TOKEN001',
+      publishYear: '2024',
+    }
+    const folderPattern =
+      '{author}/{series}/{seriesnumber:00} - {title} - {subtitle}/{edition} - {narrator}/{publisher}/{language}/{asin}/{year}'
+    const filePattern =
+      '{Title} - {Subtitle} - {Edition} - {Author} - {Narrator} - {Series} - {SeriesNumber:00} - {Publisher} - {Language} - {Asin} - {Year} - {Quality}'
+    const multiFilePattern = `Disc {DiskNumber:00}/${filePattern} - Part {ChapterNumber:00}`
+    const settings = await listenarr.get<Record<string, unknown>>(settingsPath)
+    await listenarr.send('POST', settingsPath, {
+      ...settings,
+      outputPath: sourceRoot,
+      folderNamingPattern: folderPattern,
+      fileNamingPattern: filePattern,
+      multiFileNamingPattern: multiFilePattern,
+      enableCoverArtDownload: false,
+      enableMetadataProcessing: true,
+    })
+    const expectedFolder =
+      'Token Author/Token Series/4.5 - Token Book - Extra/Revised - Token Narrator/Token Press/English/B0TOKEN001/2024'
+    const destination = `${sourceRoot}/${expectedFolder}`
+    const preview = await listenarr.send('POST', '/api/v1/library/preview-path', {
+      metadata,
+      destinationRoot: sourceRoot,
+    })
+    expect(await preview.json()).toMatchObject({
+      relativePath: expectedFolder,
+      fullPath: destination,
+    })
+    const profile = await listenarr.send('POST', '/api/v1/qualityprofile', {
+      name: 'Token WAV',
+      preferredFormats: ['wav'],
+      qualities: [],
+      isDefault: false,
+    })
+    const response = await listenarr.send('POST', '/api/v1/library/add', {
+      metadata,
+      qualityProfileId: (await profile.json()).id,
+      monitored: false,
+      autoSearch: false,
+      destinationRoot: sourceRoot,
+    })
+    const {
+      audiobook: { id },
+    } = (await response.json()) as { audiobook: { id: number } }
+    expect((await listenarr.book(id)).basePath).toBe(destination)
+
+    // One second of 8 kHz, 16-bit mono PCM: actual ffprobe bitrate is approximately
+    // 128,000 bits/s, not 128,000 kbps. Distinct samples prove correct chapter mapping.
+    const incoming = `/e2e/import/all-tokens-${id}`
+    const expected = []
+    const items = []
+    for (const number of [1, 2]) {
+      const part = String(number).padStart(2, '0')
+      const relativePath = `Disc ${part}/Chapter ${part}.wav`
+      const fullPath = `${incoming}/${relativePath}`
+      const bytes = Buffer.alloc(16044, number)
+      bytes.write('RIFF', 0)
+      bytes.writeUInt32LE(bytes.length - 8, 4)
+      bytes.write('WAVEfmt ', 8)
+      bytes.writeUInt32LE(16, 16)
+      bytes.writeUInt16LE(1, 20)
+      bytes.writeUInt16LE(1, 22)
+      bytes.writeUInt32LE(8000, 24)
+      bytes.writeUInt32LE(16000, 28)
+      bytes.writeUInt16LE(2, 32)
+      bytes.writeUInt16LE(16, 34)
+      bytes.write('data', 36)
+      bytes.writeUInt32LE(bytes.length - 44, 40)
+      await mkdir(hostPath(posix.dirname(fullPath)), { recursive: true })
+      await writeFile(hostPath(fullPath), bytes)
+      items.push({ fullPath, relativePath, matchedAudiobookId: id })
+      expected.push({
+        path: `${destination}/Disc ${part}/Token Book - Extra - Revised - Token Author - Token Narrator - Token Series - 4.5 - Token Press - English - B0TOKEN001 - 2024 - 128kbps - Part ${part}.wav`,
+        hash: createHash('sha256').update(bytes).digest('hex'),
+      })
+    }
+    const payload = {
+      path: incoming,
+      mode: 'interactive',
+      action: 'copy',
+      includeCompanionFiles: false,
+      items,
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const imported = await listenarr.send('POST', '/api/v1/library/manual-import', payload)
+      const { results } = await imported.json()
+      expect(results).toHaveLength(2)
+      expect(results.every((result: { success: boolean }) => result.success)).toBe(true)
+      const book = await readBook(listenarr, id)
+      expect(book.basePath).toBe(destination)
+      expect(book.files.map((file) => file.path).sort()).toEqual(
+        expected.map((file) => file.path).sort(),
+      )
+      for (const file of expected) expect(await sha(file.path)).toBe(file.hash)
+    }
+  })
+
   test('interrupted published move fences destination changes until recovered', async ({ listenarr }) => {
     test.setTimeout(240_000)
     await createRoot(listenarr, 'Placement Source', sourceRoot)
