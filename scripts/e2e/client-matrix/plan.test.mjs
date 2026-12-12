@@ -59,3 +59,21 @@ test('hosted and cleanup selections reject unsupported combinations before Docke
   assert.throws(() => planMatrix({ cleanup: 'invalid' }), /Invalid --cleanup/)
   assert.throws(() => planMatrix({ action: 'invalid' }), /Invalid --action/)
 })
+
+test('nonzero seed-limit coverage is restricted to hosted torrent cleanup', () => {
+  for (const client of ['qbittorrent', 'transmission'])
+    assert.equal(
+      planMatrix({ client, hosted: true, cleanup: 'remove_and_delete', seedLimit: true }).length,
+      2,
+    )
+  for (const options of [
+    { client: 'qbittorrent', hosted: false, cleanup: 'remove' },
+    { client: 'qbittorrent', hosted: true, cleanup: 'none' },
+    { client: 'deluge', hosted: true, cleanup: 'remove' },
+    { client: 'all', hosted: true, cleanup: 'remove' },
+  ])
+    assert.throws(
+      () => planMatrix({ ...options, seedLimit: true }),
+      /requires? hosted|Cleanup scenarios require|Seed-limit scenarios require/,
+    )
+})

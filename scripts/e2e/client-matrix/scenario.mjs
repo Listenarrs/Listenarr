@@ -34,6 +34,7 @@ payload.writeUInt32LE(payload.length - 44, 40)
 const payloads = [Buffer.from(payload), Buffer.from(payload)]
 payloads[1].fill(1, 44)
 const hosted = process.env.MATRIX_HOSTED === '1'
+const seedLimit = process.env.MATRIX_SEED_LIMIT === '1'
 const cleanupPolicy = process.env.MATRIX_CLEANUP || 'none'
 const action = process.env.MATRIX_ACTION || 'hardlink/copy'
 const crossVolume = process.env.MATRIX_CROSS_VOLUME === '1'
@@ -52,6 +53,7 @@ assert.equal(
     hosted,
     cleanup: cleanupPolicy,
     action,
+    seedLimit,
   }).length,
   1,
 )
@@ -215,7 +217,7 @@ try {
     const remote = '/downloads'
     const title = `Matrix ${type}`
     try {
-      const { client, inspect, usenet, sab, releaseSource } = await startClient({
+      const { client, inspect, usenet, sab, releaseSource, setSeedRatioLimit } = await startClient({
         stack,
         type,
         image: imageByType[type],
@@ -350,7 +352,34 @@ try {
           const { stdout } = await docker('exec', stack.containerName, 'sha256sum', f.path)
           assert.equal(stdout.split(/\s+/)[0], f.sha256)
         }
+        if (seedLimit) await setSeedRatioLimit(2)
         await releaseSource()
+        if (seedLimit) {
+          // Stopping a torrent is not proof its configured seed goal is met.
+          // Keep the real nonzero ratio limit in force for a cleanup cycle.
+          await delay(40000)
+          const rows = await inspect()
+          assert.equal(rows.length, 1, 'Stopped torrent below its seed limit must not be removed')
+          if (type === 'qbittorrent') {
+            assert.ok(['stoppedUP', 'pausedUP'].includes(rows[0].state))
+            assert.equal(rows[0].ratio_limit, -2)
+            assert.equal(rows[0].max_ratio, 2)
+            assert.ok(rows[0].ratio < 2)
+          } else {
+            assert.equal(rows[0].status, 0)
+            assert.equal(rows[0].seedRatioMode, 1)
+            assert.equal(rows[0].seedRatioLimit, 2)
+            assert.ok(rows[0].uploadRatio < 2)
+          }
+          assert.equal((await get(`/api/v1/downloads/${downloadId}`)).status, 'Moved')
+          assert.equal(
+            (await readHistory()).filter((row) => row.eventType === 'CleanupRequested').length,
+            0,
+          )
+          // Explicitly clear the limit to test eligibility transition; this is
+          // not a claim that the fixture naturally uploaded twice its size.
+          await setSeedRatioLimit(null)
+        }
       }
       if (hosted && expectRemoval) {
         await until(
@@ -473,6 +502,7 @@ try {
         sourceRetained: expectRetainedSource,
         hosted,
         cleanupPolicy,
+        seedLimit,
         cleanupOutcome: expectRemoval
           ? 'removed'
           : cleanupBlocked
