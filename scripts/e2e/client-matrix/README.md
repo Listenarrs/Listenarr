@@ -26,7 +26,30 @@ persisted checkpoint and recovery of the same job after restart. The test host
 drives monitor/import cycles manually and calls the production startup recovery
 service in the default recovery matrix. No production endpoints, outbound URL
 policy changes, or real media are involved.
-The separate direct-download HTTP path is not covered.
+The separate direct-download HTTP path is covered by the explicit public-network test below.
+
+## Real direct HTTP downloads (opt-in external network)
+
+```sh
+npm run test:e2e-public-direct
+npm run test:e2e-public-direct -- --action move --count 2
+```
+
+This command builds the checkout and runs isolated single-file and two-file
+Copy/Move scenarios using the normal hosted direct-download and import workers.
+It downloads two small recordings from the public-domain LibriVox item
+[`psalm_of_life_1902.poem_librivox`](https://archive.org/details/psalm_of_life_1902.poem_librivox)
+at Internet Archive (about 6 MB total across the four cases). The fixture
+submits a trusted reference through the normal download API, rather than
+inserting a completed download. It checks published sizes and SHA-1 hashes,
+logical placement, naming, durable job/import history, retained or removed
+staging files, and absence of partial files. SHA-256 hashes are logged as well.
+
+The separate test-host flag permits the production `DirectDownload` HTTP
+client to reach only the two fixed HTTPS artifacts and their Archive storage
+redirects. The existing source policy and resolved-address checks are unchanged.
+Other outbound requests are stubbed. This test requires real network access
+and the remote fixture to remain available; it is not part of regular CI.
 
 ## Normal background workers and cleanup
 
