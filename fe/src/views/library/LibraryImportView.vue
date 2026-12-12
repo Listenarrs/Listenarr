@@ -578,9 +578,7 @@ const unfinishedScan = computed(() => {
 const resultsGoneScan = computed(() => {
   if (store.rootFolderId === null) return null
   const latest = store.latestScanOf(store.rootFolderId)
-  return latest && RESULTS_GONE_STATUSES.includes(latest.status) && latest.itemCount !== 0
-    ? latest
-    : null
+  return latest && RESULTS_GONE_STATUSES.includes(latest.status) ? latest : null
 })
 
 // The panel: the scan behind no rows says the results are gone, or the rows shown were cleared
@@ -597,9 +595,9 @@ const foundNothing = computed(() => {
   if (store.rootFolderId === null) return false
   const latest = store.latestScanOf(store.rootFolderId)
   return (
-    !!latest &&
-    (latest.status === 'done' || RESULTS_GONE_STATUSES.includes(latest.status)) &&
-    latest.itemCount === 0
+    // Only while the server still holds that scan: once it expired or forgot it, the folder says
+    // its results are no longer available instead
+    !!latest && latest.status === 'done' && latest.itemCount === 0
   )
 })
 

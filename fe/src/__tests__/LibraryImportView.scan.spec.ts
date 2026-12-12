@@ -692,8 +692,10 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
     })
 
+    // The server no longer vouches for a scan it expired or forgot, even one that found nothing:
+    // saying all files are in the library would be a claim no other browser can see
     it.each(['expired', 'invalid'] as const)(
-      'keeps saying all files are in the library after a scan that found nothing and became %s',
+      'says the results are no longer available after a scan that found nothing and became %s',
       async (status) => {
         routeQuery.value = {}
         const { wrapper, store } = mountView()
@@ -701,8 +703,10 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
         store.scanTask = { ...task(2, status), itemCount: 0 }
         await flushPromises()
 
-        expect(wrapper.text()).toContain('All files are in your library')
-        expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('All files are in your library')
+        expect(wrapper.get('[data-testid="results-gone"]').text()).toContain(
+          'Results no longer available',
+        )
       },
     )
 
