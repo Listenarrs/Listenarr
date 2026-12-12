@@ -22,7 +22,7 @@ import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libr
 import { formatClockTime } from '@/utils/jobDisplay'
 import { describeScanFailure } from '@/utils/libraryImportScanFailure'
 import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
-import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
+import { isActiveScanStatus, sessionScansNewestFirst } from '@/utils/libraryImportScanTask'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useLibraryStore } from '@/stores/library'
@@ -130,10 +130,10 @@ export const useJobsStore = defineStore('jobs', () => {
   // results are gone (replaced, expired, unknown), or when it failed or was canceled and its folder
   // has a newer scan (utils/libraryImportScanStaleness).
   const libraryImportJobs = computed<JobEntry[]>(() => {
-    const sessionScanTasks = [
-      ...(libraryImportStore.scanTask ? [libraryImportStore.scanTask] : []),
-      ...libraryImportStore.scanHistory,
-    ]
+    const sessionScanTasks = sessionScansNewestFirst(
+      libraryImportStore.scanTask,
+      libraryImportStore.scanHistory,
+    )
     const staleIds = staleScanIds(sessionScanTasks)
     return sessionScanTasks.map((sessionScanTask) =>
       libraryImportJob(sessionScanTask, staleIds.has(sessionScanTask.jobExternalId)),

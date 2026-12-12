@@ -25,6 +25,7 @@ import {
 import {
   type LibraryImportScanTask,
   SCAN_JOB_STALE_HISTORY_KEPT,
+  sessionScansNewestFirst,
 } from '@/utils/libraryImportScanTask'
 
 // The earlier scans: their history, its trim, and erasing scans from it
@@ -70,11 +71,14 @@ export function installScanHistory(core: ScanTaskCore) {
       )
   }
 
-  // The latest scan of a folder kept in this browser (running, or how it ended), whatever folder is
-  // shown
+  // The latest scan of a folder kept in this browser, the one that started last, whichever browser
+  // ran it (running, or how it ended), whatever folder is shown
   function latestScanOf(folderId: number): LibraryImportScanTask | null {
-    const tasks = [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value]
-    return tasks.find((candidateScanTask) => candidateScanTask.rootFolderId === folderId) ?? null
+    return (
+      sessionScansNewestFirst(scanTask.value, scanHistory.value).find(
+        (candidateScanTask) => candidateScanTask.rootFolderId === folderId,
+      ) ?? null
+    )
   }
 
   // Saved trimmed: the stale scans beyond SCAN_JOB_STALE_HISTORY_KEPT are erased, the current scan
@@ -83,7 +87,7 @@ export function installScanHistory(core: ScanTaskCore) {
     historyToSave: LibraryImportScanTask[],
     currentScanTask: LibraryImportScanTask | null = scanTask.value,
   ) {
-    const staleIds = staleScanIds([...(currentScanTask ? [currentScanTask] : []), ...historyToSave])
+    const staleIds = staleScanIds(sessionScansNewestFirst(currentScanTask, historyToSave))
     let staleKept = currentScanTask && staleIds.has(currentScanTask.jobExternalId) ? 1 : 0
     const history = historyToSave.filter((historyScanTask) => {
       if (!staleIds.has(historyScanTask.jobExternalId)) return true

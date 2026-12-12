@@ -224,3 +224,16 @@ export function startRefusal(startError: unknown): { error: string; reason: stri
     return { error, reason: UNMATCHED_SCAN_FOLDER_INACCESSIBLE }
   return { error, reason: 'start-failed' }
 }
+
+// The scans of the session in one order, everywhere: newest started first, whichever browser ran
+// them. The current scan is only this browser's own scan to follow, cancel and start one after, not
+// the latest one; it comes first only when it started with another scan (the sort is stable).
+export function sessionScansNewestFirst(
+  currentScan: LibraryImportScanTask | null,
+  scanHistory: readonly LibraryImportScanTask[],
+): LibraryImportScanTask[] {
+  const startedAt = (scan: LibraryImportScanTask) => Date.parse(scan.startedAt) || 0
+  return [...(currentScan ? [currentScan] : []), ...scanHistory].sort(
+    (left, right) => startedAt(right) - startedAt(left),
+  )
+}

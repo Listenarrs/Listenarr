@@ -28,6 +28,7 @@ import {
   START_MAX_TRIES,
   START_RETRY_MS,
   START_TRIES_CLEARED,
+  sessionScansNewestFirst,
   startRefusal,
   UNMATCHED_SCAN_JOB_ENDED,
   UNMATCHED_SCAN_START_UNANSWERED,
@@ -75,7 +76,8 @@ export function installScanStarts(core: ScanTaskCore) {
       const scanSequence = ++core.scanSequence
       showFolder(id)
       // The previous scan joins the history; saved with the new one current, below
-      if (scanTask.value) scanHistory.value = [scanTask.value, ...scanHistory.value]
+      if (scanTask.value)
+        scanHistory.value = sessionScansNewestFirst(scanTask.value, scanHistory.value)
       // The job external id is made here and saved before the request: a reload while it is on its
       // way still finds the scan (the server never runs the same start twice)
       core.setTask({

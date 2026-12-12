@@ -397,7 +397,7 @@ import {
 } from '@/utils/libraryImportTable'
 import RootFolderFormModal from '@/components/settings/RootFolderFormModal.vue'
 import type { RootFolder } from '@/types'
-import type { ScanTaskStatus } from '@/utils/libraryImportScanTask'
+import { sessionScansNewestFirst, type ScanTaskStatus } from '@/utils/libraryImportScanTask'
 
 const COLUMN_WIDTH_STORAGE_KEY = 'listenarr.libraryImport.columnWidths.v1'
 const MAX_COLUMN_WIDTH = 960
@@ -561,10 +561,8 @@ async function onFolderChange() {
   await store.initFromRootFolder(selectedFolderId.value)
 }
 
-// The session's scans, newest first: the current one, then those before it
-const recentScans = computed(() =>
-  store.scanTask ? [store.scanTask, ...store.scanHistory] : store.scanHistory,
-)
+// The session's scans, newest started first, whichever browser ran them
+const recentScans = computed(() => sessionScansNewestFirst(store.scanTask, store.scanHistory))
 
 // The latest scan of the folder shown, when it ended without results: failed, or canceled
 const unfinishedScan = computed(() => {
