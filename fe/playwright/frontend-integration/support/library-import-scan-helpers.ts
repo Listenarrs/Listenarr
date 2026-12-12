@@ -61,6 +61,16 @@ export async function openHistory(page: Page) {
   await expect(toggle).toHaveText('Hide scan history (last 10)')
 }
 
+/**
+ * Freezes the page clock: until `runFor`, no page timer fires. `clock.install()` alone leaves the
+ * clock ticking in real time, so on a slow machine a 300 ms fade can end between two assertions of
+ * the state it is in.
+ */
+export async function pauseClock(page: Page) {
+  const now = await page.evaluate(() => Date.now())
+  await page.clock.pauseAt(new Date(now + 100))
+}
+
 export async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.id) {
   await page.goto(`/library-import?rootFolder=${folderId}`)
   await api.wait('getRootFolders')

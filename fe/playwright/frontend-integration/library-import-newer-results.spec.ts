@@ -23,6 +23,7 @@ import {
   incoming,
   incomingBook,
   openLibraryImport,
+  pauseClock,
   stubScanFolders,
   toast,
 } from './support/library-import-scan-helpers.js'
@@ -71,6 +72,7 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await page.clock.install()
     await openLibraryImport(page, api)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    await pauseClock(page)
 
     await anotherBrowserFinished(page, api)
     await askServerAgain(page)
@@ -96,6 +98,7 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     })
     await openLibraryImport(page, api)
     await startMatching(page).click()
+    await pauseClock(page)
 
     await anotherBrowserFinished(page, api)
     await askServerAgain(page)
@@ -126,6 +129,7 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     })
     // Library Import is gone (the address changed at once, the page change takes a moment)
     await expect(page.locator('select.folder-select')).toHaveCount(0)
+    await pauseClock(page)
     await anotherBrowserFinished(page, api)
     await askServerAgain(page)
     await page.clock.runFor(FADE_MS)

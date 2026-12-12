@@ -25,7 +25,7 @@ vi.mock('vue-router', () => ({
 }))
 
 import LibraryImportView from '@/views/library/LibraryImportView.vue'
-import { NEWER_RESULTS_FADE_MS } from '@/stores/libraryImportNewerResults'
+import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
@@ -95,7 +95,22 @@ describe('LibraryImportView while newer scan results are loaded', () => {
     const section = wrapper.get('.results-section')
     expect(section.classes()).toContain('results-refreshing')
     expect(section.attributes('aria-busy')).toBe('true')
-    expect(section.attributes('style')).toContain(`--results-fade-ms: ${NEWER_RESULTS_FADE_MS}ms`)
+    expect(section.attributes('style')).toContain(`--results-fade-ms: ${RESULTS_FADE_MS}ms`)
+  })
+
+  it('fades out and shows the spinner over a panel too, not only over rows', async () => {
+    const { wrapper, store } = await mountShowingRows()
+    store.items = {}
+    await flushPromises()
+    expect(wrapper.get('.state-panel').classes()).not.toContain('results-refreshing')
+
+    store.refreshingResults = true
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="results-refreshing"]').exists()).toBe(true)
+    const panel = wrapper.get('.state-panel')
+    expect(panel.classes()).toContain('results-refreshing')
+    expect(panel.attributes('aria-busy')).toBe('true')
   })
 
   it('tells the store the page is open, and that it was left', async () => {

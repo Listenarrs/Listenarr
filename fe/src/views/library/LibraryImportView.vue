@@ -151,17 +151,36 @@
         </div>
       </div>
 
-      <div v-if="store.scanStatus === 'scanning'" class="state-panel">
+      <!-- The area is being changed by something the user did not do: it fades out under a spinner -->
+      <div
+        v-if="store.refreshingResults"
+        class="results-loading"
+        role="status"
+        data-testid="results-refreshing"
+      >
+        <PhSpinner class="ph-spin state-icon" />
+      </div>
+
+      <div v-if="resultsArea?.kind === 'scanning'" class="state-panel" v-bind="refreshingAttrs">
         <PhSpinner class="ph-spin state-icon" />
         <p>{{ folderScanNotice ?? 'Scanning for unmatched audio files...' }}</p>
       </div>
 
       <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
-      <LibraryImportScanError v-else-if="unfinishedScan" :task="unfinishedScan" />
+      <LibraryImportScanError
+        v-else-if="unfinishedScan"
+        :task="unfinishedScan"
+        v-bind="refreshingAttrs"
+      />
 
       <!-- The server no longer has the folder's results: its latest scan ended without them, or the
            rows were cleared because it has none -->
-      <div v-else-if="resultsGonePanel" class="state-panel" data-testid="results-gone">
+      <div
+        v-else-if="resultsArea?.kind === 'gone'"
+        class="state-panel"
+        data-testid="results-gone"
+        v-bind="refreshingAttrs"
+      >
         <PhClockCounterClockwise class="state-icon" />
         <h3>Results no longer available</h3>
         <p>
@@ -170,40 +189,23 @@
         </p>
       </div>
 
-      <div
-        v-else-if="store.scanStatus === 'idle' && !foundNothing && store.itemList.length === 0"
-        class="state-panel"
-      >
+      <div v-else-if="resultsArea?.kind === 'none'" class="state-panel" v-bind="refreshingAttrs">
         <PhMagnifyingGlass class="state-icon" />
         <h3>No scan results yet</h3>
         <p>Click <strong>Scan</strong> to find unmatched audio files in this folder.</p>
       </div>
 
-      <div
-        v-else-if="(store.scanStatus === 'done' || foundNothing) && store.itemList.length === 0"
-        class="state-panel"
-      >
+      <div v-else-if="resultsArea?.kind === 'empty'" class="state-panel" v-bind="refreshingAttrs">
         <PhCheckCircle class="state-icon ok" />
         <h3>All files are in your library</h3>
         <p>No unmatched audio files were found.</p>
       </div>
 
       <div
-        v-else-if="store.itemList.length > 0"
+        v-else-if="resultsArea?.kind === 'rows'"
         class="results-section"
-        :class="{ 'results-refreshing': store.refreshingResults }"
-        :style="{ '--results-fade-ms': `${NEWER_RESULTS_FADE_MS}ms` }"
-        :aria-busy="store.refreshingResults"
+        v-bind="refreshingAttrs"
       >
-        <!-- Newer scan results are being loaded: the rows fade out under it -->
-        <div
-          v-if="store.refreshingResults"
-          class="results-loading"
-          role="status"
-          data-testid="results-refreshing"
-        >
-          <PhSpinner class="ph-spin state-icon" />
-        </div>
         <div class="table-toolbar">
           <div class="table-summary">
             <span class="summary-pill">{{ sortedItems.length }} items</span>
@@ -373,7 +375,7 @@ import {
   PhClockCounterClockwise,
 } from '@phosphor-icons/vue'
 import { useLibraryImportStore } from '@/stores/libraryImport'
-import { NEWER_RESULTS_FADE_MS } from '@/stores/libraryImportNewerResults'
+import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import { useLibraryImportScanControls } from '@/composables/useLibraryImportScanControls'
 import { useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
@@ -397,7 +399,7 @@ import {
 } from '@/utils/libraryImportTable'
 import RootFolderFormModal from '@/components/settings/RootFolderFormModal.vue'
 import type { RootFolder } from '@/types'
-import { sessionScansNewestFirst, type ScanTaskStatus } from '@/utils/libraryImportScanTask'
+import { sessionScansNewestFirst } from '@/utils/libraryImportScanTask'
 
 const COLUMN_WIDTH_STORAGE_KEY = 'listenarr.libraryImport.columnWidths.v1'
 const MAX_COLUMN_WIDTH = 960
@@ -420,9 +422,6 @@ const sortDirection = ref<LibraryImportSortDirection>('asc')
 const columnWidths = ref<LibraryImportColumnWidths>({ ...DEFAULT_LIBRARY_IMPORT_COLUMN_WIDTHS })
 const resizingColumn = ref<LibraryImportResizableColumnKey | null>(null)
 const addRootFolder = ref<boolean>(false)
-
-// The server's states for a scan whose results are gone
-const RESULTS_GONE_STATUSES: readonly ScanTaskStatus[] = ['expired', 'invalid']
 
 const sortOptions: Array<{ value: LibraryImportSortKey; label: string }> = [
   { value: 'folder', label: 'Book' },
@@ -564,40 +563,22 @@ async function onFolderChange() {
 // The session's scans, newest started first, whichever browser ran them
 const recentScans = computed(() => sessionScansNewestFirst(store.scanTask, store.scanHistory))
 
-// The latest scan of the folder shown, when it ended without results: failed, or canceled
-const unfinishedScan = computed(() => {
-  if (store.rootFolderId === null) return null
-  const latest = store.latestScanOf(store.rootFolderId)
-  return latest?.status === 'failed' || latest?.status === 'canceled' ? latest : null
-})
+// What the results area shows: the state staging keeps (a change the user did not cause plays first)
+const resultsArea = computed(() => store.resultsArea)
 
-// The server says the results of the folder's latest scan are gone (they expired, or it has no trace
-// of the job)
-const resultsGoneScan = computed(() => {
-  if (store.rootFolderId === null) return null
-  const latest = store.latestScanOf(store.rootFolderId)
-  return latest && RESULTS_GONE_STATUSES.includes(latest.status) ? latest : null
-})
-
-// The panel: the scan behind no rows says the results are gone, or the rows shown were cleared
-// because the server has none (they are never hidden by a scan that has only just turned invalid:
-// the server is asked first)
-const resultsGonePanel = computed(
-  () =>
-    (!!resultsGoneScan.value && store.itemList.length === 0) ||
-    (store.rootFolderId !== null && store.resultsGoneFolderId === store.rootFolderId),
+// The scan behind the area when it shows how a scan ended without results: failed, or canceled
+const unfinishedScan = computed(() =>
+  resultsArea.value?.kind === 'failed' || resultsArea.value?.kind === 'canceled'
+    ? (recentScans.value.find((scan) => scan.jobExternalId === resultsArea.value?.scanId) ?? null)
+    : null,
 )
 
-// The folder's latest scan found nothing: still true once the server forgot the scan
-const foundNothing = computed(() => {
-  if (store.rootFolderId === null) return false
-  const latest = store.latestScanOf(store.rootFolderId)
-  return (
-    // Only while the server still holds that scan: once it expired or forgot it, the folder says
-    // its results are no longer available instead
-    !!latest && latest.status === 'done' && latest.itemCount === 0
-  )
-})
+// What a change of the area plays on what is shown: it fades out under the spinner
+const refreshingAttrs = computed(() => ({
+  class: { 'results-refreshing': store.refreshingResults },
+  style: { '--results-fade-ms': `${RESULTS_FADE_MS}ms` },
+  'aria-busy': store.refreshingResults,
+}))
 
 function folderName(folderId: number | null): string {
   const folder = rootFoldersStore.folders.find((f) => f.id === folderId)
@@ -909,8 +890,11 @@ async function refreshRootFolders(newFolder: RootFolder) {
   font-size: 0.875rem;
 }
 
-.results-section {
+.results-panel {
   position: relative;
+}
+
+.results-section {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
@@ -921,8 +905,13 @@ async function refreshRootFolders(newFolder: RootFolder) {
   transition: opacity var(--results-fade-ms) ease;
 }
 
-.results-refreshing .table-wrap {
+.results-refreshing .table-wrap,
+.state-panel.results-refreshing {
   opacity: 0;
+}
+
+.state-panel {
+  transition: opacity var(--results-fade-ms, 300ms) ease;
 }
 
 .results-loading {
@@ -936,7 +925,8 @@ async function refreshRootFolders(newFolder: RootFolder) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .results-section .table-wrap {
+  .results-section .table-wrap,
+  .state-panel {
     transition: none;
   }
 }

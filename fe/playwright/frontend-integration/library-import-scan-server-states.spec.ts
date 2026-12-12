@@ -6,6 +6,7 @@ import {
   incomingBook,
   jobEnd,
   openLibraryImport,
+  pauseClock,
   RESULTS_KEPT_MS,
   SCAN_POLL_MS,
   scanError,
@@ -36,6 +37,8 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'down')
     scan.setUnreachable(true)
     await openLibraryImport(page, api)
+    // Each try is counted between two moves of the clock: it must not move by itself
+    await pauseClock(page)
 
     await page.getByTestId('scan-button').click()
     await api.wait('startLibraryImportScan-down')

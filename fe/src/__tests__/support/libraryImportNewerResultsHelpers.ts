@@ -21,7 +21,7 @@ import { flushPromises } from '@vue/test-utils'
 import { expect, vi } from 'vitest'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useToast } from '@/services/toastService'
-import { NEWER_RESULTS_FADE_MS } from '@/stores/libraryImportNewerResults'
+import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import {
   advancedSearch,
   completed,
@@ -98,7 +98,7 @@ export async function expectFadeThenNewRows(store: Awaited<ReturnType<typeof new
   await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
   expect(paths(store)).toEqual(['/srv/1/A.mp3'])
   expect(toastMessages()).toEqual([])
-  await vi.advanceTimersByTimeAsync(NEWER_RESULTS_FADE_MS)
+  await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
   await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
   expect(store.refreshingResults).toBe(false)
   expect(toastMessages()).toEqual(['Newer scan results received for Folder 1'])

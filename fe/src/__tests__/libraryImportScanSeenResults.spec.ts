@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useToast } from '@/services/toastService'
-import { NEWER_RESULTS_FADE_MS } from '@/stores/libraryImportNewerResults'
+import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import {
   disposeStores,
   newStore,
@@ -72,7 +72,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
     // What the user sees when he sees the changed results again: loading, fade, rows, one toast
     async function expectPlayedOnce(store: Awaited<ReturnType<typeof newStore>>) {
       await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(NEWER_RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
       await vi.waitFor(() =>
         expect(toastMessages()).toEqual(['Newer scan results received for Folder 1']),
       )
@@ -80,7 +80,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       expect(paths(store)).toEqual(['/srv/1/B.mp3'])
       // Seen now: seeing them again says nothing more
       document.dispatchEvent(new Event('visibilitychange'))
-      await vi.advanceTimersByTimeAsync(NEWER_RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
       await flushPromises()
       expect(toastMessages()).toHaveLength(1)
     }
@@ -133,9 +133,9 @@ describe('the results of a scan another browser ran on the folder shown', () => 
 
       expect(store.refreshingResults).toBe(false)
       expect(toastMessages()).toEqual([])
-      expect(JSON.parse(sessionStorage.getItem('listenarr.libraryImport.seenResults.v1')!)).toEqual(
+      expect(JSON.parse(sessionStorage.getItem('listenarr.libraryImport.seenResults.v2')!)).toEqual(
         {
-          '1': NEWER_AT,
+          '1': { kind: 'rows', scanId: null, at: Date.parse(NEWER_AT) },
         },
       )
     })
@@ -154,7 +154,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
 
       showTab()
       await flushPromises()
-      await vi.advanceTimersByTimeAsync(NEWER_RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
 
       expect(store.refreshingResults).toBe(false)
       expect(toastMessages()).toEqual([])

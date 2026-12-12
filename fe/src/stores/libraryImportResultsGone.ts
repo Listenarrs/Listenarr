@@ -17,10 +17,8 @@
  */
 import type { Ref } from 'vue'
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
-import { onScopeDispose, ref, watch } from 'vue'
+import { onScopeDispose, watch } from 'vue'
 import { apiService } from '@/services/api'
-import { useToast } from '@/services/toastService'
-import { RESULTS_NOTICE_MS, RESULTS_NOTICE_TITLE } from '@/stores/libraryImportNewerResults'
 import { withScanStateLock } from '@/utils/libraryImportScanStorage'
 import type { SavedUnmatchedResponse } from '@/types'
 import { logger } from '@/utils/logger'
@@ -29,17 +27,10 @@ import { logger } from '@/utils/logger'
 // none, while a tab may still show the rows it loaded before. The rows a tab shows are always the
 // server's current results for the folder: asked when the connection comes back (how a restart
 // shows), when the tab is shown again, and when the scan behind the rows turns invalid or expired.
-// No results: the rows go and the page says so; newer ones: the newer-results flow; the same: nothing
+// No results: the rows go and the page says so; newer ones: they are loaded; the same: nothing. What
+// it finds is staged like any change the user did not cause (modules/resultsStaging)
 export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<boolean>) {
   const { context } = core
-
-  // The folder whose rows were cleared because the server has no results for it. The view shows its
-  // "Results no longer available" panel while the folder still has none
-  const resultsGoneFolderId = ref<number | null>(null)
-
-  // Folders cleared while nobody saw the page: told when the user sees the folder again (per tab,
-  // in memory: a reload of the tab shows the folder as it is)
-  const clearedUnseen = new Set<number>()
 
   // One question at a time: another moment asking meanwhile has it asked once more after
   let asking = false
@@ -105,42 +96,18 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
   ) {
     // A past scan that found nothing is a result too: only no items and no scan time is "none"
     if (saved.items.length === 0 && !saved.lastScannedAt) {
-      _clearRows(folderId, shownAt)
+      core.stageResultsChange({ folderId, change: 'clear' })
       return
     }
     const serverAt = Date.parse(saved.lastScannedAt ?? '')
     const rowsAt = Date.parse(shownAt ?? '')
     if (!Number.isNaN(serverAt) && (Number.isNaN(rowsAt) || serverAt > rowsAt))
-      core.showNewerResults(folderId)
-  }
-
-  const _goneNotice = (folderId: number) =>
-    `The results of ${core.folderLabels(folderId).folderName ?? 'root folder'} are no longer on the server`
-
-  function _clearNow(folderId: number) {
-    context.clearResults(folderId)
-    resultsGoneFolderId.value = folderId
-  }
-
-  // The user who sees the page watches the rows fade out; a page nobody sees is cleared plainly and
-  // the user is told when he sees the folder again
-  function _clearRows(folderId: number, shownAt: string | null) {
-    if (!core.isSeen()) {
-      _clearNow(folderId)
-      clearedUnseen.add(folderId)
-      return
-    }
-    void core.playRefresh(folderId, async () => {
-      if (context.lastScannedAt.value !== shownAt) return null
-      _clearNow(folderId)
-      return _goneNotice(folderId)
-    })
-  }
-
-  // The user sees the folder again: told once what happened while he did not see it
-  function announceClearedUnseen(folderId: number) {
-    if (!core.isSeen() || !clearedUnseen.delete(folderId)) return
-    useToast().info(RESULTS_NOTICE_TITLE, _goneNotice(folderId), RESULTS_NOTICE_MS)
+      core.stageResultsChange({
+        folderId,
+        change: 'load',
+        at: serverAt,
+        itemCount: saved.items.length,
+      })
   }
 
   watch(context.matching, (matching) => {
@@ -153,23 +120,10 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
     waitingForResults = false
     void recheckShownFolder()
   })
-  // Another folder shown, or results back in the rows: the panel has nothing to say
-  watch(context.rootFolderId, (folderId) => {
-    if (resultsGoneFolderId.value !== folderId) resultsGoneFolderId.value = null
-    for (const cleared of [...clearedUnseen])
-      if (cleared !== folderId) clearedUnseen.delete(cleared)
-  })
-  watch(context.resultsLoaded, (loaded) => {
-    if (loaded) resultsGoneFolderId.value = null
-  })
-
   core.recheckShownFolder = recheckShownFolder
-  core.announceClearedUnseen = announceClearedUnseen
   onScopeDispose(() => {
     waitingForMatching = false
     waitingForResults = false
     askAgain = false
-    clearedUnseen.clear()
   })
-  return { resultsGoneFolderId }
 }

@@ -15,16 +15,37 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import type { Ref } from 'vue'
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
-import { onScopeDispose, ref, watch } from 'vue'
-import { withScanStateLock } from '@/utils/libraryImportScanStorage'
+import { onScopeDispose, ref } from 'vue'
+import type { ResultsAreaKind, ResultsAreaState } from '@/utils/libraryImportResultsArea'
 
 // Per tab (so it survives a reload of the tab, but a new tab or browser expects nothing): for each
-// folder, when the scan whose results the user last saw on Library Import finished
-const SEEN_RESULTS_KEY = 'listenarr.libraryImport.seenResults.v1'
+// folder, the state of the results area the user last saw on Library Import. The version moved to 2
+// when it grew from the time of the results to the whole state
+const SEEN_RESULTS_KEY = 'listenarr.libraryImport.seenResults.v2'
 
-function loadSeenResults(): Record<string, string> {
+const KINDS: readonly ResultsAreaKind[] = [
+  'none',
+  'rows',
+  'empty',
+  'gone',
+  'failed',
+  'canceled',
+  'scanning',
+]
+
+function isSavedState(saved: unknown): saved is ResultsAreaState {
+  const state = saved as Partial<ResultsAreaState> | null
+  return (
+    !!state &&
+    typeof state === 'object' &&
+    KINDS.includes(state.kind as ResultsAreaKind) &&
+    (state.scanId === null || typeof state.scanId === 'string') &&
+    (state.at === null || typeof state.at === 'number')
+  )
+}
+
+function loadSeenAreas(): Record<string, unknown> {
   try {
     const saved = JSON.parse(sessionStorage.getItem(SEEN_RESULTS_KEY) ?? '{}')
     return saved && typeof saved === 'object' ? saved : {}
@@ -33,102 +54,45 @@ function loadSeenResults(): Record<string, string> {
   }
 }
 
-function saveSeenResult(folderId: number, lastScannedAt: string) {
-  try {
-    sessionStorage.setItem(
-      SEEN_RESULTS_KEY,
-      JSON.stringify({ ...loadSeenResults(), [folderId]: lastScannedAt }),
-    )
-  } catch {
-    /* non-fatal: the user is just not told next time */
-  }
-}
-
-// What to do with the results shown when the user sees them: nothing, remember them as seen, or
-// tell him they are newer than the ones he last saw
-type SeenDecision = 'nothing' | 'remember' | 'tell'
-
-// What the user last saw of each folder's results, and the moment he sees them again. A scan
-// another browser ran can land while the tab is hidden or the user is on another page: the results
-// are shown plainly then, and the change is played (loading, fade, toast) when he comes back
-export function installSeenResults(core: ScanTaskCore, resultsBeingApplied: Ref<boolean>) {
-  const { context } = core
-
+// What the user last saw of each folder's results area, and whether he is looking: Library Import
+// open in a tab that is visible. What changed meanwhile is played to him when he sees it again
+export function installSeenResults(core: ScanTaskCore) {
   // Library Import is the page open: the store keeps its folder and rows after the page is left
   const pageShown = ref(false)
-
+  // Bumped when the tab is shown or hidden: the document's own flag is not reactive, and is the one
+  // read (a tab may be hidden before the event comes)
+  const tabChanges = ref(0)
   const tabIsHidden = () => typeof document !== 'undefined' && document.hidden
+
   core.isSeen = () => pageShown.value && !tabIsHidden()
-
-  function _rememberSeenResults(folderId: number) {
-    if (context.lastScannedAt.value) saveSeenResult(folderId, context.lastScannedAt.value)
+  core.seenArea = (folderId) => {
+    const saved = loadSeenAreas()[folderId]
+    return isSavedState(saved) ? saved : null
+  }
+  core.rememberArea = (folderId, state) => {
+    try {
+      sessionStorage.setItem(
+        SEEN_RESULTS_KEY,
+        JSON.stringify({ ...loadSeenAreas(), [folderId]: state }),
+      )
+    } catch {
+      /* non-fatal: the user is just not told next time */
+    }
   }
 
-  // Results of a scan this browser started: it showed them as its own, they are not news
-  function _shownResultsAreOwn(folderId: number, shownAt: number): boolean {
-    return [core.scanTask.value, ...core.scanHistory.value].some(
-      (scan) =>
-        !!scan &&
-        !scan.startedElsewhere &&
-        scan.status === 'done' &&
-        scan.rootFolderId === folderId &&
-        Date.parse(scan.finishedAt ?? '') === shownAt,
-    )
+  const visibilityChanged = () => {
+    ++tabChanges.value
   }
-
-  // Under the lock, the scans synced
-  function _decide(folderId: number): SeenDecision {
-    const shownAt = Date.parse(context.lastScannedAt.value ?? '')
-    if (Number.isNaN(shownAt)) return 'nothing'
-    const seenAt = Date.parse(loadSeenResults()[folderId] ?? '')
-    // The first time the folder is seen in this tab, nothing is new
-    if (Number.isNaN(seenAt) || _shownResultsAreOwn(folderId, shownAt)) return 'remember'
-    return shownAt > seenAt ? 'tell' : 'nothing'
-  }
-
-  const canBeSeen = (folderId: number) =>
-    core.isSeen() &&
-    context.rootFolderId.value === folderId &&
-    context.resultsLoaded.value &&
-    !context.matching.value &&
-    !resultsBeingApplied.value &&
-    !core.folderIsBeingScanned(folderId)
-
-  async function _checkSeenResults() {
-    const folderId = context.rootFolderId.value
-    if (folderId === null) return
-    core.announceClearedUnseen(folderId)
-    if (!canBeSeen(folderId)) return
-    const decision = await withScanStateLock(() => {
-      if (core.disposed) return 'nothing'
-      core.syncSharedState()
-      return canBeSeen(folderId) ? _decide(folderId) : 'nothing'
-    })
-    if (core.disposed) return
-    if (decision === 'remember') _rememberSeenResults(folderId)
-    else if (decision === 'tell') void core.replayNewerResults(folderId)
-  }
-
-  watch(
-    [
-      context.rootFolderId,
-      context.lastScannedAt,
-      context.resultsLoaded,
-      context.matching,
-      resultsBeingApplied,
-      pageShown,
-    ],
-    () => void _checkSeenResults(),
-  )
-  // A tab shown again
-  const shown = () => void _checkSeenResults()
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', shown)
+  if (typeof document !== 'undefined')
+    document.addEventListener('visibilitychange', visibilityChanged)
   onScopeDispose(() => {
-    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', shown)
+    if (typeof document !== 'undefined')
+      document.removeEventListener('visibilitychange', visibilityChanged)
   })
 
-  core.rememberSeenResults = _rememberSeenResults
   return {
+    pageShown,
+    tabChanges,
     // Library Import opened (or left): called by the page
     setPageShown: (shownNow: boolean) => {
       pageShown.value = shownNow

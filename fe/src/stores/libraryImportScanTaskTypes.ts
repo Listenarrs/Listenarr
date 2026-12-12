@@ -16,7 +16,9 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import type { ComputedRef, Ref } from 'vue'
+import type { StagedChange } from '@/stores/libraryImportResultsStaging'
 import type { UnmatchedFilesResponse } from '@/types'
+import type { ResultsAreaState } from '@/utils/libraryImportResultsArea'
 import type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
 
 // What the scans need from the store: the folder it shows, and showing a folder or its results
@@ -29,6 +31,8 @@ export interface ScanTaskContext {
   hasRows: Ref<boolean>
   // When the scan the rows shown come from finished
   lastScannedAt: Ref<string | null>
+  // The folder whose saved results were loaded (or none was found): its results area is known
+  loadedFolderId: Ref<number | null>
   // Shows a folder (its rows cleared when it is another one): the load number it gives
   showFolder: (folderId: number) => number
   // Shows a folder and loads its saved results
@@ -96,24 +100,18 @@ export interface ScanTaskCore {
   followElsewhereScans: () => void
   finishElsewhereScan: (jobExternalId: string, unmatchedResults: UnmatchedFilesResponse) => void
   // Under the lock, the scans synced: a scan of another browser may have finished after the rows
-  // shown (modules/newerResults)
+  // shown (modules/resultsStaging)
   noticeNewerResults: () => void
-  // The saved results of the folder shown replace the rows now (a visible page fades them out
-  // first: modules/newerResults)
-  showNewerResults: (folderId: number) => void
-  // The rows fade out, replaceRows changes them and gives the toast's text (null: nothing changed)
-  playRefresh: (folderId: number, replaceRows: () => Promise<string | null>) => Promise<void>
+  // Results of the folder shown to put in the rows or take out, once Start Matching is done and the
+  // user was shown the change (modules/resultsStaging)
+  stageResultsChange: (change: StagedChange) => void
   // The server's results of the folder shown asked, and the rows made to match them
   // (modules/resultsGone)
   recheckShownFolder: () => Promise<void>
-  // The user sees a folder whose rows were cleared while he did not see the page: told once
-  announceClearedUnseen: (folderId: number) => void
-  // The rows are shown again as newer results (loading, fade, toast), for results the user did not
-  // see arrive
-  replayNewerResults: (folderId: number) => Promise<void>
-  // The user saw these results: the folder's rows as they are now
-  rememberSeenResults: (folderId: number) => void
-  // Library Import is open in a tab that is visible (modules/seenResults)
+  // What the user last saw of a folder's results area in this tab, and remembering it (modules/seenResults)
+  seenArea: (folderId: number) => ResultsAreaState | null
+  rememberArea: (folderId: number, state: ResultsAreaState) => void
+  // Library Import is open in a tab that is visible
   isSeen: () => boolean
   saveHistory: (
     historyToSave: LibraryImportScanTask[],

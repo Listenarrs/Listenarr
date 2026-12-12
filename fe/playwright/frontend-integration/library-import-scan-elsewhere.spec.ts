@@ -58,6 +58,9 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await expect(scanningPanel(page)).toBeVisible(jobEnd)
     // Its cancel is on the Jobs page, which asks first
     await expect(cancelScanButton(page)).toBeDisabled()
+    // The server's saved results of the folder are those of its last completed scan, which the page
+    // loads once the user is shown the change
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedFinished')
     scan.finish([incomingBook])
     await page.clock.runFor(SCAN_POLL_MS)
 

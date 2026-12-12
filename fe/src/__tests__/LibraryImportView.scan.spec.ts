@@ -47,7 +47,7 @@ import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import { apiService } from '@/services/api'
-import { NEWER_RESULTS_FADE_MS } from '@/stores/libraryImportNewerResults'
+import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import type { RootFolder, SystemReadiness } from '@/types'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
 
@@ -741,7 +741,7 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
         // The server restarted; the tab is shown again
         getSaved.mockResolvedValue({ items: [], lastScannedAt: null })
         document.dispatchEvent(new Event('visibilitychange'))
-        await vi.advanceTimersByTimeAsync(NEWER_RESULTS_FADE_MS)
+        await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
         await flushPromises()
 
         expect(store.itemList).toHaveLength(0)

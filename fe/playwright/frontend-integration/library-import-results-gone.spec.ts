@@ -21,6 +21,7 @@ import {
   incoming,
   incomingBook,
   openLibraryImport,
+  pauseClock,
   stubScanFolders,
   toast,
 } from './support/library-import-scan-helpers.js'
@@ -51,6 +52,7 @@ test.describe('Library Import rows the server no longer has results for (API-stu
     await page.clock.install()
     await openLibraryImport(page, api)
     await expect(foundBook(page)).toBeVisible()
+    await pauseClock(page)
 
     api.serverLosesResults(incoming.id)
     await askServerAgain(page)
@@ -76,6 +78,7 @@ test.describe('Library Import rows the server no longer has results for (API-stu
     })
     await openLibraryImport(page, api)
     await startMatching(page).click()
+    await pauseClock(page)
 
     api.serverLosesResults(incoming.id)
     await askServerAgain(page)

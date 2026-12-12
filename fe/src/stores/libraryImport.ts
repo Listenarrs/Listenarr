@@ -255,6 +255,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
   const rootFolderId = ref<number | null>(null)
   // The folder shown has results: saved ones, or those of a scan that finished
   const resultsLoaded = ref(false)
+  // The folder whose saved results were asked and answered: what its results area shows is known
+  const loadedFolderId = ref<number | null>(null)
   const scanWarnings = ref<string[]>([])
   const lastScannedAt = ref<string | null>(null)
   const action = ref<'none' | 'move' | 'hardlink/copy'>('none')
@@ -286,6 +288,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       items.value = {}
       lastScannedAt.value = null
       resultsLoaded.value = false
+      loadedFolderId.value = null
     }
     rootFolderId.value = folderId
     scanWarnings.value = []
@@ -302,6 +305,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       _populateFromItems(saved.items, _loadPersistedMatches(id))
       // A past scan that found nothing is a result too
       resultsLoaded.value = saved.items.length > 0 || !!saved.lastScannedAt
+      loadedFolderId.value = id
     } catch (e) {
       logger.debug('[libraryImport] Failed to load saved results:', e)
     }
@@ -342,6 +346,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     scanTaskActive,
     scanStatus,
     elsewhereScanning,
+    resultsArea,
     refreshingResults,
     resultsGoneFolderId,
     setPageShown,
@@ -359,6 +364,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     matching: isProcessing,
     hasRows: computed(() => itemList.value.length > 0),
     lastScannedAt,
+    loadedFolderId,
     showFolder: _showFolder,
     loadFolder: initFromRootFolder,
     clearResults: _clearResults,
@@ -800,7 +806,9 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     resultsLoaded,
     scanStatus,
     elsewhereScanning,
-    // The rows are being replaced by a newer scan's results (they fade out meanwhile)
+    // What the results area shows (see utils/libraryImportResultsArea), changes of it staged
+    resultsArea,
+    // The area is being changed by a change the user did not cause (it fades out meanwhile)
     refreshingResults,
     // The folder whose rows were cleared because the server has no results for it
     resultsGoneFolderId,

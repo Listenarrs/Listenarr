@@ -1,0 +1,223 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+import { describe, expect, it } from 'vitest'
+import {
+  isOwnResultsArea,
+  isWaitingElsewhere,
+  resultsAreaNotice,
+  resultsAreaOf,
+  sameResultsArea,
+  type ResultsAreaInputs,
+} from '@/utils/libraryImportResultsArea'
+import type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
+
+const FINISHED_AT = '2026-10-21T10:05:00Z'
+const FINISHED_MS = Date.parse(FINISHED_AT)
+
+function scan(extra: Partial<LibraryImportScanTask> = {}): LibraryImportScanTask {
+  return {
+    jobExternalId: 'job-1',
+    rootFolderId: 1,
+    folderName: 'Folder 1',
+    status: 'done',
+    startedAt: '2026-10-21T10:00:00Z',
+    finishedAt: FINISHED_AT,
+    error: null,
+    itemCount: 3,
+    ...extra,
+  }
+}
+
+function inputs(extra: Partial<ResultsAreaInputs> = {}): ResultsAreaInputs {
+  return {
+    folderId: 1,
+    rowCount: 0,
+    resultsLoaded: false,
+    rowsScannedAt: null,
+    goneFolderId: null,
+    ownScan: null,
+    scans: [],
+    pending: null,
+    ...extra,
+  }
+}
+
+describe('the state of the results area', () => {
+  it('has no results yet for a folder never scanned', () => {
+    expect(resultsAreaOf(inputs())).toEqual({ kind: 'none', scanId: null, at: null })
+  })
+
+  it('shows the rows, dated by the scan they come from', () => {
+    const state = resultsAreaOf(
+      inputs({ rowCount: 2, resultsLoaded: true, rowsScannedAt: FINISHED_AT }),
+    )
+    expect(state).toEqual({ kind: 'rows', scanId: null, at: FINISHED_MS })
+  })
+
+  it('says all files are in the library once results came with no rows', () => {
+    const state = resultsAreaOf(inputs({ resultsLoaded: true, rowsScannedAt: FINISHED_AT }))
+    expect(state).toEqual({ kind: 'empty', scanId: null, at: FINISHED_MS })
+  })
+
+  it('says it too when the latest scan found nothing, whatever rows were loaded', () => {
+    const state = resultsAreaOf(inputs({ scans: [scan({ itemCount: 0 })] }))
+    expect(state).toEqual({ kind: 'empty', scanId: null, at: FINISHED_MS })
+  })
+
+  it.each(['expired', 'invalid'] as const)(
+    'says the results are gone for a %s scan with no rows',
+    (status) => {
+      const state = resultsAreaOf(inputs({ scans: [scan({ status })] }))
+      expect(state).toEqual({ kind: 'gone', scanId: null, at: null })
+    },
+  )
+
+  it('keeps the rows when the latest scan turned invalid: the server is asked first', () => {
+    const state = resultsAreaOf(
+      inputs({
+        rowCount: 2,
+        resultsLoaded: true,
+        rowsScannedAt: FINISHED_AT,
+        scans: [scan({ status: 'invalid' })],
+      }),
+    )
+    expect(state.kind).toBe('rows')
+  })
+
+  it('says the results are gone for the folder whose rows were cleared', () => {
+    expect(resultsAreaOf(inputs({ goneFolderId: 1 })).kind).toBe('gone')
+    expect(resultsAreaOf(inputs({ goneFolderId: 2 })).kind).toBe('none')
+  })
+
+  it.each(['failed', 'canceled'] as const)(
+    'shows a %s latest scan in place of the rows',
+    (status) => {
+      const state = resultsAreaOf(
+        inputs({ rowCount: 2, resultsLoaded: true, scans: [scan({ status, jobExternalId: 'x' })] }),
+      )
+      expect(state).toEqual({ kind: status, scanId: 'x', at: null })
+    },
+  )
+
+  it('is scanning while this browser or another one scans the folder', () => {
+    const own = scan({ status: 'running', jobExternalId: 'own' })
+    const elsewhere = scan({ status: 'running', jobExternalId: 'else', startedElsewhere: true })
+    expect(resultsAreaOf(inputs({ ownScan: own, scans: [own] }))).toEqual({
+      kind: 'scanning',
+      scanId: 'own',
+      at: null,
+    })
+    expect(resultsAreaOf(inputs({ scans: [elsewhere] }))).toEqual({
+      kind: 'scanning',
+      scanId: 'else',
+      at: null,
+    })
+  })
+
+  it("ignores an active scan of the history that is not another browser's", () => {
+    const olderOwn = scan({ status: 'running', jobExternalId: 'older-own' })
+    expect(resultsAreaOf(inputs({ scans: [olderOwn] })).kind).toBe('none')
+  })
+
+  it('ignores the own scan of another folder', () => {
+    const own = scan({ status: 'running', rootFolderId: 2 })
+    expect(resultsAreaOf(inputs({ ownScan: own, scans: [own] })).kind).toBe('none')
+  })
+
+  it('predicts the rows, or none, of results about to be loaded', () => {
+    const withFiles = inputs({ pending: { change: 'load', at: FINISHED_MS, itemCount: 2 } })
+    expect(resultsAreaOf(withFiles)).toEqual({ kind: 'rows', scanId: null, at: FINISHED_MS })
+    const withNone = inputs({ pending: { change: 'load', at: FINISHED_MS, itemCount: 0 } })
+    expect(resultsAreaOf(withNone).kind).toBe('empty')
+    expect(resultsAreaOf(inputs({ rowCount: 2, pending: { change: 'clear' } })).kind).toBe('gone')
+  })
+
+  it('compares two states by what they show and the scan behind them', () => {
+    const rows = { kind: 'rows', scanId: null, at: 1 } as const
+    expect(sameResultsArea(rows, { ...rows })).toBe(true)
+    expect(sameResultsArea(rows, { ...rows, at: 2 })).toBe(false)
+    expect(sameResultsArea(rows, { kind: 'empty', scanId: null, at: 1 })).toBe(false)
+    expect(sameResultsArea(null, rows)).toBe(false)
+  })
+})
+
+describe('whose action a state is', () => {
+  it("is the user's when this browser ran the scan behind it", () => {
+    const own = scan({ status: 'failed', jobExternalId: 'own' })
+    expect(isOwnResultsArea({ kind: 'failed', scanId: 'own', at: null }, [own])).toBe(true)
+    const elsewhere = scan({ status: 'failed', jobExternalId: 'else', startedElsewhere: true })
+    expect(isOwnResultsArea({ kind: 'failed', scanId: 'else', at: null }, [elsewhere])).toBe(false)
+  })
+
+  it("is not the user's for a scan of this browser canceled from another one", () => {
+    const canceled = scan({ status: 'canceled', errorReason: 'canceled-elsewhere' })
+    expect(isOwnResultsArea({ kind: 'canceled', scanId: 'job-1', at: null }, [canceled])).toBe(
+      false,
+    )
+  })
+
+  it("is the user's for results of an own scan, not for those of another browser's", () => {
+    expect(isOwnResultsArea({ kind: 'rows', scanId: null, at: FINISHED_MS }, [scan()])).toBe(true)
+    const elsewhere = scan({ startedElsewhere: true })
+    expect(isOwnResultsArea({ kind: 'rows', scanId: null, at: FINISHED_MS }, [elsewhere])).toBe(
+      false,
+    )
+  })
+
+  it('has no news to tell of a folder with no results', () => {
+    expect(isOwnResultsArea({ kind: 'none', scanId: null, at: null }, [])).toBe(true)
+  })
+
+  it("is nobody's for results gone", () => {
+    expect(isOwnResultsArea({ kind: 'gone', scanId: null, at: null }, [scan()])).toBe(false)
+  })
+
+  it('knows a scan of another browser still waiting for its turn', () => {
+    const queued = scan({ status: 'queued', startedElsewhere: true })
+    const state = { kind: 'scanning', scanId: 'job-1', at: null } as const
+    expect(isWaitingElsewhere(state, [queued])).toBe(true)
+    expect(isWaitingElsewhere(state, [{ ...queued, status: 'running' }])).toBe(false)
+  })
+})
+
+describe('what the user is told of a change', () => {
+  const folderName = 'Folder 1'
+  it.each([
+    [{ kind: 'rows', scanId: null, at: 1 }, 'Newer scan results received for Folder 1'],
+    [{ kind: 'empty', scanId: null, at: 1 }, 'A newer scan of Folder 1 found no unmatched files'],
+    [
+      { kind: 'gone', scanId: null, at: null },
+      'The results of Folder 1 are no longer on the server',
+    ],
+    [{ kind: 'scanning', scanId: 'job-1', at: null }, 'Another browser is scanning Folder 1'],
+    [
+      { kind: 'canceled', scanId: 'job-1', at: null },
+      'A scan of Folder 1 from another browser was canceled',
+    ],
+    [
+      { kind: 'failed', scanId: 'job-1', at: null },
+      'A scan of Folder 1 from another browser failed: Scan failed',
+    ],
+  ] as const)('says %j', (state, notice) => {
+    expect(resultsAreaNotice(state, folderName, [scan({ status: 'failed' })])).toBe(notice)
+  })
+
+  it('has nothing to say of a folder with no results', () => {
+    expect(resultsAreaNotice({ kind: 'none', scanId: null, at: null }, folderName, [])).toBeNull()
+  })
+})

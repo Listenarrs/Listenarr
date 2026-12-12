@@ -197,20 +197,17 @@ export function installScanElsewhere(core: ScanTaskCore) {
     const finishedScan = scanHistory.value.find((scan) => scan.jobExternalId === jobExternalId)
     if (!finishedScan) return
     const finishedAt = unmatchedResults.completedAt ?? new Date().toISOString()
-    // The rows of the folder shown are not written here: they stay while this browser scans the
-    // folder or Start Matching works on them, and a visible page fades them out and loads the saved
-    // results (noticeNewerResults). A page nobody sees, or showing no rows, gets them plainly
+    // The rows of the folder shown are not written here when the user can be shown the change: they
+    // stay while this browser scans the folder or Start Matching works on them, and the staging
+    // loads the saved results once he can be (noticeNewerResults). A page nobody sees gets them
+    // plainly, and is shown the change when it is seen
     const folderShown = core.context.rootFolderId.value === finishedScan.rootFolderId
     const rowsStay =
       core.folderIsBeingScanned(finishedScan.rootFolderId) ||
-      (folderShown &&
-        (core.context.matching.value || (core.isSeen() && core.context.hasRows.value)))
+      (folderShown && (core.context.matching.value || core.isSeen()))
     try {
-      if (!rowsStay) {
+      if (!rowsStay)
         core.context.showScanResults(finishedScan.rootFolderId, unmatchedResults, finishedAt)
-        // Seen as they arrived: nothing is played when the page is seen again
-        if (folderShown && core.isSeen()) core.rememberSeenResults(finishedScan.rootFolderId)
-      }
     } catch (resultsError) {
       logger.debug('[libraryImport] Failed to apply the results of another browser:', resultsError)
       core.patchScan(jobExternalId, {
