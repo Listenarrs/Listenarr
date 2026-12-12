@@ -47,6 +47,7 @@ import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import { apiService } from '@/services/api'
+import { NEWER_RESULTS_FADE_MS } from '@/stores/libraryImportNewerResults'
 import type { RootFolder, SystemReadiness } from '@/types'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
 
@@ -705,36 +706,47 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       },
     )
 
-    it('keeps the rows already shown when their results are no longer on the server', async () => {
+    // Reverses the earlier rule (rows already shown stay): the rows a tab shows are the server's
+    // current results, so once the server has none the rows go and the panel says why
+    it('clears the rows already shown and says the results are no longer available, once the server has none', async () => {
       routeQuery.value = {}
-      ;(apiService as unknown as Record<string, unknown>).getSavedUnmatchedFiles = vi
-        .fn()
-        .mockResolvedValue({
-          items: [
-            {
-              fullPath: '/srv/2/Book.mp3',
-              sourceFiles: ['/srv/2/Book.mp3'],
-              bookFolder: '/srv/2',
-              relativePath: 'Book',
-              title: 'Book',
-              author: null,
-              series: null,
-              asin: null,
-              format: 'MP3',
-              fileCount: 1,
-            },
-          ],
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        const savedItem = {
+          fullPath: '/srv/2/Book.mp3',
+          sourceFiles: ['/srv/2/Book.mp3'],
+          bookFolder: '/srv/2',
+          relativePath: 'Book',
+          title: 'Book',
+          author: null,
+          series: null,
+          asin: null,
+          format: 'MP3',
+          fileCount: 1,
+        }
+        const getSaved = vi.fn().mockResolvedValue({
+          items: [savedItem],
           lastScannedAt: '2026-10-21T10:42:00Z',
         })
-      const { wrapper, store } = mountView({ realInit: true })
-      await flushPromises()
-      expect(store.itemList).toHaveLength(1)
+        ;(apiService as unknown as Record<string, unknown>).getSavedUnmatchedFiles = getSaved
+        const { wrapper, store } = mountView({ realInit: true })
+        await flushPromises()
+        expect(store.itemList).toHaveLength(1)
+        expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
 
-      store.scanTask = task(2, 'expired')
-      await flushPromises()
+        // The server restarted; the tab is shown again
+        getSaved.mockResolvedValue({ items: [], lastScannedAt: null })
+        document.dispatchEvent(new Event('visibilitychange'))
+        await vi.advanceTimersByTimeAsync(NEWER_RESULTS_FADE_MS)
+        await flushPromises()
 
-      expect(store.itemList).toHaveLength(1)
-      expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
+        expect(store.itemList).toHaveLength(0)
+        const gone = wrapper.get('[data-testid="results-gone"]')
+        expect(gone.text()).toContain('Results no longer available')
+        expect(wrapper.text()).not.toContain('No scan results yet')
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     // The failure panel hides the rows: the header neither counts them nor says it scanned

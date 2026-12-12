@@ -106,6 +106,8 @@ export function installScanChecks(core: ScanTaskCore) {
       core.resumeStartingScan()
       _askAboutDoneScans()
       void core.askServerJobs()
+      // A restart is how the server loses the results the rows came from
+      void core.recheckShownFolder()
       void withScanStateLock(() => {
         core.syncSharedState()
         core.sendPendingCancels()
@@ -130,6 +132,7 @@ export function installScanChecks(core: ScanTaskCore) {
           core.resumeStartingScan()
         })
         void core.askServerJobs()
+        void core.recheckShownFolder()
       }
       document.addEventListener('visibilitychange', shown)
       stopListening.push(() => document.removeEventListener('visibilitychange', shown))
@@ -190,6 +193,12 @@ export function installScanChecks(core: ScanTaskCore) {
       const doneScanTask = core.scanOf(jobExternalId)
       if (doneScanTask?.status !== 'done') return
       core.patchScan(jobExternalId, patch)
+      // The server dropped what the rows may come from: it says whether it still has them
+      if (
+        (patch.status === 'invalid' || patch.status === 'expired') &&
+        core.context.rootFolderId.value === doneScanTask.rootFolderId
+      )
+        void core.recheckShownFolder()
       if (
         patch.status === 'replaced' &&
         core.context.rootFolderId.value === doneScanTask.rootFolderId &&

@@ -19,6 +19,7 @@ import { installScanCancels } from '@/stores/libraryImportScanCancels'
 import { installScanChecks } from '@/stores/libraryImportScanChecks'
 import { installScanElsewhere } from '@/stores/libraryImportScanElsewhere'
 import { installNewerResults } from '@/stores/libraryImportNewerResults'
+import { installResultsGone } from '@/stores/libraryImportResultsGone'
 import { installSeenResults } from '@/stores/libraryImportSeenResults'
 import { installScanHistory } from '@/stores/libraryImportScanHistory'
 import { installScanStarts } from '@/stores/libraryImportScanStarts'
@@ -408,10 +409,12 @@ export function createScanTasks(context: ScanTaskContext) {
 
   installScanElsewhere(core)
   const { refreshingResults, resultsBeingApplied } = installNewerResults(core)
+  const { resultsGoneFolderId } = installResultsGone(core, resultsBeingApplied)
   const { setPageShown } = installSeenResults(core, resultsBeingApplied)
 
   return {
     refreshingResults,
+    resultsGoneFolderId,
     setPageShown,
     scanTask,
     scanHistory,

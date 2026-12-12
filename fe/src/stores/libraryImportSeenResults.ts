@@ -96,7 +96,9 @@ export function installSeenResults(core: ScanTaskCore, resultsBeingApplied: Ref<
 
   async function _checkSeenResults() {
     const folderId = context.rootFolderId.value
-    if (folderId === null || !canBeSeen(folderId)) return
+    if (folderId === null) return
+    core.announceClearedUnseen(folderId)
+    if (!canBeSeen(folderId)) return
     const decision = await withScanStateLock(() => {
       if (core.disposed) return 'nothing'
       core.syncSharedState()

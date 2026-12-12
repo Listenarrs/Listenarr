@@ -307,6 +307,18 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     }
   }
 
+  // The server has no results for the folder shown: its rows go. The matches made stay saved, a new
+  // scan bringing the same files back restores them
+  function _clearResults(folderId: number) {
+    if (rootFolderId.value !== folderId) return
+    // A load of this folder still pending would bring the rows back
+    ++currentLoad
+    items.value = {}
+    lastScannedAt.value = null
+    scanWarnings.value = []
+    resultsLoaded.value = false
+  }
+
   // A scan's results, written to the rows when its folder is the one shown
   function _showScanResults(
     folderId: number,
@@ -331,6 +343,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     scanStatus,
     elsewhereScanning,
     refreshingResults,
+    resultsGoneFolderId,
     setPageShown,
     waitingAnsweredFor,
     triggerScan,
@@ -348,6 +361,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     lastScannedAt,
     showFolder: _showFolder,
     loadFolder: initFromRootFolder,
+    clearResults: _clearResults,
     showScanResults: _showScanResults,
   })
   // The rows of these results, keeping the matches already made (in the rows shown, or saved)
@@ -788,6 +802,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     elsewhereScanning,
     // The rows are being replaced by a newer scan's results (they fade out meanwhile)
     refreshingResults,
+    // The folder whose rows were cleared because the server has no results for it
+    resultsGoneFolderId,
     // Library Import opened or left: its results are shown to the user while it is open
     setPageShown,
     scanTask,

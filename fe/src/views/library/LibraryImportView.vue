@@ -159,12 +159,9 @@
       <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
       <LibraryImportScanError v-else-if="unfinishedScan" :task="unfinishedScan" />
 
-      <!-- The folder's latest scan ended, but the server no longer has its results -->
-      <div
-        v-else-if="resultsGoneScan && store.itemList.length === 0"
-        class="state-panel"
-        data-testid="results-gone"
-      >
+      <!-- The server no longer has the folder's results: its latest scan ended without them, or the
+           rows were cleared because it has none -->
+      <div v-else-if="resultsGonePanel" class="state-panel" data-testid="results-gone">
         <PhClockCounterClockwise class="state-icon" />
         <h3>Results no longer available</h3>
         <p>
@@ -585,6 +582,15 @@ const resultsGoneScan = computed(() => {
     ? latest
     : null
 })
+
+// The panel: the scan behind no rows says the results are gone, or the rows shown were cleared
+// because the server has none (they are never hidden by a scan that has only just turned invalid:
+// the server is asked first)
+const resultsGonePanel = computed(
+  () =>
+    (!!resultsGoneScan.value && store.itemList.length === 0) ||
+    (store.rootFolderId !== null && store.resultsGoneFolderId === store.rootFolderId),
+)
 
 // The folder's latest scan found nothing: still true once the server forgot the scan
 const foundNothing = computed(() => {

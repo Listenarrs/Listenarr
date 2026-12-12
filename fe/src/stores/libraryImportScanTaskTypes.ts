@@ -34,6 +34,9 @@ export interface ScanTaskContext {
   // Shows a folder and loads its saved results
   loadFolder: (folderId: number) => Promise<void>
   // Writes a scan's results to the rows, when its folder is the one shown
+  // Empties the rows of the folder shown: the server has no results for it (matches made stay
+  // saved in the browser)
+  clearResults: (folderId: number) => void
   showScanResults: (
     folderId: number,
     unmatchedResults: UnmatchedFilesResponse,
@@ -95,6 +98,16 @@ export interface ScanTaskCore {
   // Under the lock, the scans synced: a scan of another browser may have finished after the rows
   // shown (modules/newerResults)
   noticeNewerResults: () => void
+  // The saved results of the folder shown replace the rows now (a visible page fades them out
+  // first: modules/newerResults)
+  showNewerResults: (folderId: number) => void
+  // The rows fade out, replaceRows changes them and gives the toast's text (null: nothing changed)
+  playRefresh: (folderId: number, replaceRows: () => Promise<string | null>) => Promise<void>
+  // The server's results of the folder shown asked, and the rows made to match them
+  // (modules/resultsGone)
+  recheckShownFolder: () => Promise<void>
+  // The user sees a folder whose rows were cleared while he did not see the page: told once
+  announceClearedUnseen: (folderId: number) => void
   // The rows are shown again as newer results (loading, fade, toast), for results the user did not
   // see arrive
   replayNewerResults: (folderId: number) => Promise<void>

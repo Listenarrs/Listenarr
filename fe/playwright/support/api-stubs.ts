@@ -660,6 +660,11 @@ export class ApiStubs {
     }))
   }
 
+  /** The server restarted: it holds no results for the folder any more (its saved results answer empty). */
+  serverLosesResults(rootFolderId: number) {
+    this.scanFolders.savedResultsDropped.add(rootFolderId)
+  }
+
   async stubLibraryImportScan(rootFolderId: number, items: LibraryImportUnmatchedFile[]) {
     await this.register(
       'POST',

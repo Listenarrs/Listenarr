@@ -24,8 +24,8 @@ import type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
 // How long the old rows fade out before the newer results replace them (the view's CSS reads it)
 export const NEWER_RESULTS_FADE_MS = 300
 // How long the toast stays: long enough to read a sentence
-const NEWER_RESULTS_NOTICE_MS = 10_000
-const NEWER_RESULTS_NOTICE_TITLE = 'Library Import'
+export const RESULTS_NOTICE_MS = 10_000
+export const RESULTS_NOTICE_TITLE = 'Library Import'
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
@@ -86,12 +86,12 @@ export function installNewerResults(core: ScanTaskCore) {
       return
     }
     pending.value = null
-    _showNewerResults(folderId)
+    showNewerResults(folderId)
   }
 
   // The page seen, with rows to replace, shows the change. One nobody sees, or with no rows to fade
   // out (the user waited for the scan to end), loads them plainly
-  function _showNewerResults(folderId: number) {
+  function showNewerResults(folderId: number) {
     if (core.isSeen() && context.hasRows.value) void _refreshWithFade(folderId, false)
     else void _loadPlainly(folderId)
   }
@@ -99,6 +99,8 @@ export function installNewerResults(core: ScanTaskCore) {
   // Plain loads on their way: what they bring is remembered as seen before anyone asks whether it
   // is news (modules/seenResults waits for them)
   const plainLoads = ref(0)
+  // Matching ended, the newer results are about to be shown (the lock and a fresh read come first)
+  const settlingAfterMatching = ref(0)
 
   function _loadPlainly(folderId: number) {
     ++plainLoads.value
@@ -152,19 +154,28 @@ export function installNewerResults(core: ScanTaskCore) {
     const waiting = pending.value
     if (!waiting) return
     pending.value = null
-    const stillNewer = await withScanStateLock(() => {
-      if (core.disposed) return false
-      core.syncSharedState()
-      return _stillWanted(waiting.folderId, waiting.jobExternalId)
-    })
-    if (!stillNewer || core.disposed) return
-    _showNewerResults(waiting.folderId)
+    // Counted as results on their way from here on: the lock may take a while to come
+    ++settlingAfterMatching.value
+    try {
+      const stillNewer = await withScanStateLock(() => {
+        if (core.disposed) return false
+        core.syncSharedState()
+        return _stillWanted(waiting.folderId, waiting.jobExternalId)
+      })
+      if (!stillNewer || core.disposed) return
+      showNewerResults(waiting.folderId)
+    } finally {
+      --settlingAfterMatching.value
+    }
   }
 
-  // The rows fade out, the folder's saved results are loaded, and the user is told that they are
-  // newer. Results already shown plainly (told: they were, while nobody saw the page) are loaded
-  // again for the effect, and told too
-  async function _refreshWithFade(folderId: number, alreadyShown: boolean) {
+  // The rows fade out, then the change is made (replaceRows gives what the toast says, or nothing
+  // when there is nothing to tell) and the user is told. The change is dropped when another folder
+  // is shown, an own scan of the folder started, or another refresh took over
+  async function playRefresh(
+    folderId: number,
+    replaceRows: () => Promise<string | null>,
+  ): Promise<void> {
     const refresh = ++refreshing
     const outdated = () => refresh !== refreshing || core.disposed || !_stillWanted(folderId)
     refreshingFolderId = folderId
@@ -172,20 +183,26 @@ export function installNewerResults(core: ScanTaskCore) {
     try {
       await _fadeOut()
       if (outdated()) return
-      const shownAt = context.lastScannedAt.value
-      await context.loadFolder(folderId)
-      // The load keeps the rows when it fails: nothing is said then
-      if (outdated() || (!alreadyShown && context.lastScannedAt.value === shownAt)) return
+      const notice = await replaceRows()
+      // Nothing is said when the rows were not replaced (the load keeps them when it fails)
+      if (outdated() || !notice) return
       core.rememberSeenResults(folderId)
-      const folderName = core.folderLabels(folderId).folderName ?? 'root folder'
-      useToast().info(
-        NEWER_RESULTS_NOTICE_TITLE,
-        `Newer scan results received for ${folderName}`,
-        NEWER_RESULTS_NOTICE_MS,
-      )
+      useToast().info(RESULTS_NOTICE_TITLE, notice, RESULTS_NOTICE_MS)
     } finally {
       if (refresh === refreshing) refreshingResults.value = false
     }
+  }
+
+  // The folder's saved results loaded in place of the rows. Results already shown plainly (told:
+  // they were, while nobody saw the page) are loaded again for the effect, and told too
+  function _refreshWithFade(folderId: number, alreadyShown: boolean) {
+    return playRefresh(folderId, async () => {
+      const shownAt = context.lastScannedAt.value
+      await context.loadFolder(folderId)
+      if (!alreadyShown && context.lastScannedAt.value === shownAt) return null
+      const folderName = core.folderLabels(folderId).folderName ?? 'root folder'
+      return `Newer scan results received for ${folderName}`
+    })
   }
 
   // Watchers live in the store's scope: they stop with it
@@ -199,12 +216,16 @@ export function installNewerResults(core: ScanTaskCore) {
   })
 
   core.noticeNewerResults = _noticeNewerResults
+  core.showNewerResults = showNewerResults
+  core.playRefresh = playRefresh
   core.replayNewerResults = (folderId) => _refreshWithFade(folderId, true)
   onScopeDispose(() => {
     pending.value = null
     _endRefresh()
   })
   // Results are on their way to the rows, with the user watching or not
-  const resultsBeingApplied = computed(() => refreshingResults.value || plainLoads.value > 0)
+  const resultsBeingApplied = computed(
+    () => refreshingResults.value || plainLoads.value > 0 || settlingAfterMatching.value > 0,
+  )
   return { refreshingResults, resultsBeingApplied }
 }
