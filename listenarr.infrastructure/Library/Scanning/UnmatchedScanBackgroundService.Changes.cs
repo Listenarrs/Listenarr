@@ -43,8 +43,9 @@ namespace Listenarr.Infrastructure.Library.Scanning
 
         // An expiry is announced when its hour is up, not when a request next reaches the queue: nobody
         // may ask, while a page is showing the job as done. One loop for the life of the process: a purge
-        // that fails is logged and the timer waits again (the next wait blocks until a job's hour, so a
-        // failure does not spin), since it would otherwise stop announcing expiries until a restart
+        // that fails is logged and the timer rests, then tries again, since it would otherwise stop
+        // announcing expiries until a restart. The two other announcers need no such loop: their bodies catch
+        // what a single item throws
         private async Task PurgeAtExpiryAsync(CancellationToken stoppingToken)
         {
             try
@@ -59,7 +60,10 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         purgeException is not OperationCanceledException
                         && WorkerExceptionClassifier.IsNonFatal(purgeException))
                     {
-                        logger.LogError(purgeException, "The unmatched scan expiry timer failed; it waits for the next expiry");
+                        logger.LogError(purgeException, "The unmatched scan expiry timer failed; it tries again shortly");
+                        // The failing job may still be held and due, so the next purge would not wait
+                        // by itself: rest first
+                        await Task.Delay(PurgeFailureBackoff, clock ?? TimeProvider.System, stoppingToken);
                     }
                 }
             }

@@ -97,6 +97,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // Called under _enqueueGate. Nothing is announced: there is no job to tell the page about
         private void RecordBeforeStart(Guid jobExternalId, string status, string? errorReason)
         {
+            // The records never keep the empty id (Add drops it): nothing is recorded, so nothing is logged
+            if (jobExternalId == Guid.Empty) return;
             _records.Add(jobExternalId, new UnmatchedScanJobRecord(status, null, errorReason, UtcNow));
             _logger.LogInformation("Recorded unmatched scan {JobExternalId} as {Status} before its job existed", jobExternalId, status);
         }

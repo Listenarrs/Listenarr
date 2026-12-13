@@ -27,7 +27,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // jobExternalId: EXTERNAL, made by the client, not by the server (see
         // UnmatchedScanJob.JobExternalId): the UUID the page made for the job and knows it by (the
         // job's Id stays on the server), the start's idempotency key. Known for the same folder: that
-        // job, never a second run; known for another folder:
+        // job, never a second run (a held ended job too: it answers `started`, and the
+        // page reads its real state at its next status); known for another folder:
         // UnmatchedScanJobExternalIdConflictException. A new id while the folder is queued or scanned
         // joins that scan. Returns the external id of the job the start runs as: its own, or the one
         // of the scan it joined (which the page then follows); never the job's Id. A joining start's
@@ -55,7 +56,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? unmatchedScanJob);
         // Every job the server holds, queued, running or ended within the hour (records are not listed),
         // newest first: the page of a browser that did not start them lists them with its own. Each is
-        // read as one snapshot, all under the same gate, so the list is one moment of the queue
+        // read as one snapshot under the same gate: consistent with starts, stops and drops, while a
+        // worker transition may land between two rows (the page treats each row on its own)
         IReadOnlyList<UnmatchedScanJobListing> ListJobs();
         // The worker's last resort when the Failed write of a job did not go through: the job must
         // not stay active (every later start of its folder would join it, and it would never expire)

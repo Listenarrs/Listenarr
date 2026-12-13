@@ -32,6 +32,7 @@ public sealed class UnmatchedScanBackgroundServiceExpiryLoopTests : BaseTests
     [Fact]
     public async Task ExecuteAsync_APurgeThatThrowsOnce_IsLogged_AndTheTimerWaitsAgain()
     {
+        var clock = new MovableClock();
         var purgeFailure = new InvalidOperationException("purge failed");
         var secondWait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var waits = 0;
@@ -53,11 +54,14 @@ public sealed class UnmatchedScanBackgroundServiceExpiryLoopTests : BaseTests
             TestLibraryFilesystemReadiness.Ready(),
             logger,
             new Mock<IHubContext<SettingsHub>>().Object,
-            new Mock<IAppMetricsService>().Object);
+            new Mock<IAppMetricsService>().Object,
+            clock);
 
         await service.StartAsync(CancellationToken.None);
         try
         {
+            await clock.WaitForPendingTimersAsync(1, CancellationToken.None).WaitAsync(WaitLimit);
+            clock.Advance(UnmatchedScanBackgroundService.PurgeFailureBackoff);
             await secondWait.Task.WaitAsync(WaitLimit);
         }
         finally
@@ -66,6 +70,50 @@ public sealed class UnmatchedScanBackgroundServiceExpiryLoopTests : BaseTests
         }
 
         Assert.Contains(logger.Errors, error => ReferenceEquals(error, purgeFailure));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_APurgeThatKeepsFailing_RestsBetweenTries()
+    {
+        var clock = new MovableClock();
+        var thirdTry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tries = 0;
+        var queue = new Mock<IUnmatchedScanQueueService>();
+        queue.SetupGet(candidate => candidate.Reader).Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
+        queue.SetupGet(candidate => candidate.Stopped).Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
+        queue.SetupGet(candidate => candidate.Changes).Returns(Channel.CreateUnbounded<UnmatchedScanJobChange>().Reader);
+        queue.Setup(candidate => candidate.PurgeWhenDueAsync(It.IsAny<CancellationToken>()))
+            .Returns<CancellationToken>(async stoppingToken =>
+            {
+                if (Interlocked.Increment(ref tries) <= 2) throw new InvalidOperationException("purge failed");
+                thirdTry.TrySetResult();
+                await Task.Delay(Timeout.Infinite, stoppingToken);
+            });
+        var service = new UnmatchedScanBackgroundService(
+            queue.Object,
+            new Mock<IUnmatchedScanProcessor>().Object,
+            TestLibraryFilesystemReadiness.Ready(),
+            new CapturingLogger(),
+            new Mock<IHubContext<SettingsHub>>().Object,
+            new Mock<IAppMetricsService>().Object,
+            clock);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            // Each failure leaves the timer resting until the clock moves by the backoff: no try before that
+            await clock.WaitForPendingTimersAsync(1, CancellationToken.None).WaitAsync(WaitLimit);
+            Assert.Equal(1, Volatile.Read(ref tries));
+            clock.Advance(UnmatchedScanBackgroundService.PurgeFailureBackoff);
+            await clock.WaitForPendingTimersAsync(1, CancellationToken.None).WaitAsync(WaitLimit);
+            Assert.Equal(2, Volatile.Read(ref tries));
+            clock.Advance(UnmatchedScanBackgroundService.PurgeFailureBackoff);
+            await thirdTry.Task.WaitAsync(WaitLimit);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
     }
 
     private sealed class CapturingLogger : ILogger<UnmatchedScanBackgroundService>

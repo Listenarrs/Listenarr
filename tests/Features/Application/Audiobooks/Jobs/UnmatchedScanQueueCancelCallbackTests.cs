@@ -46,7 +46,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var readerAnswered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var registration = job!.CancellationToken.Register(() =>
                 readerAnswered.TrySetResult(
-                    Task.Run(() => queue.ListJobs()).Wait(TimeSpan.FromSeconds(1))));
+                    Task.Run(() => queue.ListJobs()).Wait(WaitLimit)));
 
             StopWith(queue, stop, jobExternalId);
 

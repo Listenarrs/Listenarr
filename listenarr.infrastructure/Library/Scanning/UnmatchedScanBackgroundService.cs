@@ -27,8 +27,13 @@ namespace Listenarr.Infrastructure.Library.Scanning
         ILibraryFilesystemReadiness filesystemReadiness,
         ILogger<UnmatchedScanBackgroundService> logger,
         IHubContext<SettingsHub> hubContext,
-        IAppMetricsService metrics) : BackgroundService
+        IAppMetricsService metrics,
+        TimeProvider? clock = null) : BackgroundService
     {
+        // How long the expiry timer rests after a failed purge, so a failure that repeats is logged
+        // every few seconds, not in a tight loop
+        internal static readonly TimeSpan PurgeFailureBackoff = TimeSpan.FromSeconds(5);
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             logger.LogInformation("UnmatchedScanBackgroundService waiting for library filesystem initialization");

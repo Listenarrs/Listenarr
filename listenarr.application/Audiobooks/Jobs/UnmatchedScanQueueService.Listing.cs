@@ -25,8 +25,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
             // Purged first, as on any access: an expired job is a record, and records are not listed
             PurgeExpired();
             var listed = new List<(long Sequence, UnmatchedScanJobListing Listing)>();
-            // Under the gate, as a start: a job being made is either listed whole or not at all, and
-            // every blockedBy is told from this same moment. Each job is read once with Snapshot()
+            // Under the gate, as a start, a stop or a drop: a job being made is either listed whole or not
+            // at all. Not one instant: the worker's transitions take only the job's lock, so one may land
+            // between two rows (or between a row and its blockedBy, read again from the other jobs), and
+            // the page's next question corrects it. Each job is read once with Snapshot()
             // (gate, then the job's lock: the declared order), never field by field
             lock (_enqueueGate)
             {
