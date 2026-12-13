@@ -15,7 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { expect, type Locator, type Page } from '@playwright/test'
 import type { ApiStubs } from '../../support/api-stubs.js'
 import { incoming } from './library-import-scan-helpers.js'
 
@@ -32,18 +31,4 @@ export async function serverJobs(api: ApiStubs, finished: number, running: numbe
     })
     if (index < finished) scan.finish([])
   }
-}
-
-// Runs the paused page clock in small steps until the locator shows, then stops: a step (100 ms) is
-// shorter than a room (200 ms) and than the reveal's hold (500 ms), so what shows is asserted within
-// one step of showing, whatever the speed of the machine. The server's answers arrive in real time
-// between steps; the page's timers move only here. It fails if nothing shows in 100 s of page time.
-export async function runUntil(page: Page, locator: Locator) {
-  const STEP_MS = 100
-  const MAX_STEPS = 1000
-  for (let step = 0; step < MAX_STEPS && (await locator.count()) === 0; step++)
-    await page.clock.runFor(STEP_MS)
-  await expect(locator.first(), 'nothing showed while the page clock ran').toBeAttached({
-    timeout: 1_000,
-  })
 }

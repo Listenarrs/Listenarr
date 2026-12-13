@@ -24,13 +24,14 @@ import {
   jobEnd,
   openLibraryImport,
   pauseClock,
+  runUntil,
   SCAN_POLL_MS,
   signedIn,
   startScan,
   stubScanFolders,
   waitForScanStatus,
 } from './support/library-import-scan-helpers.js'
-import { MANY_JOBS, runUntil, serverJobs, SLOT_MS } from './support/jobs-page-helpers.js'
+import { MANY_JOBS, serverJobs, SLOT_MS } from './support/jobs-page-helpers.js'
 
 // The reveal of a job changing state: its line stays readable for 300 ms, then fades over 200 ms
 const REVEAL_MS = 500

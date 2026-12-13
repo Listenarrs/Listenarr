@@ -46,6 +46,7 @@ import {
   rootFolders,
   joinScanElsewhere,
   expectJobBarStates,
+  runUntil,
 } from './support/library-import-scan-helpers.js'
 
 // Library Import scans as tasks of the folder that started them: Cancel Scan, one scan at a time
@@ -450,10 +451,10 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await pauseClock(page)
 
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
+    const line = modal.getByTestId('results-reveal-found')
+    await runUntil(page, line)
 
     await expect(modal).toContainText('This scan has ended')
-    const line = modal.getByTestId('results-reveal-found')
     await expect(line).toHaveText('Found 1 unmatched file')
     await expect(modal.locator('.results-reveal-card').first()).not.toHaveCSS(
       'background-color',

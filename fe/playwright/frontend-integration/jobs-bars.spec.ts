@@ -17,7 +17,7 @@
  */
 import { expect, test } from '../support/test.js'
 import type { Locator, Page } from '@playwright/test'
-import { runUntil, SLOT_MS } from './support/jobs-page-helpers.js'
+import { SLOT_MS } from './support/jobs-page-helpers.js'
 import {
   cogButton,
   incoming,
@@ -25,6 +25,7 @@ import {
   jobEnd,
   openLibraryImport,
   pauseClock,
+  runUntil,
   SCAN_POLL_MS,
   signedIn,
   startScan,

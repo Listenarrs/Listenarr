@@ -25,10 +25,10 @@ import {
   openLibraryImport,
   pauseClock,
   scanError,
-  SCAN_POLL_MS,
   scanningWheel,
   stubScanFolders,
   toast,
+  runUntil,
 } from './support/library-import-scan-helpers.js'
 
 // The reveal of the results area: its line stays readable for 300 ms, then fades over 200 ms
@@ -155,7 +155,7 @@ test.describe('Library Import changes of the results area the user did not cause
 
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
+    await runUntil(page, revealLine(page))
 
     await expect(revealLine(page)).toHaveText(
       'Newer scan results from another browser: 1 unmatched file',

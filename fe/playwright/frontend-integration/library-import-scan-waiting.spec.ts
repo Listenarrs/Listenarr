@@ -31,6 +31,8 @@ import {
   waitForScanStatus,
   waitingModal,
   cogButton,
+  runUntil,
+  pauseClock,
 } from './support/library-import-scan-helpers.js'
 
 // A Library Import scan that waits for the user: it is queued behind another browser's scan of
@@ -162,10 +164,11 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       // The job is still in progress, and the page says it waits for the user
       await expect(page.getByTestId('job-row')).toContainText('Waiting for you')
 
+      await pauseClock(page)
       scan.run()
-      await page.clock.runFor(SCAN_POLL_MS)
-      await waitForScanStatus(page, 'running')
       // Not on Library Import: a toast says it started by itself
+      await runUntil(page, toast(page).filter({ hasText: 'started after the other scan' }))
+      await waitForScanStatus(page, 'running')
       await expect(toast(page).filter({ hasText: 'started after the other scan' })).toBeVisible()
     })
 
