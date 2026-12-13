@@ -89,14 +89,13 @@ export interface ScanTaskCore {
   resumeStartingScan: () => void
   retryStartLater: (startingScanTask: LibraryImportScanTask) => void
   sendPendingCancels: () => void
-  armExpiryTimer: () => void
   // Asks the server about the done scans of a folder (a new job of it just started)
   askFolderDoneScans: (folderId: number) => void
   listenToServer: () => void
   // The scans other browsers started (modules/elsewhere): the server's jobs listed and merged into
   // the history (foundAtOpen: the page just opened, so what it finds is not news), the active ones
   // followed, and the results of one that completed written to the rows when its folder is shown
-  askServerJobs: (options?: { foundAtOpen?: boolean }) => Promise<void>
+  askServerJobs: (options?: { foundAtOpen?: boolean }) => Promise<Set<string> | null>
   followElsewhereScans: () => void
   finishElsewhereScan: (jobExternalId: string, unmatchedResults: UnmatchedFilesResponse) => void
   // Under the lock, the scans synced: a scan of another browser may have finished after the rows

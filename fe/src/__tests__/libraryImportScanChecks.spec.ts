@@ -386,29 +386,12 @@ describe('keeping the done Library Import scans in step with the server', () => 
     })
   })
 
-  describe('at the time the server gave', () => {
+  describe('with the clock going', () => {
     beforeEach(() => vi.useFakeTimers({ toFake: [...FAKE_TIMERS] }))
 
-    const soon = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString()
-
-    it('asks when the results are due to expire, and not before', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: soon(60) })])
-      const store = await newStore()
-      store.checkScanResults()
-      await vi.advanceTimersByTimeAsync(0)
-      getUnmatchedScanStatus.mockClear()
-      getUnmatchedScanStatus.mockResolvedValue(answers('Completed', { expiresAt: LATER }))
-
-      await vi.advanceTimersByTimeAsync(59_000)
-      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(1_000)
-
-      expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-a')
-    })
-
     // The time passing says nothing: the server may keep the results longer, or have lost them
-    it('never concludes anything from the time alone', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: soon(60) })])
+    it('never concludes anything from a status it could not get', async () => {
+      saveHistory([doneScan('job-a')])
       getUnmatchedScanStatus.mockRejectedValue(networkError())
       const store = await newStore()
       store.checkScanResults()
@@ -418,100 +401,8 @@ describe('keeping the done Library Import scans in step with the server', () => 
       expect(store.scanHistory[0]?.status).toBe('done')
     })
 
-    it('turns the scan into what the server says at that time', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: soon(60) })])
-      getUnmatchedScanStatus.mockResolvedValueOnce(answers('Completed', { expiresAt: soon(60) }))
-      const store = await newStore()
-      store.checkScanResults()
-      await vi.advanceTimersByTimeAsync(0)
-
-      getUnmatchedScanStatus.mockResolvedValue(answers('Expired'))
-      await vi.advanceTimersByTimeAsync(60_000)
-
-      expect(store.scanHistory[0]?.status).toBe('expired')
-    })
-
-    // The server purges ended jobs now and then: it may still have the scan right at its time
-    it('asks again a minute later when the server still has the scan past its time, not in a loop', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: soon(60) })])
-      getUnmatchedScanStatus.mockResolvedValue(answers('Completed', { expiresAt: soon(60) }))
-      const store = await newStore()
-      store.checkScanResults()
-      await vi.advanceTimersByTimeAsync(0)
-      await vi.advanceTimersByTimeAsync(60_000)
-      expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(2)
-
-      await vi.advanceTimersByTimeAsync(59_000)
-      expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(2)
-      await vi.advanceTimersByTimeAsync(1_000)
-
-      expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(3)
-      expect(store.scanHistory[0]?.status).toBe('done')
-    })
-
-    it('waits for a time beyond what a browser timer can hold, without spinning', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: soon(30 * 24 * 3600) })])
-      // A browser fires a longer delay at once (it overflows), and the timer would spin
-      const setTimer = vi.spyOn(globalThis, 'setTimeout')
-      const store = await newStore()
-      store.checkScanResults()
-
-      await vi.advanceTimersByTimeAsync(60_000)
-
-      const delays = setTimer.mock.calls.map(([, delay]) => delay ?? 0)
-      expect(Math.max(...delays)).toBeLessThanOrEqual(2 ** 31 - 1)
-      expect(getUnmatchedScanStatus).toHaveBeenCalledOnce()
-    })
-
-    it('still asks about the other scans when one has an unreadable time', async () => {
-      saveHistory([
-        doneScan('job-a', { expiresAt: 'not a date' }),
-        doneScan('job-b', { rootFolderId: 2, expiresAt: soon(60) }),
-      ])
-      const store = await newStore()
-      store.checkScanResults()
-      await vi.advanceTimersByTimeAsync(0)
-      getUnmatchedScanStatus.mockClear()
-      getUnmatchedScanStatus.mockResolvedValue(answers('Completed', { expiresAt: LATER }))
-
-      await vi.advanceTimersByTimeAsync(60_000)
-
-      expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-b')
-    })
-
-    // Its timers were held back while it was hidden: the scans that came due are asked about
-    it('asks about the scans whose time passed while the tab was hidden when it is shown again', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: soon(60) })])
-      const store = await newStore()
-      store.checkScanResults()
-      await vi.advanceTimersByTimeAsync(0)
-      getUnmatchedScanStatus.mockClear()
-      getUnmatchedScanStatus.mockResolvedValue(answers('Expired'))
-
-      // A hidden tab's timers are held back: the time passes without them
-      vi.setSystemTime(Date.now() + 120_000)
-      document.dispatchEvent(new Event('visibilitychange'))
-      await vi.advanceTimersByTimeAsync(0)
-
-      expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-a')
-      expect(store.scanHistory[0]?.status).toBe('expired')
-    })
-
-    it('asks about no scan, when the tab is shown again, before its time', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: soon(600) })])
-      const store = await newStore()
-      store.checkScanResults()
-      await vi.advanceTimersByTimeAsync(0)
-      getUnmatchedScanStatus.mockClear()
-
-      document.dispatchEvent(new Event('visibilitychange'))
-      await vi.advanceTimersByTimeAsync(0)
-
-      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
-    })
-
     it('keeps the scan another tab started when a tab shown again asks about its own old scan', async () => {
-      saveTask(doneScan('earlier', { expiresAt: soon(60) }))
+      saveTask(doneScan('earlier'))
       const store = await newStore()
       store.checkScanResults()
       await vi.advanceTimersByTimeAsync(0)
@@ -520,8 +411,7 @@ describe('keeping the done Library Import scans in step with the server', () => 
 
       // Another tab started a scan meanwhile: it is the current one when this tab is shown again
       saveTask(savedScan({ jobExternalId: 'job-2', rootFolderId: 2, status: 'starting' }))
-      saveHistory([doneScan('earlier', { expiresAt: soon(60) })])
-      vi.setSystemTime(Date.now() + 120_000)
+      saveHistory([doneScan('earlier')])
       document.dispatchEvent(new Event('visibilitychange'))
       await vi.advanceTimersByTimeAsync(0)
 
@@ -531,7 +421,7 @@ describe('keeping the done Library Import scans in step with the server', () => 
     })
 
     it('stops listening, and leaves no timer, once the store is disposed', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: soon(60) })])
+      saveHistory([doneScan('job-a')])
       const removeListener = vi.spyOn(document, 'removeEventListener')
       const store = await newStore()
       store.checkScanResults()
@@ -542,20 +432,6 @@ describe('keeping the done Library Import scans in step with the server', () => 
 
       expect(signalR.connected.size + signalR.disconnected.size + signalR.scanComplete.size).toBe(0)
       expect(removeListener).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
-      expect(vi.getTimerCount()).toBe(0)
-    })
-
-    it('arms no timer once disposed, when a check answers late', async () => {
-      saveHistory([doneScan('job-a')])
-      const status = deferred<{ jobExternalId: string; status: string; expiresAt: string }>()
-      getUnmatchedScanStatus.mockReturnValue(status.promise)
-      const store = await newStore()
-      store.checkScanResults()
-
-      store.$dispose()
-      status.resolve({ jobExternalId: 'job-a', status: 'Completed', expiresAt: soon(60) })
-      for (let microtask = 0; microtask < 10; microtask += 1) await Promise.resolve()
-
       expect(vi.getTimerCount()).toBe(0)
     })
   })

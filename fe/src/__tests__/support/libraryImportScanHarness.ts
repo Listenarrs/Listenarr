@@ -48,9 +48,16 @@ export const apiModule = {
 
 // SignalR: disconnected unless a test connects it; every handler is kept so a test can send an
 // event or a reconnection to all of them
+type JobChangedPayload = {
+  jobExternalId: string
+  status: 'Replaced' | 'Expired'
+  replacedBy?: string
+}
+
 export const signalR = {
   isConnected: false,
   scanComplete: new Set<(payload: { jobExternalId: string }) => void>(),
+  jobChanged: new Set<(payload: JobChangedPayload) => void>(),
   connected: new Set<() => void>(),
   disconnected: new Set<() => void>(),
 }
@@ -63,6 +70,10 @@ export const signalRModule = {
     onUnmatchedScanComplete: (handler: (payload: { jobExternalId: string }) => void) => {
       signalR.scanComplete.add(handler)
       return () => signalR.scanComplete.delete(handler)
+    },
+    onUnmatchedScanJobChanged: (handler: (payload: JobChangedPayload) => void) => {
+      signalR.jobChanged.add(handler)
+      return () => signalR.jobChanged.delete(handler)
     },
     onConnected: (handler: () => void) => {
       signalR.connected.add(handler)
@@ -181,6 +192,14 @@ export function reconnect() {
   signalR.isConnected = true
   for (const handler of [...signalR.connected]) handler()
 }
+// The server tells a job it holds was replaced by a newer scan, or expired
+export function jobChanges(
+  jobExternalId: string,
+  status: 'Replaced' | 'Expired',
+  replacedBy?: string,
+) {
+  for (const handler of [...signalR.jobChanged]) handler({ jobExternalId, status, replacedBy })
+}
 export function scanEnds(jobExternalId: string) {
   for (const handler of [...signalR.scanComplete]) handler({ jobExternalId })
 }
@@ -213,6 +232,7 @@ export function resetHarness() {
   serverSays(running)
   signalR.isConnected = false
   signalR.scanComplete.clear()
+  signalR.jobChanged.clear()
   signalR.connected.clear()
   signalR.disconnected.clear()
   setActivePinia(createPinia())

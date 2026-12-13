@@ -48,8 +48,10 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
       return
     }
     const folderId = context.rootFolderId.value
-    // Nothing is shown to compare, or this browser scans the folder (its rows stay until it ends)
-    if (folderId === null || !context.hasRows.value || core.folderIsBeingScanned(folderId)) return
+    // Nothing is shown to compare (no rows, and no results loaded: "all files are in your library" is
+    // a result too), or this browser scans the folder (its rows stay until it ends)
+    const showsResults = context.hasRows.value || context.resultsLoaded.value
+    if (folderId === null || !showsResults || core.folderIsBeingScanned(folderId)) return
     if (context.matching.value) {
       waitingForMatching = true
       return

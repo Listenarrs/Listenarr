@@ -158,6 +158,15 @@ export interface UnmatchedScanCompletePayload {
   canceled?: boolean
 }
 
+// A job the server holds changed: it was replaced by a newer scan of its folder, or expired (the
+// server dropped its results). Sent once per job; named by its job external id
+export interface UnmatchedScanJobChangedPayload {
+  jobExternalId: string
+  status: 'Replaced' | 'Expired'
+  // The scan that replaced it (Replaced)
+  replacedBy?: string
+}
+
 type ScanJobCallback = (job: {
   jobId: string
   audiobookId?: number | null
@@ -250,6 +259,9 @@ class SignalRService {
   > = new Set()
   private unmatchedScanCompleteCallbacks: Set<
     (scanCompletionPayload: UnmatchedScanCompletePayload) => void
+  > = new Set()
+  private unmatchedScanJobChangedCallbacks: Set<
+    (jobChangedPayload: UnmatchedScanJobChangedPayload) => void
   > = new Set()
   private pingInterval: number | null = null
   private visibilityListener: (() => void) | null = null
@@ -538,6 +550,13 @@ class SignalRService {
         if (args && args[0]) {
           const payload = args[0] as UnmatchedScanCompletePayload
           this.unmatchedScanCompleteCallbacks.forEach((cb) => cb(payload))
+        }
+        break
+
+      case 'UnmatchedScanJobChanged':
+        if (args && args[0]) {
+          const payload = args[0] as UnmatchedScanJobChangedPayload
+          this.unmatchedScanJobChangedCallbacks.forEach((cb) => cb(payload))
         }
         break
     }
@@ -856,6 +875,16 @@ class SignalRService {
     this.unmatchedScanCompleteCallbacks.add(callback)
     return () => {
       this.unmatchedScanCompleteCallbacks.delete(callback)
+    }
+  }
+
+  // Subscribe to the changes of a held scan job (replaced, expired)
+  onUnmatchedScanJobChanged(
+    callback: (jobChangedPayload: UnmatchedScanJobChangedPayload) => void,
+  ): () => void {
+    this.unmatchedScanJobChangedCallbacks.add(callback)
+    return () => {
+      this.unmatchedScanJobChangedCallbacks.delete(callback)
     }
   }
 

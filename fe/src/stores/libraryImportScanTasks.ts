@@ -151,7 +151,6 @@ export function createScanTasks(context: ScanTaskContext) {
         void loadFolder(savedScanTask.rootFolderId)
     }
     core.followElsewhereScans()
-    core.armExpiryTimer()
   }
 
   // Under the lock, on the scans read fresh
@@ -365,7 +364,6 @@ export function createScanTasks(context: ScanTaskContext) {
   function _clearTask() {
     scanTask.value = null
     saveScanTask(null)
-    core.armExpiryTimer()
   }
 
   // A scan that is over waits for nobody, whichever way it ended: the flag is dropped here, where
@@ -377,7 +375,6 @@ export function createScanTasks(context: ScanTaskContext) {
         : scanTaskToSave
     scanTask.value = savedScanTask
     saveScanTask(savedScanTask)
-    core.armExpiryTimer()
   }
 
   const core = {

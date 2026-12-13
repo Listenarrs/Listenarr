@@ -153,11 +153,9 @@ export const ERASED_SCAN_IDS_KEPT = 200
 export const SCAN_JOB_STALE_HISTORY_KEPT = 50
 // The scans the Library Import scan history shows
 export const SCAN_HISTORY_SHOWN = 10
-// The longest delay a browser timer holds (a longer one fires at once)
-export const MAX_TIMER_DELAY_MS = 2 ** 31 - 1
-// A done scan the server still has past the time it gave is asked about again after this, not in a
-// loop
-export const EXPIRY_REASK_MS = 60_000
+// The page lists the jobs the server holds this often while the tab is visible, and asks about the
+// done scans missing from the list: the safety net under the server's events
+export const SCAN_ROUND_INTERVAL_MS = 30_000
 // A start gives up after this many consecutive tries that got no answer at all
 export const START_MAX_TRIES = 5
 // A start that got no answer is asked about after this

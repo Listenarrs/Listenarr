@@ -12,7 +12,7 @@ import {
   openHistory,
   openLibraryImport,
   PHONE_FOOTER_PADDING,
-  RESULTS_KEPT_MS,
+  SCAN_ROUND_MS,
   scanError,
   scanningPanel,
   scanRunningModal,
@@ -604,30 +604,27 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
   })
 
-  test('a scan whose results expire while the page is open asks the server at its expiry, and turns stale when it says Expired', async ({
+  test('a scan whose results expire while the page is open turns stale at the next round, when the server says Expired', async ({
     page,
     api,
   }) => {
-    // The page's clock, moved by the test, so the expiry passes without waiting for it. It also runs
-    // on its own: the expiry is set far enough ahead that it can't pass before the test moves it
+    // The page's clock, moved by the test, so the round comes without waiting for it
     await page.clock.install()
     await api.stubAccount(signedIn)
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    // The server keeps the job ten more minutes
-    const pageNow = await page.evaluate(() => Date.now())
-    scan.finish([incomingBook], { expiresAt: new Date(pageNow + RESULTS_KEPT_MS).toISOString() })
+    scan.finish([incomingBook])
     await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     const cog = page.getByTestId('jobs-menu')
     await cogButton(page).click()
     await expect(cog.locator('.notification-section-header')).toHaveText(['Finished'])
-    // Nothing is concluded from the clock: the page asks only when the expiry comes
+    // The server sends no event here: the page finds out at its next round
     const askedBefore = api.calls('getLibraryImportScanStatus-scan-a').length
     scan.expire()
-    await page.clock.runFor(RESULTS_KEPT_MS)
+    await page.clock.runFor(SCAN_ROUND_MS)
     await expect(cog.locator('.notification-section-header')).toHaveText(['Stale'])
 
     // Stale from the server's answer, and the rows found stay

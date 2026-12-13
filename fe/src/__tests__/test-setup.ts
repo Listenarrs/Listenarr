@@ -264,6 +264,10 @@ vi.mock('@/services/signalr', () => ({
       void cb
       return () => {}
     },
+    onUnmatchedScanJobChanged: (cb?: (...args: unknown[]) => void) => {
+      void cb
+      return () => {}
+    },
     isConnected: false,
     onRootFolderRelocationUpdate: (cb?: (...args: unknown[]) => void) => {
       void cb

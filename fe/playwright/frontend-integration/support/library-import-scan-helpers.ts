@@ -30,8 +30,9 @@ export function heldFolderList() {
 export const signedIn = { authenticated: true, name: 'admin' }
 // How often a followed scan is asked about whatever SignalR does (SCAN_POLL_INTERVAL_MS)
 export const SCAN_POLL_MS = 5_000
-// How long the expiry test's server keeps a scan's results: longer than the test can run on its own
-export const RESULTS_KEPT_MS = 10 * 60_000
+// How often the page lists the server's jobs and asks about the done scans it dropped, with no event
+// from the server (SCAN_ROUND_INTERVAL_MS): the stub server sends none
+export const SCAN_ROUND_MS = 30_000
 // The modal footer's side padding (2rem)
 export const PHONE_FOOTER_PADDING = 32
 

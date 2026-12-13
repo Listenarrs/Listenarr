@@ -7,7 +7,7 @@ import {
   jobEnd,
   openLibraryImport,
   pauseClock,
-  RESULTS_KEPT_MS,
+  SCAN_ROUND_MS,
   SCAN_POLL_MS,
   scanError,
   scanRunningModal,
@@ -157,8 +157,7 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    const pageNow = await page.evaluate(() => Date.now())
-    scan.finish([incomingBook], { expiresAt: new Date(pageNow + RESULTS_KEPT_MS).toISOString() })
+    scan.finish([incomingBook])
     await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
@@ -173,7 +172,7 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     })
     await api.stubLibraryImportSavedResults(incoming.id, [newerBook], 'savedNewer')
     scan.replace('another-browser-scan')
-    await page.clock.runFor(RESULTS_KEPT_MS)
+    await page.clock.runFor(SCAN_ROUND_MS)
 
     await expect(page.locator('.import-row', { hasText: 'Newer Book' })).toBeVisible(jobEnd)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toHaveCount(0)

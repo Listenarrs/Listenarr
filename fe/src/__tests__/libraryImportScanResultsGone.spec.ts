@@ -101,6 +101,33 @@ describe('rows shown while the server has no results for the folder', () => {
     expect(toastMessages()).toEqual([GONE_TOAST])
   })
 
+  // The scan's own state is enough to know the folder shows results: no rows needed
+  it('says so after a reconnection when the folder shows that all its files are in the library', async () => {
+    const store = await pageShowingFolder1({ saved: 'nothing found' })
+    expect(paths(store)).toEqual([])
+    expect(store.resultsArea?.kind).toBe('empty')
+    serverHasNoResults()
+
+    reconnect()
+
+    await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
+    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.waitFor(() => expect(store.resultsArea?.kind).toBe('gone'))
+    expect(toastMessages()).toEqual([GONE_TOAST])
+  })
+
+  it('says nothing after a reconnection for a folder that was never scanned', async () => {
+    const store = await pageShowingFolder1({ saved: 'never scanned' })
+    expect(store.resultsArea?.kind).toBe('none')
+
+    reconnect()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+
+    expect(store.resultsArea?.kind).toBe('none')
+    expect(toastMessages()).toEqual([])
+  })
+
   it('does the same when the tab is shown again', async () => {
     const store = await pageShowingFolder1()
     serverHasNoResults()

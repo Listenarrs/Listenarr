@@ -117,24 +117,26 @@ export function installScanElsewhere(core: ScanTaskCore) {
     if (!foundAtOpen) core.noticeNewerResults()
   }
 
-  // Asks the server for the jobs it holds, and merges them. Never awaited by the page: a server that
+  // Asks the server for the jobs it holds, and merges them. Gives the ids it listed, or null when the
+  // server did not answer (nothing can be concluded then). Never awaited by the page: a server that
   // does not answer only means the list is not there yet
-  async function askServerJobs({ foundAtOpen = false } = {}) {
+  async function askServerJobs({ foundAtOpen = false } = {}): Promise<Set<string> | null> {
     let listedJobs: UnmatchedScanJobListItem[]
     try {
       listedJobs = await apiService.getUnmatchedJobs()
     } catch (listError) {
       logger.debug('[libraryImport] Failed to list the server jobs:', listError)
-      return
+      return null
     }
     // Nothing listed, nothing to merge: no need to take the lock
-    if (!Array.isArray(listedJobs) || listedJobs.length === 0) return
+    if (!Array.isArray(listedJobs) || listedJobs.length === 0) return new Set()
     await withScanStateLock(() => {
       // Disposed while the list was on its way, or the merge waited for the lock: nothing would stop
       // the jobs it would follow
       if (core.disposed) return
       _mergeListedJobs(listedJobs, foundAtOpen)
     })
+    return new Set(listedJobs.map((listedJob) => listedJob.jobExternalId))
   }
 
   // One follower per active job of another browser, whichever tab started following it: its status

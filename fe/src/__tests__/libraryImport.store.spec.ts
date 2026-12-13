@@ -77,6 +77,7 @@ vi.mock('@/services/signalr', () => ({
         if (unmatchedScanHandler === handler) unmatchedScanHandler = null
       }
     }),
+    onUnmatchedScanJobChanged: vi.fn(() => () => {}),
     onConnected: vi.fn((handler: () => void) => {
       signalR.connected.add(handler)
       return () => signalR.connected.delete(handler)

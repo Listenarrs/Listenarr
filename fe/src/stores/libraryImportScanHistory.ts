@@ -99,7 +99,6 @@ export function installScanHistory(core: ScanTaskCore) {
     })
     scanHistory.value = history
     saveScanHistory(history)
-    core.armExpiryTimer()
   }
 
   core.saveHistory = _saveHistory

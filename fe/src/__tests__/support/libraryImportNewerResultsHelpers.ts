@@ -56,9 +56,14 @@ export function listedJob(extra: Record<string, unknown> = {}) {
 export const savedResults = (fullPath: string, lastScannedAt: string) =>
   getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile(fullPath)], lastScannedAt })
 
-// The page shows folder 1, scanned at SHOWN_AT, and the server holds no other job yet
-export async function pageShowingFolder1() {
-  savedResults('/srv/1/A.mp3', SHOWN_AT)
+// The page shows folder 1, and the server holds no other job yet. Its saved results: one file scanned
+// at SHOWN_AT; a scan at SHOWN_AT that found nothing; or none, the folder was never scanned
+export async function pageShowingFolder1({ saved = 'a file' } = {}) {
+  if (saved === 'nothing found')
+    getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: SHOWN_AT })
+  else if (saved === 'never scanned')
+    getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
+  else savedResults('/srv/1/A.mp3', SHOWN_AT)
   const store = await newStore()
   useRootFoldersStore().folders = [
     { id: 1, name: 'Folder 1', path: '/srv/1' },
