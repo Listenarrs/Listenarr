@@ -93,7 +93,13 @@ Naming compatibility: stored catalog identity is used consistently by preview, i
 
 Missing optional tokens do not introduce directory boundaries. For example, `{Author} - {Title} {Edition} ({Narrator}) [{Quality}]` renders `Arthur C. Clarke - 2001 - A Space Odyssey (Dick Hill)` when edition and quality are absent. `{SeriesNumber:00} {Series} - {Title} - {Author}` omits both series tokens and their separators for a series-less book. Explicit folder separators still define the hierarchy; empty components are omitted. `{Author}/{Title}` never implicitly adds a series directory.
 
-The naming lifecycle tests verify actual source retention on the mounted fixture filesystem and exercise repeated import and scan after Organize on a separate native Docker volume. Scans reclaiming retained originals on copy-only storage are tracked independently in #1298; the native-volume test does not delete retained originals to work around that limitation.
+The naming lifecycle tests verify actual source retention on the mounted fixture filesystem and exercise repeated import and scan after Organize on a separate native Docker volume. Scans re-registering retained originals on copy-only storage are tracked independently in [#1298](https://github.com/Listenarrs/Listenarr/issues/1298); the native-volume test does not delete retained originals to work around that limitation.
+
+The opt-in 100-book relocation test can be run from the repository root with `LISTENARR_E2E_LARGE_LIBRARY=1` set in the environment:
+
+```sh
+node scripts/e2e/run.mjs -- naming-placement.spec.ts --grep @performance
+```
 
 For release validation, build a candidate production Docker image from the repository root, then run the separate upgrade check from `fe`:
 
