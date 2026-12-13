@@ -133,14 +133,15 @@ export function isOwnResultsArea(
   return !(state.kind === 'canceled' && scan.errorReason === SCAN_CANCELED_ELSEWHERE)
 }
 
-// A scan of another browser that has not started yet (it waits behind another job): not a change
+// A scan of another browser that is not news: it still waits behind another job, or it was found
+// running when the page opened (the user opened the page to see it)
 export function isWaitingElsewhere(
   state: ResultsAreaState,
   scans: readonly LibraryImportScanTask[],
 ): boolean {
   if (state.kind !== 'scanning') return false
   const scan = scanBehind(state, scans)
-  return !!scan?.startedElsewhere && scan.status === 'queued'
+  return !!scan?.startedElsewhere && (scan.status === 'queued' || scan.foundAtOpenActive === true)
 }
 
 // What the user is told when the area changes to this state (null: nothing to say)

@@ -171,6 +171,36 @@ describe('every change of the results area the user did not cause', () => {
       await expectStaged(store, 'scanning', 'scanning', 'Another browser is scanning Folder 1')
     })
 
+    // The job list answers after the folder was shown (a slow server): what it brings is what the
+    // page opened to see, not news
+    it('does not stage a scan from elsewhere found when the page opened', async () => {
+      serverSays(running)
+      getUnmatchedJobs.mockResolvedValue([listedJob({ status: 'Processing', completedAt: null })])
+
+      const store = await pageShowingFolder1()
+      await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
+      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+
+      expect(store.resultsArea?.kind).toBe('scanning')
+      expect(store.refreshingResults).toBe(false)
+      expect(toastMessages()).toEqual([])
+    })
+
+    it('does not stage a scan from elsewhere while this browser scans the folder', async () => {
+      const store = await pageShowingFolder1()
+      nextJobExternalIds('own-1')
+      serverSays(running)
+      await store.triggerScan(1)
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
+
+      elsewhere({ status: 'Processing', completedAt: null })
+      await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
+      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+
+      expect(store.refreshingResults).toBe(false)
+      expect(toastMessages()).toEqual([])
+    })
+
     it('waits for Start Matching to end before staging a failure', async () => {
       const store = await pageShowingFolder1()
       const search = await matchingHeld(store)

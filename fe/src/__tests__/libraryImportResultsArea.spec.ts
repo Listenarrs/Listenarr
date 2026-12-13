@@ -193,6 +193,12 @@ describe('whose action a state is', () => {
     expect(isWaitingElsewhere(state, [queued])).toBe(true)
     expect(isWaitingElsewhere(state, [{ ...queued, status: 'running' }])).toBe(false)
   })
+
+  it('knows a scan of another browser found running when the page opened', () => {
+    const found = scan({ status: 'running', startedElsewhere: true, foundAtOpenActive: true })
+    const state = { kind: 'scanning', scanId: 'job-1', at: null } as const
+    expect(isWaitingElsewhere(state, [found])).toBe(true)
+  })
 })
 
 describe('what the user is told of a change', () => {

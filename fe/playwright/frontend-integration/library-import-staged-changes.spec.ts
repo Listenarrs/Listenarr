@@ -89,6 +89,33 @@ test.describe('Library Import changes of the results area the user did not cause
     await expect(toast(page)).toHaveText(/Another browser is scanning Incoming/)
   })
 
+  // A slow server answers the list of jobs after the folder was shown: what it brings is what the
+  // page opened to see (and may be joined by a Scan at once), not news
+  test('does not stage a scan from elsewhere that the late job list brings at the open', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
+    await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
+    let releaseList!: () => void
+    const listHeld = new Promise<void>((resolve) => (releaseList = resolve))
+    await page.route('**/api/v1/rootfolders/unmatched-jobs', async (route) => {
+      await listHeld
+      await route.fallback()
+    })
+    await openLibraryImport(page, api)
+    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    await pauseClock(page)
+
+    releaseList()
+
+    await expect(scanningPanel(page)).toBeVisible()
+    await page.clock.runFor(FADE_MS)
+    await expect(refreshing(page)).toHaveCount(0)
+    await expect(toast(page)).toHaveCount(0)
+  })
+
   test('stages a change of a folder that happened while another folder was shown', async ({
     page,
     api,
