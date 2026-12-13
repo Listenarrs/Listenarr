@@ -1,6 +1,6 @@
 {
   "name": "listenarr",
-  "version": "1.11.4",
+  "version": "1.11.5",
   "private": true,
   "description": "Listenarr - Automated audiobook downloading and management",
   "engines": {
