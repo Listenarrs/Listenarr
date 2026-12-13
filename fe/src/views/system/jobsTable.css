@@ -17,34 +17,32 @@
  */
 /* The Jobs page's table: its fixed height, sticky titles, state bar and reveal. In their own file to
    keep the view readable; not scoped, as DataGrid's own rows are another component's */
-/* The table is one fixed height, header, sections and rows together, whatever the number of jobs:
-   all of it scrolls inside, under a header and section titles that stay. Room for
-   --jobs-visible-lines lines (each with its bar) and two section titles, capped to the window so the
-   legend under it stays in view. Row and header heights are set, not measured: the numbers add up. */
+/* The page is one column the height of the window under the top bar, and the table's frame (header,
+   sections and rows scrolling, then the footer) takes all that is left under the page header: the
+   frame has one height at a given window, whatever the jobs, and follows the window as it is resized.
+   Row, header and footer heights are set, not measured: the rooms' animations rely on them. */
 .jobs-view {
-  --jobs-visible-lines: 10;
   --jobs-row-height: 3rem;
   --jobs-header-height: 2rem;
   --jobs-section-height: 2rem;
   --jobs-footer-height: 2.5rem;
-  /* The top bar, the page header, the legend and the page's padding */
-  --jobs-page-chrome: 15rem;
-  --jobs-table-height: min(
-    calc(
-      var(--jobs-header-height) + 2 * var(--jobs-section-height) + var(--jobs-visible-lines) *
-        var(--jobs-row-height) + var(--jobs-footer-height)
-    ),
-    max(14rem, calc(100dvh - var(--jobs-page-chrome)))
-  );
+  /* Never smaller than a header, a title, three lines and the footer, however small the window: the
+     page scrolls then */
+  --jobs-frame-min-height: 18rem;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--app-top-offset, 0px));
 }
 
 /* The scrollbar is always drawn, with its gutter reserved, so the user always sees whether there is
    more below and the table does not change width when the jobs start to overflow */
-/* The frame holds the scrolling table and the footer: one height, whatever the jobs */
+/* The frame holds the scrolling table and the footer: all the height left, whatever the jobs */
 .jobs-view .jobs-frame {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
-  height: var(--jobs-table-height);
+  min-height: var(--jobs-frame-min-height);
 }
 
 /* The count and the legend, under the table and always in view */
@@ -265,11 +263,6 @@
 }
 
 @media (max-width: 768px) {
-  /* More above the table on a phone: the filter and Clear stale stack under the title */
-  .jobs-view {
-    --jobs-page-chrome: 25rem;
-  }
-
   /* No column header on a card: the section titles stick to the top */
   .jobs-view .jobs-section {
     top: 0;

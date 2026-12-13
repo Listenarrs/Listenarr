@@ -83,7 +83,7 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
     expect(lastTitle.y).toBeCloseTo(header.y + header.height, 0)
   })
 
-  test('keeps the card list in the same fixed area on a phone, the legend in view', async ({
+  test('keeps the card list in the same frame on a phone, the legend in view', async ({
     page,
     api,
   }) => {
@@ -107,17 +107,35 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
   // The frame's box and the footer's place, measured on the Jobs page in each of its states
   async function measureJobsPage(page: Page) {
     await page.goto('/jobs')
+    await expect(page.getByTestId('jobs-frame')).toBeVisible()
     const frame = (await page.getByTestId('jobs-frame').boundingBox())!
     const footer = (await page.getByTestId('jobs-footer').boundingBox())!
     const legend = (await page.getByTestId('jobs-legend').boundingBox())!
-    return { height: frame.height, top: frame.y, footerTop: footer.y, legendTop: legend.y }
+    const page_ = await page.evaluate(() => ({
+      windowHeight: window.innerHeight,
+      documentHeight: document.documentElement.scrollHeight,
+    }))
+    return {
+      height: frame.height,
+      top: frame.y,
+      bottom: frame.y + frame.height,
+      footerTop: footer.y,
+      legendTop: legend.y,
+      ...page_,
+    }
   }
 
+  // The page's padding under the frame (1em of the list page)
+  const PAGE_PADDING = 16
+  const SEVERAL_PX = 4
+  const MANY_MORE_JOBS = 18
+
   for (const viewport of [
-    { name: 'desktop', size: { width: 1280, height: 720 } },
+    { name: 'desktop 900 px high', size: { width: 1280, height: 900 } },
+    { name: 'desktop 700 px high', size: { width: 1280, height: 700 } },
     { name: 'phone', size: { width: 390, height: 780 } },
   ]) {
-    test(`keeps the table at one height and the footer in one place, ${viewport.name}, whatever the jobs and sections`, async ({
+    test(`fills the page's height with one frame whatever the jobs and sections, ${viewport.name}`, async ({
       page,
       api,
     }) => {
@@ -137,14 +155,34 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
       measures['in progress and finished'] = await measureJobsPage(page)
       await serverJobs(api, MANY_JOBS, 0, 100)
       measures['many jobs'] = await measureJobsPage(page)
+      await serverJobs(api, MANY_MORE_JOBS, 0, 200)
+      measures['thirty jobs'] = await measureJobsPage(page)
 
+      // The same frame, the same footer, whatever the jobs
       const states = Object.keys(measures)
       for (const key of ['height', 'top', 'footerTop', 'legendTop'] as const)
         expect(states.map((state) => measures[state][key])).toEqual(
           states.map(() => measures['no job'][key]),
         )
+      // It runs down to the bottom of the page's content, and the page itself does not scroll
+      const { bottom, windowHeight, documentHeight } = measures['thirty jobs']
+      expect(Math.abs(bottom - (windowHeight - PAGE_PADDING))).toBeLessThanOrEqual(SEVERAL_PX)
+      expect(documentHeight).toBeLessThanOrEqual(windowHeight)
     })
   }
+
+  test('follows the window: the frame is taller in a taller window', async ({ page, api }) => {
+    await page.clock.install()
+    await openLibraryImport(page, api)
+    await page.setViewportSize({ width: 1280, height: 700 })
+    const small = await measureJobsPage(page)
+
+    await page.setViewportSize({ width: 1280, height: 900 })
+
+    await expect
+      .poll(async () => (await page.getByTestId('jobs-frame').boundingBox())!.height)
+      .toBeCloseTo(small.height + 200, -1)
+  })
 
   // A job the server lists appears while the Jobs page is open: its room opens, empty, before the reveal
   async function openJobsWithOneFinished(page: Page, api: ApiStubs) {
