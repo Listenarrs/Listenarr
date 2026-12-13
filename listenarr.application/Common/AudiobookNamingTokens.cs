@@ -8,7 +8,7 @@ namespace Listenarr.Application.Common;
 /// file being imported; only media quality and disc/chapter numbering are file-specific.
 /// The naming service owns sanitization and pattern rendering.
 /// </summary>
-public static class AudiobookNamingTokens
+internal static class AudiobookNamingTokens
 {
     public static Dictionary<string, object> ForBook(
         Audiobook book,

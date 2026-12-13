@@ -64,12 +64,13 @@ public sealed class ManualImportPathPlanner
             extension = ".m4b";
         }
 
-        var variables = BuildNamingVariables(audiobook, metadata, item, isMultiFile, out var stableSuffixNumber);
+        var (diskNumber, chapterNumber, stableSuffixNumber) = ResolvePartNumbers(metadata, item, isMultiFile);
 
         var folderRelative = isCustomBasePath ? string.Empty
             : AudiobookDestinationPlanner.Render(audiobook, settings, _fileNamingService, isMultiFile);
         var fileRelative = AudiobookDestinationPlanner.RenderFile(
-            settings, _fileNamingService, variables, extension, isMultiFile, stableSuffixNumber);
+            settings, _fileNamingService, audiobook, extension, isMultiFile, stableSuffixNumber,
+            metadata, diskNumber, chapterNumber);
         var audiobookBasePath = string.IsNullOrWhiteSpace(basePath) || string.IsNullOrWhiteSpace(folderRelative)
             ? basePath : CombineWithOptionalBase(basePath, folderRelative);
         var destinationPath = CombineWithOptionalBase(
@@ -184,12 +185,10 @@ public sealed class ManualImportPathPlanner
         }
     }
 
-    private static Dictionary<string, object> BuildNamingVariables(
-        Audiobook audiobook,
+    private static (int? DiskNumber, int? ChapterNumber, int? SequenceSuffix) ResolvePartNumbers(
         AudioMetadata metadata,
         ManualImportItemDto item,
-        bool isMultiFile,
-        out int? stableSuffixNumber)
+        bool isMultiFile)
     {
         var effectiveDiskNumber = item.DiskNumberHint
             ?? (metadata.DiscNumber is > 0 ? metadata.DiscNumber : null);
@@ -202,8 +201,8 @@ public sealed class ManualImportPathPlanner
             effectiveChapterNumber ??= effectiveDiskNumber;
         }
 
-        stableSuffixNumber = effectiveChapterNumber ?? effectiveDiskNumber ?? item.SequenceNumberHint;
-        return AudiobookNamingTokens.ForBook(audiobook, metadata, effectiveDiskNumber, effectiveChapterNumber);
+        return (effectiveDiskNumber, effectiveChapterNumber,
+            effectiveChapterNumber ?? effectiveDiskNumber ?? item.SequenceNumberHint);
     }
 
 }

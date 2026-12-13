@@ -93,7 +93,7 @@ public sealed class NamingPlacementRebaseTests : BaseTests
         var naming = _provider.GetRequiredService<IFileNamingService>();
         Assert.Equal(expected.Replace('/', Path.DirectorySeparatorChar),
             AudiobookDestinationPlanner.RenderFile(settings, naming,
-                AudiobookNamingTokens.ForBook(book, diskNumber: 1), ".m4b", false));
+                book, ".m4b", false, diskNumber: 1));
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class NamingPlacementRebaseTests : BaseTests
             Assert.Equal(Path.Join(logical, "Extras", "02.m4b"), plan.DestinationPath);
         }
         Assert.Equal(Path.Join("Extras", "02.m4b"), AudiobookDestinationPlanner.RenderFile(
-            settings, naming, AudiobookNamingTokens.ForBook(book, chapterNumber: 2), ".m4b", true));
+            settings, naming, book, ".m4b", true, chapterNumber: 2));
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class NamingPlacementRebaseTests : BaseTests
         var naming = _provider.GetRequiredService<IFileNamingService>();
         Assert.Equal(Path.Join("Author", "Book"), AudiobookDestinationPlanner.Render(book, settings, naming));
         Assert.Equal(Path.Join("64kbps", "Book.m4b"), AudiobookDestinationPlanner.RenderFile(
-            settings, naming, AudiobookNamingTokens.ForBook(book, new AudioMetadata { BitRate = 64000 }), ".m4b", false));
+            settings, naming, book, ".m4b", false, media: new AudioMetadata { BitRate = 64000 }));
     }
 
     [Fact]

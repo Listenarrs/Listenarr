@@ -299,15 +299,13 @@ namespace Listenarr.Application.Downloads.Import
                                 effectiveChapterNumber ??= effectiveDiskNumber;
                             }
 
-                            var variablesForFile = AudiobookNamingTokens.ForBook(
-                                audiobook, candidateMetadata, effectiveDiskNumber, effectiveChapterNumber,
-                                Path.GetFileNameWithoutExtension(file));
-
                             // Keep collision reservations in this workflow: automatic
                             // retries must reuse the same content-proven destination.
                             var filename = AudiobookDestinationPlanner.RenderFile(
-                                settings, fileNamingService, variablesForFile,
-                                Path.GetExtension(file), isMultiFileBatch);
+                                settings, fileNamingService, audiobook,
+                                Path.GetExtension(file), isMultiFileBatch,
+                                media: candidateMetadata, diskNumber: effectiveDiskNumber,
+                                chapterNumber: effectiveChapterNumber, fallbackTitle: Path.GetFileNameWithoutExtension(file));
 
                             if (!destinationPlanner.TryResolve(destDirForFile, filename, destinationSemantics, out var destination))
                             {
