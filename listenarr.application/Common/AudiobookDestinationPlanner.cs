@@ -75,10 +75,13 @@ public static class AudiobookDestinationPlanner
     // individual file's media tags, numbering, or collision reservation.
     public static string RenderFile(
         ApplicationSettings settings, IFileNamingService naming,
-        Dictionary<string, object> variables, string extension,
-        bool isMultiFile, int? sequenceSuffix = null)
+        Audiobook audiobook, string extension,
+        bool isMultiFile, int? sequenceSuffix = null,
+        AudioMetadata? media = null, int? diskNumber = null,
+        int? chapterNumber = null, string? fallbackTitle = null)
     {
         var patterns = ResolvePatterns(settings, isMultiFile);
+        var variables = AudiobookNamingTokens.ForBook(audiobook, media, diskNumber, chapterNumber, fallbackTitle);
         var relative = naming.ApplyNamingPattern(patterns.FilePattern, variables,
             treatAsFilename: !patterns.Legacy && !AllowsSubfolders(patterns.FilePattern));
         if (isMultiFile && sequenceSuffix.HasValue && !HasNumberTokens(patterns.FilePattern))
@@ -128,7 +131,7 @@ public static class AudiobookDestinationPlanner
 
     // Split before rendering. Rendering the entire legacy path can collapse adjacent
     // identical title components, and file-specific folders must not become BasePath.
-    public static (string DirectoryPattern, string FilePattern) SplitLegacyPattern(string pattern)
+    private static (string DirectoryPattern, string FilePattern) SplitLegacyPattern(string pattern)
     {
         var parts = SplitPatternParts(pattern);
         if (parts.Length == 0)

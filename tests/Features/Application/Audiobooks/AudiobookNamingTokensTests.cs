@@ -98,8 +98,8 @@ public sealed class AudiobookNamingTokensTests : BaseTests
         var settings = new ApplicationSettings { FolderNamingPattern = folderPattern, FileNamingPattern = filePattern, MultiFileNamingPattern = filePattern };
         var placementValue = token == "Quality" ? "64kbps" : catalogValue;
         Assert.Equal(Folder(placementValue), AudiobookDestinationPlanner.Render(book, settings, naming));
-        Assert.Equal(File(bookValue) + ".m4b", AudiobookDestinationPlanner.RenderFile(settings, naming, bookTokens, ".m4b", false));
-        Assert.Equal(File(bookValue) + ".m4b", AudiobookDestinationPlanner.RenderFile(settings, naming, bookTokens, ".m4b", true));
+        Assert.Equal(File(bookValue) + ".m4b", AudiobookDestinationPlanner.RenderFile(settings, naming, book, ".m4b", false, media: audio, diskNumber: 2, chapterNumber: 7));
+        Assert.Equal(File(bookValue) + ".m4b", AudiobookDestinationPlanner.RenderFile(settings, naming, book, ".m4b", true, media: audio, diskNumber: 2, chapterNumber: 7));
     }
 
     [Theory]
@@ -181,14 +181,14 @@ public sealed class AudiobookNamingTokensTests : BaseTests
             FileNamingPattern = "{Author} - {Title} {Edition} ({Narrator}) [{Quality}]",
             MultiFileNamingPattern = "Disc {DiskNumber:00}/{Author} - {Title} {Edition} - Part {ChapterNumber:00}"
         };
-        Assert.Equal(expected, AudiobookDestinationPlanner.RenderFile(settings, naming, AudiobookNamingTokens.ForBook(book), ".m4b", false));
+        Assert.Equal(expected, AudiobookDestinationPlanner.RenderFile(settings, naming, book, ".m4b", false));
         Assert.Equal(Path.Join("Arthur C. Clarke", "Space Odyssey Series", "01 - 2001 - A Space Odyssey - Dick Hill - B002UZJGYY"),
             AudiobookDestinationPlanner.Render(book, settings, naming));
         if (edition == null)
         {
             foreach (var part in new[] { 1, 2 })
                 Assert.Equal(Path.Join($"Disc {part:00}", $"Arthur C. Clarke - 2001 - A Space Odyssey - Part {part:00}.mp3"),
-                    AudiobookDestinationPlanner.RenderFile(settings, naming, AudiobookNamingTokens.ForBook(book, diskNumber: part, chapterNumber: part), ".mp3", true));
+                    AudiobookDestinationPlanner.RenderFile(settings, naming, book, ".mp3", true, diskNumber: part, chapterNumber: part));
         }
     }
 

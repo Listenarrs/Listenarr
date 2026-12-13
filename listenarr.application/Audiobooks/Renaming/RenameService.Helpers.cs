@@ -150,17 +150,12 @@ namespace Listenarr.Application.Audiobooks.Renaming
 
         private string BuildExpectedPath(Audiobook audiobook, PreviewFileEntry file, ApplicationSettings settings, string basePath, bool isMultiFile)
         {
-            var variables = BuildNamingVariables(audiobook, file.SequenceNumber, isMultiFile);
+            int? partNumber = isMultiFile ? file.SequenceNumber : null;
             var relativePath = AudiobookDestinationPlanner.RenderFile(
-                settings, _fileNamingService, variables, file.Extension,
-                isMultiFile, file.SequenceNumber);
+                settings, _fileNamingService, audiobook, file.Extension,
+                isMultiFile, file.SequenceNumber, diskNumber: partNumber, chapterNumber: partNumber);
             return NormalizePath(CombineWithOptionalBase(basePath, relativePath));
         }
-
-        private static Dictionary<string, object> BuildNamingVariables(Audiobook audiobook, int sequenceNumber, bool isMultiFile) =>
-            AudiobookNamingTokens.ForBook(audiobook,
-                diskNumber: isMultiFile ? sequenceNumber : null,
-                chapterNumber: isMultiFile ? sequenceNumber : null);
 
         private async Task<List<RootFolder>> LoadRootFoldersAsync()
         {
