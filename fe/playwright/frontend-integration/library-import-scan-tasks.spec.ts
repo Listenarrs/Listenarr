@@ -721,6 +721,34 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(cog.locator('.notification-section-header')).toHaveText(['Finished', 'Stale'])
   })
 
+  // One new scan is one notification: the older scan of the folder turning stale is not news again
+  test('a newer scan of the folder counts once on the cog, though it makes the older one stale', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    await api.stubAccount(signedIn)
+    const first = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    first.finish([])
+    await page.clock.runFor(SCAN_POLL_MS)
+    await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
+    // The user reads the cog: the first scan is read
+    await cogButton(page).click()
+    await expect(cogButton(page)).toHaveAccessibleName('Jobs')
+    await cogButton(page).click()
+
+    const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    await startScan(page, api, 'scan-a2')
+    second.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+    await waitForScanStatus(page, 'done', jobEnd)
+
+    // The older scan is stale (asked about at the start), and only the new scan is unread
+    await expect(cogButton(page)).toHaveAccessibleName('Jobs, 1 unread', jobEnd)
+  })
+
   // The address asks for a scan: the folder is scanned, not loaded first (its saved results would
   // be shown, then replaced), even once the scan request is taken out of the address
   test('a scan the address asks for loads nothing of the folder before its results', async ({

@@ -144,12 +144,10 @@ describe('toMenuItem', () => {
     })
   })
 
-  it('does not count a job whose results the server lost as unread, and counts a replaced one', () => {
+  it('does not count a job whose results the server lost as unread', () => {
     // Stale because the server lost its results (a restart): known when the session comes back,
     // nothing new to tell
     expect(toMenuItem(ended({ stale: true, resultsLost: true })).countsAsUnread).toBe(false)
-    // Replaced by a newer scan while the user works: it counts like any other change
-    expect(toMenuItem(ended({ stale: true })).countsAsUnread).toBe(true)
   })
 })
 
@@ -171,10 +169,10 @@ describe('a job waiting for the user in the cog', () => {
 
 describe('toMenuItem read key', () => {
   // The menu counts an item again when its read key changes: a scan read, then replaced by a newer
-  // scan of its folder, is news again; its message (its progress, its time) is not
-  it('changes when the job turns stale, not when only its message does', () => {
+  // scan of its folder, is not news again (the newer scan is); nor is its message (its progress, its time)
+  it('does not change when the job turns stale, nor when only its message does', () => {
     const current = toMenuItem(ended())
-    expect(toMenuItem(ended({ stale: true })).readKey).not.toBe(current.readKey)
+    expect(toMenuItem(ended({ stale: true })).readKey).toBe(current.readKey)
     expect(toMenuItem(ended({ finishedAt: '2026-08-08T11:00:00Z' })).readKey).toBe(current.readKey)
   })
 })

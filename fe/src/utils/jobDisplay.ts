@@ -81,7 +81,7 @@ function newestFirst(left: JobEntry, right: JobEntry): number {
 // percentage, and can be dismissed: it goes on, and a scan is notified again when it ends (a move
 // leaves the log once done, so it does not come back). A job whose results the server lost (a
 // restart), or one of another browser still as the page found it when it opened, is listed but not
-// counted as unread; one replaced while the user works counts like any other change.
+// counted as unread. A scan replaced by a newer one is not news again: the newer scan is.
 export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
   return {
     id: jobEntry.id,
@@ -98,9 +98,10 @@ export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
     testId:
       jobEntry.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
     countsAsUnread: !jobEntry.resultsLost && !jobEntry.foundAtOpen,
-    // Going stale, or coming to wait for the user, is news too: the read mark is for what the job was
-    // when read, so a scan replaced, or asking a question, while the user works counts again
-    readKey: `${jobEntry.id}\n${jobEntry.title}${jobEntry.stale ? '\nstale' : ''}${jobEntry.status === 'waiting' ? '\nwaiting' : ''}`,
+    // Coming to wait for the user is news: the read mark is for what the job was when read, so a scan
+    // asking a question counts again. Going stale is not: a scan replaced by a newer scan of its folder
+    // is the newer scan's news, which the cog counts once
+    readKey: `${jobEntry.id}\n${jobEntry.title}${jobEntry.status === 'waiting' ? '\nwaiting' : ''}`,
   }
 }
 
