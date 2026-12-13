@@ -109,7 +109,7 @@ export function createScanTasks(context: ScanTaskContext) {
         rootFolderId.value === keptScanTask.rootFolderId &&
         !core.folderIsBeingScanned(keptScanTask.rootFolderId, savedScanTask)
       )
-        void loadFolder(keptScanTask.rootFolderId)
+        void core.recheckShownFolder({ replaced: true })
     const shownScanTask = scanTask.value
     if (savedScanTask?.jobExternalId !== shownScanTask?.jobExternalId) {
       // Another scan is the current one now (or none): what this tab still has on its way for the

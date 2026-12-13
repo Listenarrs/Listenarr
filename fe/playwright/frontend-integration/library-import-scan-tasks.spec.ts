@@ -11,6 +11,7 @@ import {
   jobEnd,
   openHistory,
   openLibraryImport,
+  pauseClock,
   PHONE_FOOTER_PADDING,
   SCAN_ROUND_MS,
   scanError,
@@ -361,6 +362,43 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await expect(historyLines(reopened)).toHaveCount(1)
       await expect(historyLines(reopened).first()).toContainText('Incoming')
     })
+  })
+
+  // The scan ends while the modal is open: its details wait under the wheel, then the reveal says how
+  // it ended as the modal turns into "This scan has ended"; its buttons wait for the reveal's end
+  test('the scan running modal reveals how the scan ended, and its buttons wait for it', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await api.stubLibraryImportScanJob(archive.id, 'scan-b')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    await folderSelect(page).selectOption(String(archive.id))
+    await page.getByTestId('scan-button').click()
+    const modal = scanRunningModal(page)
+    await expect(modal.getByTestId('results-reveal-pending-text')).toHaveText('Scanning Incoming…')
+    await pauseClock(page)
+
+    scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+
+    await expect(modal).toContainText('This scan has ended')
+    const line = modal.getByTestId('results-reveal-found')
+    await expect(line).toHaveText('Found 1 unmatched file')
+    await expect(modal.locator('.results-reveal-card').first()).not.toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    )
+    // Not usable meanwhile
+    await modal.getByRole('button', { name: 'Show its results' }).click()
+    await expect(modal).toBeVisible()
+
+    await page.clock.runFor(500)
+    await expect(line).toHaveCount(0)
+    await modal.getByRole('button', { name: 'Show its results' }).click()
+    await expect(modal).toHaveCount(0)
   })
 
   // One scan at a time: Scan while one runs says so, starts nothing, and leads to that scan

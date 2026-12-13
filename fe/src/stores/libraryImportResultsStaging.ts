@@ -25,6 +25,7 @@ import {
   type ResultsAreaState,
   type ResultsLine,
   resultsAreaOf,
+  folderLoadedReveal,
   resultsAreaReveal,
   sameResultsArea,
   scanningLine,
@@ -131,10 +132,30 @@ export function installResultsStaging(
   }
 
   // What the server said of the folder shown (modules/resultsGone): its results are newer, or gone
+  // A scan another browser runs on the folder: the server replaced the folder's results when it
+  // started, so what it says of them meanwhile is not news; the scan's end brings the new ones
+  const _scannedElsewhere = (folderId: number) =>
+    scanHistory.value.some(
+      (scan) =>
+        scan.startedElsewhere && scan.rootFolderId === folderId && isActiveScanStatus(scan.status),
+    )
+
+  // The folder's scan was replaced by one that has not ended (or is not known yet): the server dropped
+  // the old results for it, the new scan brings what the area shows next
+  const _replacedByScanUnderway = (folderId: number) =>
+    scansNow().some((scan) => {
+      if (scan.rootFolderId !== folderId || scan.status !== 'replaced' || !scan.replacedBy)
+        return false
+      const replacer = scansNow().find((other) => other.jobExternalId === scan.replacedBy)
+      return !replacer || isActiveScanStatus(replacer.status)
+    })
+
   function stageResultsChange(change: StagedChange) {
     if (
       context.rootFolderId.value !== change.folderId ||
-      core.folderIsBeingScanned(change.folderId)
+      core.folderIsBeingScanned(change.folderId) ||
+      _scannedElsewhere(change.folderId) ||
+      (change.change === 'clear' && _replacedByScanUnderway(change.folderId))
     )
       return
     pending.value = { ...change, scanId: null }
@@ -171,6 +192,20 @@ export function installResultsStaging(
   function _endFlight() {
     activeFlight = 0
     loading.value = false
+    loadingText.value = null
+  }
+
+  // The user showed another folder: once its results are loaded, the reveal says what it holds, unless
+  // a change staged for it says more (one reveal, not two). Not at the page's first folder
+  let revealAfterLoad = false
+  const _loadingLine = (folderId: number) => `Loading ${_folderName(folderId)}…`
+
+  // The folder just loaded, its state shown as it is
+  function _revealLoaded(folderId: number, area: ResultsAreaState) {
+    if (!revealAfterLoad) return
+    revealAfterLoad = false
+    const line = folderLoadedReveal(area, _folderName(folderId), scansNow(), context.rowCount.value)
+    if (line) _startReveal(line)
   }
 
   // What the change applied already brought: the same change, or results no newer than the ones
@@ -233,7 +268,13 @@ export function installResultsStaging(
       }
       if (mode !== 'plain') {
         // What the area was waiting for is still what the wheel says it waits for
-        loadingText.value = before?.kind === 'scanning' ? _scanningText(before) : null
+        loadingText.value =
+          before?.kind === 'scanning'
+            ? _scanningText(before)
+            : revealAfterLoad
+              ? _loadingLine(folderId)
+              : null
+        revealAfterLoad = false
         loading.value = true
         // Never played inside the check that starts it: the area is looked at again after
         await Promise.resolve()
@@ -279,6 +320,7 @@ export function installResultsStaging(
     if (folderId !== shownFolderId) {
       _endFlight()
       _endReveal()
+      revealAfterLoad = shownFolderId !== null && folderId !== null
       shownFolderId = folderId
       shown.value = null
     }
@@ -302,19 +344,24 @@ export function installResultsStaging(
       void _play(folderId, looking && remembered ? 'staged' : 'plain', pending.value, freshRead)
       return
     }
+    // The user's showing of the folder is waited for: nothing of it is shown yet (the wheel is)
+    if (context.folderLoading.value) return
     // The folder is still being loaded: nothing is known of what it shows
     if (context.loadedFolderId.value !== folderId || !core.isSeen()) {
       _showLive(live)
+      if (context.loadedFolderId.value === folderId) revealAfterLoad = false
       return
     }
     if (!remembered) {
       // The first visit of the folder in this tab: nothing is news
       _showLive(live)
       core.rememberArea(folderId, live)
+      _revealLoaded(folderId, live)
       return
     }
     if (sameResultsArea(remembered, live) || isWaitingElsewhere(live, scansNow())) {
       _showLive(live)
+      _revealLoaded(folderId, live)
       return
     }
     if (isOwnResultsArea(live, scansNow())) {
@@ -329,6 +376,7 @@ export function installResultsStaging(
         context.rowCount.value,
       )
       if (endOfScan && line) _startReveal(line)
+      else _revealLoaded(folderId, live)
       return
     }
     if (context.matching.value) return
@@ -367,11 +415,26 @@ export function installResultsStaging(
     _endReveal()
   })
 
-  // What is under the wheel while a scan runs: the area as it was before it (its rows stay until the
-  // scan ends)
+  // What was shown when the wheel appeared: kept as it was until the scan ends, whatever the scans
+  // say meanwhile (the server replaces the folder's previous scan when a new one starts)
+  let keptContent: ResultsAreaState | null = null
+  watch(
+    shown,
+    (area) => {
+      if (area && area.kind !== 'scanning') keptContent = area
+      else if (!area) keptContent = null
+    },
+    { flush: 'sync' },
+  )
+
+  // What is under the wheel while a scan runs: what was shown before it (its rows stay until the scan
+  // ends), else, for a folder first seen while scanned, the area without the scan
   const resultsContent = computed<ResultsAreaState | null>(() => {
     const folderId = context.rootFolderId.value
+    // The folder's results are on their way: an empty room, not a state that is not the folder's own
+    if (context.folderLoading.value) return null
     if (shown.value?.kind !== 'scanning' || folderId === null) return shown.value
+    if (keptContent) return keptContent
     const finished = scansNow().filter((scan) => !isActiveScanStatus(scan.status))
     return _areaOf(folderId, finished, null)
   })
@@ -379,8 +442,12 @@ export function installResultsStaging(
   // What the view's ResultsReveal says: the wheel while a scan runs or a change is loaded, then the
   // line of the reveal
   const resultsReveal = computed(() => ({
-    pending: loading.value || shown.value?.kind === 'scanning',
-    pendingText: loading.value ? loadingText.value : _scanningText(shown.value),
+    pending: loading.value || context.folderLoading.value || shown.value?.kind === 'scanning',
+    pendingText: context.folderLoading.value
+      ? _loadingLine(context.rootFolderId.value ?? 0)
+      : loading.value
+        ? loadingText.value
+        : _scanningText(shown.value),
     revealing: revealLine.value !== null,
     revealText: revealLine.value?.text ?? null,
     revealTone: revealLine.value?.tone ?? ('success' as const),

@@ -30,6 +30,8 @@ export interface ScanTaskContext {
   matching: Ref<boolean>
   // The rows shown are not empty
   hasRows: Ref<boolean>
+  // The user's showing of a folder (opening the page, switching) waits for its saved results
+  folderLoading: Ref<boolean>
   // How many rows are shown
   rowCount: Ref<number>
   // When the scan the rows shown come from finished
@@ -111,7 +113,7 @@ export interface ScanTaskCore {
   stageResultsChange: (change: StagedChange) => void
   // The server's results of the folder shown asked, and the rows made to match them
   // (modules/resultsGone)
-  recheckShownFolder: () => Promise<void>
+  recheckShownFolder: (options?: { replaced?: boolean }) => Promise<void>
   // What the user last saw of a folder's results area in this tab, and remembering it (modules/seenResults)
   seenArea: (folderId: number) => ResultsAreaState | null
   rememberArea: (folderId: number, state: ResultsAreaState) => void

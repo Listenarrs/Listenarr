@@ -22,9 +22,14 @@ import { watch } from 'vue'
 import { useToast } from '@/services/toastService'
 import {
   completed,
+  deferred,
   disposeStores,
   getSavedUnmatchedFiles,
   getUnmatchedJobs,
+  jobChanges,
+  jobStarts,
+  saveHistory,
+  savedScan,
   nextJobExternalIds,
   reconnect,
   resetHarness,
@@ -298,6 +303,100 @@ describe('the results area reveals what happened to it', () => {
     })
   })
 
+  // The server replaces the folder's previous scan when a scan of it starts: what the area showed
+  // stays under the wheel, whatever the scans say meanwhile
+  describe('the content under the wheel', () => {
+    const previous = () =>
+      savedScan({
+        jobExternalId: 'job-old',
+        status: 'done',
+        finishedAt: SHOWN_AT,
+        itemCount: 1,
+        expiresAt: null,
+      })
+    const started = () => jobStarts('elsewhere-1', 'Processing')
+    const replaced = () => jobChanges('job-old', 'Replaced', 'elsewhere-1')
+    // The server dropped the folder's saved results when the new scan started
+    const serverReplacedResults = () =>
+      getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
+    const orders: Array<[string, Array<() => void>]> = [
+      ['started, then the previous scan replaced', [started, replaced]],
+      ['the previous scan replaced, then started', [replaced, started]],
+    ]
+
+    it.each(orders)('stays the rows shown: %s', async (_name, events) => {
+      saveHistory([previous()])
+      const store = await pageShowingFolder1()
+      expect(store.resultsContent?.kind).toBe('rows')
+
+      serverReplacedResults()
+      for (const event of events) event()
+      reconnect()
+
+      await vi.waitFor(() => expect(wheel(store)).toBe('Another browser is scanning Folder 1…'))
+      await vi.waitFor(() =>
+        expect(store.scanHistory.some((s) => s.status === 'replaced')).toBe(true),
+      )
+      expect(store.resultsContent?.kind).toBe('rows')
+      expect(paths(store)).toEqual(['/srv/1/A.mp3'])
+    })
+
+    it.each(orders)('stays "All files are in your library": %s', async (_name, events) => {
+      saveHistory([{ ...previous(), itemCount: 0 }])
+      const store = await pageShowingFolder1({ saved: 'nothing found' })
+      expect(store.resultsContent?.kind).toBe('empty')
+
+      serverReplacedResults()
+      for (const event of events) event()
+      reconnect()
+
+      await vi.waitFor(() => expect(wheel(store)).toBe('Another browser is scanning Folder 1…'))
+      await vi.waitFor(() =>
+        expect(store.scanHistory.some((s) => s.status === 'replaced')).toBe(true),
+      )
+      expect(store.resultsContent?.kind).toBe('empty')
+    })
+
+    it('stays what was shown when this browser starts the scan', async () => {
+      saveHistory([previous()])
+      const store = await pageShowingFolder1()
+      nextJobExternalIds('own-1')
+      serverSays(running)
+      await store.triggerScan(1)
+
+      serverReplacedResults()
+      replaced()
+      reconnect()
+
+      await vi.waitFor(() =>
+        expect(store.scanHistory.some((s) => s.status === 'replaced')).toBe(true),
+      )
+      await flushPromises()
+      expect(wheel(store)).toBe('Scanning Folder 1…')
+      expect(store.resultsContent?.kind).toBe('rows')
+    })
+
+    it('stays what was shown when the scan started while the tab was hidden', async () => {
+      saveHistory([previous()])
+      const store = await pageShowingFolder1()
+      hideTab()
+
+      serverReplacedResults()
+      started()
+      replaced()
+      await vi.waitFor(() =>
+        expect(store.scanHistory.some((s) => s.status === 'replaced')).toBe(true),
+      )
+      showTab()
+      reconnect()
+      await flushPromises()
+
+      expect(wheel(store)).toBe('Another browser is scanning Folder 1…')
+      expect(store.resultsContent?.kind).toBe('rows')
+      expect(paths(store)).toEqual(['/srv/1/A.mp3'])
+    })
+  })
+
   describe('how long it lasts', () => {
     it('shows no line when the reveal lasts no time', async () => {
       const store = await pageShowingFolder1()
@@ -332,9 +431,13 @@ describe('the results area reveals what happened to it', () => {
       elsewhere({ status: 'Failed', errorReason: 'folder-unavailable' })
       await vi.waitFor(() => expect(reveal(store)).not.toBeNull())
 
-      await store.initFromRootFolder(2)
+      const answer = deferred<{ items: unknown[]; lastScannedAt: string | null }>()
+      getSavedUnmatchedFiles.mockReturnValueOnce(answer.promise)
+      const switching = store.initFromRootFolder(2)
 
-      expect(reveal(store)).toBeNull()
+      await vi.waitFor(() => expect(reveal(store)).toBeNull())
+      answer.resolve({ items: [], lastScannedAt: null })
+      await switching
     })
   })
 })

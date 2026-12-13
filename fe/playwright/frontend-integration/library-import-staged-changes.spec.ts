@@ -96,6 +96,11 @@ test.describe('Library Import changes of the results area the user did not cause
     await expect(rows).toHaveCSS('opacity', '0.35')
     await expect(rows).toHaveCSS('pointer-events', 'none')
     await expect(toast(page)).toHaveCount(0)
+    // The line sits on a card of its own: not transparent, whatever the rows behind
+    const card = page.locator('.results-reveal-card').first()
+    await expect(card).toBeVisible()
+    await expect(card).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(card).toHaveCSS('border-top-left-radius', '12px')
   })
 
   test('keeps the new rows from being clicked while the line is readable, and does not animate with reduced motion', async ({
@@ -158,6 +163,48 @@ test.describe('Library Import changes of the results area the user did not cause
     await expect(scanningWheel(page)).toHaveCount(0)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
     await expect(toast(page)).toHaveCount(0)
+  })
+
+  // The flash: from "All files are in your library" to a folder with saved results, "No scan results
+  // yet" showed between the two while the folder loaded
+  test('shows the wheel, not "No scan results yet", while a folder with saved results loads', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
+    await openLibraryImport(page, api)
+    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    await folderSelect(page).selectOption(String(archive.id))
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
+    await pauseClock(page)
+
+    let releaseSaved!: () => void
+    const savedHeld = new Promise<void>((resolve) => (releaseSaved = resolve))
+    await page.route(`**/api/v1/rootfolders/${incoming.id}/unmatched`, async (route) => {
+      await savedHeld
+      await route.fallback()
+    })
+    await folderSelect(page).selectOption(String(incoming.id))
+
+    await expect(page.getByTestId('results-reveal-pending-text')).toHaveText('Loading Incoming…')
+    await expect(page.getByTestId('results-reveal-pending-text')).toBeVisible()
+    await expect(page.getByTestId('results-room')).toBeVisible()
+    await expect(page.getByText('No scan results yet')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toHaveCount(
+      0,
+    )
+    await expect(page.getByText('Found Book', { exact: true })).toHaveCount(0)
+
+    releaseSaved()
+
+    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    await expect(revealLine(page)).toHaveText('1 unmatched file')
+    await expect(scanningWheel(page)).toHaveCount(0)
+    await expect(page.getByText('No scan results yet')).toHaveCount(0)
+    await expect(toast(page)).toHaveCount(0)
+    await page.clock.runFor(REVEAL_MS)
+    await expect(revealLine(page)).toHaveCount(0)
   })
 
   // A slow server answers the list of jobs after the folder was shown: what it brings is what the

@@ -26,37 +26,50 @@
     cancel-label="Close"
     size="md"
     data-testid="scan-running-modal"
-    @confirm="emit('follow')"
-    @cancel="emit('close')"
+    @confirm="onConfirm"
+    @cancel="onCancel"
   >
-    <p v-if="ended && hasResults" class="scan-running-text">
-      It ended while this was open. Show its results, or close to scan again.
-    </p>
-    <p v-else-if="ended" class="scan-running-text">
-      It ended while this was open, without results. Show its folder to see why, or close to scan
-      again.
-    </p>
-    <p v-else class="scan-running-text">
-      One scan runs at a time. Follow this one, or cancel it from its folder to start another.
-    </p>
-    <dl class="scan-running-details">
-      <dt>Folder</dt>
-      <dd>{{ folderName }}</dd>
-      <dt>Path</dt>
-      <dd>{{ folderPath || UNKNOWN_PATH }}</dd>
-      <dt>Started</dt>
-      <dd>{{ startedClock }}</dd>
-      <dt>Status</dt>
-      <dd>{{ statusLabel }}</dd>
-    </dl>
+    <!-- The scan's details wait under the wheel while it runs; when it ends, the reveal says how -->
+    <ResultsReveal
+      backdrop
+      :pending="!ended"
+      :pending-text="scanningText"
+      :revealing="isRevealing"
+      :reveal-text="revealLine?.text"
+      :reveal-tone="revealLine?.tone"
+    >
+      <p v-if="ended && hasResults" class="scan-running-text results-reveal-target">
+        It ended while this was open. Show its results, or close to scan again.
+      </p>
+      <p v-else-if="ended" class="scan-running-text results-reveal-target">
+        It ended while this was open, without results. Show its folder to see why, or close to scan
+        again.
+      </p>
+      <p v-else class="scan-running-text results-reveal-target">
+        One scan runs at a time. Follow this one, or cancel it from its folder to start another.
+      </p>
+      <dl class="scan-running-details results-reveal-target">
+        <dt>Folder</dt>
+        <dd>{{ folderName }}</dd>
+        <dt>Path</dt>
+        <dd>{{ folderPath || UNKNOWN_PATH }}</dd>
+        <dt>Started</dt>
+        <dd>{{ startedClock }}</dd>
+        <dt>Status</dt>
+        <dd>{{ statusLabel }}</dd>
+      </dl>
+    </ResultsReveal>
   </ConfirmModal>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ConfirmModal } from '@/components/feedback'
+import ResultsReveal from '@/components/ui/ResultsReveal.vue'
+import { useResultsReveal } from '@/composables/useResultsReveal'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
 import { formatClockTime } from '@/utils/jobDisplay'
+import { type ResultsLine, scanEndReveal, scanningLine } from '@/utils/libraryImportResultsArea'
 import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
 
 const props = defineProps<{
@@ -95,6 +108,25 @@ const ended = computed(() => !isActiveScanStatus(props.scanTask.status))
 // Only a scan that finished has results; a failed or canceled one has its folder to show
 const hasResults = computed(() => props.scanTask.status === 'done')
 const endedOffer = computed(() => (hasResults.value ? 'Show its results' : 'Show the folder'))
+
+// The wheel's line while the scan runs, and the reveal's when it ends while the modal is open (a scan
+// that had ended when the modal opened has no reveal). Its buttons wait for the reveal to be over
+const scanningText = computed(() => scanningLine(props.scanTask, props.folderName))
+const { isRevealing, start: startReveal } = useResultsReveal()
+const revealLine = ref<ResultsLine | null>(null)
+watch(ended, (isOver) => {
+  if (!isOver) return
+  revealLine.value = scanEndReveal(props.scanTask, props.folderName)
+  if (revealLine.value) startReveal()
+})
+
+function onConfirm() {
+  if (!isRevealing.value) emit('follow')
+}
+
+function onCancel() {
+  if (!isRevealing.value) emit('close')
+}
 
 const startedClock = computed(() => formatClockTime(props.scanTask.startedAt))
 </script>

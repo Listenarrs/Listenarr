@@ -35,23 +35,32 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
   // One question at a time: another moment asking meanwhile has it asked once more after
   let asking = false
   let askAgain = false
+  let askAgainReplaced = false
   // Start Matching works on the rows: they are left alone until it ends, then the server is asked
   let waitingForMatching = false
   // Results are already on their way to the rows (a newer scan's): they bring the server's answer,
   // and the question is asked once they are there
   let waitingForResults = false
 
-  async function recheckShownFolder(): Promise<void> {
+  // replaced: a scan of the folder was replaced by a newer one, which may only have started (the
+  // server dropped the old results then): newer results are loaded, none is not a result
+  async function recheckShownFolder(options: { replaced?: boolean } = {}): Promise<void> {
     if (core.disposed) return
     if (asking) {
       askAgain = true
+      askAgainReplaced ||= options.replaced === true
       return
     }
     const folderId = context.rootFolderId.value
     // Nothing is shown to compare (no rows, and no results loaded: "all files are in your library" is
     // a result too), or this browser scans the folder (its rows stay until it ends)
     const showsResults = context.hasRows.value || context.resultsLoaded.value
-    if (folderId === null || !showsResults || core.folderIsBeingScanned(folderId)) return
+    if (
+      folderId === null ||
+      (!showsResults && !options.replaced) ||
+      core.folderIsBeingScanned(folderId)
+    )
+      return
     if (context.matching.value) {
       waitingForMatching = true
       return
@@ -76,7 +85,7 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
           context.matching.value
         )
           return
-        _applyServerResults(folderId, shownAt, saved)
+        _applyServerResults(folderId, shownAt, saved, options.replaced === true)
       })
     } catch (askError) {
       // The rows stay: nothing is concluded from a server that does not answer
@@ -86,7 +95,9 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
     }
     if (askAgain) {
       askAgain = false
-      void recheckShownFolder()
+      const replaced = askAgainReplaced
+      askAgainReplaced = false
+      void recheckShownFolder({ replaced })
     }
   }
 
@@ -95,19 +106,24 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
     folderId: number,
     shownAt: string | null,
     saved: SavedUnmatchedResponse,
+    replaced = false,
   ) {
     // A past scan that found nothing is a result too: only no items and no scan time is "none"
     if (saved.items.length === 0 && !saved.lastScannedAt) {
-      core.stageResultsChange({ folderId, change: 'clear' })
+      if (!replaced) core.stageResultsChange({ folderId, change: 'clear' })
       return
     }
     const serverAt = Date.parse(saved.lastScannedAt ?? '')
     const rowsAt = Date.parse(shownAt ?? '')
-    if (!Number.isNaN(serverAt) && (Number.isNaN(rowsAt) || serverAt > rowsAt))
+    // A replaced scan's results are the newer scan's, whatever time the server gives them
+    const isNewer = replaced
+      ? Number.isNaN(serverAt) || serverAt !== rowsAt
+      : !Number.isNaN(serverAt) && (Number.isNaN(rowsAt) || serverAt > rowsAt)
+    if (isNewer)
       core.stageResultsChange({
         folderId,
         change: 'load',
-        at: serverAt,
+        at: Number.isNaN(serverAt) ? Date.now() : serverAt,
         itemCount: saved.items.length,
       })
   }
@@ -127,5 +143,6 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
     waitingForMatching = false
     waitingForResults = false
     askAgain = false
+    askAgainReplaced = false
   })
 }

@@ -15,8 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { resultsReveal } from '@/utils/resultsReveal'
 import LibraryImportScanRunningModal from '@/components/domain/audiobook/LibraryImportScanRunningModal.vue'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
 
@@ -120,5 +121,85 @@ describe('LibraryImportScanRunningModal', () => {
 
     expect(wrapper.emitted('follow')).toHaveLength(1)
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+})
+
+// The scan ends while the modal is open: it turns into "This scan has ended" with the reveal, the
+// scan's details greyed out under the wheel until then
+describe('LibraryImportScanRunningModal reveal', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    resultsReveal.holdMs = 300
+    resultsReveal.fadeMs = 200
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    resultsReveal.holdMs = 0
+    resultsReveal.fadeMs = 0
+  })
+
+  const line = (wrapper: ReturnType<typeof mountModal>) =>
+    wrapper.find('[data-testid="results-reveal-found"]')
+  const buttons = (wrapper: ReturnType<typeof mountModal>) =>
+    wrapper.findAll('.modal-footer button')
+
+  it('greys the details out under the wheel with the line of the scan while it runs', () => {
+    const wrapper = mountModal()
+
+    expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe(
+      'Scanning Folder 2…',
+    )
+    expect(wrapper.get('.scan-running-details').classes()).toContain('results-reveal-target')
+    expect(wrapper.get('[data-testid="results-reveal"]').classes()).toContain(
+      'results-reveal-backdrop',
+    )
+    expect(line(wrapper).exists()).toBe(false)
+  })
+
+  it.each([
+    ['done', { itemCount: 3 }, 'Found 3 unmatched files', 'success'],
+    ['done', { itemCount: 0 }, 'All files are in your library', 'success'],
+    [
+      'failed',
+      { errorReason: 'folder-unavailable' },
+      'Scan failed: Folder became unavailable',
+      'warning',
+    ],
+    ['canceled', {}, 'Scan canceled', 'warning'],
+    ['expired', {}, 'Results no longer available: the server no longer has them', 'warning'],
+  ] as const)('reveals how it ended when it turns %s', async (status, extra, text, tone) => {
+    const wrapper = mountModal()
+
+    await wrapper.setProps({
+      scanTask: { ...runningScan(status), finishedAt: '2026-10-21T10:42:00Z', ...extra },
+    })
+
+    expect(wrapper.text()).toContain('This scan has ended')
+    expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(false)
+    expect(line(wrapper).text()).toBe(text)
+    expect(line(wrapper).classes()).toContain(`results-reveal-${tone}`)
+  })
+
+  it('does not let its buttons be used until the reveal is over', async () => {
+    const wrapper = mountModal()
+    await wrapper.setProps({ scanTask: { ...runningScan('done'), itemCount: 1 } })
+
+    await buttons(wrapper)[1]!.trigger('click')
+    await buttons(wrapper)[0]!.trigger('click')
+    expect(wrapper.emitted('follow')).toBeUndefined()
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    vi.advanceTimersByTime(500)
+    await wrapper.vm.$nextTick()
+    expect(line(wrapper).exists()).toBe(false)
+    await buttons(wrapper)[1]!.trigger('click')
+    expect(wrapper.emitted('follow')).toHaveLength(1)
+  })
+
+  it('reveals nothing for a scan that had ended when the modal opened', () => {
+    const wrapper = mountModal('done')
+
+    expect(line(wrapper).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(false)
   })
 })

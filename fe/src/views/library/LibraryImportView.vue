@@ -155,6 +155,7 @@
            server made): its content greyed out under a wheel, then a line while the new content comes out
            of the grey -->
       <ResultsReveal
+        backdrop
         :pending="store.resultsReveal.pending"
         :pending-text="store.resultsReveal.pendingText"
         :revealing="store.resultsReveal.revealing"
@@ -167,6 +168,9 @@
           :task="contentScan"
           class="results-reveal-target"
         />
+
+        <!-- The folder's results are on their way: an empty room for the wheel, no state of the folder yet -->
+        <div v-else-if="!content" class="results-room" data-testid="results-room" />
 
         <!-- The server no longer has the folder's results: its latest scan ended without them, or the
            rows were cleared because it has none -->
@@ -882,6 +886,10 @@ async function refreshRootFolders(newFolder: RootFolder) {
 
 .results-panel {
   position: relative;
+}
+
+.results-room {
+  min-height: 12rem;
 }
 
 .results-section {

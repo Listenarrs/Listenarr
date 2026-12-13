@@ -21,6 +21,7 @@ import {
   isWaitingElsewhere,
   resultsAreaOf,
   resultsAreaReveal,
+  scanEndReveal,
   sameResultsArea,
   scanningLine,
   type ResultsAreaInputs,
@@ -274,5 +275,33 @@ describe('what the results area says', () => {
     it('says nothing of a scan that is not known', () => {
       expect(scanningLine(undefined, folderName)).toBeNull()
     })
+  })
+})
+
+describe('what a scan that ended says', () => {
+  it.each([
+    [{ status: 'done', itemCount: 2 }, 'Found 2 unmatched files', 'success'],
+    [{ status: 'done', itemCount: 0 }, 'All files are in your library', 'success'],
+    [{ status: 'failed' }, 'Scan failed', 'warning'],
+    [{ status: 'canceled' }, 'Scan canceled', 'warning'],
+    [
+      { status: 'replaced' },
+      'Results no longer available: the server no longer has them',
+      'warning',
+    ],
+    [
+      { status: 'invalid' },
+      'Results no longer available: the server no longer has them',
+      'warning',
+    ],
+  ] as const)('says %j', (extra, text, tone) => {
+    expect(scanEndReveal(scan({ ...extra, startedElsewhere: false }), 'Folder 1')).toEqual({
+      text,
+      tone,
+    })
+  })
+
+  it('says nothing of a scan that still runs', () => {
+    expect(scanEndReveal(scan({ status: 'running' }), 'Folder 1')).toBeNull()
   })
 })

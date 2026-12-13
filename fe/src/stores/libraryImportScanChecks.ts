@@ -227,8 +227,9 @@ export function installScanChecks(core: ScanTaskCore) {
   }
 
   // Under the lock, on the scans read fresh: only a scan still done is changed (another tab may have
-  // ended or erased it meanwhile). A scan the server replaced shows its folder's results, when that
-  // folder is the one shown: they are the newer scan's now
+  // ended or erased it meanwhile). A scan the server replaced: when its folder is the one shown, the
+  // server is asked what it holds now (the newer scan's results, staged like any change; nothing when
+  // the newer scan only started: the server dropped the old results then)
   function _updateDoneScan(jobExternalId: string, patch: Partial<LibraryImportScanTask>) {
     return withScanStateLock(() => {
       // Disposed while it waited for the lock: it writes nothing, and loads no folder
@@ -248,7 +249,7 @@ export function installScanChecks(core: ScanTaskCore) {
         core.context.rootFolderId.value === doneScanTask.rootFolderId &&
         !core.folderIsBeingScanned(doneScanTask.rootFolderId)
       )
-        void core.context.loadFolder(doneScanTask.rootFolderId)
+        void core.recheckShownFolder({ replaced: true })
     })
   }
 

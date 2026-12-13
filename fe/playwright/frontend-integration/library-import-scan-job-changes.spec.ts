@@ -19,6 +19,7 @@ import { expect, test } from '../support/test.js'
 import type { Page } from '@playwright/test'
 import {
   incoming,
+  incomingBook,
   openLibraryImport,
   pauseClock,
   SCAN_POLL_MS,
@@ -66,6 +67,34 @@ test.describe('Library Import scans the server dropped, found at the page round 
     await page.clock.runFor(REVEAL_MS)
     await expect(revealLine(page)).toHaveCount(0)
     await waitForScanStatus(page, 'expired')
+  })
+
+  // The server replaces the folder's previous scan, and drops its results, when another browser's
+  // scan of the folder starts: the rows stay under the wheel, they do not turn into "No scan results yet"
+  test('keeps the rows under the wheel when another browser starts a scan that replaces theirs', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    await pauseClock(page)
+
+    scan.replace('scan-b')
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-b', { startedElsewhere: true })
+    api.serverLosesResults(incoming.id)
+    await page.clock.runFor(SCAN_ROUND_MS)
+
+    await expect(page.getByTestId('results-reveal-pending-text')).toHaveText(
+      'Another browser is scanning Incoming…',
+    )
+    await expect(page.getByText('Found Book', { exact: true })).toBeAttached()
+    await expect(page.getByText('No scan results yet')).toHaveCount(0)
+    await expect(page.getByTestId('results-gone')).toHaveCount(0)
   })
 
   test('shows a scan the server replaced as stale on the Jobs page', async ({ page, api }) => {

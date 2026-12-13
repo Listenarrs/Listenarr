@@ -103,6 +103,19 @@ describe('ResultsReveal', () => {
     expect(style).toContain('--results-reveal-fade: 200ms')
   })
 
+  // Library Import: its dense rows would make the line hard to read, so the wheel and the line get
+  // a card of their own; the book search keeps them over its results as they are
+  it('gives the wheel and the line a backdrop only when asked', () => {
+    expect(show({ pending: true, pendingText: 'x' }).classes()).not.toContain(
+      'results-reveal-backdrop',
+    )
+    const waiting = show({ pending: true, pendingText: 'x', backdrop: true })
+    expect(waiting.classes()).toContain('results-reveal-backdrop')
+    expect(waiting.get('.results-reveal-card').text()).toContain('x')
+    const revealed = show({ revealing: true, revealText: 'Found 1', backdrop: true })
+    expect(revealed.get('.results-reveal-card').text()).toContain('Found 1')
+  })
+
   it('is named by its owner for the ids and classes it gives', () => {
     const wrapper = show({ name: 'match-results', pending: true, pendingText: 'x' })
     // Its own classes, and the ones its style reads

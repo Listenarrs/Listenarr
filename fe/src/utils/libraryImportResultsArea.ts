@@ -211,3 +211,38 @@ export function resultsAreaReveal(
       return null
   }
 }
+
+// What the reveal says when one scan ends (a window on that scan alone, like the scan-running
+// modal): how it ended, said like the results area says it. Null for a scan that is not over
+export function scanEndReveal(scan: LibraryImportScanTask, folderName: string): ResultsLine | null {
+  if (isActiveScanStatus(scan.status)) return null
+  const finishedAt = parsedTime(scan.finishedAt)
+  let state: ResultsAreaState
+  if (scan.status === 'done')
+    state = { kind: scan.itemCount === 0 ? 'empty' : 'rows', scanId: null, at: finishedAt }
+  else if (scan.status === 'failed' || scan.status === 'canceled')
+    state = { kind: scan.status, scanId: scan.jobExternalId, at: null }
+  else state = { kind: 'gone', scanId: null, at: null }
+  return resultsAreaReveal(state, folderName, [scan], scan.itemCount ?? 0)
+}
+
+// What the reveal says when the user shows a folder and its results are loaded: what the folder holds
+// (null while a scan runs: the wheel says it). A folder's own state is said neutrally; why it is in
+// that state (a scan of another browser, a failure) is said when it changed since the user saw it
+export function folderLoadedReveal(
+  state: ResultsAreaState,
+  folderName: string,
+  scans: readonly LibraryImportScanTask[],
+  rowCount: number,
+): ResultsLine | null {
+  switch (state.kind) {
+    case 'rows':
+      return { tone: 'success', text: unmatchedFiles(rowCount) }
+    case 'empty':
+      return { tone: 'success', text: 'All files are in your library' }
+    case 'none':
+      return { tone: 'success', text: 'No scan results yet' }
+    default:
+      return resultsAreaReveal(state, folderName, scans, rowCount)
+  }
+}

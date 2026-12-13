@@ -29,6 +29,7 @@
       {
         'results-reveal-pending': isPending,
         'results-reveal-revealing': isRevealing,
+        'results-reveal-backdrop': backdrop,
         [`${name}-pending`]: isPending,
         [`${name}-revealing`]: isRevealing,
       },
@@ -42,10 +43,15 @@
   >
     <slot />
     <span v-if="isPending" class="results-reveal-overlay" :data-testid="`${name}-pending`">
-      <PhSpinner class="ph-spin" :size="28" />
-      <span v-if="pendingText" class="results-reveal-text" :data-testid="`${name}-pending-text`">{{
-        pendingText
-      }}</span>
+      <span class="results-reveal-card">
+        <PhSpinner class="ph-spin" :size="28" />
+        <span
+          v-if="pendingText"
+          class="results-reveal-text"
+          :data-testid="`${name}-pending-text`"
+          >{{ pendingText }}</span
+        >
+      </span>
     </span>
     <span
       v-else-if="isRevealing"
@@ -53,9 +59,11 @@
       :class="`results-reveal-${revealTone}`"
       :data-testid="`${name}-found`"
     >
-      <PhWarningCircle v-if="revealTone === 'warning'" :size="28" weight="fill" />
-      <PhCheckCircle v-else :size="28" weight="fill" />
-      <span class="results-reveal-text">{{ revealText }}</span>
+      <span class="results-reveal-card">
+        <PhWarningCircle v-if="revealTone === 'warning'" :size="28" weight="fill" />
+        <PhCheckCircle v-else :size="28" weight="fill" />
+        <span class="results-reveal-text">{{ revealText }}</span>
+      </span>
     </span>
   </div>
 </template>
@@ -75,6 +83,8 @@ const props = withDefaults(
     revealText?: string | null
     revealTone?: 'success' | 'warning'
     name?: string
+    // The wheel or icon and its line sit on a card of their own, readable over any content
+    backdrop?: boolean
   }>(),
   {
     pending: false,
@@ -83,6 +93,7 @@ const props = withDefaults(
     revealText: null,
     revealTone: 'success',
     name: 'results-reveal',
+    backdrop: false,
   },
 )
 
@@ -133,6 +144,28 @@ const isRevealing = computed(() => props.revealing && !props.pending)
 
 .results-reveal-overlay.results-reveal-warning {
   color: var(--status-warning);
+}
+
+.results-reveal-card {
+  display: contents;
+}
+
+/* Over dense content: a card with the panel colour (the line fades with it) */
+.results-reveal-backdrop .results-reveal-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: min(32rem, 100%);
+  padding: 0.9rem 1.4rem;
+  border: 1px solid #2a2a2a;
+  border-radius: 12px;
+  background: rgba(23, 23, 23, 0.94);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.results-reveal-backdrop .results-reveal-text {
+  color: #f0f0f0;
 }
 
 .results-reveal-text {

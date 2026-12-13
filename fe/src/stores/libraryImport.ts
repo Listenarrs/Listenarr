@@ -280,6 +280,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
 
   // Only the latest load of the folder shown may write its rows
   let currentLoad = 0
+  // The load the user asked by showing the folder (page open, folder switch) is on its way: the area
+  // shows its wheel meanwhile, not a state of the folder (the loads staging makes have their own)
+  const loadingLoad = ref<number | null>(null)
+  const folderLoading = computed(() => loadingLoad.value !== null)
 
   function _showFolder(folderId: number): number {
     // Start Matching works on the rows shown: another folder's rows replace them, so it stops
@@ -295,8 +299,11 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     return ++currentLoad
   }
 
-  async function initFromRootFolder(id: number) {
+  // Shows the folder and loads its saved results; the user's own showing of a folder is waited for
+  // with the wheel (user: true)
+  async function _loadFolder(id: number, user: boolean) {
     const load = _showFolder(id)
+    if (user) loadingLoad.value = load
     try {
       const saved = await apiService.getSavedUnmatchedFiles(id)
       if (load !== currentLoad) return
@@ -308,8 +315,12 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       loadedFolderId.value = id
     } catch (e) {
       logger.debug('[libraryImport] Failed to load saved results:', e)
+    } finally {
+      if (loadingLoad.value === load) loadingLoad.value = null
     }
   }
+
+  const initFromRootFolder = (id: number) => _loadFolder(id, true)
 
   // The server has no results for the folder shown: its rows go. The matches made stay saved, a new
   // scan bringing the same files back restores them
@@ -317,6 +328,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     if (rootFolderId.value !== folderId) return
     // A load of this folder still pending would bring the rows back
     ++currentLoad
+    loadingLoad.value = null
     items.value = {}
     lastScannedAt.value = null
     scanWarnings.value = []
@@ -333,6 +345,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     _populateFromItems(unmatchedResults.items, _loadPersistedMatches(folderId))
     // A load of this folder still pending would bring back older results
     ++currentLoad
+    loadingLoad.value = null
     scanWarnings.value = unmatchedResults.warnings ?? []
     _persistMatches()
     lastScannedAt.value = finishedAt
@@ -368,7 +381,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     lastScannedAt,
     loadedFolderId,
     showFolder: _showFolder,
-    loadFolder: initFromRootFolder,
+    folderLoading,
+    loadFolder: (folderId) => _loadFolder(folderId, false),
     clearResults: _clearResults,
     showScanResults: _showScanResults,
   })
