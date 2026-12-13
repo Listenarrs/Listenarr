@@ -190,7 +190,16 @@ export function installResultsStaging(
     if (revealMs() <= 0) return
     revealHoldMs.value = comingBack ? returnHoldMs : revealTimings.holdMs
     revealLine.value = line
+    _armRevealTimer()
+  }
+
+  function _armRevealTimer() {
     revealTimer = setTimeout(_endReveal, revealHoldMs.value + revealTimings.fadeMs)
+  }
+
+  // The wheel over the results area: a change loading, the folder loading, a scan running
+  function _wheelUp(): boolean {
+    return loading.value || context.folderLoading.value || shown.value?.kind === 'scanning'
   }
 
   function _endFlight() {
@@ -413,6 +422,25 @@ export function installResultsStaging(
     { flush: 'pre' },
   )
 
+  // A line is read for its whole hold once the wheel over it is gone, however long the wheel stayed:
+  // its time stops while a wheel of loading is up. A scan's wheel ends the line, as it always did
+  watch(
+    _wheelUp,
+    (up) => {
+      if (revealLine.value === null) return
+      if (!up) {
+        if (revealTimer === null) _armRevealTimer()
+        return
+      }
+      if (shown.value?.kind === 'scanning') _endReveal()
+      else if (revealTimer) {
+        clearTimeout(revealTimer)
+        revealTimer = null
+      }
+    },
+    { flush: 'sync' },
+  )
+
   core.noticeNewerResults = noticeNewerResults
   core.stageResultsChange = stageResultsChange
   onScopeDispose(() => {
@@ -450,7 +478,7 @@ export function installResultsStaging(
   // What the view's ResultsReveal says: the wheel while a scan runs or a change is loaded, then the
   // line of the reveal
   const resultsReveal = computed(() => ({
-    pending: loading.value || context.folderLoading.value || shown.value?.kind === 'scanning',
+    pending: _wheelUp(),
     pendingText: context.folderLoading.value
       ? _loadingLine(context.rootFolderId.value ?? 0)
       : loading.value

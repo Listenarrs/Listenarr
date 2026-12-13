@@ -200,4 +200,41 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await expect(startMatching(page)).toBeEnabled()
     await expect(page.getByTestId('footer-start-matching-wrap')).not.toHaveAttribute('title', /.+/)
   })
+
+  // The folder loads slowly on the return: the wheel is up for longer than the hold. The line is
+  // read for its whole hold once the wheel is gone, not for what the wheel left of it
+  test('holds the return line for its whole time after the wheel of a slow load', async ({
+    page,
+    api,
+  }) => {
+    const SLOW_LOAD_MS = 1_500
+    const STEP_MS = 100
+    await page.clock.install()
+    await openLibraryImport(page, api)
+    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    await page.evaluate(() => {
+      history.pushState({}, '', '/jobs')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(page.locator('select.folder-select')).toHaveCount(0)
+    await pauseClock(page)
+    await anotherBrowserFinished(page, api)
+    await askAwayAndWaitForTheAnswers(page)
+    await page.route(/\/unmatched$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, SLOW_LOAD_MS))
+      await route.fallback()
+    })
+
+    await page.goBack()
+    // The page clock runs on while the wheel is up, as a user's time does
+    const wheel = page.getByTestId('results-reveal-pending-text')
+    await expect(wheel).toBeVisible(SLOW_SERVER)
+    while ((await wheel.count()) > 0) await page.clock.runFor(STEP_MS)
+
+    await expect(revealLine(page)).toHaveText(NEWER_LINE)
+    await page.clock.runFor(RETURN_REVEAL_MS - REVEAL_MS - STEP_MS)
+    await expect(revealLine(page)).toHaveText(NEWER_LINE)
+    await page.clock.runFor(REVEAL_MS + STEP_MS)
+    await expect(revealLine(page)).toHaveCount(0)
+  })
 })
