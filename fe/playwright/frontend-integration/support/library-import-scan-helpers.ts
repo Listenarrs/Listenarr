@@ -109,21 +109,28 @@ export async function stubScanFolders(api: ApiStubs) {
 }
 
 /**
- * Another browser is scanning Incoming: this page's Scan joins that scan and the waiting modal asks.
- * `decide`: the user answers it at once (Follow it), and the scan is followed.
+ * Another browser is scanning Incoming: this page's Scan joins that scan, which is followed at once
+ * (nothing to decide).
  */
-export async function joinScanElsewhere(page: Page, api: ApiStubs, { decide = true } = {}) {
+export async function joinScanElsewhere(page: Page, api: ApiStubs) {
   const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
     startedElsewhere: true,
   })
   await openLibraryImport(page, api)
   await page.getByTestId('scan-button').click()
   await api.wait('startLibraryImportScan-elsewhere')
+  await expect(scanningPanel(page)).toBeVisible()
+  return scan
+}
+
+/** Another browser's scan of Archive is running: this page's Scan of Incoming is queued behind it and the modal asks. */
+export async function queueScanBehindArchive(page: Page, api: ApiStubs) {
+  const scan = await api.stubLibraryImportScanJob(incoming.id, 'queued', {
+    queuedBehind: { rootFolderPath: '/archive', startedAt: '2026-01-01T00:00:00Z' },
+  })
+  await openLibraryImport(page, api)
+  await page.getByTestId('scan-button').click()
+  await api.wait('startLibraryImportScan-queued')
   await expect(waitingModal(page)).toBeVisible()
-  if (decide) {
-    await page.getByTestId('waiting-decide').click()
-    await expect(waitingModal(page)).toHaveCount(0)
-    await expect(scanningPanel(page)).toBeVisible()
-  }
   return scan
 }

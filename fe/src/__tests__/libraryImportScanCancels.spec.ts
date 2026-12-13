@@ -581,39 +581,11 @@ describe('canceling a Library Import scan', () => {
     })
   })
 
-  // The scan a start joined is another browser's job: this page's own start made none
-  describe('a scan the page joined and still waits on', () => {
-    const joinedWaiting = () =>
-      savedScan({
-        jobExternalId: 'other-job',
-        ownJobExternalId: 'uuid-picked',
-        joined: true,
-        status: 'running',
-        waitingForUser: {
-          reason: 'joined',
-          blockedBy: { rootFolderPath: '/srv/1', startedAt: '2026-10-21T10:30:00Z' },
-        },
-      })
-
-    it('is canceled here at once, without any request: nothing of the page’s to cancel', async () => {
-      saveTask(joinedWaiting())
-      const store = await newStore()
-      store.checkScanResults()
-
-      await store.cancelScan()
-
-      expect(cancelUnmatchedScan).not.toHaveBeenCalled()
-      expect(store.scanTask).toMatchObject({ status: 'canceled', errorReason: 'canceled-here' })
-      expect(store.scanTask?.waitingForUser).toBeUndefined()
-      // Its own start will not go out: the id made at the click is not kept on the ended scan
-      expect(store.scanTask?.ownJobExternalId).toBeUndefined()
-      expect(savedTask()?.ownJobExternalId).toBeUndefined()
-      expect(store.scanTaskActive).toBe(false)
-    })
-
-    // Once the user chose to follow it, canceling it is canceling the other browser's scan
-    it('cancels the joined scan on the server once the user no longer waits on it', async () => {
-      saveTask({ ...joinedWaiting(), waitingForUser: undefined })
+  // The scan a start joined is another browser's job: canceling it cancels that job, as the user is
+  // asked first (see the cancel question of the page)
+  describe('a scan the page joined', () => {
+    it('is canceled on the server, under the joined scan’s id', async () => {
+      saveTask(savedScan({ jobExternalId: 'other-job', joined: true, status: 'running' }))
       const store = await newStore()
       store.checkScanResults()
 

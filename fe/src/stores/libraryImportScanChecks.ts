@@ -23,6 +23,7 @@ import { signalRService } from '@/services/signalr'
 import { endedScanPatch, serverStatusKind } from '@/utils/libraryImportScanServerState'
 import { onScanStateChanged, withScanStateLock } from '@/utils/libraryImportScanStorage'
 import { type LibraryImportScanTask, SCAN_ROUND_INTERVAL_MS } from '@/utils/libraryImportScanTask'
+import { logger } from '@/utils/logger'
 
 // Keeping the done scans in step with the server: it may have replaced or expired their results, or
 // forgotten them. The server says so when it can (UnmatchedScanJobChanged); the page asks (it never
@@ -116,6 +117,15 @@ export function installScanChecks(core: ScanTaskCore) {
     // The server says a job it holds was replaced or expired: the scan takes that state, as it would
     // from the answer to a status question
     const jobChanged = signalRService.onUnmatchedScanJobChanged((change) => {
+      // A job of another browser created or started: no done scan changes
+      if (change.status === 'Queued' || change.status === 'Processing') {
+        void core
+          .jobStartedElsewhere(change)
+          .catch((startError) =>
+            logger.debug('[libraryImport] Failed to apply a job started elsewhere:', startError),
+          )
+        return
+      }
       const patch = endedScanPatch(
         change.status === 'Replaced'
           ? { kind: 'replaced', replacedBy: change.replacedBy }

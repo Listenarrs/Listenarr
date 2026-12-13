@@ -158,11 +158,17 @@ export interface UnmatchedScanCompletePayload {
   canceled?: boolean
 }
 
-// A job the server holds changed: it was replaced by a newer scan of its folder, or expired (the
-// server dropped its results). Sent once per job; named by its job external id
+// A job the server holds changed: it was created (Queued) or taken by its worker (Processing), it was
+// replaced by a newer scan of its folder, or expired (the server dropped its results). Named by its
+// job external id; each state is sent once per job
 export interface UnmatchedScanJobChangedPayload {
   jobExternalId: string
-  status: 'Replaced' | 'Expired'
+  status: 'Queued' | 'Processing' | 'Replaced' | 'Expired'
+  // The folder it scans and when it was enqueued (Queued, Processing)
+  rootFolderPath?: string
+  startedAt?: string
+  // The job ahead of it (Queued behind another)
+  blockedBy?: { rootFolderPath: string; startedAt: string }
   // The scan that replaced it (Replaced)
   replacedBy?: string
 }

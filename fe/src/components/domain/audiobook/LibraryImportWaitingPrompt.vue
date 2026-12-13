@@ -15,13 +15,12 @@
   You should have received a copy of the GNU Affero General Public License
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- Asks what to do about this browser's scan when it waits for the user: whatever folder or tab the
-     page shows (the scan is the browser's, kept in every tab). Gone as soon as the user decided, here
-     or in another tab. -->
+<!-- Asks what to do about this browser's scan when it is queued behind another job and waits for the
+     user: whatever folder or tab the page shows (the scan is the browser's, kept in every tab). Gone as
+     soon as the user decided, here or in another tab. -->
 <template>
   <LibraryImportWaitingModal
     v-if="waiting"
-    :reason="waiting.reason"
     :other-folder="otherFolder"
     :other-started-at="waiting.blockedBy.startedAt"
     @decide="decide"
@@ -39,8 +38,8 @@ const store = useLibraryImportStore()
 const rootFoldersStore = useRootFoldersStore()
 
 const emit = defineEmits<{
-  // The user followed the scan or chose to wait: the page shows the scan's folder, which the
-  // question (asked on any folder) speaks of
+  // The user queued the scan: the page shows the scan's folder, which the question (asked on any
+  // folder) speaks of
   (event: 'decided'): void
 }>()
 

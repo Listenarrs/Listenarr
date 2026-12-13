@@ -210,44 +210,31 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page.locator('.scan-warning')).toHaveCount(0)
   })
 
-  // Another browser is scanning the folder: a Scan joins that scan, and the page asks the user what
-  // to do (follow it, or wait) in a modal; left alone, it settles by itself when that scan ends
+  // Another browser is scanning the folder: a Scan joins that scan, which is followed at once and
+  // ends as it ends (nothing to decide)
   test.describe('a Scan of a folder another browser is scanning', () => {
     const cancelJoinedModal = (page: Page) => page.getByTestId('cancel-joined-modal')
 
-    test('asks what to do, and follows it to its results once the user follows it', async ({
+    test('follows it at once, says so once, and shows its results at its end', async ({
       page,
       api,
     }) => {
       await page.clock.install()
-      const scan = await joinScanElsewhere(page, api, { decide: false })
-      await expect(waitingModal(page)).toContainText('/another-browser')
+      const scan = await joinScanElsewhere(page, api)
 
-      await page.getByTestId('waiting-decide').click()
+      await expect(waitingModal(page)).toHaveCount(0)
       await expect(scanRunningModal(page)).toHaveCount(0)
       await expect(cancelScanButton(page)).toBeEnabled()
+      await expect(toast(page)).toHaveCount(1)
+      await expect(toast(page)).toContainText(
+        'Another browser is already scanning Incoming: following its scan',
+      )
       scan.finish([incomingBook])
       await page.clock.runFor(SCAN_POLL_MS)
 
       await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
-      // The user decided: the page settles nothing by itself
-      await expect(toast(page)).toHaveCount(0)
-    })
-
-    test("Cancel my scan ends only this page's scan, and sends no cancel to the server", async ({
-      page,
-      api,
-    }) => {
-      await joinScanElsewhere(page, api, { decide: false })
-
-      await page.getByTestId('waiting-cancel').click()
-
-      await expect(scanError(page)).toContainText('You canceled this scan')
-      expect(api.calls('cancelLibraryImportScan-elsewhere')).toHaveLength(0)
-      // The other browser's scan runs on, and nothing blocks Scan here: a new start joins it again
-      await page.getByTestId('scan-button').click()
-      await expect(waitingModal(page)).toBeVisible()
-      expect(api.calls('startLibraryImportScan-elsewhere')).toHaveLength(2)
+      // Nothing was settled by the page, and its own scan was never started
+      expect(api.calls('startLibraryImportScan-elsewhere')).toHaveLength(1)
     })
 
     test('says it was canceled from another browser when that browser cancels it', async ({
@@ -262,6 +249,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
       await expect(scanError(page)).toContainText('Scan canceled from another browser', jobEnd)
       await expect(page.getByTestId('results-header')).toContainText('Scan canceled')
+      // Taken as it ended: the page starts no scan of its own
+      expect(api.calls('startLibraryImportScan-elsewhere')).toHaveLength(1)
     })
 
     // The Jobs page asks too

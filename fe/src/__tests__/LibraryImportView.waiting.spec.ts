@@ -38,7 +38,7 @@ const folder = (id: number, isDefault = false) =>
   ({ id, name: `Folder ${id}`, path: `/srv/${id}`, isDefault }) as unknown as RootFolder
 
 const WAITING_FOR_YOU = {
-  reason: 'joined' as const,
+  reason: 'queued' as const,
   blockedBy: { rootFolderPath: '/srv/3', startedAt: '2026-10-21T10:30:00Z' },
 }
 
@@ -92,11 +92,11 @@ describe('LibraryImportView when a scan waits for the user', () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
 
-    store.scanTask = scanOf(3, { joined: true, waitingForUser: WAITING_FOR_YOU })
+    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
     await flushPromises()
 
     expect(wrapper.get('[data-testid="waiting-modal"]').text()).toContain(
-      'Another browser is already scanning this folder',
+      'Another scan is running: yours starts after it',
     )
   })
 
@@ -104,7 +104,7 @@ describe('LibraryImportView when a scan waits for the user', () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('select.folder-select').setValue(3)
 
-    store.scanTask = scanOf(3, { joined: true, waitingForUser: WAITING_FOR_YOU })
+    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
     await flushPromises()
 
     expect(wrapper.get('[data-testid="results-header"]').text()).toContain(
@@ -117,7 +117,7 @@ describe('LibraryImportView when a scan waits for the user', () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
 
-    store.scanTask = scanOf(3, { joined: true, waitingForUser: WAITING_FOR_YOU })
+    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
     await flushPromises()
 
     expect(wrapper.get('[data-testid="results-header"]').text()).not.toContain(
@@ -134,17 +134,11 @@ describe('LibraryImportView when the user answers what a scan waits for', () => 
   })
 
   // The modal is asked on any folder and says "this folder": the answer shows the scan's folder
-  it.each([
-    ['joined', 'Follow it'],
-    ['queued', 'Wait'],
-  ] as const)('shows the folder of the scan on %s: %s', async (reason) => {
+  it('shows the folder of the scan on Queue my scan', async () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
     store.stopWaitingForUser = vi.fn().mockResolvedValue(undefined)
-    store.scanTask = scanOf(3, {
-      status: reason === 'joined' ? 'running' : 'queued',
-      waitingForUser: { ...WAITING_FOR_YOU, reason },
-    })
+    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
     await flushPromises()
 
     await wrapper.get('[data-testid="waiting-decide"]').trigger('click')
@@ -159,7 +153,7 @@ describe('LibraryImportView when the user answers what a scan waits for', () => 
     const { wrapper, store } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
     vi.mocked(store.initFromRootFolder).mockClear()
-    store.scanTask = scanOf(3, { joined: true, waitingForUser: WAITING_FOR_YOU })
+    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
     await flushPromises()
 
     await wrapper.get('[data-testid="waiting-cancel"]').trigger('click')
@@ -169,8 +163,8 @@ describe('LibraryImportView when the user answers what a scan waits for', () => 
     expect(store.initFromRootFolder).not.toHaveBeenCalled()
   })
 
-  // Scan met a scan starting (another tab's): the page said so. That start is then answered queued
-  // or joined: the question of the waiting modal replaces the notice of the running modal
+  // Scan met a scan starting (another tab's): the page said so. That start is then answered queued:
+  // the question of the waiting modal replaces the notice of the running modal
   it('shows the question alone when the scan the running modal speaks of starts waiting', async () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
@@ -182,7 +176,7 @@ describe('LibraryImportView when the user answers what a scan waits for', () => 
 
     store.scanTask = scanOf(3, {
       status: 'queued',
-      waitingForUser: { ...WAITING_FOR_YOU, reason: 'queued' },
+      waitingForUser: WAITING_FOR_YOU,
     })
     await flushPromises()
 

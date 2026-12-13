@@ -140,7 +140,7 @@ describe('libraryImportScanStorage', () => {
       expiresAt: '2026-10-21T11:42:00Z',
       replacedBy: 'newer',
       waitingForUser: {
-        reason: 'joined',
+        reason: 'queued',
         blockedBy: { rootFolderPath: '/srv/1', startedAt: '2026-10-21T10:30:00Z' },
       },
       resolvedAutomatically: 'started-after-wait',
@@ -156,7 +156,6 @@ describe('libraryImportScanStorage', () => {
     ['a folder that is not a number', { rootFolderId: '1' }],
     ['a negative start count', { status: 'starting', startTries: -1 }],
     ['a start count that is not a whole number', { status: 'starting', startTries: 1.5 }],
-    ['an own job id that is not text', { ownJobExternalId: 7 }],
     ['an expiry that is not text', { expiresAt: 7 }],
     [
       'a waiting reason it does not know',

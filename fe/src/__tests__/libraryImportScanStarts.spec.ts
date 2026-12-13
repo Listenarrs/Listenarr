@@ -127,7 +127,7 @@ describe('starting a Library Import scan', () => {
       expect(savedTask()).toMatchObject({ waitingForUser: { reason: 'queued' } })
     })
 
-    it('follows the scan it joined under that scan id, and keeps its own id for later', async () => {
+    it('follows the scan it joined under that scan id, with nothing to decide', async () => {
       const store = await newStore()
       scanUnmatchedFiles.mockResolvedValueOnce({
         jobExternalId: 'other-job',
@@ -139,12 +139,11 @@ describe('starting a Library Import scan', () => {
 
       expect(store.scanTask).toMatchObject({
         jobExternalId: 'other-job',
-        ownJobExternalId: 'job-1',
         rootFolderId: 1,
         status: 'running',
         joined: true,
-        waitingForUser: { reason: 'joined', blockedBy: BLOCKED_BY },
       })
+      expect(store.scanTask?.waitingForUser).toBeUndefined()
       expect([store.scanTask, ...store.scanHistory].map((task) => task!.jobExternalId)).toEqual([
         'other-job',
       ])
@@ -660,7 +659,6 @@ describe('starting a Library Import scan', () => {
 
       expect(store.scanTask).toMatchObject({
         jobExternalId: 'other-job',
-        ownJobExternalId: 'uuid-picked',
         joined: true,
       })
     })

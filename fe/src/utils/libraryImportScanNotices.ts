@@ -16,55 +16,43 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { useToast } from '@/services/toastService'
-import type { ScanServerState } from '@/utils/libraryImportScanServerState'
 import type { ScanResolvedAutomatically } from '@/utils/libraryImportScanTask'
 
 // How long the toast of a scan settled by itself stays: long enough to read a sentence
 export const SETTLED_NOTICE_MS = 10_000
 const SETTLED_NOTICE_TITLE = 'Library Import'
 
-// How a joined scan that ended without results is told to the user
-const OTHER_SCAN_ENDS: Partial<Record<ScanServerState['kind'], string>> = {
-  failed: 'failed',
-  canceled: 'was canceled',
-  invalid: 'is no longer known to the server',
-}
-
-// What the user is told when the page settled a waiting scan by itself. A scan that started its own
-// after the joined one ended says whether that one failed, was canceled or is no longer known to the
-// server (the task keeps only that the page started its own)
+// What the user is told when the page settled a waiting scan by itself
 export function settledNoticeMessage(
   folderName: string,
   resolution: ScanResolvedAutomatically,
-  otherScanEnd: ScanServerState['kind'],
 ): string {
-  const outcome =
-    resolution === 'joined'
-      ? "joined the other scan's results"
-      : resolution === 'started-after-wait'
-        ? 'started after the other scan'
-        : `the other scan ${OTHER_SCAN_ENDS[otherScanEnd] ?? OTHER_SCAN_ENDS.failed}: started your own`
-  return `Scan of ${folderName}: settled automatically, ${outcome}`
+  return `Scan of ${folderName}: settled automatically, ${SETTLED_DETAILS[resolution]}`
 }
 
 export function announceSettledScan(
   folderName: string | null,
   resolution: ScanResolvedAutomatically,
-  otherScanEnd: ScanServerState['kind'],
 ): void {
   useToast().info(
     SETTLED_NOTICE_TITLE,
-    settledNoticeMessage(folderName || 'root folder', resolution, otherScanEnd),
+    settledNoticeMessage(folderName || 'root folder', resolution),
+    SETTLED_NOTICE_MS,
+  )
+}
+
+// The start of this tab was answered joined: the scan of the folder another browser started is
+// followed, and the user is told why the page shows a scan they did not start
+export function announceJoinedScan(folderName: string | null): void {
+  useToast().info(
+    SETTLED_NOTICE_TITLE,
+    `Another browser is already scanning ${folderName || 'root folder'}: following its scan`,
     SETTLED_NOTICE_MS,
   )
 }
 
 const SETTLED_DETAILS: Record<ScanResolvedAutomatically, string> = {
-  joined: "joined the other scan's results",
   'started-after-wait': 'started after the other scan',
-  // The task keeps only that the page started its own, not whether the other scan failed or was
-  // canceled
-  'started-after-joined-scan-ended': 'the other scan ended without results, started your own',
 }
 
 // The sentence the Jobs page and the scan history give for a scan the page settled by itself

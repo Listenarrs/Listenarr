@@ -116,7 +116,7 @@ export function useLibraryImportScanControls({
     },
   )
 
-  // The scan starts waiting for the user (its start was answered joined or queued): the waiting
+  // The scan starts waiting for the user (its start was answered queued): the waiting
   // modal asks the question, which supersedes the notice that a scan is running
   watch(
     () => !!store.scanTask?.waitingForUser,
@@ -179,9 +179,7 @@ export function useLibraryImportScanControls({
   function requestCancelScan() {
     const canceledScan = store.scanTask
     if (!canceledScan) return
-    // Still waiting for it: the scan it joined is another browser's, and canceling here stops no
-    // one's job but this page's own start, so nothing to ask
-    if (canceledScan.joined && !canceledScan.waitingForUser) {
+    if (canceledScan.joined) {
       cancelJoinedAskedFor.value = canceledScan.jobExternalId
       return
     }

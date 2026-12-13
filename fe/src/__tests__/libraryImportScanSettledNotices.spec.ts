@@ -20,9 +20,7 @@ import { getActivePinia } from 'pinia'
 import { useToast } from '@/services/toastService'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import {
-  completed,
   disposeStores,
-  httpError,
   newStore,
   queued,
   resetHarness,
@@ -53,12 +51,12 @@ const FOLDER_NAME = 'Audiobooks A'
 const toastMessages = () => useToast().toasts.map((toast) => toast.message)
 
 // The job ahead of a queued scan still holds it: the server answers queued until the test says more
-async function waitingStore(reason: 'joined' | 'queued') {
-  if (reason === 'queued') serverSays(queued)
+async function waitingStore() {
+  serverSays(queued)
   useRootFoldersStore().folders = [{ id: 1, name: FOLDER_NAME, path: '/srv/1' }] as never
   scanUnmatchedFiles.mockResolvedValueOnce({
-    jobExternalId: reason === 'joined' ? 'other-job' : 'job-1',
-    outcome: reason,
+    jobExternalId: 'job-1',
+    outcome: 'queued',
     blockedBy: BLOCKED_BY,
   })
   const store = await newStore()
@@ -81,74 +79,34 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
   })
   afterEach(() => disposeStores(getActivePinia()))
 
-  it.each([
-    [
-      'joins the results of the scan it joined',
-      'joined',
-      (jobExternalId: string) => completed(jobExternalId, '/srv/1/A.mp3'),
-      "Scan of Audiobooks A: settled automatically, joined the other scan's results",
-    ],
-    [
-      'starts its own scan when the one it joined failed',
-      'joined',
-      endedAs('Failed'),
-      'Scan of Audiobooks A: settled automatically, the other scan failed: started your own',
-    ],
-    [
-      'starts its own scan when the one it joined was canceled',
-      'joined',
-      endedAs('Canceled'),
-      'Scan of Audiobooks A: settled automatically, the other scan was canceled: started your own',
-    ],
-    [
-      'starts its own scan when the server no longer knows the one it joined',
-      'joined',
-      () => {
-        throw httpError(404)
-      },
-      'Scan of Audiobooks A: settled automatically, the other scan is no longer known to the server: started your own',
-    ],
-    [
-      'runs after the job ahead of it in the queue',
-      'queued',
-      running,
-      'Scan of Audiobooks A: settled automatically, started after the other scan',
-    ],
-  ] as const)('says so when the page %s', async (_, reason, answer, message) => {
-    const store = await waitingStore(reason)
+  it('says so when the page runs the scan after the job ahead of it in the queue', async () => {
+    const store = await waitingStore()
     await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeDefined())
-    const followed = store.scanTask!.jobExternalId
-    serverSays(answer)
+    serverSays(running)
 
-    scanEnds(followed)
+    scanEnds('job-1')
 
-    await vi.waitFor(() => expect(toastMessages()).toEqual([message]))
+    await vi.waitFor(() =>
+      expect(toastMessages()).toEqual([
+        'Scan of Audiobooks A: settled automatically, started after the other scan',
+      ]),
+    )
   })
 
-  // The toast says the scan settled: not before it did
-  it('says nothing when the results of the scan it joined cannot be read', async () => {
-    const store = await waitingStore('joined')
-    serverSays((jobExternalId) => ({ jobExternalId, status: 'Completed', items: [null] }))
+  it('says nothing when the user queued the scan', async () => {
+    const store = await waitingStore()
+    await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
+    await store.stopWaitingForUser('job-1')
 
-    scanEnds('other-job')
+    serverSays(running)
+    scanEnds('job-1')
 
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
-    expect(toastMessages()).toEqual([])
-  })
-
-  it('says nothing when the user decided to follow or wait', async () => {
-    const store = await waitingStore('joined')
-    await store.stopWaitingForUser('other-job')
-
-    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
-    scanEnds('other-job')
-
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+    await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
     expect(toastMessages()).toEqual([])
   })
 
   it('says nothing when a queued scan ends without ever running', async () => {
-    const store = await waitingStore('queued')
+    const store = await waitingStore()
     await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
 
     serverSays(endedAs('Canceled'))
@@ -161,19 +119,20 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
   it('says it once, in the tab that settled the scan, not in every tab', async () => {
     useRootFoldersStore().folders = [{ id: 1, name: FOLDER_NAME, path: '/srv/1' }] as never
     const { firstTab, secondTab } = await twoTabs()
+    serverSays(queued)
     scanUnmatchedFiles.mockResolvedValueOnce({
-      jobExternalId: 'other-job',
-      outcome: 'joined',
+      jobExternalId: 'job-1',
+      outcome: 'queued',
       blockedBy: BLOCKED_BY,
     })
     await firstTab.triggerScan(1)
     secondTab.checkScanResults()
-    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
+    serverSays(running)
 
-    scanEnds('other-job')
+    scanEnds('job-1')
 
-    await vi.waitFor(() => expect(firstTab.scanTask?.status).toBe('done'))
-    await vi.waitFor(() => expect(secondTab.scanTask?.status).toBe('done'))
+    await vi.waitFor(() => expect(firstTab.scanTask?.status).toBe('running'))
+    await vi.waitFor(() => expect(secondTab.scanTask?.status).toBe('running'))
     expect(toastMessages()).toHaveLength(1)
   })
 })

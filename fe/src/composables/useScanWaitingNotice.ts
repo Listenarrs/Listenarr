@@ -26,10 +26,10 @@ const ATTENTION_NOTICE_TITLE = 'Library Import'
 const ATTENTION_NOTICE_MESSAGE = 'A Library Import scan needs your attention'
 const ATTENTION_NOTICE_LINK_LABEL = 'Review the scan'
 
-// A scan this tab started waits for the user (it joined another browser's scan, or queued behind
-// another job), and the user is not on Library Import, whose modal says so there: a toast that leads
-// to the scan's folder, where the modal asks. Once per scan in this tab; never in a tab that only
-// found the scan waiting (another tab's start, a reload), which have the Jobs page and the modal
+// A scan this tab started waits for the user (it is queued behind another job), and the user is not
+// on Library Import, whose modal says so there: a toast that leads to the scan's folder, where the
+// modal asks. Once per scan in this tab; never in a tab that only found the scan waiting (another
+// tab's start, a reload), which have the Jobs page and the modal
 export function useScanWaitingNotice(): void {
   const store = useLibraryImportStore()
   const route = useRoute()

@@ -341,8 +341,7 @@
       @close="scanRunningShownFor = null"
     />
 
-    <!-- This browser's scan waits for the user (it joined another browser's scan, or is queued behind
-         another job): asked on any folder -->
+    <!-- This browser's scan waits for the user (it is queued behind another job): asked on any folder -->
     <LibraryImportWaitingPrompt @decided="followRunningScan" />
 
     <!-- Cancel of a scan another browser started: asked first -->

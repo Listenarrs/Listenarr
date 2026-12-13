@@ -50,8 +50,11 @@ export const apiModule = {
 // event or a reconnection to all of them
 type JobChangedPayload = {
   jobExternalId: string
-  status: 'Replaced' | 'Expired'
+  status: 'Queued' | 'Processing' | 'Replaced' | 'Expired'
+  rootFolderPath?: string
+  startedAt?: string
   replacedBy?: string
+  blockedBy?: { rootFolderPath: string; startedAt: string }
 }
 
 export const signalR = {
@@ -199,6 +202,22 @@ export function jobChanges(
   replacedBy?: string,
 ) {
   for (const handler of [...signalR.jobChanged]) handler({ jobExternalId, status, replacedBy })
+}
+// The server tells a job was created (Queued) or taken by its worker (Processing): the folder it
+// scans and when it was enqueued come with it
+export function jobStarts(
+  jobExternalId: string,
+  status: 'Queued' | 'Processing',
+  extra: Omit<JobChangedPayload, 'jobExternalId' | 'status'> = {},
+) {
+  const payload = {
+    jobExternalId,
+    status,
+    rootFolderPath: '/srv/1',
+    startedAt: '2026-10-21T10:01:00Z',
+    ...extra,
+  }
+  for (const handler of [...signalR.jobChanged]) handler(payload)
 }
 export function scanEnds(jobExternalId: string) {
   for (const handler of [...signalR.scanComplete]) handler({ jobExternalId })

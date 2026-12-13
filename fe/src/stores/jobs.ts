@@ -42,8 +42,8 @@ function jobExternalIdOfEntry(jobEntryId: string): string {
   return jobEntryId.slice(LIBRARY_IMPORT_SCAN_JOB_PREFIX.length)
 }
 
-// waiting: the job needs the user's choice before it goes on (a Library Import scan that joined
-// another browser's scan, or queued behind another job)
+// waiting: the job needs the user's choice before it goes on (a Library Import scan queued behind
+// another job)
 export type JobStatus = 'queued' | 'waiting' | 'running' | 'done' | 'failed' | 'canceled'
 
 // One background job, whatever store it comes from: what the Jobs menu and the Jobs page show
@@ -229,9 +229,7 @@ export const useJobsStore = defineStore('jobs', () => {
       cancelable: active,
       // The cancel is on its way: asking again would send nothing
       cancelBlockedReason: scanTask.status === 'canceling' ? CANCEL_ON_ITS_WAY_REASON : undefined,
-      // A joined scan still waiting is canceled here only: nothing of another browser's to stop
-      startedElsewhere:
-        (!!scanTask.joined && !scanTask.waitingForUser) || !!scanTask.startedElsewhere,
+      startedElsewhere: !!scanTask.joined || !!scanTask.startedElsewhere,
       foundAtOpen: scanTask.foundAtOpenActive === active,
       stale,
       clearBlockedReason: clearableScan(scanTask) ? undefined : CANCEL_UNANSWERED_REASON,

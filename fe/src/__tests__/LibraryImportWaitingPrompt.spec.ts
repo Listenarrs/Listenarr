@@ -35,19 +35,16 @@ import LibraryImportWaitingPrompt from '@/components/domain/audiobook/LibraryImp
 
 const BLOCKED_BY = { rootFolderPath: '/srv/other', startedAt: '2026-10-21T10:30:00Z' }
 
-const waitingScan = (
-  reason: 'joined' | 'queued',
-  blockedBy = BLOCKED_BY,
-): LibraryImportScanTask => ({
+const waitingScan = (blockedBy = BLOCKED_BY): LibraryImportScanTask => ({
   jobExternalId: 'job-1',
   rootFolderId: 1,
   folderName: 'Audiobooks A',
-  status: reason === 'joined' ? 'running' : 'queued',
+  status: 'queued',
   startedAt: '2026-10-21T10:40:00Z',
   finishedAt: null,
   error: null,
   itemCount: null,
-  waitingForUser: { reason, blockedBy },
+  waitingForUser: { reason: 'queued', blockedBy },
 })
 
 const mountPrompt = () =>
@@ -61,13 +58,13 @@ describe('LibraryImportWaitingPrompt', () => {
   })
 
   it('asks nothing while no scan waits for the user', () => {
-    libraryImportStore.scanTask = { ...waitingScan('joined'), waitingForUser: undefined }
+    libraryImportStore.scanTask = { ...waitingScan(), waitingForUser: undefined }
 
     expect(mountPrompt().find('[data-testid="waiting-modal"]').exists()).toBe(false)
   })
 
   it('names the other scan by the name of its root folder when it is one of them', () => {
-    libraryImportStore.scanTask = waitingScan('queued')
+    libraryImportStore.scanTask = waitingScan()
 
     const text = mountPrompt().get('[data-testid="waiting-modal"]').text()
 
@@ -76,7 +73,7 @@ describe('LibraryImportWaitingPrompt', () => {
   })
 
   it('names the other scan by the path the server gave when no root folder has it', () => {
-    libraryImportStore.scanTask = waitingScan('joined', {
+    libraryImportStore.scanTask = waitingScan({
       ...BLOCKED_BY,
       rootFolderPath: '/srv/unknown',
     })
@@ -84,8 +81,8 @@ describe('LibraryImportWaitingPrompt', () => {
     expect(mountPrompt().get('[data-testid="waiting-modal"]').text()).toContain('/srv/unknown')
   })
 
-  it('stops the page settling the scan for the user when they follow or wait', async () => {
-    libraryImportStore.scanTask = waitingScan('joined')
+  it('stops the page settling the scan for the user when they queue their scan', async () => {
+    libraryImportStore.scanTask = waitingScan()
 
     await mountPrompt().get('[data-testid="waiting-decide"]').trigger('click')
 
@@ -94,7 +91,7 @@ describe('LibraryImportWaitingPrompt', () => {
   })
 
   it('tells the page the user decided, for it to show the scan’s folder', async () => {
-    libraryImportStore.scanTask = waitingScan('joined')
+    libraryImportStore.scanTask = waitingScan()
     libraryImportStore.stopWaitingForUser.mockResolvedValue(undefined)
     const wrapper = mountPrompt()
 
@@ -105,10 +102,10 @@ describe('LibraryImportWaitingPrompt', () => {
   })
 
   it('tells the page nothing when the scan is no longer the one asked about', async () => {
-    libraryImportStore.scanTask = waitingScan('joined')
+    libraryImportStore.scanTask = waitingScan()
     // Another tab replaced it while the decision was being saved
     libraryImportStore.stopWaitingForUser.mockImplementation(async () => {
-      libraryImportStore.scanTask = { ...waitingScan('joined'), jobExternalId: 'job-2' }
+      libraryImportStore.scanTask = { ...waitingScan(), jobExternalId: 'job-2' }
     })
     const wrapper = mountPrompt()
 
@@ -119,7 +116,7 @@ describe('LibraryImportWaitingPrompt', () => {
   })
 
   it('cancels this page’s own scan on Cancel my scan', async () => {
-    libraryImportStore.scanTask = waitingScan('queued')
+    libraryImportStore.scanTask = waitingScan()
 
     await mountPrompt().get('[data-testid="waiting-cancel"]').trigger('click')
 
@@ -128,10 +125,10 @@ describe('LibraryImportWaitingPrompt', () => {
   })
 
   it('goes with the waiting: gone once the user decided, in this tab or another', async () => {
-    libraryImportStore.scanTask = waitingScan('joined')
+    libraryImportStore.scanTask = waitingScan()
     const wrapper = mountPrompt()
 
-    libraryImportStore.scanTask = { ...waitingScan('joined'), waitingForUser: undefined }
+    libraryImportStore.scanTask = { ...waitingScan(), waitingForUser: undefined }
     await wrapper.vm.$nextTick()
 
     expect(wrapper.find('[data-testid="waiting-modal"]').exists()).toBe(false)

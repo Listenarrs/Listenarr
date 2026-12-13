@@ -15,17 +15,19 @@
   You should have received a copy of the GNU Affero General Public License
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
-<!-- A scan of this page waits for the user: it joined the scan of its folder another browser started,
-     or it is queued behind another job. The user follows or waits (the page then settles nothing for
-     them), or cancels their own scan, which never cancels the other one. No way to close it: closing
-     would be no answer, and the scan would go on waiting. -->
+<!-- A scan of this page waits for the user: it is queued behind another job. The user queues it (the
+     page then settles nothing for them), or cancels their own scan, which never cancels the other
+     one. No way to close it: closing would be no answer, and the scan would go on waiting. -->
 <template>
   <Modal :visible="true" size="md" :show-close="false" data-testid="waiting-modal">
     <template #header>
-      <ModalHeader :title="title" :show-close="false" />
+      <ModalHeader title="Another scan is running: yours starts after it" :show-close="false" />
     </template>
     <ModalBody>
-      <p class="waiting-text">{{ explanation }}</p>
+      <p class="waiting-text">
+        Queue your scan to start after it, or cancel your scan. Canceling yours does not stop the
+        other one.
+      </p>
       <dl class="waiting-details">
         <dt>Folder</dt>
         <dd>{{ otherFolder }}</dd>
@@ -53,7 +55,7 @@
           @click="emit('decide')"
         >
           <PhCheck />
-          {{ decideLabel }}
+          Queue my scan
         </button>
       </ModalFooter>
     </template>
@@ -67,31 +69,18 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from '@/components/feedbac
 import { formatClockTime } from '@/utils/jobDisplay'
 
 const props = defineProps<{
-  reason: 'joined' | 'queued'
   // The other scan: its folder (named, or its path) and when it started
   otherFolder: string
   otherStartedAt: string
 }>()
 
 const emit = defineEmits<{
-  // Follow it, or Wait: the page settles nothing for the user from now on
+  // Queue my scan: the page settles nothing for the user from now on
   (event: 'decide'): void
   // This page's own scan canceled (never the other browser's)
   (event: 'cancel-scan'): void
 }>()
 
-const joined = computed(() => props.reason === 'joined')
-const title = computed(() =>
-  joined.value
-    ? 'Another browser is already scanning this folder'
-    : 'Another scan is running: yours starts after it',
-)
-const explanation = computed(() =>
-  joined.value
-    ? 'Follow it to see its results here, or cancel your scan. Canceling yours does not stop the other one.'
-    : 'Wait for it to end, or cancel your scan. Canceling yours does not stop the other one.',
-)
-const decideLabel = computed(() => (joined.value ? 'Follow it' : 'Wait'))
 const startedClock = computed(() => formatClockTime(props.otherStartedAt))
 </script>
 

@@ -47,7 +47,7 @@ function isWaitingForUser(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false
   const waiting = value as { reason?: unknown; blockedBy?: Record<string, unknown> | null }
   return (
-    (waiting.reason === 'joined' || waiting.reason === 'queued') &&
+    waiting.reason === 'queued' &&
     typeof waiting.blockedBy?.rootFolderPath === 'string' &&
     typeof waiting.blockedBy?.startedAt === 'string'
   )
@@ -66,7 +66,6 @@ export function isSavedScan(savedValue: unknown): savedValue is LibraryImportSca
     SCAN_TASK_STATUSES.includes(savedScan.status as LibraryImportScanTask['status']) &&
     typeof savedScan.startedAt === 'string' &&
     Number.isFinite(Date.parse(savedScan.startedAt)) &&
-    isOptionalText(savedScan.ownJobExternalId) &&
     isOptionalText(savedScan.replacedBy) &&
     isOptionalBoolean(savedScan.startedElsewhere) &&
     isOptionalBoolean(savedScan.foundAtOpenActive) &&

@@ -17,6 +17,7 @@
  */
 import type { ComputedRef, Ref } from 'vue'
 import type { StagedChange } from '@/stores/libraryImportResultsStaging'
+import type { UnmatchedScanJobChangedPayload } from '@/services/signalr'
 import type { UnmatchedFilesResponse } from '@/types'
 import type { ResultsAreaState } from '@/utils/libraryImportResultsArea'
 import type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
@@ -85,7 +86,6 @@ export interface ScanTaskCore {
   folderIsBeingScanned: (folderId: number, task?: LibraryImportScanTask | null) => boolean
   folderLabels: (folderId: number) => Pick<LibraryImportScanTask, 'folderName' | 'folderPath'>
   // The start steps (modules/starts): a start sent, a starting scan asked about, a start waited for
-  sendStart: (scanSequence: number, startingScanTask: LibraryImportScanTask) => Promise<void>
   resumeStartingScan: () => void
   retryStartLater: (startingScanTask: LibraryImportScanTask) => void
   sendPendingCancels: () => void
@@ -97,6 +97,9 @@ export interface ScanTaskCore {
   // followed, and the results of one that completed written to the rows when its folder is shown
   askServerJobs: (options?: { foundAtOpen?: boolean }) => Promise<Set<string> | null>
   followElsewhereScans: () => void
+  // The server says a job of another browser was created or started: listed at once, or moved from
+  // queued to running
+  jobStartedElsewhere: (change: UnmatchedScanJobChangedPayload) => Promise<void>
   finishElsewhereScan: (jobExternalId: string, unmatchedResults: UnmatchedFilesResponse) => void
   // Under the lock, the scans synced: a scan of another browser may have finished after the rows
   // shown (modules/resultsStaging)

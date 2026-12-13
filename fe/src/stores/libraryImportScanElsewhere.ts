@@ -18,9 +18,14 @@
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { onScopeDispose } from 'vue'
 import { apiService } from '@/services/api'
+import type { UnmatchedScanJobChangedPayload } from '@/services/signalr'
 import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
 import { useRootFoldersStore } from '@/stores/rootFolders'
-import type { UnmatchedFilesResponse, UnmatchedScanJobListItem } from '@/types'
+import type {
+  UnmatchedFilesResponse,
+  UnmatchedScanJobListItem,
+  UnmatchedScanServerStatus,
+} from '@/types'
 import { SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
 import {
   endedScanPatch,
@@ -103,6 +108,11 @@ export function installScanElsewhere(core: ScanTaskCore) {
   // job's check), so the list can never downgrade or duplicate one; one the user erased stays erased
   function _mergeListedJobs(listedJobs: UnmatchedScanJobListItem[], foundAtOpen: boolean) {
     core.syncSharedState()
+    _addUnknownJobs(listedJobs, foundAtOpen)
+  }
+
+  // Under the lock, on the scans read fresh
+  function _addUnknownJobs(listedJobs: UnmatchedScanJobListItem[], foundAtOpen: boolean) {
     const erasedIds = new Set(loadErasedScanIds())
     const found: LibraryImportScanTask[] = []
     for (const listedJob of listedJobs) {
@@ -137,6 +147,37 @@ export function installScanElsewhere(core: ScanTaskCore) {
       _mergeListedJobs(listedJobs, foundAtOpen)
     })
     return new Set(listedJobs.map((listedJob) => listedJob.jobExternalId))
+  }
+
+  // The server says a job was created or taken by its worker. A job the page does not know is listed
+  // at once, as the list would, and followed. A job of another browser it knows moves from queued
+  // to running; whatever else it holds (an end, a request of its own) is left to what asks about it
+  function jobStartedElsewhere(change: UnmatchedScanJobChangedPayload) {
+    return withScanStateLock(() => {
+      if (core.disposed) return
+      core.syncSharedState()
+      const knownScan = core.scanOf(change.jobExternalId)
+      if (knownScan) {
+        if (
+          knownScan.startedElsewhere &&
+          knownScan.status === 'queued' &&
+          change.status === 'Processing'
+        )
+          core.patchScan(change.jobExternalId, { status: 'running' })
+        return
+      }
+      _addUnknownJobs(
+        [
+          {
+            jobExternalId: change.jobExternalId,
+            rootFolderPath: change.rootFolderPath ?? '',
+            status: change.status as UnmatchedScanServerStatus,
+            enqueuedAt: change.startedAt ?? new Date().toISOString(),
+          },
+        ],
+        false,
+      )
+    })
   }
 
   // One follower per active job of another browser, whichever tab started following it: its status
@@ -233,6 +274,7 @@ export function installScanElsewhere(core: ScanTaskCore) {
 
   core.askServerJobs = askServerJobs
   core.followElsewhereScans = _followElsewhereScans
+  core.jobStartedElsewhere = jobStartedElsewhere
   core.finishElsewhereScan = finishWithResults
   onScopeDispose(() => {
     for (const stopFollowing of followers.values()) stopFollowing()

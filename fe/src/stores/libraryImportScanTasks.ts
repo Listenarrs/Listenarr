@@ -180,12 +180,8 @@ export function createScanTasks(context: ScanTaskContext) {
       // Applied under the lock, from the scans read fresh: another tab may have ended it first (a
       // cancel there is this browser's), and its ending stands. The follower stays set until then,
       // so a change heard meanwhile doesn't start a second one
-      void withScanStateLock(() => _applyFollowedState(jobExternalId, scanState))
-        .then((ownStart) => {
-          if (ownStart && !core.disposed)
-            void core.sendStart(ownStart.scanSequence, ownStart.startingScanTask)
-        })
-        .catch((followError) => {
+      void withScanStateLock(() => _applyFollowedState(jobExternalId, scanState)).catch(
+        (followError) => {
           // An answer the page can't read: the scan ends failed, rather than running for good
           logger.debug('[libraryImport] Failed to apply how the scan ended:', followError)
           // Not by a store gone: the scan is another tab's to follow
@@ -195,112 +191,64 @@ export function createScanTasks(context: ScanTaskContext) {
             if (scanTask.value?.jobExternalId !== jobExternalId || !scanTaskActive.value) return
             _endTask('failed', SCAN_END_UNREADABLE_MESSAGE, 'scan-failed')
           })
-        })
+        },
+      )
     })
   }
 
-  // What a scan that waits for another job becomes when the job it follows moves on (read from the
-  // server's states): the user did not decide, so the page settles it
+  // What a scan that waits for the job ahead of it becomes when it moves on (read from the server's
+  // states): the user did not decide, so the page settles it. A scan that joined another browser's
+  // waits for nobody: it ends as that scan ends
   function _settleWaiting(
     waitingScanTask: LibraryImportScanTask,
     scanState: ScanServerState,
-  ): { patch: Partial<LibraryImportScanTask>; startOwn: boolean } {
+  ): Partial<LibraryImportScanTask> {
     const waiting = waitingScanTask.waitingForUser
-    // Its own id (made at the click) is only for the page's own start: settled, it is not needed
-    const settled = { waitingForUser: undefined, ownJobExternalId: undefined }
-    if (!waiting) return { patch: {}, startOwn: false }
+    if (!waiting) return {}
     if (scanState.kind === 'queued') {
-      // The job ahead of a queued scan may change while it waits: the page names the current one.
-      // A joined scan keeps naming the joined scan, which is what the user is asked about
+      // The job ahead of a queued scan may change while it waits: the page names the current one
       const { blockedBy } = scanState
-      return {
-        patch:
-          waiting.reason === 'queued' && blockedBy
-            ? { waitingForUser: { ...waiting, blockedBy } }
-            : {},
-        startOwn: false,
-      }
+      return blockedBy ? { waitingForUser: { ...waiting, blockedBy } } : {}
     }
-    if (waiting.reason === 'queued') {
-      // Its turn came: the job ahead of it is over, and this one runs
-      const started = scanState.kind === 'running' || scanState.kind === 'completed'
-      return {
-        patch: started ? { ...settled, resolvedAutomatically: 'started-after-wait' } : settled,
-        startOwn: false,
-      }
-    }
-    if (scanState.kind === 'running') return { patch: {}, startOwn: false }
-    // The scan it joined: its results are this one's, or it ended without any (or the server no
-    // longer knows it: it restarted) and the page starts its own scan, under the id made at the click
-    if (scanState.kind === 'completed')
-      return { patch: { ...settled, resolvedAutomatically: 'joined' }, startOwn: false }
-    const endedWithoutResults =
-      scanState.kind === 'failed' || scanState.kind === 'canceled' || scanState.kind === 'invalid'
-    return {
-      patch: settled,
-      startOwn: endedWithoutResults && !!waitingScanTask.ownJobExternalId,
-    }
+    // Its turn came: the job ahead of it is over, and this one runs
+    const started = scanState.kind === 'running' || scanState.kind === 'completed'
+    return started
+      ? { waitingForUser: undefined, resolvedAutomatically: 'started-after-wait' }
+      : { waitingForUser: undefined }
   }
 
-  // Under the lock: what a followed scan's state does to the scan. Gives the page's own start when
-  // the scan it joined ended without results
-  function _applyFollowedState(
-    jobExternalId: string,
-    scanState: ScanServerState,
-  ): { scanSequence: number; startingScanTask: LibraryImportScanTask } | null {
+  // Under the lock: what a followed scan's state does to the scan
+  function _applyFollowedState(jobExternalId: string, scanState: ScanServerState) {
     _syncSharedState()
     const followedScanTask = scanTask.value
     if (
       followedScanTask?.jobExternalId !== jobExternalId ||
       !isFollowedScanStatus(followedScanTask.status)
     )
-      return null
+      return
     const ended = scanState.kind !== 'queued' && scanState.kind !== 'running'
     if (ended) core.stopFollowingScan = null
     const settling = _settleWaiting(followedScanTask, scanState)
-    const resolution =
-      settling.patch.resolvedAutomatically ??
-      (settling.startOwn ? 'started-after-joined-scan-ended' : undefined)
     // Told once it did settle: results that cannot be read end the scan failed, not settled
     const announce = () => {
-      if (resolution) announceSettledScan(followedScanTask.folderName, resolution, scanState.kind)
+      if (settling.resolvedAutomatically)
+        announceSettledScan(followedScanTask.folderName, settling.resolvedAutomatically)
     }
     if (scanState.kind === 'queued' || scanState.kind === 'running') {
-      _setTask({ ...followedScanTask, ...settling.patch, status: scanState.kind })
+      _setTask({ ...followedScanTask, ...settling, status: scanState.kind })
       announce()
-      return null
+      return
     }
-    if (settling.startOwn) {
-      const ownScanSequence = ++core.scanSequence
-      const startingScanTask: LibraryImportScanTask = {
-        ...followedScanTask,
-        ...settling.patch,
-        jobExternalId: followedScanTask.ownJobExternalId!,
-        ownJobExternalId: undefined,
-        joined: undefined,
-        resolvedAutomatically: 'started-after-joined-scan-ended',
-        status: 'starting',
-        startTries: 0,
-        startedAt: new Date().toISOString(),
-        finishedAt: null,
-        error: null,
-        errorReason: null,
-      }
-      _setTask(startingScanTask)
-      announce()
-      return { scanSequence: ownScanSequence, startingScanTask }
-    }
-    if (scanState.kind === 'completed') _applyScanResults(scanState.response, settling.patch)
+    if (scanState.kind === 'completed') _applyScanResults(scanState.response, settling)
     else {
       const endedAt = new Date().toISOString()
       _setTask({
         ...followedScanTask,
-        ...settling.patch,
+        ...settling,
         ...endedScanPatch(scanState, false, endedAt),
       })
     }
     announce()
-    return null
   }
 
   // The rows first: an answer they can't be built from throws before the scan is saved done (it

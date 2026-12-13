@@ -525,30 +525,6 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
       expect(store.cancelScan).toHaveBeenCalledExactlyOnceWith('job-2')
     })
 
-    // The scan it joined is not the page's job: while it only waits for it, canceling stops nobody's
-    // scan, so there is nothing to ask
-    it('cancels at once, without asking, a joined scan the page still waits for', async () => {
-      routeQuery.value = {}
-      const { wrapper, store } = mountView()
-      await flushPromises()
-      await wrapper.get('select.folder-select').setValue(2)
-      store.scanTask = {
-        ...task(2),
-        joined: true,
-        waitingForUser: {
-          reason: 'joined',
-          blockedBy: { rootFolderPath: '/srv/2', startedAt: '2026-10-21T10:30:00Z' },
-        },
-      }
-      await flushPromises()
-
-      await cancelButton(wrapper).trigger('click')
-      await flushPromises()
-
-      expect(joinedModal(wrapper).exists()).toBe(false)
-      expect(store.cancelScan).toHaveBeenCalledExactlyOnceWith('job-2')
-    })
-
     // Another tab made another joined scan current while the question was open: the question was
     // about the first one, it goes, and nothing is canceled
     it('closes the question when another scan replaces the one it asks about', async () => {

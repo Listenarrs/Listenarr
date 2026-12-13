@@ -19,7 +19,6 @@ import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { onScopeDispose } from 'vue'
 import { apiService } from '@/services/api'
 import { resultsState, scanFailedState } from '@/services/unmatchedScanJob'
-import { SCAN_CANCELED_HERE } from '@/utils/libraryImportScanFailure'
 import {
   endedScanPatch,
   type ScanServerState,
@@ -53,7 +52,7 @@ export function installScanCancels(core: ScanTaskCore) {
     if (canceledScan) await _sendCancel(canceledScan)
   }
 
-  // The user decided about a scan that waits for another job (Follow it, or Wait): the page settles
+  // The user decided about a scan that waits for the job ahead of it (Queue my scan): the page settles
   // nothing for them from now on, and the other job's end is this scan's end
   function stopWaitingForUser(jobExternalId: string) {
     return withScanStateLock(() => {
@@ -61,8 +60,7 @@ export function installScanCancels(core: ScanTaskCore) {
       const waitingScanTask = scanTask.value
       if (waitingScanTask?.jobExternalId !== jobExternalId || !waitingScanTask.waitingForUser)
         return
-      // The page's own start will not go out any more: the id made at the click is not kept
-      core.setTask({ ...waitingScanTask, waitingForUser: undefined, ownJobExternalId: undefined })
+      core.setTask({ ...waitingScanTask, waitingForUser: undefined })
     })
   }
 
@@ -86,21 +84,6 @@ export function installScanCancels(core: ScanTaskCore) {
     ++core.scanSequence
     core.stopFollowingScan?.()
     core.stopFollowingScan = null
-    // The scan it joined is another browser's job: this page's own start never made one, so there
-    // is nothing to cancel on the server, and the scan ends here
-    if (canceledScanTask.waitingForUser?.reason === 'joined') {
-      core.setTask({
-        ...canceledScanTask,
-        status: 'canceled',
-        error: null,
-        errorReason: SCAN_CANCELED_HERE,
-        finishedAt: new Date().toISOString(),
-        waitingForUser: undefined,
-        // Its own start will not go out any more
-        ownJobExternalId: undefined,
-      })
-      return null
-    }
     // Saved canceling before the request goes out: a tab closed while it is on its way leaves it to
     // be sent again by the next page. Scan stays blocked until the server answers
     core.setTask({

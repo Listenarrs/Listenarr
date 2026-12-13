@@ -42,10 +42,10 @@ type ScanTask = {
   error: string | null
   itemCount: number | null
   waitingForUser?: {
-    reason: 'joined' | 'queued'
+    reason: 'queued'
     blockedBy: { rootFolderPath: string; startedAt: string }
   }
-  resolvedAutomatically?: 'joined' | 'started-after-wait' | 'started-after-joined-scan-ended'
+  resolvedAutomatically?: 'started-after-wait'
   startedElsewhere?: boolean
   foundAtOpenActive?: boolean
 }
@@ -106,7 +106,7 @@ describe('jobs store', () => {
 
   describe('the Library Import scan that waits for the user', () => {
     const waiting = {
-      reason: 'joined' as const,
+      reason: 'queued' as const,
       blockedBy: { rootFolderPath: '/srv/other', startedAt: '2026-08-08T10:30:00Z' },
     }
 
@@ -135,22 +135,17 @@ describe('jobs store', () => {
   })
 
   describe('a Library Import scan the page settled by itself', () => {
-    it.each([
-      ['joined', "Settled automatically: joined the other scan's results"],
-      ['started-after-wait', 'Settled automatically: started after the other scan'],
-      [
-        'started-after-joined-scan-ended',
-        'Settled automatically: the other scan ended without results, started your own',
-      ],
-    ] as const)('says so in its details (%s)', (resolvedAutomatically, sentence) => {
+    it('says so in its details', () => {
       libraryImport.scanTask = scanTask({
         status: 'done',
         finishedAt: '2026-08-08T10:42:00Z',
         itemCount: 2,
-        resolvedAutomatically,
+        resolvedAutomatically: 'started-after-wait',
       })
 
-      expect(useJobsStore().jobs[0].message).toContain(sentence)
+      expect(useJobsStore().jobs[0].message).toContain(
+        'Settled automatically: started after the other scan',
+      )
     })
 
     it('says nothing of it for a scan the user decided', () => {
@@ -340,21 +335,6 @@ describe('jobs store', () => {
       ]
 
       expect(useJobsStore().libraryImportJobs[0]?.foundAtOpen).toBe(expected)
-    })
-
-    // Canceling a scan still waiting for the user's choice ends it here only: no other browser's scan is
-    // stopped, so the Jobs page has nothing to warn about (as on Library Import)
-    it('does not say it was started from another browser while the user has not decided', () => {
-      libraryImport.scanTask = scanTask({
-        jobExternalId: 'waiting',
-        joined: true,
-        waitingForUser: {
-          reason: 'joined',
-          blockedBy: { rootFolderPath: '/srv/other', startedAt: '2026-10-21T10:30:00Z' },
-        },
-      })
-
-      expect(useJobsStore().libraryImportJobs[0]?.startedElsewhere).toBe(false)
     })
 
     it('lists the scans apart, for the Library Import scan history', () => {

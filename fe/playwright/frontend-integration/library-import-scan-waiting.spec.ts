@@ -4,12 +4,10 @@ import { expect, test } from '../support/test.js'
 import {
   heldFolderList,
   incoming,
-  incomingBook,
   jobEnd,
-  joinScanElsewhere,
   openLibraryImport,
+  queueScanBehindArchive,
   SCAN_POLL_MS,
-  scanningPanel,
   signedIn,
   stubScanFolders,
   toast,
@@ -18,9 +16,10 @@ import {
   cogButton,
 } from './support/library-import-scan-helpers.js'
 
-// A Library Import scan that waits for the user: it joined another browser's scan of its folder, or
-// it is queued behind another browser's scan of another folder. Left alone, the page settles it by
-// itself once the other scan ends, and says so. The page's clock moves the 5 s poll.
+// A Library Import scan that waits for the user: it is queued behind another browser's scan of
+// another folder. Left alone, the page settles it by itself once the other scan ends, and says so.
+// (A start that joins another browser's scan of its folder waits for nobody: see the scan tasks
+// spec.) The page's clock moves the 5 s poll.
 const behindArchive = { rootFolderPath: '/archive', startedAt: '2026-01-01T00:00:00Z' }
 
 // Scan on Incoming while another browser scans Archive: the start is queued, and the page is left for
@@ -52,14 +51,14 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
 
   // The scan is the browser's, so every tab asks: the one that decides settles it for the others
   for (const [decision, button] of [
-    ['follow it', 'waiting-decide'],
+    ['queue my scan', 'waiting-decide'],
     ['cancel my scan', 'waiting-cancel'],
   ] as const)
     test(`the modal goes in another tab, with no toast, once the user chose to ${decision}`, async ({
       page,
       api,
     }) => {
-      await joinScanElsewhere(page, api, { decide: false })
+      await queueScanBehindArchive(page, api)
       const otherTab = await page.context().newPage()
       await otherTab.goto(`/library-import?rootFolder=${incoming.id}`)
       await expect(waitingModal(otherTab)).toBeVisible()
@@ -74,35 +73,27 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       await expect(toast(otherTab)).toHaveCount(0)
     })
 
+  test('the modal offers Queue my scan and Cancel my scan', async ({ page, api }) => {
+    await queueScanBehindArchive(page, api)
+
+    await expect(waitingModal(page)).toContainText('Another scan is running: yours starts after it')
+    await expect(waitingModal(page).getByRole('button', { name: 'Queue my scan' })).toBeVisible()
+    await expect(waitingModal(page).getByRole('button', { name: 'Cancel my scan' })).toBeVisible()
+  })
+
   // No way to close it: closing is no answer, and the scan would go on waiting
   test('the modal stays, and cancels nothing, when Escape or its backdrop is pressed', async ({
     page,
     api,
   }) => {
-    await joinScanElsewhere(page, api, { decide: false })
+    await queueScanBehindArchive(page, api)
 
     await page.keyboard.press('Escape')
     await page.locator('.modal-overlay').click({ position: { x: 2, y: 2 } })
 
     await expect(waitingModal(page)).toBeVisible()
-    expect(api.calls('cancelLibraryImportScan-elsewhere')).toHaveLength(0)
-    await waitForScanStatus(page, 'running')
-  })
-
-  // The scan has no question to ask of the Jobs page: it ends here, and stops nothing of the other browser
-  test('Cancel on the Jobs page ends a scan still waiting without a question or a request', async ({
-    page,
-    api,
-  }) => {
-    await joinScanElsewhere(page, api, { decide: false })
-    const jobsTab = await page.context().newPage()
-    await jobsTab.goto('/jobs')
-
-    await jobsTab.getByTestId('job-cancel').click()
-
-    await expect(jobsTab.getByTestId('job-row')).toContainText('canceled')
-    await expect(jobsTab.getByTestId('cancel-joined-modal')).toHaveCount(0)
-    expect(api.calls('cancelLibraryImportScan-elsewhere')).toHaveLength(0)
+    expect(api.calls('cancelLibraryImportScan-queued')).toHaveLength(0)
+    await waitForScanStatus(page, 'queued')
   })
 
   // Only the tab whose start was answered tells the user, once: a reload finds the scan waiting
@@ -140,43 +131,6 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
     await expect(attentionToast(page)).toHaveCount(0)
   })
 
-  test('settles by itself when that scan completes: joins its results and says so', async ({
-    page,
-    api,
-  }) => {
-    await page.clock.install()
-    const scan = await joinScanElsewhere(page, api, { decide: false })
-
-    scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
-
-    await expect(waitingModal(page)).toHaveCount(0)
-    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
-    await expect(toast(page)).toContainText("joined the other scan's results")
-  })
-
-  test('starts its own scan, and says so, when that scan is canceled while it waits', async ({
-    page,
-    api,
-  }) => {
-    await page.clock.install()
-    // The one registered last sees a start first: the other browser's scan, while it runs
-    const own = await api.stubLibraryImportScanJob(incoming.id, 'own')
-    const scan = await joinScanElsewhere(page, api, { decide: false })
-    expect(api.calls('startLibraryImportScan-own')).toHaveLength(0)
-
-    scan.cancel()
-    await page.clock.runFor(SCAN_POLL_MS)
-
-    await api.wait('startLibraryImportScan-own')
-    await expect(waitingModal(page)).toHaveCount(0)
-    await expect(scanningPanel(page)).toBeVisible()
-    await expect(toast(page)).toContainText('the other scan was canceled: started your own')
-    own.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
-    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
-  })
-
   // Another browser scans another folder: one scan at a time, so this page's start is queued behind it.
   // The user is told on whatever page they are on, and the scan starts by itself when its turn comes
   test.describe("a Scan queued behind another browser's scan of another folder", () => {
@@ -194,6 +148,7 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       // The toast leads to the scan's folder, where the modal asks
       await attentionToast(page).getByTestId('toast-link').click()
       await expect(waitingModal(page)).toContainText('Archive')
+      await expect(waitingModal(page).getByRole('button', { name: 'Queue my scan' })).toBeVisible()
 
       scan.run()
       await page.clock.runFor(SCAN_POLL_MS)

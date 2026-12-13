@@ -53,24 +53,18 @@ export const SCAN_TASK_STATUSES = [
 
 export type ScanTaskStatus = (typeof SCAN_TASK_STATUSES)[number]
 
-// Why a scan waits for another job: the scan of its folder it joined, or the job ahead of it in the
-// queue (any folder). blockedBy is what the server said of that job
+// Why a scan waits for the user: the job ahead of it in the queue (any folder) runs first. A start
+// that joined the scan of its folder waits for nobody, it follows that scan. blockedBy is what the
+// server said of the job ahead
 export interface ScanWaitingForUser {
-  reason: 'joined' | 'queued'
+  reason: 'queued'
   blockedBy: { rootFolderPath: string; startedAt: string }
 }
 
-// How a scan that waited for another job settled by itself, for the page to tell the user
-export type ScanResolvedAutomatically =
-  | 'joined'
-  | 'started-after-wait'
-  | 'started-after-joined-scan-ended'
+// How a scan that waited for the job ahead of it settled by itself, for the page to tell the user
+export type ScanResolvedAutomatically = 'started-after-wait'
 
-export const SCAN_RESOLUTIONS: readonly ScanResolvedAutomatically[] = [
-  'joined',
-  'started-after-wait',
-  'started-after-joined-scan-ended',
-]
+export const SCAN_RESOLUTIONS: readonly ScanResolvedAutomatically[] = ['started-after-wait']
 
 // A scan of one root folder, from its start to its end. Kept in this browser (every tab, across
 // restarts), so the page shows it again after a reload, finished or not.
@@ -78,11 +72,8 @@ export interface LibraryImportScanTask {
   // The UUID the page makes for the job when the scan starts and knows it by for good (start,
   // status, results, cancel, its end event); the server's own id never leaves the server. Saved
   // before the start is sent, so a reload or a lost answer still finds the job. Also the scan's key
-  // in the scan lists. While this page waits for a scan it joined, it is that scan's id.
+  // in the scan lists. For a scan this page's start joined, it is that scan's id.
   jobExternalId: string
-  // The id made at the click, kept while the page waits after a join: its own start goes out under
-  // it if the joined scan ends without results
-  ownJobExternalId?: string
   rootFolderId: number
   // The folder's name (or path) when the scan started, so it can be named on any page
   folderName: string | null

@@ -33,6 +33,7 @@ import {
   UNMATCHED_SCAN_JOB_ENDED,
   UNMATCHED_SCAN_START_UNANSWERED,
 } from '@/utils/libraryImportScanTask'
+import { announceJoinedScan } from '@/utils/libraryImportScanNotices'
 import { logger } from '@/utils/logger'
 import { randomUuid } from '@/utils/uuid'
 
@@ -101,15 +102,14 @@ export function installScanStarts(core: ScanTaskCore) {
     return true
   }
 
-  // The scan the page is waiting on another job for: the one it joined, or the one ahead of it
+  // The scan the page is waiting on another job for: the one ahead of it in the queue
   function _waitingFor(
-    reason: 'joined' | 'queued',
     blockedBy: UnmatchedScanBlockedBy | undefined,
   ): Pick<LibraryImportScanTask, 'waitingForUser'> {
-    return blockedBy ? { waitingForUser: { reason, blockedBy } } : {}
+    return blockedBy ? { waitingForUser: { reason: 'queued', blockedBy } } : {}
   }
 
-  // This tab got the answer that put the scan in waiting: its job id is noted (not saved)
+  // This tab got the answer that put the scan in waiting (queued): its job id is noted (not saved)
   function _noteWaitingAnswered(
     jobExternalId: string,
     blockedBy: UnmatchedScanBlockedBy | undefined,
@@ -125,8 +125,8 @@ export function installScanStarts(core: ScanTaskCore) {
   }
 
   // Under the lock: the server answered the start (or asked about it): the scan is what it says, and
-  // followed from now on. It runs, or is queued behind another job, or joined the scan of its folder
-  // already queued or running under another id; the page tells the user the last two
+  // followed from now on. It runs, or is queued behind another job (the user is asked), or joined the
+  // scan of its folder already queued or running under another id (followed at once, the user told)
   function _startAnswered(
     startedScanTask: LibraryImportScanTask,
     answer: UnmatchedScanStartAnswer,
@@ -135,22 +135,20 @@ export function installScanStarts(core: ScanTaskCore) {
     const base = { ...startedScanTask, ...START_TRIES_CLEARED }
     if (answer.outcome === 'joined' || followedJobExternalId !== startedScanTask.jobExternalId) {
       // That scan is the page's from now on, under its id; listed once, even if this browser held
-      // it. The id made at the click is kept: the page may start its own scan under it later
+      // it. It ends as that scan ends: nothing of its own is started after it
       scanHistory.value = scanHistory.value.filter(
         (historyScanTask) => historyScanTask.jobExternalId !== followedJobExternalId,
       )
       core.setTask({
         ...base,
         jobExternalId: followedJobExternalId,
-        ownJobExternalId: startedScanTask.jobExternalId,
         status: 'running',
         joined: true,
-        ..._waitingFor('joined', answer.blockedBy),
       })
       core.saveHistory(scanHistory.value)
-      _noteWaitingAnswered(followedJobExternalId, answer.blockedBy)
+      announceJoinedScan(startedScanTask.folderName)
     } else if (answer.outcome === 'queued') {
-      core.setTask({ ...base, status: 'queued', ..._waitingFor('queued', answer.blockedBy) })
+      core.setTask({ ...base, status: 'queued', ..._waitingFor(answer.blockedBy) })
       _noteWaitingAnswered(followedJobExternalId, answer.blockedBy)
       _folderRestarted(startedScanTask.rootFolderId)
     } else {
@@ -353,7 +351,7 @@ export function installScanStarts(core: ScanTaskCore) {
   ) {
     const kind = serverStatusKind(statusAnswer.status)
     if (kind === 'queued' || kind === 'running' || kind === 'completed') {
-      const waiting = kind === 'queued' ? _waitingFor('queued', statusAnswer.blockedBy) : {}
+      const waiting = kind === 'queued' ? _waitingFor(statusAnswer.blockedBy) : {}
       core.setTask({
         ...resumedScanTask,
         ...START_TRIES_CLEARED,
@@ -435,7 +433,6 @@ export function installScanStarts(core: ScanTaskCore) {
       void _resumeStart(currentScanTask)
   }
 
-  core.sendStart = _sendStart
   core.resumeStartingScan = _resumeStartingScan
   core.retryStartLater = _retryStartLater
   onScopeDispose(() => {
