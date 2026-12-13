@@ -403,6 +403,14 @@ Supported download clients:
 - Automatic metadata fetching
 - Library management options
 
+#### Audiobook naming and placement
+
+Folder naming patterns define the audiobook's library directory, and file naming patterns define the names and any additional subdirectories of its audio files. Token names are case-insensitive. For example, `{Author}/{Title}` does not add a series folder, and `{Title}` does not automatically include the subtitle. Include `{Series}` or `{Subtitle}` explicitly when wanted.
+
+When optional metadata is missing, empty components and their associated separators or empty brackets are omitted. For example, `{Author}/{Series}/{Title}` becomes `{Author}/{Title}` for a book without a series. Integer series positions can be padded with `{SeriesNumber:00}`; fractional positions such as 4.5 are preserved without padding.
+
+An established audiobook directory remains its placement for subsequent imports and ordinary scans, including books with a custom directory or nested audio files. Changing naming settings does not automatically reorganize existing files; use Organize to preview and apply naming changes. Bulk root changes and root-folder relocations preserve existing relative placement rather than regenerating it from the naming pattern. Legacy full-path patterns derive the book directory from the single-file pattern, with file-specific subdirectories beneath it.
+
 ## API Endpoints
 
 ### Search
