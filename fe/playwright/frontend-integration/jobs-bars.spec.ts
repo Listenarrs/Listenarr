@@ -75,8 +75,8 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     ])
 
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
-    // The job entered the Finished section: its room opens before its line shows
+    // The job enters the Finished section: its room opens before its line shows. The clock steps from
+    // the change itself, so the line is asserted right after it shows, not after the hold has passed
     await runUntil(page, page.getByTestId('job-change-line'))
 
     await expect(page.getByTestId('job-change-line')).toHaveText(FINISHED_LINE)
@@ -123,7 +123,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     await expect(menu.getByRole('progressbar', { name: /: running$/ })).toBeVisible()
 
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
+    await runUntil(page, menu.getByTestId('job-change-line'))
 
     await expect(menu.getByTestId('job-change-line')).toHaveText(FINISHED_LINE)
     await page.clock.runFor(REVEAL_MS)
@@ -157,7 +157,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     const before = await measure()
 
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
+    await runUntil(page, menu.getByTestId('job-change-line'))
     await expect(menu.getByTestId('job-change-line')).toHaveText(FINISHED_LINE)
     const during = await measure()
     await page.clock.runFor(REVEAL_MS)
@@ -176,7 +176,6 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     await page.goto('/jobs')
     await pauseClock(page)
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
     await runUntil(page, page.getByTestId('job-change-line'))
     await expect(page.getByTestId('job-change-line')).toHaveText(FINISHED_LINE)
     const measure = () => boxesOf(page.getByTestId('job-row'), page.getByTestId('jobs-frame'))
