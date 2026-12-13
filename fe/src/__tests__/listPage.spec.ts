@@ -115,6 +115,25 @@ describe('DataGrid', () => {
     warn.mockRestore()
   })
 
+  // A column whose cells are icons: its name stays for screen readers, out of sight, so a narrow
+  // column's heading never runs into the next one
+  it('keeps the name of a column with a hidden label for screen readers only', () => {
+    const wrapper = mountGrid({
+      columns: [
+        { key: 'go', label: 'Action', width: '3rem', labelHidden: true },
+        { key: 'title', label: 'Title', width: '1fr' },
+      ],
+      rows: [],
+    })
+
+    const goHeading = wrapper.get('.things-header .col-go')
+    expect(goHeading.text()).toBe('Action')
+    expect(goHeading.get('span').classes()).toContain('data-grid-label-hidden')
+    expect(wrapper.get('.things-header .col-title').find('.data-grid-label-hidden').exists()).toBe(
+      false,
+    )
+  })
+
   it('names its columns, with the class of each, under its prefix', () => {
     const wrapper = mountGrid({ rows: [] })
 

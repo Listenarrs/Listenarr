@@ -33,7 +33,8 @@
   >
     <div :class="['data-grid-header', `${classPrefix}-header`]">
       <div v-for="column in columns" :key="column.key" :class="`col-${column.key}`">
-        {{ column.label }}
+        <span v-if="column.labelHidden" class="data-grid-label-hidden">{{ column.label }}</span>
+        <template v-else>{{ column.label }}</template>
       </div>
     </div>
     <div
@@ -106,6 +107,8 @@ import './dataGrid.css'
 export interface DataGridColumn {
   key: string
   label: string
+  // Its name for screen readers only: a column of icons too narrow for a visible heading
+  labelHidden?: boolean
   // Its width in the grid (a CSS grid track: "minmax(0, 2fr)", "40px"...)
   width: string
   // Where its cell goes on the mobile card (a grid column and row), or hidden there

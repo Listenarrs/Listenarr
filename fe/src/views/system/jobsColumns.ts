@@ -24,7 +24,13 @@ function fullTime(timestamp?: string): string | undefined {
 
 export const jobColumns: DataGridColumn[] = [
   // An icon button: its text is its name and its tooltip
-  { key: 'action', label: 'Action', width: '3rem', mobile: { column: '1 / -1', row: 3 } },
+  {
+    key: 'action',
+    label: 'Action',
+    labelHidden: true,
+    width: '3rem',
+    mobile: { column: '1 / -1', row: 3 },
+  },
   { key: 'title', label: 'Job', width: 'minmax(0, 1.5fr)', mobile: { column: '1', row: 1 } },
   {
     key: 'description',
