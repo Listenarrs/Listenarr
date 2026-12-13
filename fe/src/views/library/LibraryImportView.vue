@@ -161,6 +161,7 @@
         :revealing="store.resultsReveal.revealing"
         :reveal-text="store.resultsReveal.revealText"
         :reveal-tone="store.resultsReveal.revealTone"
+        :hold-ms="store.resultsReveal.holdMs"
       >
         <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
         <LibraryImportScanError

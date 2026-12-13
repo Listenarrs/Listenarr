@@ -35,7 +35,7 @@ import {
   type LibraryImportScanTask,
   sessionScansNewestFirst,
 } from '@/utils/libraryImportScanTask'
-import { revealMs } from '@/utils/resultsReveal'
+import { resultsReveal as revealTimings, returnHoldMs, revealMs } from '@/utils/resultsReveal'
 
 // Results to put in the rows (or take out) of a folder, known but not applied yet
 export type StagedChange = PendingResultsChange & { folderId: number; scanId?: string | null }
@@ -66,6 +66,8 @@ export function installResultsStaging(
   const loadingText = ref<string | null>(null)
   // What the reveal says, for the time it lasts (null: no reveal)
   const revealLine = ref<ResultsLine | null>(null)
+  // How long its line stays readable before it fades
+  const revealHoldMs = ref(revealTimings.holdMs)
   // Counts the changes played: the area is looked at again after each
   const flightsEnded = ref(0)
 
@@ -182,11 +184,13 @@ export function installResultsStaging(
     revealLine.value = null
   }
 
-  function _startReveal(line: ResultsLine) {
+  // comingBack: the user opens the page or sees it again, the line stays longer (returnHoldMs)
+  function _startReveal(line: ResultsLine, comingBack = false) {
     _endReveal()
     if (revealMs() <= 0) return
+    revealHoldMs.value = comingBack ? returnHoldMs : revealTimings.holdMs
     revealLine.value = line
-    revealTimer = setTimeout(_endReveal, revealMs())
+    revealTimer = setTimeout(_endReveal, revealHoldMs.value + revealTimings.fadeMs)
   }
 
   function _endFlight() {
@@ -296,7 +300,7 @@ export function installResultsStaging(
         context.rowCount.value,
       )
       if (mode !== 'plain' && line && (mode === 'replay' || !sameResultsArea(before, after)))
-        _startReveal(line)
+        _startReveal(line, mode === 'replay')
     } finally {
       if (activeFlight === mine) _endFlight()
       // What waited for the flight to end is looked at again
@@ -451,6 +455,7 @@ export function installResultsStaging(
         ? loadingText.value
         : _scanningText(shown.value),
     revealing: revealLine.value !== null,
+    holdMs: revealHoldMs.value,
     revealText: revealLine.value?.text ?? null,
     revealTone: revealLine.value?.tone ?? ('success' as const),
   }))

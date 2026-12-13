@@ -30,6 +30,9 @@ import {
 
 // The reveal of the results area: its line stays readable for 300 ms, then fades over 200 ms
 const REVEAL_MS = 500
+// Coming back to the page it stays 1.5 s (returnHoldMs), then fades over 200 ms
+const RETURN_REVEAL_MS = 1700
+const WAIT = 'Wait: the results are being updated'
 const NEWER_LINE = 'Newer scan results from another browser: 1 unmatched file'
 
 const newerBook = libraryImportUnmatchedFixture({
@@ -41,6 +44,7 @@ const newerBook = libraryImportUnmatchedFixture({
 })
 
 const revealLine = (page: Page) => page.getByTestId('results-reveal-found')
+const importButton = (page: Page) => page.locator('.footer-right button.btn-primary')
 const startMatching = (page: Page) =>
   page.locator('.footer-center button', { hasText: 'Start Matching' })
 
@@ -137,5 +141,41 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await expect(revealLine(page)).toHaveText(NEWER_LINE)
     await expect(page.getByText('Newer Book', { exact: true })).toBeVisible()
     await expect(toast(page)).toHaveCount(0)
+  })
+
+  // Coming back, the line stays readable longer than after a scan ended in front of the user, and
+  // nothing can be started on the rows meanwhile
+  test('keeps the line for the return hold and the footer disabled while it lasts', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    await openLibraryImport(page, api)
+    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    await page.evaluate(() => {
+      history.pushState({}, '', '/jobs')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(page.locator('select.folder-select')).toHaveCount(0)
+    await pauseClock(page)
+    await anotherBrowserFinished(page, api)
+    await askServerAgain(page)
+    await page.clock.runFor(REVEAL_MS)
+
+    await page.goBack()
+
+    await expect(revealLine(page)).toHaveText(NEWER_LINE)
+    await expect(startMatching(page)).toBeDisabled()
+    await expect(page.getByTestId('footer-start-matching-wrap')).toHaveAttribute('title', WAIT)
+    await expect(importButton(page)).toBeDisabled()
+    await expect(importButton(page)).toHaveAttribute('title', WAIT)
+    // Past the book search's 500 ms: still there
+    await page.clock.runFor(REVEAL_MS)
+    await expect(revealLine(page)).toHaveText(NEWER_LINE)
+    await expect(startMatching(page)).toBeDisabled()
+    await page.clock.runFor(RETURN_REVEAL_MS - REVEAL_MS)
+    await expect(revealLine(page)).toHaveCount(0)
+    await expect(startMatching(page)).toBeEnabled()
+    await expect(page.getByTestId('footer-start-matching-wrap')).not.toHaveAttribute('title', /.+/)
   })
 })

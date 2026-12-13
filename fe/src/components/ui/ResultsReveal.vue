@@ -35,7 +35,7 @@
       },
     ]"
     :style="{
-      '--results-reveal-hold': `${resultsReveal.holdMs}ms`,
+      '--results-reveal-hold': `${holdMs ?? resultsReveal.holdMs}ms`,
       '--results-reveal-fade': `${resultsReveal.fadeMs}ms`,
     }"
     :aria-busy="isPending || isRevealing"
@@ -90,6 +90,8 @@ const props = withDefaults(
     revealing?: boolean
     revealText?: string | null
     revealTone?: 'success' | 'warning'
+    // How long the line stays readable before it fades (default: the shared holdMs)
+    holdMs?: number | null
     name?: string
     // The wheel or icon and its line sit on a card of their own, readable over any content
     backdrop?: boolean
@@ -100,6 +102,7 @@ const props = withDefaults(
     revealing: false,
     revealText: null,
     revealTone: 'success',
+    holdMs: null,
     name: 'results-reveal',
     backdrop: false,
   },

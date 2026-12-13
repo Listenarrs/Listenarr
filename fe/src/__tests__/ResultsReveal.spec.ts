@@ -104,6 +104,13 @@ describe('ResultsReveal', () => {
     expect(style).toContain('--results-reveal-fade: 200ms')
   })
 
+  // A page the user comes back to asks for a longer hold than the book search's
+  it('gives the hold its owner asks for to its style, the timings otherwise', () => {
+    const wrapper = show({ revealing: true, revealText: 'x', holdMs: 1500 })
+    expect(wrapper.attributes('style')).toContain('--results-reveal-hold: 1500ms')
+    expect(wrapper.attributes('style')).toContain('--results-reveal-fade: 200ms')
+  })
+
   // Library Import: its dense rows would make the line hard to read, so the wheel and the line get
   // a card of their own; the book search keeps them over its results as they are
   it('gives the wheel and the line a backdrop only when asked', () => {

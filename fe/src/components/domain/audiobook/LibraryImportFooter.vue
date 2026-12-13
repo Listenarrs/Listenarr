@@ -86,15 +86,21 @@
     <div class="footer-center">
       <!-- Canary's rule (issue #1289 changes it), plus: not while the failure panel hides the rows
            (the latest scan failed or was canceled), as for Import -->
-      <button
+      <!-- A disabled button shows no tooltip of its own: its wrapper does -->
+      <span
         v-if="store.hasUnprocessedItems && !store.isProcessing && !unfinishedScan"
-        class="btn btn-secondary btn-sm"
-        :disabled="isImporting"
-        @click="store.startProcessing()"
+        data-testid="footer-start-matching-wrap"
+        :title="resultsUpdatingReason"
       >
-        <PhPlay :size="14" />
-        Start Matching
-      </button>
+        <button
+          class="btn btn-secondary btn-sm"
+          :disabled="isImporting || resultsUpdating"
+          @click="store.startProcessing()"
+        >
+          <PhPlay :size="14" />
+          Start Matching
+        </button>
+      </span>
 
       <template v-if="store.isProcessing">
         <PhSpinner class="ph-spin" :size="14" />
@@ -123,6 +129,7 @@
           store.selectedCount === 0 ||
           store.isProcessing ||
           store.findMatchSearching ||
+          resultsUpdating ||
           isImporting ||
           !filesystemReadinessStore.filesystemReady ||
           destinationMissing ||
@@ -213,7 +220,15 @@ const qualityProfileMissing = computed(
     qualityProfileId.value === null,
 )
 
+// The results area is greyed (under the wheel, then through the reveal): the rows are about to change,
+// so nothing starts on them. A Start Matching already running is not interrupted
+const resultsUpdating = computed(() => store.resultsReveal.pending || store.resultsReveal.revealing)
+const resultsUpdatingReason = computed(() =>
+  resultsUpdating.value ? 'Wait: the results are being updated' : undefined,
+)
+
 const importDisabledReason = computed(() => {
+  if (resultsUpdatingReason.value) return resultsUpdatingReason.value
   if (props.unfinishedScan === 'failed')
     return 'The last scan of this folder failed: scan it again to import its books'
   if (props.unfinishedScan === 'canceled')

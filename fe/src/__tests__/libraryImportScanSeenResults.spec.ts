@@ -18,6 +18,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
+import { returnHoldMs as RETURN_HOLD_MS } from '@/utils/resultsReveal'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useToast } from '@/services/toastService'
 import {
@@ -34,6 +35,8 @@ import {
   NEWER_AT,
   pageShowingFolder1,
   paths,
+  REVEAL_FADE_MS,
+  REVEAL_HOLD_MS,
   REVEAL_MS,
   revealOff,
   revealOn,
@@ -82,7 +85,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       )
       expect(paths(store)).toEqual(['/srv/1/B.mp3'])
       expect(toastMessages()).toEqual([])
-      await vi.advanceTimersByTimeAsync(REVEAL_MS)
+      await vi.advanceTimersByTimeAsync(RETURN_HOLD_MS + REVEAL_FADE_MS)
       expect(store.resultsReveal.revealing).toBe(false)
       // Seen now: seeing them again says nothing more
       document.dispatchEvent(new Event('visibilitychange'))
@@ -90,6 +93,35 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await flushPromises()
       expect(reveals).toHaveLength(1)
     }
+
+    // The user comes back to results he cannot compare with what he saw: the line stays longer than
+    // after a scan ended in front of him, then fades as usual
+    it('keeps the line readable for the return hold when coming back, then fades it', async () => {
+      const store = await pageShowingFolder1()
+      store.setPageShown(false)
+      anotherBrowserCompletes()
+      await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
+
+      store.setPageShown(true)
+
+      await vi.waitFor(() => expect(store.resultsReveal.revealing).toBe(true))
+      expect(store.resultsReveal.holdMs).toBe(RETURN_HOLD_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
+      expect(store.resultsReveal.revealing).toBe(true)
+      await vi.advanceTimersByTimeAsync(RETURN_HOLD_MS + REVEAL_FADE_MS - REVEAL_MS)
+      expect(store.resultsReveal.revealing).toBe(false)
+    })
+
+    it('keeps the book search hold when a scan ends in front of the user', async () => {
+      const store = await pageShowingFolder1()
+
+      anotherBrowserCompletes()
+
+      await vi.waitFor(() => expect(store.resultsReveal.revealing).toBe(true))
+      expect(store.resultsReveal.holdMs).toBe(REVEAL_HOLD_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
+      expect(store.resultsReveal.revealing).toBe(false)
+    })
 
     it('plays the change once when a hidden tab is seen again', async () => {
       const store = await pageShowingFolder1()
