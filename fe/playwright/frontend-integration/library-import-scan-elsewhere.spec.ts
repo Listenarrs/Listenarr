@@ -74,7 +74,7 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await expect(historyLines(page).getByTestId('origin-tag')).toHaveText('Another browser')
     await page.goto('/jobs')
     const row = page.getByTestId('job-row')
-    await expect(row.getByTestId('origin-tag')).toHaveText('Another browser')
+    await expect(row.locator('.col-source')).toHaveText('Another browser')
     await expect(row).toContainText('Started by another browser')
     await expect(row).not.toContainText('your Scan joined it')
     await cogButton(page).click()

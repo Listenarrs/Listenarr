@@ -19,7 +19,12 @@
   <!-- A header button and its dropdown list (the notification bell, the jobs cog) -->
   <div ref="rootRef" class="notification-wrapper" :data-testid="testId">
     <DefineItem v-slot="{ menuItem }">
-      <li class="notification-item" :data-testid="menuItem.testId" :data-item-id="menuItem.id">
+      <li
+        class="notification-item"
+        :class="{ 'notification-item--revealing': !!lineOf(menuItem.id) }"
+        :data-testid="menuItem.testId"
+        :data-item-id="menuItem.id"
+      >
         <div class="notif-icon">
           <PhSpinner v-if="menuItem.spinner" class="ph-spin" />
           <component :is="iconComponents[menuItem.id]" v-else-if="iconComponents[menuItem.id]" />
@@ -38,8 +43,9 @@
           <div v-else class="notif-title">{{ menuItem.title }}</div>
           <JobOriginTag v-if="menuItem.tag" :label="menuItem.tag" class="notif-origin-tag" />
           <div class="notif-message">{{ menuItem.message }}</div>
+          <!-- A job's percentage is in its state bar below -->
           <ProgressBar
-            v-if="menuItem.progress != null"
+            v-if="menuItem.progress != null && !menuItem.job"
             :value="menuItem.progress"
             variant="activity"
             height="small"
@@ -63,6 +69,12 @@
             <PhX />
           </button>
         </div>
+        <!-- A job: its state bar along the bottom of the item, and its reveal when it changed state
+             in front of the user -->
+        <div v-if="menuItem.job" class="notif-bar"><JobBar :job="menuItem.job" /></div>
+        <div v-if="lineOf(menuItem.id)" class="notif-reveal">
+          <JobChangeLine :text="lineOf(menuItem.id)!" />
+        </div>
       </li>
     </DefineItem>
     <button
@@ -80,7 +92,7 @@
       />
       <span v-if="badgeCount > 0" class="notification-badge">{{ badgeCount }}</span>
     </button>
-    <div v-if="open" class="notification-dropdown" role="menu">
+    <div v-if="open" class="notification-dropdown" role="menu" :style="revealTimings">
       <div class="dropdown-header">
         <strong>{{ label }}</strong>
         <button class="clear-btn" title="Clear" @click.stop="emit('clear')">Clear</button>
@@ -106,6 +118,7 @@
         </template>
         <li v-if="allItems.length === 0" class="notification-empty">{{ emptyText }}</li>
       </ul>
+      <JobLegend v-if="showJobLegend" compact />
       <div class="dropdown-footer">
         <RouterLink :to="footer.to" class="view-all-link" @click="open = false">{{
           footer.label
@@ -123,6 +136,12 @@ import { PhSpinner, PhX } from '@phosphor-icons/vue'
 import { ProgressBar } from '@/components/base'
 import { useMenuReadState } from '@/composables/useMenuReadState'
 import JobOriginTag from '@/components/ui/JobOriginTag.vue'
+import JobBar from '@/components/ui/JobBar.vue'
+import JobChangeLine from '@/components/ui/JobChangeLine.vue'
+import JobLegend from '@/components/ui/JobLegend.vue'
+import './headerMenuJobs.css'
+import { useJobChangeReveal } from '@/composables/useJobChangeReveal'
+import { resultsReveal } from '@/utils/resultsReveal'
 import { iconComponent } from '@/components/ui/headerMenuIcons'
 import { titleWithTag } from '@/utils/jobDisplay'
 import type { HeaderMenuItem, HeaderMenuSection } from '@/types/headerMenu'
@@ -140,6 +159,8 @@ const props = defineProps<{
   emptyText: string
   iconSpinning?: boolean
   testId?: string
+  // The jobs menu: the legend of its items' bars shows at the bottom of the dropdown
+  showJobLegend?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -194,6 +215,18 @@ watch(
     if (shown !== null) readState?.markRead(allItems.value)
   },
 )
+
+// ─── Reveal ──────────────────────────────────────────────────────────────────
+// A job item changing state while the user watches (the dropdown open, the tab visible) plays the
+// reveal the Jobs page's rows play; none for what changed while it was closed, nor as it opens
+const { lineOf } = useJobChangeReveal(
+  () => allItems.value.flatMap((menuItem) => (menuItem.job ? [menuItem.job] : [])),
+  () => open.value && typeof document !== 'undefined' && !document.hidden,
+)
+const revealTimings = computed(() => ({
+  '--results-reveal-hold': `${resultsReveal.holdMs}ms`,
+  '--results-reveal-fade': `${resultsReveal.fadeMs}ms`,
+}))
 
 // ─── Display ─────────────────────────────────────────────────────────────────
 
@@ -428,60 +461,5 @@ const iconComponents = computed<Record<string, Component | null>>(() =>
   color: #888;
   flex-shrink: 0;
 }
-
-.notification-section-header {
-  padding: 0.45rem 0.9rem 0.3rem;
-  color: #868e96;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.03);
-  border-bottom: 1px solid #333;
-}
-
-.notification-empty {
-  padding: 24px 16px;
-  text-align: center;
-  color: #888;
-  font-size: 13px;
-  font-style: italic;
-}
-
-.dropdown-footer {
-  border-top: 1px solid #3a3a3a;
-  background: #2a2a2a;
-  padding: 8px 16px;
-}
-
-.view-all-link {
-  display: inline-block;
-  color: #2196f3;
-  text-decoration: none;
-  font-size: 12px;
-  font-weight: 500;
-  transition: color 0.2s;
-}
-
-.view-all-link:hover {
-  color: #42a5f5;
-  text-decoration: underline;
-}
-
-@media (max-width: 768px) {
-  .nav-btn {
-    padding: 0.35rem;
-  }
-
-  /* Under the header, across the screen: under its button, a 320px menu would leave the screen
-     on a narrow phone (the cog is not at the right edge) */
-  .notification-dropdown {
-    position: fixed;
-    top: calc(var(--app-banner-height, 0px) + var(--top-nav-height, 60px));
-    left: 0.5rem;
-    right: 0.5rem;
-    min-width: 0;
-    max-width: none;
-  }
-}
 </style>
+<style scoped src="./headerMenuList.css"></style>

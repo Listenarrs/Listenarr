@@ -1,0 +1,139 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+/* The Jobs page's table: its fixed height, sticky titles, state bar and reveal. In their own file to
+   keep the view readable; not scoped, as DataGrid's own rows are another component's */
+/* The table is one fixed height, header, sections and rows together, whatever the number of jobs:
+   all of it scrolls inside, under a header and section titles that stay. Room for
+   --jobs-visible-lines lines (each with its bar) and two section titles, capped to the window so the
+   legend under it stays in view. Row and header heights are set, not measured: the numbers add up. */
+.jobs-view {
+  --jobs-visible-lines: 10;
+  --jobs-row-height: 3rem;
+  --jobs-header-height: 2rem;
+  --jobs-section-height: 2rem;
+  /* The top bar, the page header, the legend and the page's padding */
+  --jobs-page-chrome: 15rem;
+  --jobs-table-height: min(
+    calc(
+      var(--jobs-header-height) + 2 * var(--jobs-section-height) + var(--jobs-visible-lines) *
+        var(--jobs-row-height)
+    ),
+    max(14rem, calc(100dvh - var(--jobs-page-chrome)))
+  );
+}
+
+.jobs-view .jobs-grid-container {
+  height: var(--jobs-table-height);
+  overflow-y: auto;
+}
+
+/* DataGrid's body clips its content, which would keep the section titles from sticking to the
+   scrolling table instead of to the body */
+.jobs-view .jobs-body {
+  overflow: visible;
+}
+
+.jobs-view .jobs-header {
+  box-sizing: border-box;
+  height: var(--jobs-header-height);
+  padding-block: 0;
+}
+
+.jobs-view .jobs-section {
+  box-sizing: border-box;
+  position: sticky;
+  top: var(--jobs-header-height);
+  z-index: 1;
+  height: var(--jobs-section-height);
+  padding-block: 0;
+  display: flex;
+  align-items: center;
+}
+
+.jobs-view .jobs-row {
+  position: relative;
+  min-height: var(--jobs-row-height);
+}
+
+/* Across the bottom of the line, over the row's own bottom border */
+.jobs-view .jobs-row > .jobs-row-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0;
+  border: none;
+  pointer-events: none;
+}
+
+/* Greyed while its line is read, then out of the grey as the line fades */
+.jobs-view .jobs-row--revealing > :not(.jobs-row-reveal, .jobs-row-bar) {
+  pointer-events: none;
+  animation: jobs-row-unveil var(--results-reveal-fade) ease-out var(--results-reveal-hold) both;
+}
+
+.jobs-view .jobs-row > .jobs-row-reveal {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 1rem;
+  border: none;
+  pointer-events: none;
+}
+
+@keyframes jobs-row-unveil {
+  from {
+    opacity: 0.35;
+    filter: grayscale(1);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jobs-view .jobs-row--revealing > :not(.jobs-row-reveal, .jobs-row-bar) {
+    animation: none;
+  }
+}
+
+@media (max-width: 768px) {
+  /* More above the table on a phone: the filter and Clear stale stack under the title */
+  .jobs-view {
+    --jobs-page-chrome: 25rem;
+  }
+
+  /* No column header on a card: the section titles stick to the top */
+  .jobs-view .jobs-section {
+    top: 0;
+  }
+
+  .jobs-view .jobs-row .col-action:empty {
+    display: none;
+  }
+}
+
+.jobs-view .jobs-row--stale .col-title,
+.jobs-view .jobs-row--stale .col-description,
+.jobs-view .jobs-row--stale .col-details {
+  opacity: 0.6;
+}

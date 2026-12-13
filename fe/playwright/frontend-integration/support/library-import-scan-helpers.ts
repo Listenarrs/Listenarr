@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import {
   expect,
   libraryImportUnmatchedFixture,
@@ -80,6 +80,17 @@ export async function setTabHidden(page: Page, hidden: boolean) {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hiddenNow })
     document.dispatchEvent(new Event('visibilitychange'))
   }, hidden)
+}
+
+// The states the state bars of the Jobs page's rows show (running, done, failed, stale...), in order
+export async function expectJobBarStates(rows: Locator, states: string[]) {
+  await expect
+    .poll(() =>
+      rows
+        .getByTestId('job-bar')
+        .evaluateAll((bars) => bars.map((bar) => bar.getAttribute('data-state'))),
+    )
+    .toEqual(states)
 }
 
 export async function openHistory(page: Page) {

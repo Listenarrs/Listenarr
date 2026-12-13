@@ -142,55 +142,9 @@ describe('JobsView', () => {
 
       expect(sectionHeadings(w)).toEqual(['Finished (1)'])
     })
-
-    it('tags a scan with where it comes from, next to its title and in its accessible names', async () => {
-      jobsStore.jobs = [
-        job({ id: 'own' }),
-        job({ id: 'joined', origin: 'joined' }),
-        job({ id: 'seen', origin: 'elsewhere' }),
-      ]
-      const { wrapper: w } = await mountView()
-
-      const tags = rows(w).map((row) => row.find('[data-testid="origin-tag"]'))
-      expect(tags.map((tag) => (tag.exists() ? tag.text() : null))).toEqual([
-        null,
-        'Joined',
-        'Another browser',
-      ])
-      expect(rows(w)[1]!.get('.title-link').attributes('aria-label')).toBe(
-        'Scanning Audiobooks A for unmatched files, joined',
-      )
-      expect(rows(w)[2]!.get('[data-testid="job-cancel"]').attributes('aria-label')).toBe(
-        'Cancel Scanning Audiobooks A for unmatched files, another browser',
-      )
-    })
-
-    it('tags each job with its phase', async () => {
-      jobsStore.jobs = [
-        job({ id: 'run' }),
-        job({ id: 'done', status: 'done', active: false, cancelable: false }),
-        job({ id: 'canceled', status: 'canceled', active: false, cancelable: false }),
-        job({ id: 'failed', status: 'failed', active: false, cancelable: false }),
-        job({ id: 'old', status: 'done', active: false, cancelable: false, stale: true }),
-      ]
-      const { wrapper: w } = await mountView()
-
-      const tags = rows(w).map((row) => row.get('.col-phase [data-testid="job-phase"]'))
-      expect(tags.map((tag) => tag.text())).toEqual([
-        'In progress',
-        'Finished',
-        'Canceled',
-        'Failed',
-        'Stale',
-      ])
-      // Failed stands out (red)
-      expect(tags[3]!.classes()).toContain('job-phase-tag--failed')
-      // Canceled stands out (orange)
-      expect(tags[2]!.classes()).toContain('job-phase-tag--canceled')
-    })
   })
 
-  it('lists every job with its details, start and status', async () => {
+  it('lists every job with its details, start and state bar', async () => {
     jobsStore.jobs = [
       job(),
       job({
@@ -208,33 +162,37 @@ describe('JobsView', () => {
     expect(rows(w)).toHaveLength(2)
     expect(rows(w)[0]!.text()).toContain('Scanning Audiobooks A for unmatched files')
     expect(rows(w)[0]!.text()).toContain('Library Import · started at 10:40')
-    expect(rows(w)[0]!.find('.status-badge').text()).toBe('Running')
+    expect(rows(w)[0]!.get('[data-testid="job-bar"]').attributes('data-state')).toBe('running')
     expect(rows(w)[0]!.find('.col-started').text()).not.toBe('')
-    expect(rows(w)[1]!.find('.status-badge').text()).toBe('Failed')
-    expect(rows(w)[1]!.find('.status-badge').classes()).toContain('failed')
+    expect(rows(w)[1]!.get('[data-testid="job-bar"]').attributes('data-state')).toBe('failed')
   })
 
-  it('shows a job waiting for the user under In progress, as "Waiting for you", with its link', async () => {
-    jobsStore.jobs = [job({ id: 'wait', status: 'waiting' })]
+  it('shows a job waiting for the user under In progress, its details saying so, with its link', async () => {
+    jobsStore.jobs = [
+      job({
+        id: 'wait',
+        status: 'waiting',
+        message: 'Library Import · Waiting for you: the other scan',
+      }),
+    ]
     const { wrapper: w } = await mountView()
 
     expect(w.find('[data-testid="jobs-section"]').text()).toContain('In progress')
-    expect(rows(w)[0]!.find('.status-badge').text()).toBe('Waiting for you')
-    expect(rows(w)[0]!.find('.status-badge').classes()).toContain('waiting')
+    expect(rows(w)[0]!.find('.col-details').text()).toContain('Waiting for you')
+    expect(rows(w)[0]!.get('[data-testid="job-bar"]').attributes('data-state')).toBe('waiting')
     expect(rows(w)[0]!.find('a.title-link').attributes('href')).toBe('/library-import?rootFolder=7')
   })
 
-  it('shows a spinner for a running job, and a progress bar when it knows a percentage', async () => {
+  it('shows a move with its percentage in its bar, and a running scan with a solid one', async () => {
     jobsStore.jobs = [
       job(),
       job({ id: 'move-1', kind: 'move', title: 'Moving Dune', progress: 42, cancelable: false }),
     ]
     const { wrapper: w } = await mountView()
 
-    expect(rows(w)[0]!.find('.col-progress .ph-spin').exists()).toBe(true)
-    expect(rows(w)[0]!.find('.progress-fill').exists()).toBe(false)
-    expect(rows(w)[1]!.find('.progress-fill').exists()).toBe(true)
-    expect(rows(w)[1]!.text()).toContain('42%')
+    expect(rows(w)[0]!.find('.status-bar-fill').exists()).toBe(false)
+    expect(rows(w)[1]!.get('.status-bar-fill').attributes('style')).toContain('width: 42%')
+    expect(rows(w)[1]!.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('42')
   })
 
   it("leads to the job's source from its title", async () => {
@@ -551,12 +509,10 @@ describe('JobsView', () => {
         'Job',
         'Description',
         'Details',
-        'Progress',
+        'Source',
         'Started',
         'Finished',
         'Duration',
-        'Phase',
-        'Status',
         '',
       ])
       expect(rows(w)[0]!.find('.col-finished').text()).not.toBe('-')
@@ -598,14 +554,14 @@ describe('JobsView', () => {
 
     // The memo keys of a row must not hide a change the row shows
     it('draws a row again when its status is the only thing that changed', async () => {
-      jobsStore.jobs = [job({ status: 'queued' })]
+      jobsStore.jobs = [job({ status: 'failed', active: false, cancelable: false })]
       const { wrapper: w } = await mountView()
-      expect(rows(w)[0]!.find('.status-badge').text()).toBe('Queued')
+      expect(rows(w)[0]!.get('[data-testid="job-bar"]').attributes('data-state')).toBe('failed')
 
-      jobsStore.jobs = [{ ...jobsStore.jobs[0]!, status: 'waiting' }]
+      jobsStore.jobs = [{ ...jobsStore.jobs[0]!, status: 'canceled' }]
       await w.vm.$nextTick()
 
-      expect(rows(w)[0]!.find('.status-badge').text()).toBe('Waiting for you')
+      expect(rows(w)[0]!.get('[data-testid="job-bar"]').attributes('data-state')).toBe('canceled')
     })
 
     it('counts the duration of a running job as it goes', async () => {

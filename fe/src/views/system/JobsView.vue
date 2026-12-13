@@ -25,6 +25,7 @@
     :icon="PhGear"
     filter-placeholder="Filter jobs..."
     filter-label="Filter jobs"
+    :style="revealTimings"
   >
     <template #actions>
       <!-- Every stale job, those the filter hides too; nothing else can be cleared -->
@@ -51,7 +52,7 @@
       :row-class="
         (jobEntry: JobEntry) => [
           `jobs-row--${jobEntry.status}`,
-          { 'jobs-row--stale': jobEntry.stale },
+          { 'jobs-row--stale': jobEntry.stale, 'jobs-row--revealing': !!lineOf(jobEntry.id) },
         ]
       "
       :row-attrs="
@@ -85,27 +86,12 @@
             :to="jobEntry.to"
             class="title-link"
             :title="jobEntry.title"
-            :aria-label="titleWithTag(jobEntry.title, jobOriginLabel(jobEntry))"
             >{{ jobEntry.title }}</RouterLink
           >
           <span v-else class="title-text" :title="jobEntry.title">{{ jobEntry.title }}</span>
-          <JobOriginTag v-if="jobOriginLabel(jobEntry)" :label="jobOriginLabel(jobEntry)!" />
         </div>
       </template>
-      <template #cell-progress="{ row: jobEntry }">
-        <div v-if="jobEntry.active" class="progress-cell">
-          <ProgressBar
-            v-if="jobEntry.progress != null"
-            :value="jobEntry.progress"
-            variant="activity"
-            height="small"
-            :show-size="false"
-            :animating="true"
-          />
-          <PhSpinner v-else class="ph-spin job-spinner" />
-        </div>
-        <span v-else class="muted">-</span>
-      </template>
+      <template #cell-source="{ row: jobEntry }">{{ jobSourceLabel(jobEntry) }}</template>
       <template #cell-started="{ row: jobEntry }">
         <span v-if="jobEntry.startedAt">{{ formatJobTime(jobEntry.startedAt) }}</span>
         <span v-else class="muted">-</span>
@@ -118,12 +104,6 @@
         <span v-if="duration(jobEntry) !== null">{{ duration(jobEntry) }}</span>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-phase="{ row: jobEntry }">
-        <JobPhaseTag :job="jobEntry" />
-      </template>
-      <template #cell-status="{ row: jobEntry }">
-        <GridStatusBadge :status="jobEntry.status" :label="STATUS_LABELS[jobEntry.status]" />
-      </template>
       <template #cell-actions="{ row: jobEntry }">
         <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
         <span
@@ -133,7 +113,7 @@
         >
           <button
             class="btn-icon btn-danger-icon"
-            :aria-label="`Cancel ${titleWithTag(jobEntry.title, jobOriginLabel(jobEntry))}`"
+            :aria-label="`Cancel ${jobEntry.title}`"
             :disabled="!!jobEntry.cancelBlockedReason"
             data-testid="job-cancel"
             @click="requestCancel(jobEntry)"
@@ -148,7 +128,7 @@
         >
           <button
             class="btn-icon btn-danger-icon"
-            :aria-label="`Dismiss ${titleWithTag(jobEntry.title, jobOriginLabel(jobEntry))}`"
+            :aria-label="`Dismiss ${jobEntry.title}`"
             :disabled="!!jobEntry.clearBlockedReason"
             data-testid="job-dismiss"
             @click="jobsStore.dismiss(jobEntry.id)"
@@ -156,6 +136,14 @@
             <PhX />
           </button>
         </span>
+      </template>
+      <template #row-footer="{ row: jobEntry }">
+        <!-- The state bar along the bottom of the line -->
+        <div class="jobs-row-bar"><JobBar :job="jobEntry" /></div>
+        <!-- The job just changed state in front of the user: the row greys under what happened -->
+        <div v-if="lineOf(jobEntry.id)" class="jobs-row-reveal">
+          <JobChangeLine :text="lineOf(jobEntry.id)!" />
+        </div>
       </template>
     </DataGrid>
 
@@ -171,6 +159,9 @@
       <template #icon><PhGear :size="48" /></template>
     </EmptyState>
 
+    <!-- Always there, outside the table's scrolling area -->
+    <JobLegend />
+
     <LibraryImportCancelJoinedModal
       v-if="cancelAsked"
       @confirm="confirmCancel"
@@ -182,39 +173,33 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import {
-  PhArrowSquareOut,
-  PhBroom,
-  PhEye,
-  PhGear,
-  PhSpinner,
-  PhStop,
-  PhX,
-} from '@phosphor-icons/vue'
-import { EmptyState, ProgressBar } from '@/components/base'
-import { useJobsStore, type JobEntry, type JobStatus } from '@/stores/jobs'
+import { PhArrowSquareOut, PhBroom, PhEye, PhGear, PhStop, PhX } from '@phosphor-icons/vue'
+import { EmptyState } from '@/components/base'
+import { useJobsStore, type JobEntry } from '@/stores/jobs'
 import {
   formatJobTime,
   groupJobsByPhase,
   jobDuration,
-  jobOriginLabel,
+  jobSourceLabel,
   JOBS_MENU_READ_STORAGE_KEY,
-  titleWithTag,
   toMenuSections,
 } from '@/utils/jobDisplay'
 import { useMenuReadState } from '@/composables/useMenuReadState'
-import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
-import JobOriginTag from '@/components/ui/JobOriginTag.vue'
+import { useJobChangeReveal } from '@/composables/useJobChangeReveal'
+import { resultsReveal } from '@/utils/resultsReveal'
+import JobBar from '@/components/ui/JobBar.vue'
+import JobChangeLine from '@/components/ui/JobChangeLine.vue'
+import JobLegend from '@/components/ui/JobLegend.vue'
 import ListPage from '@/components/ui/list-page/ListPage.vue'
+import './jobsTable.css'
 import DataGrid, { type DataGridColumn } from '@/components/ui/list-page/DataGrid.vue'
-import GridStatusBadge from '@/components/ui/list-page/GridStatusBadge.vue'
 import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/LibraryImportCancelJoinedModal.vue'
 
-// On the mobile card: title and status, description, progress and the cancel or dismiss button,
-// the action, duration and phase, then the details
+// On the mobile card: title and the cancel or dismiss button, description, the action, duration and
+// source, then the details; the state bar runs along the bottom of the card
 const columns: DataGridColumn[] = [
   // An icon button: its text is its name and its tooltip
-  { key: 'action', label: 'Action', width: '4.5rem', mobile: { column: '1 / -1', row: 4 } },
+  { key: 'action', label: 'Action', width: '4.5rem', mobile: { column: '1 / -1', row: 3 } },
   { key: 'title', label: 'Job', width: 'minmax(0, 2.5fr)', mobile: { column: '1', row: 1 } },
   {
     key: 'description',
@@ -231,14 +216,14 @@ const columns: DataGridColumn[] = [
     field: 'message',
     block: true,
     title: (jobEntry: JobEntry) => jobEntry.message,
-    mobile: { column: '1 / -1', row: 6 },
+    mobile: { column: '1 / -1', row: 5 },
   },
   {
-    key: 'progress',
-    label: 'Progress',
-    width: 'minmax(0, 1.5fr)',
-    overflow: 'visible',
-    mobile: { column: '1', row: 3 },
+    key: 'source',
+    label: 'Source',
+    // Wide enough for "Another browser"
+    width: 'minmax(7.5rem, 1fr)',
+    mobile: { column: '2', row: 4, align: 'end' },
   },
   { key: 'started', label: 'Started', width: 'minmax(5.5rem, 1fr)', mobile: 'hidden' },
   { key: 'finished', label: 'Finished', width: 'minmax(5.5rem, 1fr)', mobile: 'hidden' },
@@ -246,27 +231,14 @@ const columns: DataGridColumn[] = [
     key: 'duration',
     label: 'Duration',
     width: 'minmax(5.5rem, 0.8fr)',
-    mobile: { column: '1', row: 5 },
-  },
-  {
-    key: 'phase',
-    label: 'Phase',
-    // Wide enough for "In progress"
-    width: '7rem',
-    mobile: { column: '2', row: 5, align: 'end' },
-  },
-  {
-    key: 'status',
-    label: 'Status',
-    width: 'minmax(6.5rem, 1fr)',
-    mobile: { column: '2', row: 1, align: 'end' },
+    mobile: { column: '1', row: 4 },
   },
   {
     key: 'actions',
     label: '',
     width: '40px',
     align: 'center',
-    mobile: { column: '2', row: 3, align: 'end' },
+    mobile: { column: '2', row: 1, align: 'end' },
   },
 ]
 
@@ -352,8 +324,20 @@ function jobRowMemo(jobEntry: JobEntry): unknown[] {
     jobEntry.action?.to,
     jobEntry.action?.disabledReason,
     jobEntry.active ? now.value : null,
+    lineOf(jobEntry.id),
   ]
 }
+
+// A job changing state while the user looks at the page (a visible tab) is revealed on its row
+const { lineOf } = useJobChangeReveal(
+  () => jobsStore.jobs,
+  () => typeof document === 'undefined' || !document.hidden,
+)
+// The reveal's timings, for the row's CSS: the shared ones
+const revealTimings = computed(() => ({
+  '--results-reveal-hold': `${resultsReveal.holdMs}ms`,
+  '--results-reveal-fade': `${resultsReveal.fadeMs}ms`,
+}))
 
 const filteredJobs = computed(() => {
   const needle = filterText.value.trim().toLowerCase()
@@ -390,15 +374,6 @@ watch(
   { immediate: true },
 )
 
-const STATUS_LABELS: Record<JobStatus, string> = {
-  queued: 'Queued',
-  waiting: 'Waiting for you',
-  running: 'Running',
-  done: 'Done',
-  failed: 'Failed',
-  canceled: 'Canceled',
-}
-
 // The server may have lost a scan's results since (a restart): its job goes stale
 onMounted(() => jobsStore.checkScanResults())
 </script>
@@ -428,23 +403,5 @@ onMounted(() => jobsStore.checkScanResults())
   opacity: 0.45;
   cursor: not-allowed;
   pointer-events: none;
-}
-
-.jobs-view :deep(.jobs-row--stale .col-title),
-.jobs-view :deep(.jobs-row--stale .col-description),
-.jobs-view :deep(.jobs-row--stale .col-details) {
-  opacity: 0.6;
-}
-
-.job-spinner {
-  width: 18px;
-  height: 18px;
-  color: #4dabf7;
-}
-
-@media (max-width: 768px) {
-  .jobs-view :deep(.jobs-row .col-action:empty) {
-    display: none;
-  }
 }
 </style>

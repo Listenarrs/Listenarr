@@ -45,6 +45,7 @@ import {
   folderSelect,
   rootFolders,
   joinScanElsewhere,
+  expectJobBarStates,
 } from './support/library-import-scan-helpers.js'
 
 // Library Import scans as tasks of the folder that started them: Cancel Scan, one scan at a time
@@ -192,7 +193,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     await page.goto('/jobs')
     const rows = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
-    await expect(rows.getByTestId('job-phase')).toHaveText(['Failed', 'Stale'])
+    await expectJobBarStates(rows, ['failed', 'stale'])
     const staleLink = rows.getByTestId('job-action').last()
     await expect(staleLink).toBeDisabled()
     await expect(rows.locator('.job-action-wrap').last()).toHaveAttribute(
@@ -314,10 +315,10 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await jobsTab.goto('/jobs')
 
       const row = jobsTab.getByTestId('job-row')
-      await expect(row.getByTestId('origin-tag')).toHaveText('Joined')
+      await expect(row.locator('.col-source')).toHaveText('Joined')
       await expect(row).toContainText('Started by another browser; your Scan joined it')
       await expect(row.getByTestId('job-cancel')).toHaveAccessibleName(
-        'Cancel Scanning Incoming for unmatched files, joined',
+        'Cancel Scanning Incoming for unmatched files',
       )
     })
 
@@ -812,7 +813,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(cog.locator('.notification-badge')).toHaveCount(0)
     const rows = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     await expect(rows).toHaveCount(2)
-    await expect(rows.getByTestId('job-phase')).toHaveText(['Finished', 'Stale'])
+    await expectJobBarStates(rows, ['done', 'stale'])
     const seeResults = rows.getByRole('button', { name: 'See job results' })
     await expect(seeResults.first()).toBeEnabled()
     const stale = seeResults.last()

@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import type { RouteLocationRaw } from 'vue-router'
+import type { JobEntry } from '@/stores/jobs'
 
 // The items of a header menu (the bell, the jobs cog)
 export interface HeaderMenuItem {
@@ -37,6 +38,8 @@ export interface HeaderMenuItem {
   // A small tag under the title (where a scan comes from), part of the item's accessible name
   tag?: string
   testId?: string
+  // The job the item is of: it gets the job's state bar, and its reveal when it changes state
+  job?: JobEntry
   // Left out of the unread count (a scan whose results the server lost: not news): listed, never
   // counted
   countsAsUnread?: boolean

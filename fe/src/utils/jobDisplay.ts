@@ -87,6 +87,15 @@ export function jobOriginLabel(jobEntry: JobEntry): string | null {
   return jobEntry.origin === 'here' && waitsBehindAnother ? 'Queued' : null
 }
 
+// Where a job comes from, from this browser's point of view: any tab of this browser (a scan of its
+// own that still waits behind another job included), the scan it joined, the scan only seen from
+// another browser, or the server (a library move)
+export function jobSourceLabel(jobEntry: JobEntry): string {
+  if (jobEntry.origin === 'joined') return 'Joined'
+  if (jobEntry.origin === 'elsewhere') return 'Another browser'
+  return jobEntry.origin === 'here' ? 'This browser' : 'Server'
+}
+
 // What a screen reader says of an entry: its title and its tag ("Scan of X, joined")
 export function titleWithTag(title: string, tag: string | null | undefined): string {
   return tag ? `${title}, ${tag.toLowerCase()}` : title
@@ -111,6 +120,7 @@ export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
     showProgressPercentage: jobEntry.progress != null,
     to: jobEntry.to,
     tag: jobOriginLabel(jobEntry) ?? undefined,
+    job: jobEntry,
     testId:
       jobEntry.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
     countsAsUnread: !jobEntry.resultsLost && !jobEntry.foundAtOpen,

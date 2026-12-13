@@ -144,6 +144,7 @@
           :footer="{ to: '/jobs', label: 'View jobs' }"
           empty-text="No jobs"
           :icon-spinning="jobsStore.hasActiveJobs"
+          show-job-legend
           test-id="jobs-menu"
           @dismiss="jobsStore.dismissNotification"
           @clear="jobsStore.clearNotifications()"

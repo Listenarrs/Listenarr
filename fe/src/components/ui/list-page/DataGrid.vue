@@ -85,6 +85,8 @@
                 <span v-else class="muted">-</span>
               </slot>
             </div>
+            <!-- Whatever a page lays across the whole row (Jobs: the state bar) -->
+            <slot name="row-footer" :row="gridEntry.row" />
           </div>
         </template>
         <!-- eslint-enable vue/no-useless-template-attributes -->
@@ -142,7 +144,11 @@ const props = defineProps<{
   minWidth?: string
 }>()
 
-defineSlots<Record<`cell-${string}`, (props: { row: T }) => unknown>>()
+defineSlots<
+  Record<`cell-${string}`, (props: { row: T }) => unknown> & {
+    'row-footer'?: (props: { row: T }) => unknown
+  }
+>()
 
 if (props.sections && props.virtual)
   logger.warn(

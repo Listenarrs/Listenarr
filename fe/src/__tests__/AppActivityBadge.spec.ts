@@ -292,8 +292,10 @@ describe('App.vue activity badge', () => {
     expect(dropdown.exists()).toBe(true)
     expect(dropdown.text()).toContain('Moving audiobook')
     expect(dropdown.text()).toContain('Verifying source')
-    expect(dropdown.text()).toContain('42%')
-    expect(dropdown.find('.progress-fill').attributes('style')).toContain('width: 42.4%')
+    // The job's state bar carries the percentage
+    const bar = dropdown.get('[role="progressbar"]')
+    expect(bar.attributes('aria-valuenow')).toBe('42.4')
+    expect(bar.get('.status-bar-fill').attributes('style')).toContain('width: 42.4%')
   })
 
   // A book's folder scan is shown under the bell, as on canary, not listed as a job
