@@ -74,6 +74,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // after the jobs before it, and a running one only stops at its next checkpoint, so it
         // announces the stop from here at once (a tab following the job would wait)
         ChannelReader<UnmatchedScanJob> Stopped { get; }
+        // Each job the server drops as Replaced or Expired, once, as it drops it: the page can't see such a
+        // drop coming, so it is told of it from here
+        ChannelReader<UnmatchedScanJobChange> Dropped { get; }
+        // Returns after purging, once an ended job's hour is up (the next expiresAt among the held jobs,
+        // moved by every new end): expiry is announced at its time, not at the next request
+        Task PurgeWhenDueAsync(CancellationToken cancellationToken);
     }
 
     public partial class UnmatchedScanQueueService : IUnmatchedScanQueueService
@@ -89,6 +95,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         private readonly Channel<UnmatchedScanJob> _stopped = Channel.CreateUnbounded<UnmatchedScanJob>();
+        private readonly Channel<UnmatchedScanJobChange> _dropped = Channel.CreateUnbounded<UnmatchedScanJobChange>();
         // What became of the ids no job is held for. Guarded by _enqueueGate: a cancel's look-up and its
         // record, a job's removal and its record, and a start's check, are each one step with the
         // creation
@@ -115,6 +122,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         public ChannelReader<UnmatchedScanJob> Reader => _channel.Reader;
 
         public ChannelReader<UnmatchedScanJob> Stopped => _stopped.Reader;
+
+        public ChannelReader<UnmatchedScanJobChange> Dropped => _dropped.Reader;
 
         // Run on every access, not only when a scan starts: otherwise the last scans' results would
         // stay in memory for good once nobody scans again
@@ -190,6 +199,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 _jobIdByJobExternalId.TryRemove(
                     KeyValuePair.Create(unmatchedScanJob.JobExternalId, unmatchedScanJob.Id));
                 _records.Add(unmatchedScanJob.JobExternalId, record);
+                // Handed over in the same step as the record, so what the announcer tells is what a status
+                // answers. Only a drop the page can't see coming: a failed or canceled job's end was announced
+                if (record.Status is UnmatchedScanStatus.Replaced or UnmatchedScanStatus.Expired)
+                    _dropped.Writer.TryWrite(new UnmatchedScanJobChange(unmatchedScanJob.JobExternalId, record.Status, record.ReplacedBy));
             }
         }
 
@@ -379,7 +392,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     || (job.Status == UnmatchedScanStatus.Failed && job.CancellationToken.IsCancellationRequested))
                     return;
                 // The end time first, then the status: an ended job only expires once it has one
-                if (status is UnmatchedScanStatus.Completed or UnmatchedScanStatus.Failed) job.CompletedAt = UtcNow;
+                if (status is UnmatchedScanStatus.Completed or UnmatchedScanStatus.Failed)
+                {
+                    job.CompletedAt = UtcNow;
+                    SignalJobEnded();
+                }
+
                 job.Status = status;
                 job.Error = error;
                 job.ErrorReason = errorReason;
@@ -403,6 +421,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (!UnmatchedScanStatus.IsActive(job.Status)) return;
                 // The end time first, then the status: an ended job only expires once it has one
                 job.CompletedAt = UtcNow;
+                SignalJobEnded();
                 job.Status = UnmatchedScanStatus.Failed;
                 job.Error = error;
                 job.ErrorReason = errorReason;

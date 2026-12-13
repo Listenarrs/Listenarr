@@ -68,6 +68,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     // directory listing) may still run past it: the worker's late writes are dropped
                     // (UpdateJob ignores a job the queue no longer has, and one stopped here)
                     unmatchedScanJob.CompletedAt = UtcNow;
+                    SignalJobEnded();
                     unmatchedScanJob.Status = status;
                     unmatchedScanJob.Error = error;
                     unmatchedScanJob.ErrorReason = errorReason;

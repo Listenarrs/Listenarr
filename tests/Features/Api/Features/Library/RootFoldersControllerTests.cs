@@ -40,6 +40,9 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Stopped =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
+            public System.Threading.Channels.ChannelReader<UnmatchedScanJobChange> Dropped =>
+                System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJobChange>().Reader;
+            public Task PurgeWhenDueAsync(CancellationToken cancellationToken) => Task.CompletedTask;
             public Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
                 Task.FromResult(new UnmatchedScanStartResult(jobExternalId, UnmatchedScanStartOutcome.Started, null));
             public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record)

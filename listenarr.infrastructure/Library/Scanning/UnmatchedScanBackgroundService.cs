@@ -34,11 +34,15 @@ namespace Listenarr.Infrastructure.Library.Scanning
             logger.LogInformation("UnmatchedScanBackgroundService waiting for library filesystem initialization");
             await filesystemReadiness.WaitUntilReadyAsync(stoppingToken);
             logger.LogInformation("UnmatchedScanBackgroundService started");
-            // Beside the jobs, one at a time: every cancel or fail from outside is announced at once. Its own token, since
-            // the worker can leave for a reason other than the host stopping, and the announcer
+            // Beside the jobs, one at a time: every cancel or fail from outside is announced at once, then every
+            // job the server drops (replaced, expired), which the expiry timer feeds. Its own token, since
+            // the worker can leave for a reason other than the host stopping, and the announcers
             // must then stop with it
             using var announcerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            var announcingStopped = AnnounceStoppedAsync(announcerStop.Token);
+            var announcing = Task.WhenAll(
+                AnnounceStoppedAsync(announcerStop.Token),
+                AnnounceDroppedAsync(announcerStop.Token),
+                PurgeAtExpiryAsync(announcerStop.Token));
             try
             {
                 await foreach (var job in queue.Reader.ReadAllAsync(stoppingToken))
@@ -90,12 +94,12 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
             finally
             {
-                // On every way out the announcer is stopped, then awaited: a fault of it is observed,
-                // never lost, and it can't keep the worker alive once the loop is left
+                // On every way out the announcers are stopped, then awaited: a fault of one is observed,
+                // never lost, and they can't keep the worker alive once the loop is left
                 announcerStop.Cancel();
                 try
                 {
-                    await announcingStopped;
+                    await announcing;
                 }
                 catch (OperationCanceledException)
                 {
