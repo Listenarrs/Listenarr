@@ -1169,14 +1169,60 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
             Assert.Single(files);
         }
 
-        // Reproduction for issue #582 - "Quality filters: Flaws in the current logic".
-        // The numeric path (MP3 320 vs MP3 128) above happens to work, but DownloadImportService.IsQualityBetter
-        // ignores the QualityProfile entirely and only compares regex-extracted bitrates. For a non-numeric
-        // format such as FLAC, the parse fails and the method falls through to `return true`, so a lossy MP3
-        // download is treated as "better" than an existing lossless FLAC and gets imported on top of it.
-        //
-        // This test asserts the INTENDED behaviour (the lossy download is skipped, leaving only the existing
-        // FLAC) and therefore FAILS against the current logic - that failure is the reproduction of #582.
+        [Fact]
+        public async Task QualityGating_UnknownChapterDoesNotHideKnownBitrate()
+        {
+            var library = FileService.GetTempDirectory("library");
+            var book = await _audiobookRepository.AddAsync(new AudiobookBuilder()
+                .WithTitle("Mixed metadata").WithBasePath(library).Build());
+            var known = await FileService.GetFileAsync(library, "known.mp3");
+            var unknown = await FileService.GetFileAsync(library, "unknown.m4b");
+            await _audiobookFileRepository.AddAsync(new AudiobookFileBuilder()
+                .WithAudiobook(book).WithPath(known).WithFormat("mp3").WithBitrate(320000).Build());
+            await _audiobookFileRepository.AddAsync(new AudiobookFileBuilder()
+                .WithAudiobook(book).WithPath(unknown).WithFormat("m4b").Build());
+            var source = await FileService.GetTempFileAsync("incoming.mp3");
+            metadataServiceMock.AddMetadata(@"incoming\.mp3$", new AudioMetadata { Format = "mp3", BitRate = 128000 });
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettings
+            {
+                OutputPath = Path.GetTempPath(), EnableMetadataProcessing = true, CompletedFileAction = FileAction.Move
+            });
+
+            var results = await _provider.GetRequiredService<IDownloadImportService>()
+                .ImportDownloadFilesAsync(book, [source]);
+
+            var skipped = Assert.Single(results);
+            Assert.True(skipped.Success, skipped.Message);
+            Assert.Contains("not better", skipped.Message);
+            Assert.True(File.Exists(source));
+        }
+
+        [Fact]
+        public void QualityGating_LosslessCompressionDoesNotReduceQuality()
+        {
+            var flac = new AudioQualityInput { Codec = "flac", BitrateBitsPerSecond = 131281 };
+            var mp3 = new AudioQualityInput { Codec = "mp3", BitrateBitsPerSecond = 322916 };
+            Assert.True(ImportQualityEvaluator.IsAcceptable(flac, mp3, null));
+            Assert.False(ImportQualityEvaluator.IsAcceptable(mp3, flac, null));
+        }
+
+        [Fact]
+        public void QualityGating_DisabledRungCannotWinByBitrate()
+        {
+            var profile = new QualityProfile
+            {
+                Qualities =
+                [
+                    new() { Quality = "MP3 320kbps", Priority = 1, Allowed = false },
+                    new() { Quality = "MP3 128kbps", Priority = 2, Allowed = true }
+                ]
+            };
+            var high = new AudioQualityInput { Codec = "mp3", BitrateBitsPerSecond = 320000 };
+            var low = new AudioQualityInput { Codec = "mp3", BitrateBitsPerSecond = 128000 };
+            Assert.False(ImportQualityEvaluator.IsAcceptable(high, low, profile));
+        }
+
+        // Regression for #582. A bitrate-only comparison accepts MP3 over FLAC.
         [Fact]
         public async Task QualityGating_LosslessExisting_SkipsLossyDownload()
         {
@@ -2080,40 +2126,11 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
         }
 
         [Fact]
-        public async Task ImportDownloadFilesAsync_VerifiedCleanup_SkippedCandidateRetainsPublishedSource()
+        public async Task ImportDownloadFilesAsync_VerifiedCleanup_LowerQualityChapterSkipsWholeBatch()
         {
-            RootFolder? authorizedRoot = null;
+
             var publicationResolver = new Mock<IFilePublicationCapabilityResolver>(
                 MockBehavior.Strict);
-            publicationResolver.Setup(resolver => resolver.ResolveAsync(
-                    FileAction.Move,
-                    It.IsAny<string>(),
-                    It.IsAny<string>(),
-                    It.IsAny<FilePublicationSourceProof>(),
-                    It.IsAny<CancellationToken>(),
-                    It.IsAny<Guid?>(),
-                    CompatibilityCleanupOwner.DownloadClient))
-                .Returns<FileAction, string, string, FilePublicationSourceProof, CancellationToken, Guid?, CompatibilityCleanupOwner>((
-                    _,
-                    _,
-                    _,
-                    _,
-                    _,
-                    batchId,
-                    cleanupOwner) =>
-                {
-                    Assert.True(batchId.HasValue);
-                    var root = Assert.IsType<RootFolder>(authorizedRoot);
-                    return Task.FromResult(FilePublicationPlan.VerifiedCleanup(
-                        batchId.Value,
-                        cleanupOwner,
-                        sourceRootFolderId: null,
-                        sourcePolicyRevision: null,
-                        root.Id,
-                        root.WeakStoragePolicyRevision,
-                        sourceStorageContractRevision: null,
-                        root.StorageContractRevision));
-                });
             Init(builder => builder
                 .WithSingleton<IFilePublicationCapabilityResolver>(
                     publicationResolver.Object)
@@ -2122,7 +2139,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
 
             var outputDirectory = FileService.GetTempDirectory(
                 "download-import-verified-skip-dst");
-            authorizedRoot = await AddAuthorizedRootAsync(outputDirectory);
+            var authorizedRoot = await AddAuthorizedRootAsync(outputDirectory);
             authorizedRoot.WeakStorageSourceCleanupPolicy =
                 WeakStorageSourceCleanupPolicy.DeleteSourceAfterVerifiedCopy;
             authorizedRoot.WeakStoragePolicyRevision = 5;
@@ -2183,44 +2200,29 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
                     .WithMultiFileNamingPattern("{Title}-{DiskNumber:00}")
                     .Build());
 
+            var cover = await FileService.GetFileAsync(sourceDirectory, "cover.jpg", "cover");
             var results = await _provider
                 .GetRequiredService<IDownloadImportService>()
-                .ImportDownloadFilesAsync(audiobook, [high, low]);
+                .ImportDownloadFilesAsync(audiobook, [high, low, cover]);
 
-            Assert.Equal(2, results.Count);
-            var imported = Assert.Single(results, result =>
-                string.Equals(result.SourcePath, high, StringComparison.Ordinal));
-            Assert.True(imported.Success, imported.Message);
-            Assert.Equal(ImportSourceDisposition.Retained, imported.SourceDisposition);
-            Assert.Equal("source_retained", imported.WarningCode);
-            Assert.Contains(results, result =>
-                result.Success
-                && string.Equals(result.SourcePath, low, StringComparison.Ordinal)
-                && result.SourceDisposition == ImportSourceDisposition.Retained
-                && result.Message != null
-                && result.Message.Contains(
-                    "not better",
-                    StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(3, results.Count);
+            Assert.Equal(new[] { high, low, cover }.Order(), results.Select(result => result.SourcePath).Order());
+            Assert.All(results, result =>
+            {
+                Assert.True(result.Success, result.Message);
+                Assert.Equal(ImportSourceDisposition.Retained, result.SourceDisposition);
+                Assert.Null(result.FinalPath);
+                Assert.Contains("not better", result.Message);
+            });
             Assert.True(File.Exists(high));
             Assert.True(File.Exists(low));
+            Assert.True(File.Exists(cover));
+            Assert.Single(await _audiobookFileRepository.GetByAudiobookIdAsync(audiobook.Id));
 
-            var factory = _provider.GetRequiredService<
-                IDbContextFactory<ListenArrDbContext>>();
+            var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
             await using var db = await factory.CreateDbContextAsync();
-            var journal = await db.CompatibilityFilePublicationJournals
-                .SingleAsync();
-            var manifest = CompatibilityBatchManifest.Create([high, low]);
-            Assert.Equal(manifest.ExpectedMemberCount, journal.ExpectedBatchMemberCount);
-            Assert.Equal(
-                manifest.SourceManifestSha256,
-                journal.ExpectedBatchSourceManifestSha256);
-            Assert.Equal(
-                CompatibilityFilePublicationState.Completed,
-                journal.State);
-            Assert.Equal(
-                CompatibilitySourceDisposition.Retained,
-                journal.SourceDisposition);
-            publicationResolver.VerifyAll();
+            Assert.False(await db.CompatibilityFilePublicationJournals.AnyAsync());
+            publicationResolver.VerifyNoOtherCalls();
         }
 
         [Fact]

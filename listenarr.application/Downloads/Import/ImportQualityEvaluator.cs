@@ -75,6 +75,13 @@ public static class ImportQualityEvaluator
         if (profile?.Qualities is { Count: > 0 })
         {
             var candidateMatch = QualityMatcher.Match(candidate, profile);
+            // The matcher returns NoBitrateRung when the selected rung is disabled.
+            // A higher raw bitrate must not override that decision.
+            if (candidateMatch.Kind == QualityMatchKind.NoBitrateRung)
+            {
+                return false;
+            }
+
             var existingMatch = QualityMatcher.Match(existing, profile);
 
             // Both sides land on a profile rung, so the profile's own ordering decides.
@@ -86,7 +93,13 @@ public static class ImportQualityEvaluator
 
         // No profile, an empty profile, or a side the profile cannot rank. Fall back to the codec and
         // bitrate facts so gating still holds for unconfigured/partial profiles.
-        if (QualityMatcher.IsLossless(existing) && !QualityMatcher.IsLossless(candidate))
+        if (QualityMatcher.IsLossless(candidate))
+        {
+            // Lossless compression efficiency is not a measure of fidelity.
+            return true;
+        }
+
+        if (QualityMatcher.IsLossless(existing))
         {
             return false;
         }

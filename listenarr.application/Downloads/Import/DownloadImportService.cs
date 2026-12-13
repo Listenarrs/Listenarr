@@ -154,8 +154,47 @@ namespace Listenarr.Application.Downloads.Import
 
                 try
                 {
-                    var abProfile = audiobook.QualityProfile;
-                    var bestExisting = ResolveBestExistingQuality(audiobook, abProfile);
+                    // Decide before publishing any chapter. Keep the source proof paired
+                    // with the metadata so publication verifies the same file we inspected.
+                    var inspected = new Dictionary<string, (FilePublicationSourceProof Proof, AudioMetadata? Metadata)>(sourcePathComparer);
+                    var profile = audiobook.QualityProfile;
+                    if (ResolveBestExistingQuality(audiobook, profile) is { } existing)
+                    {
+                        foreach (var chapter in plannedAudioFiles)
+                        {
+                            var source = chapter.FullPath;
+                            try
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                var proof = await ResolvePublishableSourceProofAsync(source, ct);
+                                if (!proof.HasValue)
+                                {
+                                    results.Add(ImportResult.ImportFailure(completedFileAction, source, audiobook.BasePath ?? normalizedBasePath));
+                                    return results;
+                                }
+
+                                var metadata = settings.EnableMetadataProcessing
+                                    ? await metadataService.ExtractFileMetadataAsync(source)
+                                    : null;
+                                var candidate = ImportQualityEvaluator.FromMetadata(metadata, source);
+                                if (!ImportQualityEvaluator.IsAcceptable(candidate, existing, profile))
+                                {
+                                    var reason = $"Batch skipped because candidate quality '{ImportQualityEvaluator.Describe(candidate, profile)}' " +
+                                        $"is not better than existing '{ImportQualityEvaluator.Describe(existing, profile)}'";
+                                    logger.LogInformation("Skipping import for audiobook {AudiobookId}: {Reason}", audiobook.Id, reason);
+                                    results.AddRange(orderedFiles.Select(path => ImportResult.Skipped(reason, path)));
+                                    return results;
+                                }
+
+                                inspected[source] = (proof.Value, metadata);
+                            }
+                            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
+                            {
+                                results.Add(ImportResult.Exception(exception, source));
+                                return results;
+                            }
+                        }
+                    }
 
                     foreach (var file in orderedFiles)
                     {
@@ -256,10 +295,10 @@ namespace Listenarr.Application.Downloads.Import
 
                         try
                         {
-                            var sourceProof =
-                                await ResolvePublishableSourceProofAsync(
-                                    file,
-                                    ct);
+                            var alreadyInspected = inspected.TryGetValue(file, out var inspection);
+                            var sourceProof = alreadyInspected
+                                ? inspection.Proof
+                                : await ResolvePublishableSourceProofAsync(file, ct);
                             if (!sourceProof.HasValue)
                             {
                                 results.Add(ImportResult.ImportFailure(
@@ -272,26 +311,9 @@ namespace Listenarr.Application.Downloads.Import
                             planByPath.TryGetValue(file, out var plan);
                             diskNumbersForNaming.TryGetValue(file, out var namingDiskNumber);
                             chapterNumbersForNaming.TryGetValue(file, out var namingChapterNumber);
-                            AudioMetadata? candidateMetadata = settings.EnableMetadataProcessing ? await metadataService.ExtractFileMetadataAsync(file) : null;
-                            var candidateInput = ImportQualityEvaluator.FromMetadata(candidateMetadata, file);
-                            try
-                            {
-                                if (bestExisting is not null
-                                    && !ImportQualityEvaluator.IsAcceptable(candidateInput, bestExisting.Value, abProfile))
-                                {
-                                    var candidateQuality = ImportQualityEvaluator.Describe(candidateInput, abProfile);
-                                    var existingQuality = ImportQualityEvaluator.Describe(bestExisting.Value, abProfile);
-                                    results.Add(ImportResult.Skipped(
-                                        $"candidate quality '{candidateQuality}' is not better than existing '{existingQuality}'",
-                                        file));
-                                    logger.LogInformation($"Skipping import of file {file} for audiobook {audiobook.Id} because candidate quality '{candidateQuality}' is not better than existing '{existingQuality}'");
-                                    continue;
-                                }
-                            }
-                            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
-                            {
-                                logger.LogDebug(exception, $"ImportFilesFromDirectory: Failed to evaluate quality for multi-file import {file}");
-                            }
+                            var candidateMetadata = alreadyInspected
+                                ? inspection.Metadata
+                                : settings.EnableMetadataProcessing ? await metadataService.ExtractFileMetadataAsync(file) : null;
 
                             string destDirForFile = audiobook.BasePath ?? normalizedBasePath;
                             var effectiveDiskNumber = namingDiskNumber > 0 ? namingDiskNumber : (candidateMetadata?.DiscNumber ?? plan?.DiskNumberHint);
