@@ -339,17 +339,16 @@ export function hostPath(containerPath: string) {
   return path
 }
 
-/** The scale test needs native storage for strong companion-file identities. */
+/** Native storage supports verified source retirement and strong file identities. */
 export async function createNativeLibraryFixture() {
   if (
     !container ||
     !configDirectory ||
     !seedConfigDirectory ||
     !container.startsWith('listenarr-') ||
-    resolve(configDirectory) === resolve(seedConfigDirectory) ||
-    process.env.LISTENARR_E2E_LARGE_LIBRARY !== '1'
+    resolve(configDirectory) === resolve(seedConfigDirectory)
   ) {
-    throw new Error('Native library fixtures require the opt-in isolated E2E stack.')
+    throw new Error('Native library fixtures require the isolated E2E stack.')
   }
   await access(join(configDirectory, 'e2e-placement-workers'))
   const name = container

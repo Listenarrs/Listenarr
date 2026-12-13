@@ -53,7 +53,9 @@ async function naming(
 async function createRoot(api: ListenarrApi, name: string, path: string, native = false) {
   // All these folders use the same mounted filesystem as the existing seed roots.
   const seed = await api.get<{ name: string; caseSensitivityMode: string }[]>('/api/v1/rootfolders')
-  const mode = native ? 'Sensitive' : seed.find((root) => root.name === 'E2E Library')?.caseSensitivityMode
+  const mode = native
+    ? 'Sensitive'
+    : seed.find((root) => root.name === 'E2E Library')?.caseSensitivityMode
   expect(mode).toBeTruthy()
   if (!native) await mkdir(hostPath(path), { recursive: true })
   const response = await api.send('POST', '/api/v1/rootfolders', {
@@ -65,7 +67,12 @@ async function createRoot(api: ListenarrApi, name: string, path: string, native 
   return (await response.json()) as { id: number; caseSensitivityMode: string }
 }
 
-async function addBook(api: ListenarrApi, title: string, destinationPath: string, root = sourceRoot) {
+async function addBook(
+  api: ListenarrApi,
+  title: string,
+  destinationPath: string,
+  root = sourceRoot,
+) {
   const metadata = { title, subtitle, authors: ['Translator - translator', author] }
   const preview = await api.send('POST', '/api/v1/library/preview-path', {
     metadata,
@@ -309,7 +316,9 @@ test.describe('Audiobook naming and placement lifecycle', () => {
     }
   })
 
-  test('interrupted published move fences destination changes until recovered', async ({ listenarr }) => {
+  test('interrupted published move fences destination changes until recovered', async ({
+    listenarr,
+  }) => {
     test.setTimeout(240_000)
     await createRoot(listenarr, 'Placement Source', sourceRoot)
     await createRoot(listenarr, 'Placement Target', targetRoot)
@@ -323,17 +332,26 @@ test.describe('Audiobook naming and placement lifecycle', () => {
     const imported = await importAndRetry(listenarr, id, source, relative)
     const jobId = await crashPublishedPlacementMove(id, () =>
       listenarr.send('POST', `/api/v1/library/${id}/move`, {
-        sourcePath: source, destinationPath: target, moveFiles: true, deleteEmptySource: false,
+        sourcePath: source,
+        destinationPath: target,
+        moveFiles: true,
+        deleteEmptySource: false,
       }),
     )
     try {
-      expect(await listenarr.get<Move>(`/api/v1/library/move/${jobId}`)).toMatchObject({ status: 'Running' })
+      expect(await listenarr.get<Move>(`/api/v1/library/move/${jobId}`)).toMatchObject({
+        status: 'Running',
+      })
       const before = await listenarr.book(id)
       expect(before.basePath).toBe(source)
-      expect(before.files?.map(f => f.path)).toEqual([imported.path])
+      expect(before.files?.map((f) => f.path)).toEqual([imported.path])
       expect(await sha(`${target}/${relative}`)).toBe(imported.hash)
       for (const [method, path, payload] of [
-        ['POST', `/api/v1/library/${id}/move`, { sourcePath: source, destinationPath: rejected, moveFiles: false }],
+        [
+          'POST',
+          `/api/v1/library/${id}/move`,
+          { sourcePath: source, destinationPath: rejected, moveFiles: false },
+        ],
         ['PUT', `/api/v1/library/${id}`, { basePath: rejected }],
         ['PUT', `/api/v1/library/${id}`, { filePath: `${rejected}/${relative}` }],
       ] as const) {
@@ -341,9 +359,13 @@ test.describe('Audiobook naming and placement lifecycle', () => {
         expect(await response.json()).toMatchObject({ code: 'move_already_active' })
       }
       const bulk = await listenarr.send('POST', '/api/v1/library/bulk-update', {
-        ids: [id], updates: {}, pathChange: { mode: 'MetadataOnly', destinationRootOrPath: targetRoot },
+        ids: [id],
+        updates: {},
+        pathChange: { mode: 'MetadataOnly', destinationRootOrPath: targetRoot },
       })
-      expect((await bulk.json()).results).toEqual([expect.objectContaining({ id, success: false, pathChangeOutcome: 'failed' })])
+      expect((await bulk.json()).results).toEqual([
+        expect.objectContaining({ id, success: false, pathChangeOutcome: 'failed' }),
+      ])
       expect(await listenarr.book(id)).toMatchObject({ basePath: source, files: before.files })
       expect(await sha(`${target}/${relative}`)).toBe(imported.hash)
       expect(await fileExists(`${rejected}/${relative}`)).toBe(false)
@@ -354,13 +376,17 @@ test.describe('Audiobook naming and placement lifecycle', () => {
     await assertMoveScans(listenarr, id, `${target}/Chapters`)
     await assertPlacement(listenarr, id, target, relative, imported.hash)
     await listenarr.send('POST', `/api/v1/library/${id}/move`, {
-      sourcePath: target, destinationPath: rejected, moveFiles: false,
+      sourcePath: target,
+      destinationPath: rejected,
+      moveFiles: false,
     })
     expect((await listenarr.book(id)).basePath).toBe(rejected)
     expect(await sha(`${target}/${relative}`)).toBe(imported.hash)
   })
 
-  test('queued move fences every destination rewrite across restart and releases on completion', async ({ listenarr }) => {
+  test('queued move fences every destination rewrite across restart and releases on completion', async ({
+    listenarr,
+  }) => {
     test.setTimeout(180_000)
     await createRoot(listenarr, 'Placement Source', sourceRoot)
     await createRoot(listenarr, 'Placement Target', targetRoot)
@@ -377,24 +403,49 @@ test.describe('Audiobook naming and placement lifecycle', () => {
     let jobId: string
     try {
       const response = await listenarr.send('POST', `/api/v1/library/${id}/move`, {
-        sourcePath: source, destinationPath: target, moveFiles: true, deleteEmptySource: false,
+        sourcePath: source,
+        destinationPath: target,
+        moveFiles: true,
+        deleteEmptySource: false,
       })
       jobId = (await response.json()).jobId
       for (let attempt = 0; attempt < 2; attempt++) {
-        expect(await listenarr.get<Move>(`/api/v1/library/move/${jobId}`)).toMatchObject({ status: 'Queued' })
-        const move = await listenarr.send('POST', `/api/v1/library/${id}/move`, {
-          sourcePath: source, destinationPath: rejected, moveFiles: false,
-        }, 409)
+        expect(await listenarr.get<Move>(`/api/v1/library/move/${jobId}`)).toMatchObject({
+          status: 'Queued',
+        })
+        const move = await listenarr.send(
+          'POST',
+          `/api/v1/library/${id}/move`,
+          {
+            sourcePath: source,
+            destinationPath: rejected,
+            moveFiles: false,
+          },
+          409,
+        )
         expect(await move.json()).toMatchObject({ code: 'move_already_active' })
-        const legacy = await listenarr.send('PUT', `/api/v1/library/${id}`, { basePath: rejected }, 409)
+        const legacy = await listenarr.send(
+          'PUT',
+          `/api/v1/library/${id}`,
+          { basePath: rejected },
+          409,
+        )
         expect(await legacy.json()).toMatchObject({ code: 'move_already_active' })
-        const legacyFile = await listenarr.send('PUT', `/api/v1/library/${id}`, { filePath: `${rejected}/${relative}` }, 409)
+        const legacyFile = await listenarr.send(
+          'PUT',
+          `/api/v1/library/${id}`,
+          { filePath: `${rejected}/${relative}` },
+          409,
+        )
         expect(await legacyFile.json()).toMatchObject({ code: 'move_already_active' })
         const bulk = await listenarr.send('POST', '/api/v1/library/bulk-update', {
-          ids: [id], updates: {},
+          ids: [id],
+          updates: {},
           pathChange: { mode: 'MetadataOnly', destinationRootOrPath: targetRoot },
         })
-        expect((await bulk.json()).results).toEqual([expect.objectContaining({ id, success: false, pathChangeOutcome: 'failed' })])
+        expect((await bulk.json()).results).toEqual([
+          expect.objectContaining({ id, success: false, pathChangeOutcome: 'failed' }),
+        ])
         await listenarr.send('PUT', `/api/v1/library/${id}`, { monitored: true })
         const updated = await listenarr.book(id)
         expect(updated.monitored).toBe(true)
@@ -411,7 +462,9 @@ test.describe('Audiobook naming and placement lifecycle', () => {
     await assertPlacement(listenarr, id, target, relative, imported.hash)
     // Metadata-only relocation intentionally changes references, not bytes.
     await listenarr.send('POST', `/api/v1/library/${id}/move`, {
-      sourcePath: target, destinationPath: rejected, moveFiles: false,
+      sourcePath: target,
+      destinationPath: rejected,
+      moveFiles: false,
     })
     expect((await listenarr.book(id)).basePath).toBe(rejected)
     expect(await sha(`${target}/${relative}`)).toBe(imported.hash)
@@ -485,6 +538,178 @@ test.describe('Audiobook naming and placement lifecycle', () => {
     await expect(page.locator('.result-row.success')).toHaveCount(1)
     await page.getByRole('button', { name: 'Done', exact: true }).click()
     await assertPlacement(listenarr, id, organized, `Chapters/MP3/${title}.m4b`, imported.hash)
+  })
+
+  test('reported optional naming patterns preserve metadata during import and browser organize', async ({
+    listenarr,
+    page,
+  }) => {
+    await createRoot(listenarr, 'Placement Source', sourceRoot)
+    const cases = [
+      {
+        metadata: {
+          title: '2001: A Space Odyssey',
+          authors: ['Arthur C. Clarke'],
+          narrators: ['Dick Hill'],
+          series: 'Space Odyssey Series',
+          seriesNumber: '1',
+          asin: 'B002UZJGYY',
+        },
+        folder: '{Author}/{Series}/{SeriesNumber:00} - {Title} - {Narrator} - {Asin}',
+        pattern: '{Author} - {Title} {Edition} ({Narrator}) [{Quality}]',
+        relativeFolder:
+          'Arthur C. Clarke/Space Odyssey Series/01 - 2001 - A Space Odyssey - Dick Hill - B002UZJGYY',
+        initialFile: '2001 - A Space Odyssey.m4b',
+        expectedFile: 'Arthur C. Clarke - 2001 - A Space Odyssey (Dick Hill).m4b',
+      },
+      {
+        metadata: { title: "L'art subtil de s'en f*utre", authors: ['Mark Manson'] },
+        folder: '{Author}/{Series}/{Title}',
+        pattern: '{SeriesNumber:00} {Series} - {Title} - {Author}',
+        relativeFolder: "Mark Manson/L'art subtil de s'en f_utre",
+        initialFile: "L'art subtil de s'en f_utre.m4b",
+        expectedFile: "L'art subtil de s'en f_utre - Mark Manson.m4b",
+      },
+    ]
+    for (const item of cases) {
+      // Import before changing the pattern to exercise the reported Organize workflow.
+      await naming(listenarr, '{Title}', item.folder)
+      const preview = await listenarr.send('POST', '/api/v1/library/preview-path', {
+        metadata: item.metadata,
+        destinationRoot: sourceRoot,
+      })
+      const expectedFolder = `${sourceRoot}/${item.relativeFolder}`
+      expect(await preview.json()).toMatchObject({ fullPath: expectedFolder })
+      const added = await listenarr.send('POST', '/api/v1/library/add', {
+        metadata: item.metadata,
+        monitored: false,
+        autoSearch: false,
+        destinationRoot: sourceRoot,
+      })
+      const {
+        audiobook: { id },
+      } = (await added.json()) as { audiobook: { id: number } }
+      const imported = await importAndRetry(listenarr, id, expectedFolder, item.initialFile)
+      await naming(listenarr, item.pattern, item.folder)
+      await page.goto(`/audiobooks/${id}`)
+      await page.getByRole('button', { name: 'Organize Files', exact: true }).click()
+      await expect(page.locator('.rename-path-value--new')).toHaveText([item.expectedFile])
+      await page.getByRole('button', { name: 'Organize 1', exact: true }).click()
+      await expect(page.locator('.result-row.success')).toHaveCount(1)
+      const retained = (await page
+        .locator('.result-row.success .result-detail')
+        .textContent())!.includes('original sources retained')
+      await page.getByRole('button', { name: 'Done', exact: true }).click()
+      await assertPlacement(listenarr, id, expectedFolder, item.expectedFile, imported.hash)
+      expect(await fileExists(imported.path)).toBe(retained)
+      await page.getByRole('button', { name: 'Organize Files', exact: true }).click()
+      await expect(
+        page.getByText('Everything already matches the current naming pattern.'),
+      ).toBeVisible()
+
+      // A subsequent scan can reclaim a safely retained original on copy-only
+      // storage (#1298, reproduced on canary). Test retry/scan idempotency on
+      // native storage separately, not by deleting a retained source.
+    }
+  })
+
+  test('series-less naming remains idempotent after organize on native storage', async ({
+    listenarr,
+    page,
+  }) => {
+    const native = await createNativeLibraryFixture()
+    native.mkdir('library')
+    const root = native.path('library')
+    await createRoot(listenarr, 'Native Placement', root, true)
+    const metadata = { title: "L'art subtil de s'en f*utre", authors: ['Mark Manson'] }
+    const relativeFolder = "library/Mark Manson/L'art subtil de s'en f_utre"
+    const initialFile = "L'art subtil de s'en f_utre.m4b"
+    const expectedFile = "L'art subtil de s'en f_utre - Mark Manson.m4b"
+    const folder = native.path(relativeFolder)
+    await naming(listenarr, '{Title}', '{Author}/{Series}/{Title}', root)
+    const added = await listenarr.send('POST', '/api/v1/library/add', {
+      metadata,
+      monitored: false,
+      autoSearch: false,
+      destinationRoot: root,
+    })
+    const {
+      audiobook: { id },
+    } = (await added.json()) as { audiobook: { id: number } }
+    const incoming = `/e2e/import/placement-native-${id}`
+    await mkdir(hostPath(incoming), { recursive: true })
+    await copyFile(hostPath(audioFixture), hostPath(`${incoming}/track.m4b`))
+    const hash = await sha(`${incoming}/track.m4b`)
+    const payload = {
+      path: incoming,
+      mode: 'interactive',
+      action: 'copy',
+      includeCompanionFiles: false,
+      items: [
+        { fullPath: `${incoming}/track.m4b`, relativePath: 'track.m4b', matchedAudiobookId: id },
+      ],
+    }
+    const verifyImport = async (file: string) => {
+      const response = await listenarr.send('POST', '/api/v1/library/manual-import', payload)
+      expect((await response.json()).results).toEqual([
+        expect.objectContaining({ success: true, destinationPath: `${folder}/${file}` }),
+      ])
+      const saved = await readBook(listenarr, id)
+      expect(saved.basePath).toBe(folder)
+      expect(saved.files.map((f) => f.path)).toEqual([`${folder}/${file}`])
+      expect(native.sha(`${relativeFolder}/${file}`)).toBe(hash)
+    }
+    await verifyImport(initialFile)
+    await naming(
+      listenarr,
+      '{SeriesNumber:00} {Series} - {Title} - {Author}',
+      '{Author}/{Series}/{Title}',
+      root,
+    )
+    await page.goto(`/audiobooks/${id}`)
+    await page.getByRole('button', { name: 'Organize Files', exact: true }).click()
+    await expect(page.locator('.rename-path-value--new')).toHaveText([expectedFile])
+    await page.getByRole('button', { name: 'Organize 1', exact: true }).click()
+    await expect(page.locator('.result-row.success')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Done', exact: true }).click()
+    expect(native.exists(`${relativeFolder}/${initialFile}`)).toBe(false)
+    await verifyImport(expectedFile)
+    await verifyImport(expectedFile)
+    await awaitScan(listenarr, id, folder)
+    expect((await readBook(listenarr, id)).files.map((f) => f.path)).toEqual([
+      `${folder}/${expectedFile}`,
+    ])
+    expect(native.sha(`${relativeFolder}/${expectedFile}`)).toBe(hash)
+  })
+
+  test('author and title folder pattern does not implicitly include series', async ({
+    listenarr,
+  }) => {
+    await createRoot(listenarr, 'Placement Source', sourceRoot)
+    await naming(listenarr, '{Title}', '{Author}/{Title}')
+    const metadata = {
+      title: 'The Gunslinger',
+      authors: ['Stephen King'],
+      series: 'The Dark Tower',
+      seriesNumber: '1',
+    }
+    const expected = `${sourceRoot}/Stephen King/The Gunslinger`
+    const preview = await listenarr.send('POST', '/api/v1/library/preview-path', {
+      metadata,
+      destinationRoot: sourceRoot,
+    })
+    expect(await preview.json()).toMatchObject({ fullPath: expected })
+    const added = await listenarr.send('POST', '/api/v1/library/add', {
+      metadata,
+      monitored: false,
+      autoSearch: false,
+      destinationRoot: sourceRoot,
+    })
+    const {
+      audiobook: { id },
+    } = (await added.json()) as { audiobook: { id: number } }
+    expect((await listenarr.book(id)).basePath).toBe(expected)
+    await importAndRetry(listenarr, id, expected, 'The Gunslinger.m4b')
   })
 
   test('successful metadata refresh preserves custom placement despite changed naming settings', async ({
@@ -831,7 +1056,7 @@ test.describe('Audiobook naming and placement lifecycle', () => {
         const folder = `${sourceRoot}/${book.relative}`
         const saved = await readBook(listenarr, book.id)
         expect(saved.basePath).toBe(folder)
-        expect(saved.files.map(f => f.path)).toEqual([`${folder}/${book.title}.m4b`])
+        expect(saved.files.map((f) => f.path)).toEqual([`${folder}/${book.title}.m4b`])
         expect(native.sha(`source/${book.relative}/${book.title}.m4b`)).toBe(fixtureHash)
         native.write(`source/${book.relative}/notes.txt`, `notes for ${book.title}`)
       }
@@ -868,11 +1093,9 @@ test.describe('Audiobook naming and placement lifecycle', () => {
       const folder = `${relocatedRoot}/${book.relative}`
       const saved = await readBook(listenarr, book.id)
       expect(saved.basePath).toBe(folder)
-      expect(saved.files.map(f => f.path)).toEqual([`${folder}/${book.title}.m4b`])
+      expect(saved.files.map((f) => f.path)).toEqual([`${folder}/${book.title}.m4b`])
       expect(native.sha(`relocated/${book.relative}/${book.title}.m4b`)).toBe(fixtureHash)
-      expect(native.read(`relocated/${book.relative}/notes.txt`)).toBe(
-        `notes for ${book.title}`,
-      )
+      expect(native.read(`relocated/${book.relative}/notes.txt`)).toBe(`notes for ${book.title}`)
     }
     expect(native.sha('source/Unrelated/stray.m4b')).toBe(fixtureHash)
     expect(native.exists('relocated/Unrelated/stray.m4b')).toBe(false)
