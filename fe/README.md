@@ -91,6 +91,10 @@ The placement suite also creates missing, malformed and duplicate legacy BasePat
 
 Naming compatibility: stored catalog identity is used consistently by preview, import and organize. Optional catalog tokens (for example subtitle, series, narrator and publisher) remain empty when absent rather than silently adopting conflicting embedded tags from an individual file. Source title/author fallback and file-specific quality and numbering remain supported. Legacy full-path patterns establish the book directory from the single-file pattern; additional multi-file directories and file-specific quality/numbering directories are rendered beneath that placement.
 
+Missing optional tokens do not introduce directory boundaries. For example, `{Author} - {Title} {Edition} ({Narrator}) [{Quality}]` renders `Arthur C. Clarke - 2001 - A Space Odyssey (Dick Hill)` when edition and quality are absent. `{SeriesNumber:00} {Series} - {Title} - {Author}` omits both series tokens and their separators for a series-less book. Explicit folder separators still define the hierarchy; empty components are omitted. `{Author}/{Title}` never implicitly adds a series directory.
+
+The naming lifecycle tests verify actual source retention on the mounted fixture filesystem and exercise repeated import and scan after Organize on a separate native Docker volume. Scans reclaiming retained originals on copy-only storage are tracked independently in #1298; the native-volume test does not delete retained originals to work around that limitation.
+
 For release validation, build a candidate production Docker image from the repository root, then run the separate upgrade check from `fe`:
 
 ```sh

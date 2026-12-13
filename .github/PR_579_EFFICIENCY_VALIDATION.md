@@ -177,3 +177,43 @@ GitHub metadata was refreshed at completion: PR #579 remained open at the same r
 | Import/rename/organize planner consumers | Existing ResolveAsync signature delegates to new overload | Their phase-local loading and execution-time authorization remain unchanged |
 
 No data conversion is needed to reverse these optimizations: no schema or durable format was added relative to the original PR head. The original PR's target-relative migration and recovery changes remain outside this incremental refactor and are exercised by the full backend/live suites; this report does not certify a complete new audit of that pre-existing diff.
+
+## Optional naming correction validation
+
+The subsequent candidate based on `44b74588` corrects missing-variable cleanup (#1024 and #1040). The renderer uses explicit pattern separators as directory boundaries, collapses nested empty bracket groups without repeated whole-string scans, and removes empty separator runs without discarding populated neighboring values. The #1163 reporter configuration (`{Author}/{Title}`) was also exercised with a book belonging to a series.
+
+Local results for the combined candidate before the final documentation and whitespace-only adjustments:
+
+| Check | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| Windows backend | 6212 | 291 | 0 |
+| Linux backend (native volume, non-root) | 6393 | 155 | 0 |
+| Frontend unit | 1136 | 0 | 0 |
+| Frontend browser integration | 181 | 0 | 0 |
+| Backend HTTP integration | 17 | 0 | 0 |
+| Full Docker browser E2E | 62 | 1 | 0 |
+| Public HTTP copy/move import | 4 | 0 | 0 |
+| Production composition | 2 | 0 | 0 |
+| External client matrix (including targeted retry) | 25 | 0 | 5 |
+
+The Windows rerun excludes the temporary canary source tree that caused two architecture-test failures. Linux used native-volume temporary paths after the overlay-backed run failed filesystem capability checks; the first native run aborted after 3262 successful tests, and the complete rerun with crash diagnostics passed. This is local Linux-container evidence, not a substitute for the native CI job and its capability preflight. The opt-in 100-book relocation scenario was skipped in the full browser run. The external matrix initially had 24 passes and six failures: all five same-volume pre-checkpoint cases reproduced the identical #1293 case-alias diagnostic, and one Deluge uninterrupted case failed before transfer because its Web UI was unavailable. The isolated retry of that Deluge case passed actual transfer, import, checksums, identity and repeated-cycle assertions. No test was converted into an expected failure.
+
+The #1298 scan defect was reproduced on canary, the original PR head, and the corrected candidate: Organize publishes the new file and correctly registers it while retaining the old physical source, but a subsequent scan registers that source again. The naming regression verifies the immediate authoritative path and source disposition; native-volume retry and scan checks remain strict. The scan defect is tracked separately, with no source deletion or scan deduplication workaround added here.
+
+The released 1.3.4 production-image upgrade and second startup passed placement, metadata, root, profile and audio checksum verification. The new tests also cover missing and populated optional metadata, deep nesting, and long separator runs. The original #1024 media-size/duration report was not independently reproduced; the validated correction concerns naming.
+
+### Repeat add benchmark
+
+All 450 samples completed. At 10,000 books, each row represents 30 operations. The previous optimized and corrected candidates retain the same SQL/root-read counts and zero catalog-wide materializations.
+
+| Mode | Prior optimized median allocated bytes | Corrected median allocated bytes | SQL / root reads | Prior / corrected median ms |
+| --- | ---: | ---: | ---: | ---: |
+| Explicit | 211216400 | 211219480 | 12 / 4 | 666.43 / 554.24 |
+| Generated with root | 212918416 | 212916696 | 14 / 4 | 722.79 / 601.03 |
+| Generated default | 214315208 | 214313248 | 16 / 6 | 687.88 / 482.44 |
+| Retry | 23984592 | 23984592 | 4 / 1 | 127.84 / 151.39 |
+| Conflict | 23984112 | 23984112 | 4 / 1 | 126.50 / 137.81 |
+
+The measurements ran alongside other validation; timings are exploratory. Query counts and managed allocation measurements show the earlier efficiency improvements are retained. This benchmark does not measure isolated naming-renderer latency.
+
+Local evidence: `.tmp/pr579-final-*` logs (including the raw benchmark, native Linux crash-diagnostic run, both full browser shards, initial matrix, and Deluge retry). Exact pushed-commit CI and the required complete review passes remain separate merge gates.
