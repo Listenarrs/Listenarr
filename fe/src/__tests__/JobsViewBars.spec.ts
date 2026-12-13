@@ -132,7 +132,7 @@ describe('JobsView bars, legend and source', () => {
       'Duration',
       '',
     ])
-    expect(w.find('[data-testid="origin-tag"]').exists()).toBe(false)
+    expect(w.find('.col-title [data-testid="origin-tag"]').exists()).toBe(false)
     expect(w.find('[data-testid="job-phase"]').exists()).toBe(false)
     expect(w.find('.status-badge').exists()).toBe(false)
     expect(rows(w)[0]!.get('.title-link').attributes('aria-label')).toBeUndefined()
@@ -174,6 +174,9 @@ describe('JobsView bars, legend and source', () => {
     ]
     const w = await mountView()
 
+    // Each one in the grey tag, the shape the origin tags had in the titles
+    for (const row of rows(w))
+      expect(row.find('.col-source [data-testid="origin-tag"]').exists()).toBe(true)
     expect(rows(w).map((row) => row.get('.col-source').text())).toEqual([
       'This browser',
       'This browser',

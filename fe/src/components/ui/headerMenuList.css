@@ -56,6 +56,13 @@
   text-decoration: underline;
 }
 
+/* Beside the phone layout, which spans the screen */
+@media (min-width: 769px) {
+  .notification-dropdown--fixed {
+    width: 400px;
+  }
+}
+
 @media (max-width: 768px) {
   .nav-btn {
     padding: 0.35rem;

@@ -41,126 +41,139 @@
       </button>
     </template>
 
-    <DataGrid
-      v-if="jobGroups.length > 0"
-      :columns="columns"
-      :sections="jobSections"
-      :row-key="(jobEntry: JobEntry) => jobEntry.id"
-      :row-memo="jobRowMemo"
-      class-prefix="jobs"
-      min-width="70rem"
-      :row-class="
-        (jobEntry: JobEntry) => [
-          `jobs-row--${jobEntry.status}`,
-          { 'jobs-row--stale': jobEntry.stale, 'jobs-row--revealing': !!lineOf(jobEntry.id) },
-        ]
-      "
-      :row-attrs="
-        (jobEntry: JobEntry) => ({ 'data-testid': 'job-row', 'data-job-id': jobEntry.id })
-      "
-    >
-      <template #cell-action="{ row: jobEntry }">
-        <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
-        <span
-          v-if="jobEntry.action"
-          class="job-action-wrap"
-          :title="jobEntry.action.disabledReason ?? jobEntry.action.label"
-        >
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm job-action-btn"
-            data-testid="job-action"
-            :aria-label="jobEntry.action.label"
-            :disabled="!jobEntry.action.to"
-            @click="jobEntry.action.to && router.push(jobEntry.action.to)"
+    <!-- One frame of one height: the scrolling table, and under it a footer that is always in view -->
+    <div class="jobs-frame" data-testid="jobs-frame">
+      <DataGrid
+        v-if="jobSections.length > 0"
+        :columns="columns"
+        :sections="shownSections"
+        :row-key="(jobEntry: JobEntry) => jobEntry.id"
+        :row-memo="jobRowMemo"
+        class-prefix="jobs"
+        data-testid="jobs-table"
+        min-width="70rem"
+        :row-class="
+          (jobEntry: JobEntry) => [
+            `jobs-row--${jobEntry.status}`,
+            {
+              'jobs-row--stale': jobEntry.stale,
+              'jobs-row--revealing': !!lineOf(jobEntry.id),
+              'jobs-row--entering': isEntering(jobEntry),
+              'jobs-row--leaving': isLeaving(jobEntry),
+            },
+          ]
+        "
+        :row-attrs="rowAttrs"
+      >
+        <template #cell-action="{ row: jobEntry }">
+          <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
+          <span
+            v-if="jobEntry.action"
+            class="job-action-wrap"
+            :title="jobEntry.action.disabledReason ?? jobEntry.action.label"
           >
-            <PhArrowSquareOut v-if="jobEntry.action.kind === 'results'" />
-            <PhEye v-else />
-          </button>
-        </span>
-      </template>
-      <template #cell-title="{ row: jobEntry }">
-        <div class="title-cell">
-          <RouterLink
-            v-if="jobEntry.to"
-            :to="jobEntry.to"
-            class="title-link"
-            :title="jobEntry.title"
-            >{{ jobEntry.title }}</RouterLink
+            <button
+              type="button"
+              class="job-action-btn"
+              data-testid="job-action"
+              :aria-label="jobEntry.action.label"
+              :disabled="!jobEntry.action.to"
+              @click="jobEntry.action.to && router.push(jobEntry.action.to)"
+            >
+              <PhArrowSquareOut v-if="jobEntry.action.kind === 'results'" />
+              <PhEye v-else />
+            </button>
+          </span>
+        </template>
+        <template #cell-title="{ row: jobEntry }">
+          <div class="title-cell">
+            <RouterLink
+              v-if="jobEntry.to"
+              :to="jobEntry.to"
+              class="title-link"
+              :title="jobEntry.title"
+              >{{ jobEntry.title }}</RouterLink
+            >
+            <span v-else class="title-text" :title="jobEntry.title">{{ jobEntry.title }}</span>
+          </div>
+        </template>
+        <template #cell-source="{ row: jobEntry }">
+          <JobOriginTag :label="jobSourceLabel(jobEntry)" />
+        </template>
+        <template #cell-started="{ row: jobEntry }">
+          <span v-if="jobEntry.startedAt">{{ formatJobTime(jobEntry.startedAt) }}</span>
+          <span v-else class="muted">-</span>
+        </template>
+        <template #cell-finished="{ row: jobEntry }">
+          <span v-if="jobEntry.finishedAt">{{ formatJobTime(jobEntry.finishedAt) }}</span>
+          <span v-else class="muted">-</span>
+        </template>
+        <template #cell-duration="{ row: jobEntry }">
+          <span v-if="duration(jobEntry) !== null">{{ duration(jobEntry) }}</span>
+          <span v-else class="muted">-</span>
+        </template>
+        <template #cell-actions="{ row: jobEntry }">
+          <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
+          <span
+            v-if="jobEntry.cancelable"
+            class="job-dismiss-wrap"
+            :title="jobEntry.cancelBlockedReason ?? 'Cancel'"
           >
-          <span v-else class="title-text" :title="jobEntry.title">{{ jobEntry.title }}</span>
-        </div>
-      </template>
-      <template #cell-source="{ row: jobEntry }">{{ jobSourceLabel(jobEntry) }}</template>
-      <template #cell-started="{ row: jobEntry }">
-        <span v-if="jobEntry.startedAt">{{ formatJobTime(jobEntry.startedAt) }}</span>
-        <span v-else class="muted">-</span>
-      </template>
-      <template #cell-finished="{ row: jobEntry }">
-        <span v-if="jobEntry.finishedAt">{{ formatJobTime(jobEntry.finishedAt) }}</span>
-        <span v-else class="muted">-</span>
-      </template>
-      <template #cell-duration="{ row: jobEntry }">
-        <span v-if="duration(jobEntry) !== null">{{ duration(jobEntry) }}</span>
-        <span v-else class="muted">-</span>
-      </template>
-      <template #cell-actions="{ row: jobEntry }">
-        <!-- The title is on a wrapper: a disabled button shows no tooltip in every browser -->
-        <span
-          v-if="jobEntry.cancelable"
-          class="job-dismiss-wrap"
-          :title="jobEntry.cancelBlockedReason ?? 'Cancel'"
-        >
-          <button
-            class="btn-icon btn-danger-icon"
-            :aria-label="`Cancel ${jobEntry.title}`"
-            :disabled="!!jobEntry.cancelBlockedReason"
-            data-testid="job-cancel"
-            @click="requestCancel(jobEntry)"
+            <button
+              class="btn-icon btn-danger-icon"
+              :aria-label="`Cancel ${jobEntry.title}`"
+              :disabled="!!jobEntry.cancelBlockedReason"
+              data-testid="job-cancel"
+              @click="requestCancel(jobEntry)"
+            >
+              <PhStop />
+            </button>
+          </span>
+          <span
+            v-else-if="jobEntry.stale"
+            class="job-dismiss-wrap"
+            :title="jobEntry.clearBlockedReason ?? 'Dismiss'"
           >
-            <PhStop />
-          </button>
-        </span>
-        <span
-          v-else-if="jobEntry.stale"
-          class="job-dismiss-wrap"
-          :title="jobEntry.clearBlockedReason ?? 'Dismiss'"
-        >
-          <button
-            class="btn-icon btn-danger-icon"
-            :aria-label="`Dismiss ${jobEntry.title}`"
-            :disabled="!!jobEntry.clearBlockedReason"
-            data-testid="job-dismiss"
-            @click="jobsStore.dismiss(jobEntry.id)"
-          >
-            <PhX />
-          </button>
-        </span>
-      </template>
-      <template #row-footer="{ row: jobEntry }">
-        <!-- The state bar along the bottom of the line -->
-        <div class="jobs-row-bar"><JobBar :job="jobEntry" /></div>
-        <!-- The job just changed state in front of the user: the row greys under what happened -->
-        <div v-if="lineOf(jobEntry.id)" class="jobs-row-reveal">
-          <JobChangeLine :text="lineOf(jobEntry.id)!" />
-        </div>
-      </template>
-    </DataGrid>
+            <button
+              class="btn-icon btn-danger-icon"
+              :aria-label="`Dismiss ${jobEntry.title}`"
+              :disabled="!!jobEntry.clearBlockedReason"
+              data-testid="job-dismiss"
+              @click="jobsStore.dismiss(jobEntry.id)"
+            >
+              <PhX />
+            </button>
+          </span>
+        </template>
+        <template #row-footer="{ row: jobEntry }">
+          <!-- The state bar along the bottom of the line -->
+          <div class="jobs-row-bar"><JobBar :job="jobEntry" /></div>
+          <!-- The job just changed state in front of the user: the row greys under what happened -->
+          <div v-if="lineOf(jobEntry.id)" class="jobs-row-reveal">
+            <JobChangeLine :text="lineOf(jobEntry.id)!" />
+          </div>
+        </template>
+      </DataGrid>
 
-    <EmptyState
-      v-else
-      :title="filterText ? 'No matching jobs' : 'No jobs'"
-      :message="
-        filterText
-          ? 'No job matches this filter.'
-          : 'Library Import scans and library moves of this session show here while they run and after they end.'
-      "
-    >
-      <template #icon><PhGear :size="48" /></template>
-    </EmptyState>
+      <!-- The same box as the table, so the page does not change size when the jobs come and go -->
+      <div v-else class="jobs-grid-container" data-testid="jobs-table">
+        <EmptyState
+          :title="filterText ? 'No matching jobs' : 'No jobs'"
+          :message="
+            filterText
+              ? 'No job matches this filter.'
+              : 'Library Import scans and library moves of this session show here while they run and after they end.'
+          "
+        >
+          <template #icon><PhGear :size="48" /></template>
+        </EmptyState>
+      </div>
 
-    <!-- Always there, outside the table's scrolling area -->
-    <JobLegend />
+      <footer class="jobs-footer" data-testid="jobs-footer">
+        <span class="jobs-count" data-testid="jobs-count">{{ countLabel }}</span>
+        <JobLegend />
+      </footer>
+    </div>
 
     <LibraryImportCancelJoinedModal
       v-if="cancelAsked"
@@ -171,7 +184,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { PhArrowSquareOut, PhBroom, PhEye, PhGear, PhStop, PhX } from '@phosphor-icons/vue'
 import { EmptyState } from '@/components/base'
@@ -180,68 +193,29 @@ import {
   formatJobTime,
   groupJobsByPhase,
   jobDuration,
+  jobSearchText,
   jobSourceLabel,
   JOBS_MENU_READ_STORAGE_KEY,
   toMenuSections,
 } from '@/utils/jobDisplay'
 import { useMenuReadState } from '@/composables/useMenuReadState'
 import { useJobChangeReveal } from '@/composables/useJobChangeReveal'
+import { useJobRowSlots } from '@/composables/useJobRowSlots'
+import { jobRowSlot } from '@/utils/jobRowSlot'
 import { resultsReveal } from '@/utils/resultsReveal'
+import { SCAN_JOB_STALE_HISTORY_KEPT } from '@/utils/libraryImportScanTask'
 import JobBar from '@/components/ui/JobBar.vue'
 import JobChangeLine from '@/components/ui/JobChangeLine.vue'
 import JobLegend from '@/components/ui/JobLegend.vue'
+import JobOriginTag from '@/components/ui/JobOriginTag.vue'
 import ListPage from '@/components/ui/list-page/ListPage.vue'
 import './jobsTable.css'
-import DataGrid, { type DataGridColumn } from '@/components/ui/list-page/DataGrid.vue'
+import { jobColumns as columns } from './jobsColumns'
+import DataGrid from '@/components/ui/list-page/DataGrid.vue'
 import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/LibraryImportCancelJoinedModal.vue'
 
 // On the mobile card: title and the cancel or dismiss button, description, the action, duration and
 // source, then the details; the state bar runs along the bottom of the card
-const columns: DataGridColumn[] = [
-  // An icon button: its text is its name and its tooltip
-  { key: 'action', label: 'Action', width: '4.5rem', mobile: { column: '1 / -1', row: 3 } },
-  { key: 'title', label: 'Job', width: 'minmax(0, 2.5fr)', mobile: { column: '1', row: 1 } },
-  {
-    key: 'description',
-    label: 'Description',
-    width: 'minmax(0, 2fr)',
-    block: true,
-    title: (jobEntry: JobEntry) => jobEntry.description,
-    mobile: { column: '1 / -1', row: 2 },
-  },
-  {
-    key: 'details',
-    label: 'Details',
-    width: 'minmax(0, 2fr)',
-    field: 'message',
-    block: true,
-    title: (jobEntry: JobEntry) => jobEntry.message,
-    mobile: { column: '1 / -1', row: 5 },
-  },
-  {
-    key: 'source',
-    label: 'Source',
-    // Wide enough for "Another browser"
-    width: 'minmax(7.5rem, 1fr)',
-    mobile: { column: '2', row: 4, align: 'end' },
-  },
-  { key: 'started', label: 'Started', width: 'minmax(5.5rem, 1fr)', mobile: 'hidden' },
-  { key: 'finished', label: 'Finished', width: 'minmax(5.5rem, 1fr)', mobile: 'hidden' },
-  {
-    key: 'duration',
-    label: 'Duration',
-    width: 'minmax(5.5rem, 0.8fr)',
-    mobile: { column: '1', row: 4 },
-  },
-  {
-    key: 'actions',
-    label: '',
-    width: '40px',
-    align: 'center',
-    mobile: { column: '2', row: 1, align: 'end' },
-  },
-]
-
 const jobsStore = useJobsStore()
 
 // A scan another browser started: its cancel stops it there too, so the user confirms first
@@ -325,39 +299,75 @@ function jobRowMemo(jobEntry: JobEntry): unknown[] {
     jobEntry.action?.disabledReason,
     jobEntry.active ? now.value : null,
     lineOf(jobEntry.id),
+    isEntering(jobEntry),
+    isLeaving(jobEntry),
   ]
 }
 
 // A job changing state while the user looks at the page (a visible tab) is revealed on its row
-const { lineOf } = useJobChangeReveal(
-  () => jobsStore.jobs,
-  () => typeof document === 'undefined' || !document.hidden,
-)
+const isTabVisible = () => typeof document === 'undefined' || !document.hidden
+const { lineOf } = useJobChangeReveal(() => jobsStore.jobs, isTabVisible, { slots: true })
 // The reveal's timings, for the row's CSS: the shared ones
 const revealTimings = computed(() => ({
   '--results-reveal-hold': `${resultsReveal.holdMs}ms`,
   '--results-reveal-fade': `${resultsReveal.fadeMs}ms`,
+  '--jobs-slot-ms': `${jobRowSlot.ms}ms`,
 }))
+
+// A row closing its room is the job's old self, with no part in what the page does: out of reach
+// of the keyboard and of assistive technology while it closes
+function rowAttrs(jobEntry: JobEntry): Record<string, string | undefined> {
+  return isLeaving(jobEntry)
+    ? { 'data-testid': 'job-row-leaving', inert: '', 'aria-hidden': 'true' }
+    : { 'data-testid': 'job-row', 'data-job-id': jobEntry.id }
+}
 
 const filteredJobs = computed(() => {
   const needle = filterText.value.trim().toLowerCase()
   if (!needle) return jobsStore.jobs
-  return jobsStore.jobs.filter(
-    (jobEntry) =>
-      jobEntry.title.toLowerCase().includes(needle) ||
-      jobEntry.description.toLowerCase().includes(needle) ||
-      jobEntry.message.toLowerCase().includes(needle),
-  )
+  return jobsStore.jobs.filter((jobEntry) => jobSearchText(jobEntry, now.value).includes(needle))
 })
 
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
-// The grid's sections. Only the duration cell reads the clock, and a slot runs inside DataGrid's
-// own render: so the grid (not this page) re-renders every second while a job runs, whether or not
-// this computed is stable; its rows are skipped unless their memo keys changed (jobRowMemo). It is a
-// computed to keep the sections from being rebuilt when nothing about the jobs changed.
-const jobSections = computed(() =>
-  jobGroups.value.map((group) => ({ id: group.phase, label: group.label, rows: group.jobs })),
+// The grid's sections, with the rooms opening and closing in them. Only the duration cell reads the
+// clock, and a slot runs inside DataGrid's own render: so the grid (not this page) re-renders every
+// second while a job runs; its rows are skipped unless their memo keys changed (jobRowMemo).
+// Filtering the list is not the jobs changing: it opens and closes no room.
+let isFiltering = false
+watch(
+  filterText,
+  () => {
+    isFiltering = true
+    void nextTick(() => (isFiltering = false))
+  },
+  { flush: 'sync' },
 )
+const {
+  sections: jobSections,
+  isEntering,
+  isLeaving,
+} = useJobRowSlots(
+  () => jobGroups.value,
+  () => !isFiltering && isTabVisible(),
+)
+
+// The Stale section is trimmed to the most recent ones: at the limit, its title says the oldest go
+const STALE_FULL_NOTE = 'maximum history reached, the oldest are erased'
+const shownSections = computed(() =>
+  jobSections.value.map((section) =>
+    section.id === 'stale' && section.count! >= SCAN_JOB_STALE_HISTORY_KEPT
+      ? { ...section, note: STALE_FULL_NOTE }
+      : section,
+  ),
+)
+
+// How many jobs the list shows, of how many there are when the filter hides some
+const countLabel = computed(() => {
+  const total = jobsStore.jobs.length
+  const shown = filteredJobs.value.length
+  const jobsWord = total === 1 ? 'job' : 'jobs'
+  return shown === total ? `${total} ${jobsWord}` : `${shown} of ${total} jobs`
+})
 
 // Its accessible name holds its visible text (voice control); the tooltip says the filter is ignored
 const CLEAR_STALE_LABEL = 'Clear stale jobs'
@@ -384,13 +394,24 @@ onMounted(() => jobsStore.checkScanResults())
   display: inline-flex;
 }
 
-/* An icon, no taller than the row's text */
+/* A compact icon button, the box of the row's Cancel and Dismiss buttons (dataGrid.css's
+   .btn-danger-icon: 16px icon, 0.35rem around it) with a neutral hover, not the danger red */
 .job-action-btn {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0.15rem 0.5rem;
-  line-height: 1.2;
+  padding: 0.35rem;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: #868e96;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.job-action-btn:hover:not(:disabled) {
+  background: rgba(77, 171, 247, 0.15);
+  color: #4dabf7;
 }
 
 .job-action-btn svg {

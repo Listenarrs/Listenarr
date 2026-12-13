@@ -17,6 +17,7 @@
  */
 import type { HeaderMenuItem, HeaderMenuSection } from '@/types/headerMenu'
 import type { JobEntry } from '@/stores/jobs'
+import { jobBarState } from '@/utils/jobBar'
 
 // How the jobs are shown, the same way in the job notifications (the header's cog) and the job log
 // (the Jobs page): by phase, in progress first, then finished, then stale.
@@ -187,4 +188,29 @@ export function formatJobTime(timestamp: string): string {
         hour: '2-digit',
         minute: '2-digit',
       })
+}
+
+// Everything the Jobs page shows of a job, as one lowercase text the filter looks into: the one
+// place to extend when a column or a sentence is added, so a field cannot be forgotten. What the
+// row's cells say (title, description, details, source, times, duration), its section, the state its
+// bar is named by, and the sentences behind its buttons (why it cannot be canceled, cleared or opened)
+export function jobSearchText(jobEntry: JobEntry, now: number): string {
+  return [
+    jobEntry.title,
+    jobEntry.description,
+    jobEntry.message,
+    jobSourceLabel(jobEntry),
+    jobEntry.startedAt ? formatJobTime(jobEntry.startedAt) : undefined,
+    jobEntry.finishedAt ? formatJobTime(jobEntry.finishedAt) : undefined,
+    jobDuration(jobEntry, now),
+    jobPhaseLabel(jobEntry),
+    jobBarState(jobEntry),
+    jobEntry.cancelBlockedReason,
+    jobEntry.clearBlockedReason,
+    jobEntry.action?.label,
+    jobEntry.action?.disabledReason,
+  ]
+    .filter((part): part is string => !!part)
+    .join(' ')
+    .toLowerCase()
 }

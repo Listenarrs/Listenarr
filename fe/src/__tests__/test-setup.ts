@@ -57,10 +57,13 @@ try {
 // render modal content inline instead of using real teleport behavior.
 import { config as vtConfig } from '@vue/test-utils'
 import { resultsReveal } from '@/utils/resultsReveal'
+import { jobRowSlot } from '@/utils/jobRowSlot'
 
 // Results show at once in tests; the tests about their reveal set its duration
 resultsReveal.holdMs = 0
 resultsReveal.fadeMs = 0
+// Rows of the Jobs page open and close at once in tests; the tests about their slots set its duration
+jobRowSlot.ms = 0
 const globalConfig = (vtConfig.global ??= {} as unknown) as unknown
 globalConfig.components = {
   ...(globalConfig.components || {}),

@@ -50,7 +50,8 @@ export function jobBarLook(jobEntry: JobEntry): JobBarLook {
   const state = jobBarState(jobEntry)
   switch (state) {
     case 'waiting':
-      return { state, tone: 'idle', isBreathing: false, percent: 0 }
+      // A solid violet bar that breathes: waiting is not nothing, and an empty fill would show none
+      return { state, tone: 'waiting', isBreathing: true }
     case 'running':
       return { state, tone: 'progress', isBreathing: true, percent: jobEntry.progress }
     case 'done':
@@ -66,7 +67,7 @@ export function jobBarLook(jobEntry: JobEntry): JobBarLook {
 
 // The legend under the bars: one entry per state, in the bars' colours
 export const JOB_BAR_LEGEND: LegendEntry[] = [
-  { tone: 'idle', label: 'Waiting' },
+  { tone: 'waiting', label: 'Waiting' },
   { tone: 'progress', label: 'Running' },
   { tone: 'success', label: 'Done' },
   { tone: 'error', label: 'Failed' },

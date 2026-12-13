@@ -17,11 +17,14 @@
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { JOB_BAR_LEGEND } from '@/utils/jobBar'
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const baseCss = source('../styles/base/base.css')
 const badgeSource = source('../components/ui/list-page/GridStatusBadge.vue')
 const tagSource = source('../components/ui/JobPhaseTag.vue')
+const statusBarSource = source('../components/base/StatusBar.vue')
+const legendSource = source('../components/domain/bookMatch/MatchLegend.vue')
 
 // jsdom computes no colours, so the decided ones are read where they are written: a status badge and
 // the phase tag of the same meaning share one variable, and Canceled is the app's orange, not the
@@ -61,5 +64,31 @@ describe('the colours of job and download states', () => {
     expect(declared(badgeSource, '.status-badge.canceled', 'color')).not.toBe(
       'var(--grid-status-waiting)',
     )
+  })
+
+  describe('the bars of the jobs', () => {
+    // The colour each bar tone is drawn in: the bar's own, the legend's (idle is their default)
+    const barColour = (tone: string) =>
+      tone === 'idle'
+        ? declared(statusBarSource, '.status-bar', '--status-bar-tone')
+        : declared(statusBarSource, `.status-bar-${tone}`, '--status-bar-tone')
+    const legendColour = (tone: string) =>
+      tone === 'idle'
+        ? declared(legendSource, '.match-legend-bar', 'background')
+        : declared(legendSource, `.match-legend-bar.${tone}`, 'background')
+
+    it('draws a waiting job in the violet no other state uses, on the bar and in the legend', () => {
+      expect(barColour('waiting')).toBe('var(--grid-status-waiting)')
+      expect(legendColour('waiting')).toBe('var(--grid-status-waiting)')
+    })
+
+    it('gives every legend entry its own colour, Waiting and Stale apart', () => {
+      const tones = JOB_BAR_LEGEND.map((entry) => entry.tone)
+      expect(new Set(tones).size).toBe(tones.length)
+      const colours = tones.map((tone) => legendColour(tone))
+      expect(colours.every((colour) => colour !== undefined)).toBe(true)
+      expect(new Set(colours).size).toBe(colours.length)
+      expect(tones[JOB_BAR_LEGEND.findIndex((entry) => entry.label === 'Stale')]).toBe('idle')
+    })
   })
 })

@@ -106,7 +106,8 @@ export async function openHistory(page: Page) {
  */
 export async function pauseClock(page: Page) {
   const now = await page.evaluate(() => Date.now())
-  await page.clock.pauseAt(new Date(now + 100))
+  // Room for a slow machine: the clock keeps running between the read and the pause
+  await page.clock.pauseAt(new Date(now + 1_000))
 }
 
 export async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.id) {

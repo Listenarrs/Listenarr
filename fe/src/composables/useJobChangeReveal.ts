@@ -19,34 +19,50 @@ import { onScopeDispose, ref, watch } from 'vue'
 import type { JobEntry } from '@/stores/jobs'
 import { jobChangeLine } from '@/utils/jobBar'
 import { revealMs } from '@/utils/resultsReveal'
+import { jobPhase } from '@/utils/jobDisplay'
+import { jobRowSlotMs } from '@/utils/jobRowSlot'
 
 // A job changing state in front of the user (Jobs page, cog): its row or item greys under a line
 // saying what happened, readable for the reveal's hold, then fades into its new state. Nothing is
 // shown for what the user did not see change: the state a list opens in, a job that appears, a
 // change while the user is not looking (isWatching is read when the change happens, so coming back
 // to the tab does not replay it).
-export function useJobChangeReveal(jobs: () => JobEntry[], isWatching: () => boolean) {
+// With slots (the Jobs page: a row's room opens first), a job entering a section is revealed once its
+// room is open, and one that appears is revealed too; without (the cog), neither waits nor appears.
+export function useJobChangeReveal(
+  jobs: () => JobEntry[],
+  isWatching: () => boolean,
+  options: { slots?: boolean } = {},
+) {
   // The line of each job being revealed, by job id
   const lines = ref<Record<string, string>>({})
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   // What each job was last time: only a change of these is a change of state
   let lastStates = new Map<string, string>()
+  let lastPhases = new Map<string, string>()
+  let started = false
 
   const stateOf = (jobEntry: JobEntry) => `${jobEntry.status}|${jobEntry.active}|${jobEntry.stale}`
 
-  function reveal(jobEntry: JobEntry) {
+  // The line shows after the room: the time its room takes to open, when the job entered a section
+  function reveal(jobEntry: JobEntry, waitMs: number) {
     if (revealMs() <= 0) return
     clearTimeout(timers.get(jobEntry.id))
-    lines.value = { ...lines.value, [jobEntry.id]: jobChangeLine(jobEntry) }
-    timers.set(
-      jobEntry.id,
-      setTimeout(() => {
-        const left = { ...lines.value }
-        delete left[jobEntry.id]
-        lines.value = left
-        timers.delete(jobEntry.id)
-      }, revealMs()),
-    )
+    const line = jobChangeLine(jobEntry)
+    const show = () => {
+      lines.value = { ...lines.value, [jobEntry.id]: line }
+      timers.set(
+        jobEntry.id,
+        setTimeout(() => {
+          const left = { ...lines.value }
+          delete left[jobEntry.id]
+          lines.value = left
+          timers.delete(jobEntry.id)
+        }, revealMs()),
+      )
+    }
+    if (waitMs > 0) timers.set(jobEntry.id, setTimeout(show, waitMs))
+    else show()
   }
 
   watch(
@@ -54,12 +70,18 @@ export function useJobChangeReveal(jobs: () => JobEntry[], isWatching: () => boo
     (current) => {
       const watching = isWatching()
       const states = new Map(current.map((jobEntry) => [jobEntry.id, stateOf(jobEntry)]))
+      const phases = new Map(current.map((jobEntry) => [jobEntry.id, jobPhase(jobEntry)]))
       if (watching)
         for (const jobEntry of current) {
           const before = lastStates.get(jobEntry.id)
-          if (before !== undefined && before !== states.get(jobEntry.id)) reveal(jobEntry)
+          const appeared = options.slots && started && before === undefined
+          if (!appeared && (before === undefined || before === states.get(jobEntry.id))) continue
+          const entered = options.slots && lastPhases.get(jobEntry.id) !== phases.get(jobEntry.id)
+          reveal(jobEntry, entered ? jobRowSlotMs() : 0)
         }
       lastStates = states
+      lastPhases = phases
+      started = true
     },
     { immediate: true },
   )

@@ -93,7 +93,7 @@ describe('HeaderMenu job bars, legend and reveal', () => {
         readStorageKey: `listenarr.test.read-bars-${++readKeyCount}`,
         footer: { to: { name: 'jobs' }, label: 'View jobs' },
         emptyText: 'No jobs',
-        showJobLegend: true,
+        fixedWidth: true,
         ...extra,
       },
       global: { plugins: [router] },
@@ -129,38 +129,22 @@ describe('HeaderMenu job bars, legend and reveal', () => {
     expect(scan!.get('[data-testid="origin-tag"]').text()).toBe('Joined')
   })
 
-  it('shows the legend, compact, at the bottom of the dropdown, for the jobs menu only', async () => {
+  it('has no legend in the dropdown (it is on the Jobs page), and a fixed width for the jobs menu', async () => {
     const w = await mountMenu([toMenuItem(job())])
     await open(w)
 
-    const legend = w.get('[data-testid="jobs-legend"]')
-    expect(legend.classes()).toContain('job-legend--compact')
-    expect(legend.findAll('li').map((entry) => entry.text())).toEqual([
-      'Waiting',
-      'Running',
-      'Done',
-      'Failed',
-      'Canceled',
-      'Stale',
-    ])
-    // Below the list, above the footer link
-    const dropdown = w.get('.notification-dropdown').element
-    const order = [...dropdown.children].map((child) => child.className)
-    expect(order.indexOf('notification-list')).toBeLessThan(
-      order.findIndex((name) => name.includes('job-legend')),
-    )
-    expect(order.findIndex((name) => name.includes('job-legend'))).toBeLessThan(
-      order.indexOf('dropdown-footer'),
-    )
+    expect(w.find('[data-testid="jobs-legend"]').exists()).toBe(false)
+    // One width whatever the items say, so a job changing state never resizes it
+    expect(w.get('.notification-dropdown').classes()).toContain('notification-dropdown--fixed')
   })
 
-  it('has no legend in a menu that is not the jobs', async () => {
+  it('keeps the width of a menu that is not the jobs to its content', async () => {
     const w = await mountMenu([{ id: 'download', title: 'Downloaded', message: 'A book' }], {
-      showJobLegend: false,
+      fixedWidth: false,
     })
     await open(w)
 
-    expect(w.find('[data-testid="jobs-legend"]').exists()).toBe(false)
+    expect(w.get('.notification-dropdown').classes()).not.toContain('notification-dropdown--fixed')
   })
 
   it('reveals an item changing state while the user watches the open dropdown', async () => {

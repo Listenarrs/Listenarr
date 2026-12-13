@@ -76,10 +76,7 @@ export const test = base.extend<{
     { auto: true, timeout: 180_000 },
   ],
   // V8 coverage of every page the test loads (LISTENARR_COVERAGE=1).
-  jsCoverage: [
-    async ({ page }, use) => withPageCoverage(page, e2eCoverage, use),
-    { auto: true },
-  ],
+  jsCoverage: [async ({ page }, use) => withPageCoverage(page, e2eCoverage, use), { auto: true }],
   listenarr: async ({ request }, use) => {
     await use(new ListenarrApi(request))
   },
@@ -131,7 +128,8 @@ async function currentScan(page: Page): Promise<{ id: string; status: string } |
  * while a scan runs: the end is that of the new scan the page names. The statuses it waits for are
  * the server's final ones the scan itself ends with (a scan the server replaced or forgot is an
  * older scan, never the one just started). A scan that waits for the user (another scan of the
- * stack is running) is no end: it fails at once instead of timing out.
+ * stack is running) is no end: it fails at once instead of timing out. It returns once the reveal
+ * of the results is over, when they can be used.
  */
 export async function scan(page: Page) {
   const before = (await currentScan(page))?.id
@@ -147,4 +145,7 @@ export async function scan(page: Page) {
       { timeout: 60_000 },
     )
     .toMatch(/^(done|failed|canceled)$/)
+  // The results are out of reach (inert) while their reveal plays: the scan is over for a test once
+  // the user can use them (drag a column, click a row)
+  await expect(page.locator('.results-reveal-content[inert]')).toHaveCount(0)
 }

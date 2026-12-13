@@ -41,8 +41,8 @@ const ended = { active: false, cancelable: false }
 // What each state of a job draws: the tone, whether it breathes, how far it is filled (none: a
 // solid bar) and the state its accessible name gives
 const CASES: Array<[string, Partial<JobEntry>, string, boolean, number | null, string]> = [
-  ['queued', { status: 'queued' }, 'idle', false, 0, 'waiting'],
-  ['waiting for the user', { status: 'waiting' }, 'idle', false, 0, 'waiting'],
+  ['queued', { status: 'queued' }, 'waiting', true, null, 'waiting'],
+  ['waiting for the user', { status: 'waiting' }, 'waiting', true, null, 'waiting'],
   ['a running scan', {}, 'progress', true, null, 'running'],
   ['a running move', { kind: 'move', progress: 42 }, 'progress', true, 42, 'running'],
   ['done', { status: 'done', ...ended }, 'success', false, 100, 'done'],

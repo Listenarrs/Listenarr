@@ -184,12 +184,13 @@ describe('JobsView reveal of a job changing state', () => {
     expect(finished.find('[data-testid="job-change-line"]').exists()).toBe(true)
   })
 
-  it('shows none when the page opens on jobs already in their state, nor for a job that appears', async () => {
+  it('shows none when the page opens on jobs already in their state', async () => {
     jobsStore.jobs = [{ ...job(), ...FINISHED }]
     const w = await mountView()
     expect(line(w).exists()).toBe(false)
 
-    jobsStore.jobs = [...jobsStore.jobs, job({ id: 'new' })]
+    // Another change of the list that is no change of state (a job that appears is revealed: JobsViewSlots)
+    jobsStore.jobs = [{ ...jobsStore.jobs[0]!, message: 'Library Import · still the same' }]
     await w.vm.$nextTick()
 
     expect(line(w).exists()).toBe(false)
@@ -205,7 +206,7 @@ describe('JobsView reveal of a job changing state', () => {
     document.dispatchEvent(new Event('visibilitychange'))
     await w.vm.$nextTick()
     // Another change of the list, now that the tab is shown: what happened unseen stays unplayed
-    jobsStore.jobs = [...jobsStore.jobs, job({ id: 'new' })]
+    jobsStore.jobs = [{ ...jobsStore.jobs[0]!, message: 'Library Import · still the same' }]
     await w.vm.$nextTick()
 
     expect(line(w).exists()).toBe(false)

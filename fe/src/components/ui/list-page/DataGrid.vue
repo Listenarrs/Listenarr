@@ -60,10 +60,12 @@
               'data-grid-section',
               `${classPrefix}-section`,
               `${classPrefix}-section--${gridEntry.id}`,
+              gridEntry.slot && `data-grid-section--${gridEntry.slot}`,
             ]"
             :data-testid="`${classPrefix}-section`"
+            :title="gridEntry.note ? sectionHeading(gridEntry) : undefined"
           >
-            {{ gridEntry.label }} ({{ gridEntry.count }})
+            {{ sectionHeading(gridEntry) }}
           </div>
           <div
             v-else
@@ -124,6 +126,12 @@ export interface DataGridSection<R> {
   id: string
   label: string
   rows: R[]
+  // The number the heading shows, when it is not the number of rows (rooms closing hold rows too)
+  count?: number
+  // The heading is opening or closing (its room), for the page's styles
+  slot?: 'opening' | 'closing'
+  // Said after the count in the heading (the whole heading is then its tooltip, for a narrow grid)
+  note?: string
 }
 
 const props = defineProps<{
@@ -156,7 +164,15 @@ if (props.sections && props.virtual)
   )
 
 type Entry =
-  | { kind: 'section'; key: string; id: string; label: string; count: number }
+  | {
+      kind: 'section'
+      key: string
+      id: string
+      label: string
+      count: number
+      slot?: 'opening' | 'closing'
+      note?: string
+    }
   | { kind: 'row'; key: string | number; row: T }
 
 const entries = computed<Entry[]>(() => {
@@ -170,7 +186,9 @@ const entries = computed<Entry[]>(() => {
         key: `section:${section.id}`,
         id: section.id,
         label: section.label,
-        count: section.rows.length,
+        count: section.count ?? section.rows.length,
+        slot: section.slot,
+        note: section.note,
       },
       ...section.rows.map((row) => ({ kind: 'row' as const, key: props.rowKey(row), row })),
     ])
@@ -195,8 +213,14 @@ const shownEntries = computed(() =>
 // The v-memo keys of an entry: a heading's own text, a row's keys from the page, and for a row
 // of a page without keys a new object, which never equals the last render's
 function memoKeys(gridEntry: Entry): unknown[] {
-  if (gridEntry.kind === 'section') return [gridEntry.label, gridEntry.count]
+  if (gridEntry.kind === 'section')
+    return [gridEntry.label, gridEntry.count, gridEntry.slot, gridEntry.note]
   return props.rowMemo ? props.rowMemo(gridEntry.row) : [{}]
+}
+
+function sectionHeading(section: { label: string; count: number; note?: string }): string {
+  const heading = `${section.label} (${section.count})`
+  return section.note ? `${heading} · ${section.note}` : heading
 }
 
 function updateLayoutMode() {

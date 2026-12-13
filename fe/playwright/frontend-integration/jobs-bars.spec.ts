@@ -16,7 +16,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { expect, test } from '../support/test.js'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
+import { runUntil, SLOT_MS } from './support/jobs-page-helpers.js'
 import {
   cogButton,
   incoming,
@@ -36,8 +37,6 @@ const REVEAL_MS = 500
 // The status palette (base.css): progress blue, success green, error red, idle grey
 const BLUE = 'rgb(52, 152, 219)'
 const GREEN = 'rgb(46, 204, 113)'
-// How many scans make the table longer than its fixed height
-const MANY_SCANS = 12
 
 const FINISHED_LINE = 'Scan of Incoming finished: 1 unmatched book'
 const runningBar = (page: Page) =>
@@ -77,17 +76,20 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
 
     scan.finish([incomingBook])
     await page.clock.runFor(SCAN_POLL_MS)
+    // The job entered the Finished section: its room opens before its line shows
+    await runUntil(page, page.getByTestId('job-change-line'))
 
     await expect(page.getByTestId('job-change-line')).toHaveText(FINISHED_LINE)
-    // Greyed while the line is read, in its new section
-    await expect(row.locator('.col-title')).toHaveCSS('opacity', '0.35')
+    // Greyed while the line is read, in its new section (the class, not the opacity: CSS animations
+    // do not follow the page clock, so a slow machine would read it half-way)
+    await expect(row).toHaveClass(/jobs-row--revealing/)
     await expect(page.getByTestId('jobs-section')).toHaveText(['Finished (1)'])
     const doneBar = page.getByRole('progressbar', { name: /: done$/ })
     await expect(doneBar.locator('.status-bar-fill')).toHaveCSS('background-color', GREEN)
     await expect(doneBar.locator('.status-bar-fill')).toHaveCSS('width', /^[1-9]/)
     await page.clock.runFor(REVEAL_MS)
     await expect(page.getByTestId('job-change-line')).toHaveCount(0)
-    await expect(row.locator('.col-title')).toHaveCSS('opacity', '1')
+    await expect(row).not.toHaveClass(/jobs-row--revealing/)
   })
 
   test('shows no reveal when the Jobs page opens on a finished scan', async ({ page, api }) => {
@@ -105,7 +107,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     await expect(page.getByTestId('job-change-line')).toHaveCount(0)
   })
 
-  test('draws the same bar under the job in the open cog, with the legend, and reveals its end', async ({
+  test('draws the same bar under the job in the open cog, and reveals its end', async ({
     page,
     api,
   }) => {
@@ -119,8 +121,6 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     const menu = page.getByTestId('jobs-menu')
 
     await expect(menu.getByRole('progressbar', { name: /: running$/ })).toBeVisible()
-    await expect(menu.getByTestId('jobs-legend')).toBeVisible()
-    await expect(menu.getByTestId('jobs-legend').locator('li')).toHaveCount(6)
 
     scan.finish([incomingBook])
     await page.clock.runFor(SCAN_POLL_MS)
@@ -131,70 +131,122 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     await expect(menu.getByRole('progressbar', { name: /: done$/ })).toBeVisible()
   })
 
-  test('keeps the table one height, scrolling inside it under a header and section titles that stay', async ({
-    page,
-    api,
-  }) => {
-    await page.clock.install()
-    await openLibraryImport(page, api)
-    const finishScan = async (name: string) => {
-      const scan = await api.stubLibraryImportScanJob(incoming.id, name)
-      await startScan(page, api, name)
-      scan.finish([])
-      await page.clock.runFor(SCAN_POLL_MS)
-      await waitForScanStatus(page, 'done', jobEnd)
+  // Every box the reveal must leave alone: the items or rows and the list holding them
+  async function boxesOf(items: Locator, container: Locator) {
+    const boxOf = async (target: Locator) => {
+      const box = (await target.boundingBox())!
+      return [box.x, box.y, box.width, box.height].map(Math.round)
     }
-    await finishScan('scan-0')
-    await page.goto('/jobs')
-    const table = page.locator('.jobs-grid-container')
-    const oneJob = (await table.boundingBox())!
+    return {
+      container: await boxOf(container),
+      items: await Promise.all((await items.all()).map(boxOf)),
+    }
+  }
 
+  test('changes no size in the open cog while a job is revealed', async ({ page, api }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
-    for (let scanIndex = 1; scanIndex <= MANY_SCANS; scanIndex++)
-      await finishScan(`scan-${scanIndex}`)
+    await startScan(page, api, 'scan-a')
     await page.goto('/jobs')
+    await pauseClock(page)
+    await cogButton(page).click()
+    const menu = page.getByTestId('jobs-menu')
+    const measure = () =>
+      boxesOf(menu.locator('.notification-item'), menu.locator('.notification-dropdown'))
+    const before = await measure()
 
-    const manyJobs = (await table.boundingBox())!
-    expect(manyJobs.height).toBe(oneJob.height)
-    expect(manyJobs.y).toBe(oneJob.y)
-    expect(await table.evaluate((grid) => grid.scrollHeight > grid.clientHeight)).toBe(true)
-    // The legend stays in view under the table
-    await expect(page.getByTestId('jobs-legend')).toBeInViewport()
+    scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+    await expect(menu.getByTestId('job-change-line')).toHaveText(FINISHED_LINE)
+    const during = await measure()
+    await page.clock.runFor(REVEAL_MS)
+    await expect(menu.getByTestId('job-change-line')).toHaveCount(0)
+    const after = await measure()
 
-    // The page may scroll smoothly: measured once the table is at its end
-    await table.evaluate((grid) => grid.scrollTo(0, grid.scrollHeight))
-    await expect
-      .poll(() =>
-        table.evaluate((grid) => grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 1),
-      )
-      .toBe(true)
-    // Inside the grid's own border
-    const tableTop =
-      (await table.boundingBox())!.y + (await table.evaluate((grid) => grid.clientTop))
-    const header = (await page.locator('.jobs-header').boundingBox())!
-    const staleTitle = (await page.getByTestId('jobs-section').last().boundingBox())!
-    expect(header.y).toBeCloseTo(tableTop, 0)
-    expect(staleTitle.y).toBeCloseTo(header.y + header.height, 0)
+    expect(during).toEqual(before)
+    expect(after).toEqual(before)
   })
 
-  test('keeps the card list in the same fixed area on a phone, the legend in view', async ({
+  test('changes no size on a Jobs page row while its line is revealed', async ({ page, api }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    await page.goto('/jobs')
+    await pauseClock(page)
+    scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+    await runUntil(page, page.getByTestId('job-change-line'))
+    await expect(page.getByTestId('job-change-line')).toHaveText(FINISHED_LINE)
+    const measure = () => boxesOf(page.getByTestId('job-row'), page.getByTestId('jobs-frame'))
+    const during = await measure()
+    await page.clock.runFor(REVEAL_MS)
+    await expect(page.getByTestId('job-change-line')).toHaveCount(0)
+
+    // Once its room is open, the reveal changes no size
+    expect(await measure()).toEqual(during)
+  })
+
+  test("draws the Action as a compact icon button, the size of the row's Cancel button", async ({
     page,
     api,
   }) => {
-    await page.setViewportSize({ width: 390, height: 780 })
     await page.clock.install()
-    await openLibraryImport(page, api)
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    scan.finish([])
-    await page.clock.runFor(SCAN_POLL_MS)
-    await waitForScanStatus(page, 'done', jobEnd)
+    await page.goto('/jobs')
+    await pauseClock(page)
+    const cancelBox = (await page.getByTestId('job-cancel').boundingBox())!
+
+    scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS + SLOT_MS + REVEAL_MS)
+    const actionRow = page.getByTestId('job-row')
+    const actionBox = (await actionRow.getByTestId('job-action').boundingBox())!
+
+    expect(Math.abs(actionBox.width - cancelBox.width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(actionBox.height - cancelBox.height)).toBeLessThanOrEqual(1)
+    expect(actionBox.width).toBeLessThanOrEqual(32)
+    const icon = (await actionRow.getByTestId('job-action').locator('svg').first().boundingBox())!
+    expect(icon.width).toBe(16)
+  })
+
+  test("shows the Source as the grey tag, and the Jobs table's scrollbar is always there", async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
 
     await page.goto('/jobs')
 
-    const table = page.locator('.jobs-grid-container')
-    expect(await table.evaluate((grid) => getComputedStyle(grid).overflowY)).toBe('auto')
-    await expect(page.getByTestId('jobs-legend')).toBeInViewport()
-    await expect(page.getByTestId('job-row').getByRole('progressbar')).toBeVisible()
+    const tag = page.getByTestId('job-row').locator('.col-source [data-testid="origin-tag"]')
+    await expect(tag).toHaveText('This browser')
+    await expect(tag).toHaveCSS('border-radius', '999px')
+    // Permanent, even with one job: the user always sees whether there is more below
+    const table = page.getByTestId('jobs-table')
+    await expect(table).toHaveCSS('overflow-y', 'scroll')
+    await expect(table).toHaveCSS('scrollbar-gutter', 'stable')
+    expect(
+      await table.evaluate((grid) => (grid as HTMLElement).offsetWidth - grid.clientWidth),
+    ).toBeGreaterThan(0)
+  })
+
+  test('has no legend in the cog, only the bars', async ({ page, api }) => {
+    await page.clock.install()
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    await page.goto('/jobs')
+    await pauseClock(page)
+    await cogButton(page).click()
+    const menu = page.getByTestId('jobs-menu')
+
+    await expect(menu.getByRole('progressbar', { name: /: running$/ })).toBeVisible()
+    await expect(menu.getByTestId('jobs-legend')).toHaveCount(0)
+    await expect(page.getByTestId('jobs-legend')).toHaveCount(1)
   })
 })

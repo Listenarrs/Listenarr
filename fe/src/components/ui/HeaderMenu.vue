@@ -92,7 +92,13 @@
       />
       <span v-if="badgeCount > 0" class="notification-badge">{{ badgeCount }}</span>
     </button>
-    <div v-if="open" class="notification-dropdown" role="menu" :style="revealTimings">
+    <div
+      v-if="open"
+      class="notification-dropdown"
+      :class="{ 'notification-dropdown--fixed': fixedWidth }"
+      role="menu"
+      :style="revealTimings"
+    >
       <div class="dropdown-header">
         <strong>{{ label }}</strong>
         <button class="clear-btn" title="Clear" @click.stop="emit('clear')">Clear</button>
@@ -118,7 +124,6 @@
         </template>
         <li v-if="allItems.length === 0" class="notification-empty">{{ emptyText }}</li>
       </ul>
-      <JobLegend v-if="showJobLegend" compact />
       <div class="dropdown-footer">
         <RouterLink :to="footer.to" class="view-all-link" @click="open = false">{{
           footer.label
@@ -138,7 +143,6 @@ import { useMenuReadState } from '@/composables/useMenuReadState'
 import JobOriginTag from '@/components/ui/JobOriginTag.vue'
 import JobBar from '@/components/ui/JobBar.vue'
 import JobChangeLine from '@/components/ui/JobChangeLine.vue'
-import JobLegend from '@/components/ui/JobLegend.vue'
 import './headerMenuJobs.css'
 import { useJobChangeReveal } from '@/composables/useJobChangeReveal'
 import { resultsReveal } from '@/utils/resultsReveal'
@@ -159,8 +163,9 @@ const props = defineProps<{
   emptyText: string
   iconSpinning?: boolean
   testId?: string
-  // The jobs menu: the legend of its items' bars shows at the bottom of the dropdown
-  showJobLegend?: boolean
+  // The jobs menu: its dropdown has one width, whatever its items say, so a job changing state
+  // never resizes it
+  fixedWidth?: boolean
 }>()
 
 const emit = defineEmits<{
