@@ -67,6 +67,7 @@ export function isSavedScan(savedValue: unknown): savedValue is LibraryImportSca
     typeof savedScan.startedAt === 'string' &&
     Number.isFinite(Date.parse(savedScan.startedAt)) &&
     isOptionalText(savedScan.replacedBy) &&
+    isOptionalText(savedScan.waitedBehind) &&
     isOptionalBoolean(savedScan.startedElsewhere) &&
     isOptionalBoolean(savedScan.foundAtOpenActive) &&
     (savedScan.startTries === undefined ||

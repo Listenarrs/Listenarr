@@ -95,6 +95,18 @@ describe('a Library Import scan that waits for another job', () => {
       expect(store.scanTask?.resolvedAutomatically).toBe('started-after-wait')
     })
 
+    it('keeps what it waited behind once its turn came', async () => {
+      serverSays(queued)
+      const store = await waitingStore()
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
+
+      serverSays(running)
+      scanEnds('job-1')
+
+      await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeUndefined())
+      expect(store.scanTask?.waitedBehind).toBe(BLOCKED_BY.rootFolderPath)
+    })
+
     it('stops waiting without a word when it ends without ever running', async () => {
       serverSays(queued)
       const store = await waitingStore()
@@ -198,6 +210,16 @@ describe('a Library Import scan that waits for another job', () => {
       expect(store.scanTask?.waitingForUser).toBeUndefined()
       expect(savedTask()?.waitingForUser).toBeUndefined()
       expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1' })
+    })
+
+    it('keeps what it waits behind, for the Jobs page to say what it waited for', async () => {
+      serverSays(queued)
+      const store = await waitingStore()
+
+      await store.stopWaitingForUser('job-1')
+
+      expect(store.scanTask?.waitedBehind).toBe(BLOCKED_BY.rootFolderPath)
+      expect(savedTask()?.waitedBehind).toBe(BLOCKED_BY.rootFolderPath)
     })
 
     it('leaves another scan alone', async () => {

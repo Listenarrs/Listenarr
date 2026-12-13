@@ -232,7 +232,11 @@ export function createScanTasks(context: ScanTaskContext) {
     // Its turn came: the job ahead of it is over, and this one runs
     const started = scanState.kind === 'running' || scanState.kind === 'completed'
     return started
-      ? { waitingForUser: undefined, resolvedAutomatically: 'started-after-wait' }
+      ? {
+          waitingForUser: undefined,
+          waitedBehind: waiting.blockedBy.rootFolderPath,
+          resolvedAutomatically: 'started-after-wait',
+        }
       : { waitingForUser: undefined }
   }
 

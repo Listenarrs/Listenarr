@@ -104,6 +104,24 @@ describe('HeaderMenu', () => {
     expect(rows.map((row) => row.attributes('data-item-id'))).toEqual(['job-1', 'job-2'])
   })
 
+  it('shows the tag of an item next to its title, and in the accessible names', async () => {
+    const { wrapper: w } = await mountMenu([
+      item({ tag: 'Joined', dismissible: true, to: { name: 'library-import' } }),
+      item({ id: 'job-2', title: 'Own scan' }),
+    ])
+    await open(w)
+
+    const [tagged, plain] = w.findAll('.notification-item')
+    expect(tagged!.get('[data-testid="origin-tag"]').text()).toBe('Joined')
+    expect(tagged!.get('a.notif-title').attributes('aria-label')).toBe(
+      'Scanning A for unmatched files, joined',
+    )
+    expect(tagged!.get('.dismiss-btn').attributes('aria-label')).toBe(
+      'Dismiss Scanning A for unmatched files, joined',
+    )
+    expect(plain!.find('[data-testid="origin-tag"]').exists()).toBe(false)
+  })
+
   it('lets a running item be dismissed when it says so', async () => {
     const { wrapper: w } = await mountMenu([item({ dismissible: true })])
     await open(w)

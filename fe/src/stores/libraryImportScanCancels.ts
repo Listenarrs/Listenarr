@@ -60,7 +60,11 @@ export function installScanCancels(core: ScanTaskCore) {
       const waitingScanTask = scanTask.value
       if (waitingScanTask?.jobExternalId !== jobExternalId || !waitingScanTask.waitingForUser)
         return
-      core.setTask({ ...waitingScanTask, waitingForUser: undefined })
+      core.setTask({
+        ...waitingScanTask,
+        waitingForUser: undefined,
+        waitedBehind: waitingScanTask.waitingForUser.blockedBy.rootFolderPath,
+      })
     })
   }
 

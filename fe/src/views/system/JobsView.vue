@@ -85,9 +85,11 @@
             :to="jobEntry.to"
             class="title-link"
             :title="jobEntry.title"
+            :aria-label="titleWithTag(jobEntry.title, jobOriginLabel(jobEntry))"
             >{{ jobEntry.title }}</RouterLink
           >
           <span v-else class="title-text" :title="jobEntry.title">{{ jobEntry.title }}</span>
+          <JobOriginTag v-if="jobOriginLabel(jobEntry)" :label="jobOriginLabel(jobEntry)!" />
         </div>
       </template>
       <template #cell-progress="{ row: jobEntry }">
@@ -131,7 +133,7 @@
         >
           <button
             class="btn-icon btn-danger-icon"
-            :aria-label="`Cancel ${jobEntry.title}`"
+            :aria-label="`Cancel ${titleWithTag(jobEntry.title, jobOriginLabel(jobEntry))}`"
             :disabled="!!jobEntry.cancelBlockedReason"
             data-testid="job-cancel"
             @click="requestCancel(jobEntry)"
@@ -146,7 +148,7 @@
         >
           <button
             class="btn-icon btn-danger-icon"
-            :aria-label="`Dismiss ${jobEntry.title}`"
+            :aria-label="`Dismiss ${titleWithTag(jobEntry.title, jobOriginLabel(jobEntry))}`"
             :disabled="!!jobEntry.clearBlockedReason"
             data-testid="job-dismiss"
             @click="jobsStore.dismiss(jobEntry.id)"
@@ -195,11 +197,14 @@ import {
   formatJobTime,
   groupJobsByPhase,
   jobDuration,
+  jobOriginLabel,
   JOBS_MENU_READ_STORAGE_KEY,
+  titleWithTag,
   toMenuSections,
 } from '@/utils/jobDisplay'
 import { useMenuReadState } from '@/composables/useMenuReadState'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
+import JobOriginTag from '@/components/ui/JobOriginTag.vue'
 import ListPage from '@/components/ui/list-page/ListPage.vue'
 import DataGrid, { type DataGridColumn } from '@/components/ui/list-page/DataGrid.vue'
 import GridStatusBadge from '@/components/ui/list-page/GridStatusBadge.vue'
@@ -339,6 +344,7 @@ function jobRowMemo(jobEntry: JobEntry): unknown[] {
     jobEntry.cancelable,
     jobEntry.cancelBlockedReason,
     jobEntry.startedElsewhere,
+    jobEntry.origin,
     jobEntry.stale,
     jobEntry.clearBlockedReason,
     jobEntry.action?.kind,

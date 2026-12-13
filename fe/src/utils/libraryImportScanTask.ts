@@ -97,6 +97,9 @@ export interface LibraryImportScanTask {
   // Started by another browser: this page's start joined it (the server answered with its id).
   // Canceling it stops it for that browser too, so the page asks first
   joined?: boolean
+  // The folder of the job this scan queued behind, kept once the wait is over (the user chose, or
+  // it started by itself) so the Jobs page can still say what it waited for
+  waitedBehind?: string
   // A job another browser started that this page only learnt of from the server's list: it lives in
   // the history, never as the page's current scan, and is followed like any scan while it is active.
   // Canceling it stops it for that browser too (asked first, as for a joined one)

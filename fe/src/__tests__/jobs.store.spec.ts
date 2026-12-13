@@ -47,6 +47,10 @@ type ScanTask = {
   }
   resolvedAutomatically?: 'started-after-wait'
   startedElsewhere?: boolean
+  joined?: boolean
+  errorReason?: string | null
+  replacedBy?: string
+  waitedBehind?: string
   foundAtOpenActive?: boolean
 }
 
@@ -335,6 +339,85 @@ describe('jobs store', () => {
       ]
 
       expect(useJobsStore().libraryImportJobs[0]?.foundAtOpen).toBe(expected)
+    })
+
+    describe('where a scan comes from', () => {
+      const originOf = (task: ScanTask) => {
+        libraryImport.scanTask = null
+        libraryImport.scanHistory = [task]
+        return useJobsStore().libraryImportJobs[0]!
+      }
+
+      it.each([
+        ['started by this browser', {}, 'here'],
+        [
+          'joined: this browser clicked Scan on a scan another browser started',
+          { joined: true },
+          'joined',
+        ],
+        ['only seen: never clicked here', { startedElsewhere: true }, 'elsewhere'],
+      ])('is %s', (_, fields, origin) => {
+        expect(originOf(scanTask(fields)).origin).toBe(origin)
+      })
+
+      it('says it in the details of a joined scan, and of one only seen', () => {
+        expect(originOf(scanTask({ joined: true })).message).toContain(
+          'Started by another browser; your Scan joined it',
+        )
+        expect(originOf(scanTask({ startedElsewhere: true })).message).toContain(
+          'Started by another browser',
+        )
+        expect(originOf(scanTask({ startedElsewhere: true })).message).not.toContain('joined')
+        expect(originOf(scanTask()).message).not.toContain('another browser')
+      })
+
+      it('says a scan that waited for another job, once it started, and what it waited for', () => {
+        const waited = originOf(scanTask({ waitedBehind: '/srv/other' }))
+
+        expect(waited.message).toContain('Waited behind the scan of /srv/other')
+        expect(originOf(scanTask()).message).not.toContain('Waited behind')
+      })
+
+      it('keeps the settled sentence of a scan nobody answered, next to what it waited for', () => {
+        const settled = originOf(
+          scanTask({ waitedBehind: '/srv/other', resolvedAutomatically: 'started-after-wait' }),
+        )
+
+        expect(settled.message).toContain('Waited behind the scan of /srv/other')
+        expect(settled.message).toContain('Settled automatically')
+      })
+
+      it('says a scan canceled from another browser, and a replacement from another browser', () => {
+        const canceledElsewhere = originOf(
+          scanTask({ status: 'canceled', errorReason: 'canceled-elsewhere' }),
+        )
+        expect(canceledElsewhere.message).toContain('canceled from another browser')
+        expect(
+          originOf(scanTask({ status: 'canceled', errorReason: 'canceled-here' })).message,
+        ).not.toContain('another browser')
+
+        libraryImport.scanHistory = [
+          scanTask({ jobExternalId: 'old', status: 'replaced', replacedBy: 'newer' }),
+          scanTask({
+            jobExternalId: 'newer',
+            startedElsewhere: true,
+            startedAt: '2026-08-08T10:50:00Z',
+          }),
+        ]
+        const old = useJobsStore().libraryImportJobs.find((job) => job.id.endsWith('old'))!
+        expect(old.action?.disabledReason).toContain('from another browser')
+      })
+
+      it('does not say from another browser when this browser started the replacing scan', () => {
+        libraryImport.scanHistory = [
+          scanTask({ jobExternalId: 'old', status: 'replaced', replacedBy: 'newer' }),
+          scanTask({ jobExternalId: 'newer', startedAt: '2026-08-08T10:50:00Z' }),
+        ]
+
+        const old = useJobsStore().libraryImportJobs.find((job) => job.id.endsWith('old'))!
+
+        expect(old.action?.disabledReason).not.toContain('another browser')
+      })
     })
 
     it('lists the scans apart, for the Library Import scan history', () => {

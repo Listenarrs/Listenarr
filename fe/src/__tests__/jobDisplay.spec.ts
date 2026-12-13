@@ -22,6 +22,7 @@ import {
   groupJobsByPhase,
   jobTag,
   jobDuration,
+  jobOriginLabel,
   jobPhase,
   toMenuItem,
   toMenuSections,
@@ -148,6 +149,48 @@ describe('toMenuItem', () => {
     // Stale because the server lost its results (a restart): known when the session comes back,
     // nothing new to tell
     expect(toMenuItem(ended({ stale: true, resultsLost: true })).countsAsUnread).toBe(false)
+  })
+})
+
+describe('the origin tag of a scan', () => {
+  it.each([
+    ['a scan this browser started has none', { origin: 'here' as const }, null],
+    [
+      'a running scan this browser started has none',
+      { origin: 'here' as const, status: 'running' as const },
+      null,
+    ],
+    ['a joined scan says Joined', { origin: 'joined' as const }, 'Joined'],
+    ['a scan only seen says Another browser', { origin: 'elsewhere' as const }, 'Another browser'],
+    [
+      'an own scan that waits says Queued',
+      { origin: 'here' as const, status: 'waiting' as const },
+      'Queued',
+    ],
+    [
+      'an own scan queued on the server says Queued',
+      { origin: 'here' as const, status: 'queued' as const },
+      'Queued',
+    ],
+    [
+      'a joined scan that is queued keeps its origin',
+      { origin: 'joined' as const, status: 'queued' as const },
+      'Joined',
+    ],
+    ['a move has none', { kind: 'move' as const, status: 'queued' as const }, null],
+  ])('%s', (_, fields, label) => {
+    expect(jobOriginLabel(job(fields))).toBe(label)
+  })
+
+  it('goes with the entry in the cog, in its accessible name too', () => {
+    expect(toMenuItem(job({ origin: 'joined' }))).toMatchObject({ tag: 'Joined' })
+    expect(toMenuItem(job()).tag).toBeUndefined()
+  })
+
+  it('is not news again when it goes away: the read key ignores it', () => {
+    expect(toMenuItem(job({ origin: 'here', status: 'queued' })).readKey).toBe(
+      toMenuItem(job({ origin: 'here', status: 'running' })).readKey,
+    )
   })
 })
 

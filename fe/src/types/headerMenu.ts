@@ -34,6 +34,8 @@ export interface HeaderMenuItem {
   indeterminate?: boolean
   // Where clicking the title leads (the page the item was started from)
   to?: RouteLocationRaw
+  // A small tag next to the title (where a scan comes from), part of the item's accessible name
+  tag?: string
   testId?: string
   // Left out of the unread count (a scan whose results the server lost: not news): listed, never
   // counted

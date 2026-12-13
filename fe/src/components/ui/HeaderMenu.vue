@@ -64,10 +64,12 @@
                 v-if="menuItem.to"
                 :to="menuItem.to"
                 class="notif-title notif-title-link"
+                :aria-label="titleWithTag(menuItem.title, menuItem.tag)"
                 @click="open = false"
                 >{{ menuItem.title }}</RouterLink
               >
               <div v-else class="notif-title">{{ menuItem.title }}</div>
+              <JobOriginTag v-if="menuItem.tag" :label="menuItem.tag" class="notif-origin-tag" />
               <div class="notif-message">{{ menuItem.message }}</div>
               <ProgressBar
                 v-if="menuItem.progress != null"
@@ -88,7 +90,7 @@
                 v-if="menuItem.dismissible ?? !menuItem.active"
                 class="dismiss-btn"
                 title="Dismiss"
-                :aria-label="`Dismiss ${menuItem.title}`"
+                :aria-label="`Dismiss ${titleWithTag(menuItem.title, menuItem.tag)}`"
                 @click.stop="emit('dismiss', menuItem.id)"
               >
                 <PhX />
@@ -122,6 +124,8 @@ import {
 } from '@phosphor-icons/vue'
 import { ProgressBar } from '@/components/base'
 import { useMenuReadState } from '@/composables/useMenuReadState'
+import JobOriginTag from '@/components/ui/JobOriginTag.vue'
+import { titleWithTag } from '@/utils/jobDisplay'
 import type { HeaderMenuItem, HeaderMenuSection } from '@/types/headerMenu'
 
 const props = defineProps<{
@@ -373,6 +377,10 @@ function iconComponent(icon?: string): Component | null {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.notif-origin-tag {
+  margin-bottom: 2px;
 }
 
 .notif-title-link {

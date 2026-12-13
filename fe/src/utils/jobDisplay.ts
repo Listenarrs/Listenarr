@@ -77,6 +77,21 @@ function newestFirst(left: JobEntry, right: JobEntry): number {
   return Number.isNaN(difference) ? 0 : difference
 }
 
+// The tag saying where a scan comes from, for what isn't the user's own: a scan joined, a scan only
+// seen, and a scan of this browser that still waits behind another job. None for a scan this browser
+// started and that runs, and for a move
+export function jobOriginLabel(jobEntry: JobEntry): string | null {
+  if (jobEntry.origin === 'joined') return 'Joined'
+  if (jobEntry.origin === 'elsewhere') return 'Another browser'
+  const waitsBehindAnother = jobEntry.status === 'queued' || jobEntry.status === 'waiting'
+  return jobEntry.origin === 'here' && waitsBehindAnother ? 'Queued' : null
+}
+
+// What a screen reader says of an entry: its title and its tag ("Scan of X, joined")
+export function titleWithTag(title: string, tag: string | null | undefined): string {
+  return tag ? `${title}, ${tag.toLowerCase()}` : title
+}
+
 // A job in the cog. A running job shows a spinner, or its progress bar when it knows a
 // percentage, and can be dismissed: it goes on, and a scan is notified again when it ends (a move
 // leaves the log once done, so it does not come back). A job whose results the server lost (a
@@ -95,6 +110,7 @@ export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
     progress: jobEntry.progress,
     showProgressPercentage: jobEntry.progress != null,
     to: jobEntry.to,
+    tag: jobOriginLabel(jobEntry) ?? undefined,
     testId:
       jobEntry.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
     countsAsUnread: !jobEntry.resultsLost && !jobEntry.foundAtOpen,

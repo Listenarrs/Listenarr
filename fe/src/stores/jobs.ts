@@ -24,6 +24,7 @@ import { useMenuReadState } from '@/composables/useMenuReadState'
 import { describeScanFailure } from '@/utils/libraryImportScanFailure'
 import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { isActiveScanStatus, sessionScansNewestFirst } from '@/utils/libraryImportScanTask'
+import { SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useLibraryStore } from '@/stores/library'
@@ -46,6 +47,11 @@ function jobExternalIdOfEntry(jobEntryId: string): string {
 // waiting: the job needs the user's choice before it goes on (a Library Import scan queued behind
 // another job)
 export type JobStatus = 'queued' | 'waiting' | 'running' | 'done' | 'failed' | 'canceled'
+
+// Where a scan comes from, from this browser's point of view: it clicked Scan ('here', any of its
+// tabs), it clicked Scan and joined the scan another browser had running on the folder ('joined'),
+// or it only saw the scan another browser started ('elsewhere')
+export type ScanOrigin = 'here' | 'joined' | 'elsewhere'
 
 // One background job, whatever store it comes from: what the Jobs menu and the Jobs page show
 export interface JobEntry {
@@ -70,6 +76,8 @@ export interface JobEntry {
   cancelBlockedReason?: string
   // The root folder a scan is of (a move has none)
   rootFolderId?: number
+  // Where a scan comes from (a move has no origin)
+  origin?: ScanOrigin
   // A scan another browser started (this page's start joined it, or the server's list showed it):
   // canceling it stops it there too, so the page asks first
   startedElsewhere?: boolean
@@ -107,8 +115,21 @@ const STALE_SCAN_REASON =
 const CANCEL_ON_ITS_WAY_REASON = 'The cancel is on its way to the server'
 const CANCEL_UNANSWERED_REASON =
   'Its cancel is not answered yet: it can be cleared once the server answers it'
+const STALE_SCAN_FROM_ELSEWHERE_REASON =
+  'Stale result: this scan was replaced by a more recent scan of the same folder, from another browser'
 const RESULTS_GONE_REASON =
   'Stale result: the server no longer has the results of this scan (it restarted, or they expired)'
+
+const ORIGIN_DETAILS: Record<Exclude<ScanOrigin, 'here'>, string> = {
+  joined: 'Started by another browser; your Scan joined it',
+  elsewhere: 'Started by another browser',
+}
+const CANCELED_ELSEWHERE_DETAILS = 'canceled from another browser'
+
+function scanOrigin(scanTask: LibraryImportScanTask): ScanOrigin {
+  if (scanTask.joined) return 'joined'
+  return scanTask.startedElsewhere ? 'elsewhere' : 'here'
+}
 
 // The background jobs of the session: Library Import scans and library moves, for now.
 // The jobs stay in their own stores; this one only lists them and routes dismiss, clear and cancel.
@@ -138,12 +159,23 @@ export const useJobsStore = defineStore('jobs', () => {
       libraryImportStore.scanHistory,
     )
     const staleIds = staleScanIds(sessionScanTasks)
+    const scansById = new Map(sessionScanTasks.map((task) => [task.jobExternalId, task]))
     return sessionScanTasks.map((sessionScanTask) =>
-      libraryImportJob(sessionScanTask, staleIds.has(sessionScanTask.jobExternalId)),
+      libraryImportJob(
+        sessionScanTask,
+        staleIds.has(sessionScanTask.jobExternalId),
+        // The replacing scan not being this browser's own is told with the reason it is stale
+        !!sessionScanTask.replacedBy &&
+          !!scansById.get(sessionScanTask.replacedBy)?.startedElsewhere,
+      ),
     )
   })
 
-  function libraryImportJob(scanTask: LibraryImportScanTask, stale: boolean): JobEntry {
+  function libraryImportJob(
+    scanTask: LibraryImportScanTask,
+    stale: boolean,
+    replacedFromElsewhere: boolean,
+  ): JobEntry {
     const folder = scanTask.folderName || 'root folder'
     const active = isActiveScanStatus(scanTask.status)
     const startedAt = formatClockTime(scanTask.startedAt)
@@ -202,6 +234,7 @@ export const useJobsStore = defineStore('jobs', () => {
                       message: unmatchedBooks,
                       icon: 'ph ph-check-circle',
                     }
+    const origin = scanOrigin(scanTask)
     const folderPage: RouteLocationRaw = {
       name: 'library-import',
       query: { rootFolder: String(scanTask.rootFolderId) },
@@ -214,7 +247,9 @@ export const useJobsStore = defineStore('jobs', () => {
         : scanTask.status === 'canceled'
           ? 'This scan has no results: it was canceled'
           : scanTask.status === 'replaced'
-            ? STALE_SCAN_REASON
+            ? replacedFromElsewhere
+              ? STALE_SCAN_FROM_ELSEWHERE_REASON
+              : STALE_SCAN_REASON
             : resultsLost
               ? RESULTS_GONE_REASON
               : undefined
@@ -223,9 +258,18 @@ export const useJobsStore = defineStore('jobs', () => {
       kind: 'library-import-scan',
       rootFolderId: scanTask.rootFolderId,
       ...shown,
-      message: scanTask.resolvedAutomatically
-        ? `${shown.message} · ${settledDetails(scanTask.resolvedAutomatically)}`
-        : shown.message,
+      origin,
+      message: [
+        shown.message,
+        origin === 'here' ? undefined : ORIGIN_DETAILS[origin],
+        scanTask.waitedBehind ? `Waited behind the scan of ${scanTask.waitedBehind}` : undefined,
+        scanTask.errorReason === SCAN_CANCELED_ELSEWHERE && scanTask.status === 'canceled'
+          ? CANCELED_ELSEWHERE_DETAILS
+          : undefined,
+        scanTask.resolvedAutomatically ? settledDetails(scanTask.resolvedAutomatically) : undefined,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       description: `Scan root dir: ${scanTask.folderPath || scanTask.folderName || 'unknown'}`,
       active,
       startedAt: scanTask.startedAt,

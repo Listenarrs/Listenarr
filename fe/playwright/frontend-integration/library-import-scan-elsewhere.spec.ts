@@ -62,6 +62,29 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await expect(cogButton(page)).toHaveAccessibleName('Jobs')
   })
 
+  test('tags the scan of another browser on the Jobs page, and the cog says it too', async ({
+    page,
+    api,
+  }) => {
+    await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
+    await openLibraryImport(page, api)
+    await expect(scanningWheel(page)).toBeVisible(jobEnd)
+
+    await openHistory(page)
+    await expect(historyLines(page).getByTestId('origin-tag')).toHaveText('Another browser')
+    await page.goto('/jobs')
+    const row = page.getByTestId('job-row')
+    await expect(row.getByTestId('origin-tag')).toHaveText('Another browser')
+    await expect(row).toContainText('Started by another browser')
+    await expect(row).not.toContainText('your Scan joined it')
+    await cogButton(page).click()
+    await expect(
+      page
+        .getByTestId('notification-library-import-scan')
+        .getByRole('link', { name: 'Scanning Incoming for unmatched files, another browser' }),
+    ).toBeVisible()
+  })
+
   test('a scan another browser is running appears as scanning, and its results show when it ends', async ({
     page,
     api,

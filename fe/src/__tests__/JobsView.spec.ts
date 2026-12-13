@@ -143,6 +143,28 @@ describe('JobsView', () => {
       expect(sectionHeadings(w)).toEqual(['Finished (1)'])
     })
 
+    it('tags a scan with where it comes from, next to its title and in its accessible names', async () => {
+      jobsStore.jobs = [
+        job({ id: 'own' }),
+        job({ id: 'joined', origin: 'joined' }),
+        job({ id: 'seen', origin: 'elsewhere' }),
+      ]
+      const { wrapper: w } = await mountView()
+
+      const tags = rows(w).map((row) => row.find('[data-testid="origin-tag"]'))
+      expect(tags.map((tag) => (tag.exists() ? tag.text() : null))).toEqual([
+        null,
+        'Joined',
+        'Another browser',
+      ])
+      expect(rows(w)[1]!.get('.title-link').attributes('aria-label')).toBe(
+        'Scanning Audiobooks A for unmatched files, joined',
+      )
+      expect(rows(w)[2]!.get('[data-testid="job-cancel"]').attributes('aria-label')).toBe(
+        'Cancel Scanning Audiobooks A for unmatched files, another browser',
+      )
+    })
+
     it('tags each job with its phase', async () => {
       jobsStore.jobs = [
         job({ id: 'run' }),

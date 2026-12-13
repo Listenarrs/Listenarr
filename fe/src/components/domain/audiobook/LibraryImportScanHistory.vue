@@ -66,6 +66,11 @@
                 <span class="scan-history-result">{{ resultOf(historyScanTask) }}</span>
               </template>
               <span class="scan-history-time">{{ timeOf(historyScanTask) }}</span>
+              <JobOriginTag
+                v-if="originOf(historyScanTask)"
+                :label="originOf(historyScanTask)!"
+                class="scan-history-origin"
+              />
             </p>
             <p
               v-if="historyScanTask.resolvedAutomatically"
@@ -89,13 +94,14 @@
 </template>
 
 <script setup lang="ts">
-import { formatClockTime } from '@/utils/jobDisplay'
+import { formatClockTime, jobOriginLabel } from '@/utils/jobDisplay'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { PhCaretDown, PhCaretUp } from '@phosphor-icons/vue'
 import { SCAN_HISTORY_SHOWN, type LibraryImportScanTask } from '@/stores/libraryImport'
 import { libraryImportScanJobEntryId, type JobEntry } from '@/stores/jobs'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
+import JobOriginTag from '@/components/ui/JobOriginTag.vue'
 import { describeScanFailure, SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
 import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
@@ -116,6 +122,11 @@ function jobOf(historyScanTask: LibraryImportScanTask): JobEntry | undefined {
   return jobsById.value.get(libraryImportScanJobEntryId(historyScanTask.jobExternalId))
 }
 
+function originOf(historyScanTask: LibraryImportScanTask): string | null {
+  const job = jobOf(historyScanTask)
+  return job ? jobOriginLabel(job) : null
+}
+
 const open = ref(false)
 const shown = computed(() => props.scans.slice(0, SCAN_HISTORY_SHOWN))
 
@@ -130,6 +141,15 @@ const GONE_RESULTS: Partial<Record<LibraryImportScanTask['status'], string>> = {
   invalid: 'No longer known to the server',
 }
 
+const FROM_ANOTHER_BROWSER = 'from another browser'
+
+// The scan that replaced it was only seen here: another browser started it
+function replacedFromElsewhere(historyScanTask: LibraryImportScanTask): boolean {
+  return props.scans.some(
+    (other) => other.jobExternalId === historyScanTask.replacedBy && other.startedElsewhere,
+  )
+}
+
 function resultOf(historyScanTask: LibraryImportScanTask): string {
   if (historyScanTask.status === 'canceling') return 'Canceling…'
   if (historyScanTask.waitingForUser) return 'Waiting for you'
@@ -140,6 +160,8 @@ function resultOf(historyScanTask: LibraryImportScanTask): string {
       : `${historyScanTask.itemCount ?? 0} unmatched books`
   if (historyScanTask.status === 'failed')
     return `Failed: ${describeScanFailure(historyScanTask).reason}`
+  if (historyScanTask.status === 'replaced' && replacedFromElsewhere(historyScanTask))
+    return `${GONE_RESULTS.replaced} ${FROM_ANOTHER_BROWSER}`
   const gone = GONE_RESULTS[historyScanTask.status]
   if (gone) return gone
   return historyScanTask.errorReason === SCAN_CANCELED_ELSEWHERE
@@ -240,6 +262,10 @@ function timeOf(historyScanTask: LibraryImportScanTask): string {
 }
 
 .scan-history-result {
+  margin-left: 0.4rem;
+}
+
+.scan-history-origin {
   margin-left: 0.4rem;
 }
 

@@ -160,6 +160,43 @@ describe('LibraryImportScanHistory', () => {
     expect(lines(wrapper)).toHaveLength(0)
   })
 
+  it('tags a scan with where it comes from, the one this browser started with nothing', async () => {
+    const scans = [
+      scan(1),
+      scan(2, 'running', { joined: true }),
+      scan(3, 'done', { startedElsewhere: true }),
+    ]
+    const wrapper = mountHistory(scans, [
+      jobOf(scans[0]!),
+      jobOf(scans[1]!, { origin: 'joined' }),
+      jobOf(scans[2]!, { origin: 'elsewhere' }),
+    ])
+
+    await toggle(wrapper).trigger('click')
+
+    const tagOf = (line: ReturnType<typeof lines>[number]) =>
+      line.find('[data-testid="origin-tag"]')
+    expect(tagOf(lines(wrapper)[0]!).exists()).toBe(false)
+    expect(tagOf(lines(wrapper)[1]!).text()).toBe('Joined')
+    expect(tagOf(lines(wrapper)[2]!).text()).toBe('Another browser')
+  })
+
+  it('says a scan was replaced by a scan of another browser', async () => {
+    const scans = [
+      scan(1, 'replaced', { replacedBy: 'job-2' }),
+      scan(2, 'done', { startedElsewhere: true }),
+      scan(3, 'replaced', { replacedBy: 'job-4' }),
+      scan(4, 'done'),
+    ]
+    const wrapper = mountHistory(scans)
+
+    await toggle(wrapper).trigger('click')
+
+    expect(lines(wrapper)[0]!.text()).toContain('Replaced by a newer scan from another browser')
+    expect(lines(wrapper)[2]!.text()).toContain('Replaced by a newer scan')
+    expect(lines(wrapper)[2]!.text()).not.toContain('another browser')
+  })
+
   it('lists the 10 latest scans, in the order given (newest first)', async () => {
     const wrapper = mountHistory(Array.from({ length: 12 }, (_, i) => scan(i + 1)))
 

@@ -305,6 +305,19 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       expect(api.calls('startLibraryImportScan-elsewhere')).toHaveLength(1)
     })
 
+    test('says on the Jobs page that the scan was joined', async ({ page, api }) => {
+      await joinScanElsewhere(page, api)
+      const jobsTab = await page.context().newPage()
+      await jobsTab.goto('/jobs')
+
+      const row = jobsTab.getByTestId('job-row')
+      await expect(row.getByTestId('origin-tag')).toHaveText('Joined')
+      await expect(row).toContainText('Started by another browser; your Scan joined it')
+      await expect(row.getByTestId('job-cancel')).toHaveAccessibleName(
+        'Cancel Scanning Incoming for unmatched files, joined',
+      )
+    })
+
     // The Jobs page asks too
     test('asks before canceling it from the Jobs page', async ({ page, api }) => {
       await joinScanElsewhere(page, api)
