@@ -17,7 +17,7 @@
  */
 import { libraryImportUnmatchedFixture } from '../support/api-stubs.js'
 import { expect, test } from '../support/test.js'
-import type { Page } from '@playwright/test'
+import type { Page, Response } from '@playwright/test'
 import type { ApiStubs } from '../support/api-stubs.js'
 import {
   incoming,
@@ -63,8 +63,29 @@ async function anotherBrowserFinished(page: Page, api: ApiStubs) {
     new Date().toISOString(),
   )
 }
+// The server may be slow: what the page asked while the user was away is waited for by what it
+// answered, not by time
+const SLOW_SERVER = { timeout: 30_000 }
 const askServerAgain = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+
+// The page, away from Library Import, is asked to look again: it asks the server for the folder,
+// finds a newer scan, and loads the folder's new results (two answers). Returning before they have
+// been handled would play the change in front of the user (the short reveal), not as a return
+async function askAwayAndWaitForTheAnswers(page: Page) {
+  const ANSWERS = 2
+  let answers = 0
+  const count = (response: Response) => {
+    if (new URL(response.url()).pathname.endsWith('/unmatched')) answers++
+  }
+  page.on('response', count)
+  await askServerAgain(page)
+  await expect.poll(() => answers, SLOW_SERVER).toBe(ANSWERS)
+  page.off('response', count)
+  // Their handling, in the page, comes before the next thing the test asks of it
+  await page.evaluate(() => undefined)
+  await page.evaluate(() => undefined)
+}
 
 test.describe('Library Import results of a scan another browser ran (API-stubbed)', () => {
   test.beforeEach(async ({ api }) => {
@@ -132,13 +153,14 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await expect(page.locator('select.folder-select')).toHaveCount(0)
     await pauseClock(page)
     await anotherBrowserFinished(page, api)
-    await askServerAgain(page)
-    await page.clock.runFor(REVEAL_MS)
+    await askAwayAndWaitForTheAnswers(page)
     await expect(toast(page)).toHaveCount(0)
 
     await page.goBack()
 
-    await expect(revealLine(page)).toHaveText(NEWER_LINE)
+    // The clock stays paused while the page loads the folder again: its timers are what ends the line,
+    // and a slow server must not use them up before the line shows
+    await expect(revealLine(page)).toHaveText(NEWER_LINE, SLOW_SERVER)
     await expect(page.getByText('Newer Book', { exact: true })).toBeVisible()
     await expect(toast(page)).toHaveCount(0)
   })
@@ -159,12 +181,12 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await expect(page.locator('select.folder-select')).toHaveCount(0)
     await pauseClock(page)
     await anotherBrowserFinished(page, api)
-    await askServerAgain(page)
-    await page.clock.runFor(REVEAL_MS)
+    await askAwayAndWaitForTheAnswers(page)
 
     await page.goBack()
 
-    await expect(revealLine(page)).toHaveText(NEWER_LINE)
+    // The clock stays paused until the line shows, however slow the server is
+    await expect(revealLine(page)).toHaveText(NEWER_LINE, SLOW_SERVER)
     await expect(startMatching(page)).toBeDisabled()
     await expect(page.getByTestId('footer-start-matching-wrap')).toHaveAttribute('title', WAIT)
     await expect(importButton(page)).toBeDisabled()

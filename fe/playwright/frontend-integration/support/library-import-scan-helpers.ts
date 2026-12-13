@@ -176,12 +176,13 @@ export async function queueScanBehindArchive(page: Page, api: ApiStubs) {
 // Runs the paused page clock in small steps until the locator shows, then stops: a step (100 ms) is
 // shorter than a room (200 ms) and than the reveal's hold (500 ms), so what shows is asserted within
 // one step of showing, whatever the speed of the machine. The server's answers arrive in real time
-// between steps; the page's timers move only here. It fails if nothing shows in 100 s of page time.
+// between steps; the page's timers move only here. It gives up after 30 s of real time, however
+// slow the server: the wait is for the element, not for a number of steps.
 export async function runUntil(page: Page, locator: Locator) {
   const STEP_MS = 100
-  const MAX_STEPS = 1000
-  for (let step = 0; step < MAX_STEPS && (await locator.count()) === 0; step++)
-    await page.clock.runFor(STEP_MS)
+  const REAL_TIME_LIMIT_MS = 30_000
+  const giveUpAt = Date.now() + REAL_TIME_LIMIT_MS
+  while ((await locator.count()) === 0 && Date.now() < giveUpAt) await page.clock.runFor(STEP_MS)
   await expect(locator.first(), 'nothing showed while the page clock ran').toBeAttached({
     timeout: 1_000,
   })
