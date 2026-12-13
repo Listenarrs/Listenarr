@@ -30,6 +30,8 @@ export interface ScanTaskContext {
   matching: Ref<boolean>
   // The rows shown are not empty
   hasRows: Ref<boolean>
+  // How many rows are shown
+  rowCount: Ref<number>
   // When the scan the rows shown come from finished
   lastScannedAt: Ref<string | null>
   // The folder whose saved results were loaded (or none was found): its results area is known

@@ -25,12 +25,22 @@ vi.mock('vue-router', () => ({
 }))
 
 import LibraryImportView from '@/views/library/LibraryImportView.vue'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import type { RootFolder, SystemReadiness } from '@/types'
+
+const runningScan = () => ({
+  jobExternalId: 'job-1',
+  rootFolderId: 2,
+  folderName: 'Folder 2',
+  status: 'running' as const,
+  startedAt: '2026-10-21T10:00:00Z',
+  finishedAt: null,
+  error: null,
+  itemCount: null,
+})
 
 async function mountShowingRows() {
   const pinia = createPinia()
@@ -78,39 +88,47 @@ describe('LibraryImportView while newer scan results are loaded', () => {
     localStorage.clear()
   })
 
-  it('shows no loading state while the rows are not being replaced', async () => {
+  it('shows neither a wheel nor a reveal while nothing is waited for', async () => {
     const { wrapper } = await mountShowingRows()
 
-    expect(wrapper.find('[data-testid="results-refreshing"]').exists()).toBe(false)
-    expect(wrapper.find('.results-section').classes()).not.toContain('results-refreshing')
+    expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="results-reveal-found"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="results-reveal"]').attributes('aria-busy')).toBe('false')
   })
 
-  it('shows a spinner over the rows and fades them out for the fade duration', async () => {
+  // The old Scanning panel, spinner and fade are gone: the rows stay, greyed out under the wheel
+  it('greys the rows out under a wheel with its line while a scan runs', async () => {
     const { wrapper, store } = await mountShowingRows()
 
-    store.refreshingResults = true
+    store.scanTask = runningScan()
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="results-refreshing"]').exists()).toBe(true)
-    const section = wrapper.get('.results-section')
-    expect(section.classes()).toContain('results-refreshing')
-    expect(section.attributes('aria-busy')).toBe('true')
-    expect(section.attributes('style')).toContain(`--results-fade-ms: ${RESULTS_FADE_MS}ms`)
+    expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe(
+      'Scanning Folder 2…',
+    )
+    const reveal = wrapper.get('[data-testid="results-reveal"]')
+    expect(reveal.classes()).toContain('results-reveal-pending')
+    expect(reveal.attributes('aria-busy')).toBe('true')
+    expect(reveal.get('.results-section').classes()).toContain('results-reveal-target')
+    expect(reveal.text()).not.toContain('Scanning for unmatched audio files')
+    expect(wrapper.find('[data-testid="results-refreshing"]').exists()).toBe(false)
   })
 
-  it('fades out and shows the spinner over a panel too, not only over rows', async () => {
+  it('greys a panel out under the wheel too, not only the rows', async () => {
     const { wrapper, store } = await mountShowingRows()
     store.items = {}
     await flushPromises()
-    expect(wrapper.get('.state-panel').classes()).not.toContain('results-refreshing')
+    expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(false)
 
-    store.refreshingResults = true
+    store.scanTask = runningScan()
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="results-refreshing"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe(
+      'Scanning Folder 2…',
+    )
     const panel = wrapper.get('.state-panel')
-    expect(panel.classes()).toContain('results-refreshing')
-    expect(panel.attributes('aria-busy')).toBe('true')
+    expect(panel.classes()).toContain('results-reveal-target')
+    expect(panel.text()).toContain('No scan results yet')
   })
 
   it('tells the store the page is open, and that it was left', async () => {

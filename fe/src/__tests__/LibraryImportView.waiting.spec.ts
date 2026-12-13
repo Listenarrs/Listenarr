@@ -251,7 +251,10 @@ describe('LibraryImportView when the scan running is of another folder', () => {
     store.scanHistory = [scanOf(3, { startedElsewhere: true })]
     await flushPromises()
 
-    expect(wrapper.get('.state-panel').text()).toContain('Scanning for unmatched')
+    expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe(
+      'Another browser is scanning Folder 3…',
+    )
+    expect(wrapper.text()).not.toContain('Scanning for unmatched')
     const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
     expect(cancel.attributes('disabled')).toBeDefined()
     expect(cancel.element.parentElement?.getAttribute('title')).toBe(
@@ -266,7 +269,7 @@ describe('LibraryImportView when the scan running is of another folder', () => {
     store.scanHistory = [scanOf(3, { startedElsewhere: true })]
     await flushPromises()
 
-    expect(wrapper.find('.state-panel').text()).not.toContain('Scanning for unmatched')
+    expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(false)
   })
 
   it('gives no reason when no scan runs', async () => {

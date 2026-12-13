@@ -17,36 +17,31 @@
  */
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
-import { useToast } from '@/services/toastService'
 import { withScanStateLock } from '@/utils/libraryImportScanStorage'
 import {
   isOwnResultsArea,
   isWaitingElsewhere,
   type PendingResultsChange,
   type ResultsAreaState,
-  resultsAreaNotice,
+  type ResultsLine,
   resultsAreaOf,
+  resultsAreaReveal,
   sameResultsArea,
+  scanningLine,
 } from '@/utils/libraryImportResultsArea'
-import { type LibraryImportScanTask, sessionScansNewestFirst } from '@/utils/libraryImportScanTask'
-
-// How long what was shown fades out before the new state replaces it (the view's CSS reads it)
-export const RESULTS_FADE_MS = 300
-// How long the toast stays: long enough to read a sentence
-export const RESULTS_NOTICE_MS = 10_000
-export const RESULTS_NOTICE_TITLE = 'Library Import'
-
-const prefersReducedMotion = () =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+import {
+  isActiveScanStatus,
+  type LibraryImportScanTask,
+  sessionScansNewestFirst,
+} from '@/utils/libraryImportScanTask'
+import { revealMs } from '@/utils/resultsReveal'
 
 // Results to put in the rows (or take out) of a folder, known but not applied yet
 export type StagedChange = PendingResultsChange & { folderId: number; scanId?: string | null }
 
 // How the user is shown a change of the results area he did not cause (a scan another browser ran, a
-// server that lost the results): a spinner, what was shown fades out, the new state, a toast saying
-// what changed. A page nobody sees gets the change plainly, and the user is shown it when he sees
+// server that lost the results): the wheel while the change is loaded, then the new state with the
+// reveal's line saying what changed and why (components/ui/ResultsReveal). A page nobody sees gets the change plainly, and the user is shown it when he sees
 // the folder again (what he last saw is remembered per tab, modules/seenResults). Start Matching
 // works on the rows, so it is waited for first. What the user does himself (his own scans, their
 // end or cancel, opening a folder) is never staged
@@ -60,29 +55,40 @@ export function installResultsStaging(
   const shown = ref<ResultsAreaState | null>(null)
   // The folder whose rows were cleared because the server has no results for it
   const resultsGoneFolderId = ref<number | null>(null)
-  // Results waiting for Start Matching, the fade or the load. Not saved: a reload shows the saved
+  // Results waiting for Start Matching or the load. Not saved: a reload shows the saved
   // results anyway
   const pending = ref<(StagedChange & { scanId: string | null }) | null>(null)
-  // The area is being changed: the view fades it out and shows a spinner meanwhile
-  const refreshingResults = ref(false)
+  // A change is being loaded: the wheel shows over the area meanwhile, with the line of the scan it
+  // follows when the area was waiting for one
+  const loading = ref(false)
+  const loadingText = ref<string | null>(null)
+  // What the reveal says, for the time it lasts (null: no reveal)
+  const revealLine = ref<ResultsLine | null>(null)
   // Counts the changes played: the area is looked at again after each
   const flightsEnded = ref(0)
 
-  const liveArea = computed<ResultsAreaState | null>(() => {
-    const folderId = context.rootFolderId.value
-    if (folderId === null) return null
-    return resultsAreaOf({
+  const scansNow = () => sessionScansNewestFirst(core.scanTask.value, scanHistory.value)
+  const _areaOf = (
+    folderId: number,
+    scans: LibraryImportScanTask[],
+    ownScan: LibraryImportScanTask | null,
+  ) =>
+    resultsAreaOf({
       folderId,
       rowCount: context.hasRows.value ? 1 : 0,
       resultsLoaded: context.resultsLoaded.value,
       rowsScannedAt: context.lastScannedAt.value,
       goneFolderId: resultsGoneFolderId.value,
-      ownScan: core.scanTask.value,
-      scans: sessionScansNewestFirst(core.scanTask.value, scanHistory.value),
+      ownScan,
+      scans,
       pending: pending.value?.folderId === folderId ? pending.value : null,
     })
+
+  const liveArea = computed<ResultsAreaState | null>(() => {
+    const folderId = context.rootFolderId.value
+    if (folderId === null) return null
+    return _areaOf(folderId, scansNow(), core.scanTask.value)
   })
-  const scansNow = () => sessionScansNewestFirst(core.scanTask.value, scanHistory.value)
 
   // The newest scan from another browser that finished after the results shown, if the folder is not
   // being scanned by this browser (its rows stay until its scan ends)
@@ -145,32 +151,26 @@ export function installResultsStaging(
   let flightSeq = 0
   let activeFlight = 0
   let flightFolderId: number | null = null
-  let fadeTimer: ReturnType<typeof setTimeout> | null = null
-  let endFade: (() => void) | null = null
+  let revealTimer: ReturnType<typeof setTimeout> | null = null
 
-  function _fadeOut(): Promise<void> {
-    if (prefersReducedMotion()) return Promise.resolve()
-    return new Promise((resolve) => {
-      endFade = resolve
-      fadeTimer = setTimeout(() => {
-        fadeTimer = null
-        endFade = null
-        resolve()
-      }, RESULTS_FADE_MS)
-    })
+  // The reveal: the line says what happened for the time the shared timings give, then goes (no
+  // reveal when they are 0)
+  function _endReveal() {
+    if (revealTimer) clearTimeout(revealTimer)
+    revealTimer = null
+    revealLine.value = null
   }
 
-  function _stopFade() {
-    if (fadeTimer) clearTimeout(fadeTimer)
-    fadeTimer = null
-    endFade?.()
-    endFade = null
+  function _startReveal(line: ResultsLine) {
+    _endReveal()
+    if (revealMs() <= 0) return
+    revealLine.value = line
+    revealTimer = setTimeout(_endReveal, revealMs())
   }
 
   function _endFlight() {
     activeFlight = 0
-    refreshingResults.value = false
-    _stopFade()
+    loading.value = false
   }
 
   // What the change applied already brought: the same change, or results no newer than the ones
@@ -194,8 +194,15 @@ export function installResultsStaging(
 
   const _folderName = (folderId: number) => core.folderLabels(folderId).folderName ?? 'root folder'
 
-  // plain: the change is made, nobody is shown it. staged: spinner, fade, the change, a toast when it
-  // changed the area. replay: the same for a change already made while nobody looked
+  // What the wheel says of the scan behind a scanning area
+  function _scanningText(area: ResultsAreaState | null): string | null {
+    if (area?.kind !== 'scanning') return null
+    const scan = scansNow().find((candidate) => candidate.jobExternalId === area.scanId)
+    return scanningLine(scan, _folderName(scan?.rootFolderId ?? context.rootFolderId.value ?? 0))
+  }
+
+  // plain: the change is made, nobody is shown it. staged: the wheel, the change, the reveal's line
+  // when it changed the area. replay: the same for a change already made while nobody looked
   async function _play(
     folderId: number,
     mode: 'plain' | 'staged' | 'replay',
@@ -225,11 +232,14 @@ export function installResultsStaging(
         }
       }
       if (mode !== 'plain') {
-        refreshingResults.value = true
-        await _fadeOut()
+        // What the area was waiting for is still what the wheel says it waits for
+        loadingText.value = before?.kind === 'scanning' ? _scanningText(before) : null
+        loading.value = true
+        // Never played inside the check that starts it: the area is looked at again after
+        await Promise.resolve()
         if (outdated()) return
       }
-      // Results that came while the area faded are the ones to show: only the final state is staged
+      // Results that came while the area was loaded are the ones to show: only the final state is staged
       const applied = pending.value ?? change
       if (applied) await _applyChange(applied)
       if (outdated()) return
@@ -238,9 +248,14 @@ export function installResultsStaging(
       shown.value = after
       if (!after) return
       if (core.isSeen()) core.rememberArea(folderId, after)
-      const notice = resultsAreaNotice(after, _folderName(folderId), scansNow())
-      if (mode !== 'plain' && notice && (mode === 'replay' || !sameResultsArea(before, after)))
-        useToast().info(RESULTS_NOTICE_TITLE, notice, RESULTS_NOTICE_MS)
+      const line = resultsAreaReveal(
+        after,
+        _folderName(folderId),
+        scansNow(),
+        context.rowCount.value,
+      )
+      if (mode !== 'plain' && line && (mode === 'replay' || !sameResultsArea(before, after)))
+        _startReveal(line)
     } finally {
       if (activeFlight === mine) _endFlight()
       // What waited for the flight to end is looked at again
@@ -263,6 +278,7 @@ export function installResultsStaging(
     const folderId = context.rootFolderId.value
     if (folderId !== shownFolderId) {
       _endFlight()
+      _endReveal()
       shownFolderId = folderId
       shown.value = null
     }
@@ -302,8 +318,17 @@ export function installResultsStaging(
       return
     }
     if (isOwnResultsArea(live, scansNow())) {
+      // The end of the user's own scan: said by the reveal like any other, with no toast
+      const endOfScan = shown.value?.kind === 'scanning' && live.kind !== 'scanning'
       _showLive(live)
       core.rememberArea(folderId, live)
+      const line = resultsAreaReveal(
+        live,
+        _folderName(folderId),
+        scansNow(),
+        context.rowCount.value,
+      )
+      if (endOfScan && line) _startReveal(line)
       return
     }
     if (context.matching.value) return
@@ -325,7 +350,7 @@ export function installResultsStaging(
       context.matching,
       context.loadedFolderId,
       pending,
-      refreshingResults,
+      loading,
       flightsEnded,
       seen.pageShown,
       seen.tabChanges,
@@ -339,12 +364,34 @@ export function installResultsStaging(
   onScopeDispose(() => {
     pending.value = null
     _endFlight()
+    _endReveal()
   })
+
+  // What is under the wheel while a scan runs: the area as it was before it (its rows stay until the
+  // scan ends)
+  const resultsContent = computed<ResultsAreaState | null>(() => {
+    const folderId = context.rootFolderId.value
+    if (shown.value?.kind !== 'scanning' || folderId === null) return shown.value
+    const finished = scansNow().filter((scan) => !isActiveScanStatus(scan.status))
+    return _areaOf(folderId, finished, null)
+  })
+
+  // What the view's ResultsReveal says: the wheel while a scan runs or a change is loaded, then the
+  // line of the reveal
+  const resultsReveal = computed(() => ({
+    pending: loading.value || shown.value?.kind === 'scanning',
+    pendingText: loading.value ? loadingText.value : _scanningText(shown.value),
+    revealing: revealLine.value !== null,
+    revealText: revealLine.value?.text ?? null,
+    revealTone: revealLine.value?.tone ?? ('success' as const),
+  }))
+
   return {
     resultsArea: shown,
-    refreshingResults,
+    resultsContent,
+    resultsReveal,
     resultsGoneFolderId,
     // A change is waiting or playing: the server is not asked meanwhile (it brings the same news)
-    resultsBeingApplied: computed(() => refreshingResults.value || pending.value !== null),
+    resultsBeingApplied: computed(() => loading.value || pending.value !== null),
   }
 }

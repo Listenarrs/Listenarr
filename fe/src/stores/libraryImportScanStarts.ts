@@ -33,7 +33,6 @@ import {
   UNMATCHED_SCAN_JOB_ENDED,
   UNMATCHED_SCAN_START_UNANSWERED,
 } from '@/utils/libraryImportScanTask'
-import { announceJoinedScan } from '@/utils/libraryImportScanNotices'
 import { logger } from '@/utils/logger'
 import { randomUuid } from '@/utils/uuid'
 
@@ -146,7 +145,6 @@ export function installScanStarts(core: ScanTaskCore) {
         joined: true,
       })
       core.saveHistory(scanHistory.value)
-      announceJoinedScan(startedScanTask.folderName)
     } else if (answer.outcome === 'queued') {
       core.setTask({ ...base, status: 'queued', ..._waitingFor(answer.blockedBy) })
       _noteWaitingAnswered(followedJobExternalId, answer.blockedBy)

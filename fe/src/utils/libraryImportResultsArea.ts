@@ -144,27 +144,68 @@ export function isWaitingElsewhere(
   return !!scan?.startedElsewhere && (scan.status === 'queued' || scan.foundAtOpenActive === true)
 }
 
-// What the user is told when the area changes to this state (null: nothing to say)
-export function resultsAreaNotice(
+// A line of the results area, over its wheel or on its reveal, and the icon it comes with
+export interface ResultsLine {
+  text: string
+  tone: 'success' | 'warning'
+}
+
+// What the wheel says while a scan of the folder runs: whose scan it is
+export function scanningLine(
+  scan: Pick<LibraryImportScanTask, 'startedElsewhere' | 'joined'> | undefined,
+  folderName: string,
+): string | null {
+  if (!scan) return null
+  if (scan.startedElsewhere) return `Another browser is scanning ${folderName}…`
+  if (scan.joined) return `Following the scan another browser started on ${folderName}…`
+  return `Scanning ${folderName}…`
+}
+
+// The reason describeScanFailure gives a scan that failed for no known reason
+const GENERIC_FAILURE_REASON = 'Scan failed'
+
+const unmatchedFiles = (count: number) => `${count} unmatched ${count === 1 ? 'file' : 'files'}`
+
+// What the reveal says when the area comes to this state, and whose doing it is (null: nothing to
+// say). The rows shown are counted by rowCount
+export function resultsAreaReveal(
   state: ResultsAreaState,
   folderName: string,
   scans: readonly LibraryImportScanTask[],
-): string | null {
+  rowCount: number,
+): ResultsLine | null {
+  const own = isOwnResultsArea(state, scans)
   switch (state.kind) {
     case 'rows':
-      return `Newer scan results received for ${folderName}`
+      return {
+        tone: 'success',
+        text: own
+          ? `Found ${unmatchedFiles(rowCount)}`
+          : `Newer scan results from another browser: ${unmatchedFiles(rowCount)}`,
+      }
     case 'empty':
-      return `A newer scan of ${folderName} found no unmatched files`
+      return {
+        tone: 'success',
+        text: own
+          ? 'All files are in your library'
+          : 'All files are in your library, says a newer scan from another browser',
+      }
     case 'gone':
-      return `The results of ${folderName} are no longer on the server`
-    case 'scanning':
-      return `Another browser is scanning ${folderName}`
+      return {
+        tone: 'warning',
+        text: 'Results no longer available: the server no longer has them',
+      }
     case 'canceled':
-      return `A scan of ${folderName} from another browser was canceled`
+      return { tone: 'warning', text: own ? 'Scan canceled' : 'Canceled from another browser' }
     case 'failed': {
       const scan = scanBehind(state, scans)
-      const reason = scan ? describeScanFailure(scan).reason : 'Scan failed'
-      return `A scan of ${folderName} from another browser failed: ${reason}`
+      const reason = scan ? describeScanFailure(scan).reason : GENERIC_FAILURE_REASON
+      // The generic reason says nothing more than the line itself: not repeated after it
+      const why = reason === GENERIC_FAILURE_REASON ? '' : `: ${reason}`
+      return {
+        tone: 'warning',
+        text: own ? `Scan failed${why}` : `A scan from another browser failed${why}`,
+      }
     }
     default:
       return null

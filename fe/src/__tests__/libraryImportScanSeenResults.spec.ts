@@ -20,7 +20,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useToast } from '@/services/toastService'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import {
   disposeStores,
   newStore,
@@ -35,6 +34,10 @@ import {
   NEWER_AT,
   pageShowingFolder1,
   paths,
+  REVEAL_MS,
+  revealOff,
+  revealOn,
+  revealsPlayed,
   savedResults,
   showTab,
   toastMessages,
@@ -57,11 +60,13 @@ vi.mock(
 describe('the results of a scan another browser ran on the folder shown', () => {
   beforeEach(() => {
     resetHarness()
+    revealOn()
     useToast().toasts.splice(0)
-    // The page clock: the fade and its wait are driven by the test
+    // The page clock: the reveal and its wait are driven by the test
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   })
   afterEach(() => {
+    revealOff()
     vi.unstubAllGlobals()
     // jsdom's own: visible
     delete (document as { hidden?: boolean }).hidden
@@ -69,20 +74,21 @@ describe('the results of a scan another browser ran on the folder shown', () => 
   })
 
   describe('coming back to results that changed meanwhile', () => {
-    // What the user sees when he sees the changed results again: loading, fade, rows, one toast
+    // What the user sees when he sees the changed results again: the rows and one reveal, no toast
     async function expectPlayedOnce(store: Awaited<ReturnType<typeof newStore>>) {
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      const reveals = revealsPlayed(store)
       await vi.waitFor(() =>
-        expect(toastMessages()).toEqual(['Newer scan results received for Folder 1']),
+        expect(reveals).toEqual(['Newer scan results from another browser: 1 unmatched file']),
       )
-      expect(store.refreshingResults).toBe(false)
       expect(paths(store)).toEqual(['/srv/1/B.mp3'])
+      expect(toastMessages()).toEqual([])
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
+      expect(store.resultsReveal.revealing).toBe(false)
       // Seen now: seeing them again says nothing more
       document.dispatchEvent(new Event('visibilitychange'))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
-      expect(toastMessages()).toHaveLength(1)
+      expect(reveals).toHaveLength(1)
     }
 
     it('plays the change once when a hidden tab is seen again', async () => {
@@ -102,7 +108,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       store.setPageShown(false)
       anotherBrowserCompletes()
       await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
 
       store.setPageShown(true)
@@ -118,7 +124,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       store.setPageShown(true)
       await flushPromises()
 
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
@@ -131,7 +137,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await store.initFromRootFolder(1)
       await flushPromises()
 
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
       expect(JSON.parse(sessionStorage.getItem('listenarr.libraryImport.seenResults.v2')!)).toEqual(
         {
@@ -154,9 +160,8 @@ describe('the results of a scan another browser ran on the folder shown', () => 
 
       showTab()
       await flushPromises()
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
 
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
       expect(paths(store)).toEqual(['/srv/1/C.mp3'])
     })

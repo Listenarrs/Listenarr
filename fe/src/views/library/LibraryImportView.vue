@@ -151,175 +151,166 @@
         </div>
       </div>
 
-      <!-- The area is being changed by something the user did not do: it fades out under a spinner -->
-      <div
-        v-if="store.refreshingResults"
-        class="results-loading"
-        role="status"
-        data-testid="results-refreshing"
+      <!-- What the area waits for or was answered with (a scan running, a change another browser or the
+           server made): its content greyed out under a wheel, then a line while the new content comes out
+           of the grey -->
+      <ResultsReveal
+        :pending="store.resultsReveal.pending"
+        :pending-text="store.resultsReveal.pendingText"
+        :revealing="store.resultsReveal.revealing"
+        :reveal-text="store.resultsReveal.revealText"
+        :reveal-tone="store.resultsReveal.revealTone"
       >
-        <PhSpinner class="ph-spin state-icon" />
-      </div>
+        <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
+        <LibraryImportScanError
+          v-if="contentScan"
+          :task="contentScan"
+          class="results-reveal-target"
+        />
 
-      <div v-if="resultsArea?.kind === 'scanning'" class="state-panel" v-bind="refreshingAttrs">
-        <PhSpinner class="ph-spin state-icon" />
-        <p>{{ folderScanNotice ?? 'Scanning for unmatched audio files...' }}</p>
-      </div>
-
-      <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
-      <LibraryImportScanError
-        v-else-if="unfinishedScan"
-        :task="unfinishedScan"
-        v-bind="refreshingAttrs"
-      />
-
-      <!-- The server no longer has the folder's results: its latest scan ended without them, or the
+        <!-- The server no longer has the folder's results: its latest scan ended without them, or the
            rows were cleared because it has none -->
-      <div
-        v-else-if="resultsArea?.kind === 'gone'"
-        class="state-panel"
-        data-testid="results-gone"
-        v-bind="refreshingAttrs"
-      >
-        <PhClockCounterClockwise class="state-icon" />
-        <h3>Results no longer available</h3>
-        <p>
-          The server no longer has the results of the last scan of this folder (it restarted, or
-          they expired after an hour). Scan again to see them.
-        </p>
-      </div>
-
-      <div v-else-if="resultsArea?.kind === 'none'" class="state-panel" v-bind="refreshingAttrs">
-        <PhMagnifyingGlass class="state-icon" />
-        <h3>No scan results yet</h3>
-        <p>Click <strong>Scan</strong> to find unmatched audio files in this folder.</p>
-      </div>
-
-      <div v-else-if="resultsArea?.kind === 'empty'" class="state-panel" v-bind="refreshingAttrs">
-        <PhCheckCircle class="state-icon ok" />
-        <h3>All files are in your library</h3>
-        <p>No unmatched audio files were found.</p>
-      </div>
-
-      <div
-        v-else-if="resultsArea?.kind === 'rows'"
-        class="results-section"
-        v-bind="refreshingAttrs"
-      >
-        <div class="table-toolbar">
-          <div class="table-summary">
-            <span class="summary-pill">{{ sortedItems.length }} items</span>
-            <span class="summary-text">
-              Sorted by {{ currentSortLabel }} ({{ sortDirectionLabel }})
-            </span>
-          </div>
-
-          <div class="mobile-sort-controls">
-            <label class="mobile-sort-control">
-              <span>Sort</span>
-              <select v-model="sortKey" class="sort-select">
-                <option v-for="option in sortOptions" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </option>
-              </select>
-            </label>
-
-            <label class="mobile-sort-control">
-              <span>Order</span>
-              <select v-model="sortDirection" class="sort-select">
-                <option value="asc">Ascending</option>
-                <option value="desc">Descending</option>
-              </select>
-            </label>
-          </div>
+        <div
+          v-else-if="content?.kind === 'gone'"
+          class="state-panel results-reveal-target"
+          data-testid="results-gone"
+        >
+          <PhClockCounterClockwise class="state-icon" />
+          <h3>Results no longer available</h3>
+          <p>
+            The server no longer has the results of the last scan of this folder (it restarted, or
+            they expired after an hour). Scan again to see them.
+          </p>
         </div>
 
-        <div class="table-wrap">
-          <table class="import-table" :style="{ minWidth: `${tableMinWidth}px` }">
-            <colgroup>
-              <col class="col-check" />
-              <col :style="{ width: `${columnWidths.folder}px` }" />
-              <col :style="{ width: `${columnWidths.path}px` }" />
-              <col :style="{ width: `${columnWidths.format}px` }" />
-              <col :style="{ width: `${columnWidths.match}px` }" />
-            </colgroup>
-
-            <thead>
-              <tr>
-                <th class="col-check">
-                  <input
-                    type="checkbox"
-                    :checked="allMatchedSelected"
-                    :indeterminate="someSelected && !allMatchedSelected"
-                    @change="store.toggleSelectAll()"
-                    title="Select all matched"
-                  />
-                </th>
-
-                <th class="sortable-header" :aria-sort="getAriaSort('folder')">
-                  <button type="button" class="sort-button" @click="setSort('folder')">
-                    <span class="header-content">
-                      Book
-                      <component :is="getSortIcon('folder')" class="sort-icon" />
-                    </span>
-                  </button>
-                  <span
-                    class="resize-handle"
-                    :class="{ active: resizingColumn === 'folder' }"
-                    @pointerdown="startResize('folder', $event)"
-                  />
-                </th>
-
-                <th class="sortable-header col-path" :aria-sort="getAriaSort('path')">
-                  <button type="button" class="sort-button" @click="setSort('path')">
-                    <span class="header-content">
-                      Path
-                      <component :is="getSortIcon('path')" class="sort-icon" />
-                    </span>
-                  </button>
-                  <span
-                    class="resize-handle"
-                    :class="{ active: resizingColumn === 'path' }"
-                    @pointerdown="startResize('path', $event)"
-                  />
-                </th>
-
-                <th class="sortable-header col-format" :aria-sort="getAriaSort('format')">
-                  <button type="button" class="sort-button" @click="setSort('format')">
-                    <span class="header-content">
-                      Format
-                      <component :is="getSortIcon('format')" class="sort-icon" />
-                    </span>
-                  </button>
-                  <span
-                    class="resize-handle"
-                    :class="{ active: resizingColumn === 'format' }"
-                    @pointerdown="startResize('format', $event)"
-                  />
-                </th>
-
-                <th class="sortable-header col-match" :aria-sort="getAriaSort('match')">
-                  <button type="button" class="sort-button" @click="setSort('match')">
-                    <span class="header-content">
-                      Match
-                      <component :is="getSortIcon('match')" class="sort-icon" />
-                    </span>
-                  </button>
-                  <span
-                    class="resize-handle"
-                    :class="{ active: resizingColumn === 'match' }"
-                    @pointerdown="startResize('match', $event)"
-                  />
-                </th>
-              </tr>
-            </thead>
-
-            <tbody>
-              <LibraryImportRow v-for="item in sortedItems" :key="item.id" :item="item" />
-            </tbody>
-          </table>
+        <div v-else-if="content?.kind === 'none'" class="state-panel results-reveal-target">
+          <PhMagnifyingGlass class="state-icon" />
+          <h3>No scan results yet</h3>
+          <p>Click <strong>Scan</strong> to find unmatched audio files in this folder.</p>
         </div>
-      </div>
+
+        <div v-else-if="content?.kind === 'empty'" class="state-panel results-reveal-target">
+          <PhCheckCircle class="state-icon ok" />
+          <h3>All files are in your library</h3>
+          <p>No unmatched audio files were found.</p>
+        </div>
+
+        <div v-else-if="content?.kind === 'rows'" class="results-section results-reveal-target">
+          <div class="table-toolbar">
+            <div class="table-summary">
+              <span class="summary-pill">{{ sortedItems.length }} items</span>
+              <span class="summary-text">
+                Sorted by {{ currentSortLabel }} ({{ sortDirectionLabel }})
+              </span>
+            </div>
+
+            <div class="mobile-sort-controls">
+              <label class="mobile-sort-control">
+                <span>Sort</span>
+                <select v-model="sortKey" class="sort-select">
+                  <option v-for="option in sortOptions" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </select>
+              </label>
+
+              <label class="mobile-sort-control">
+                <span>Order</span>
+                <select v-model="sortDirection" class="sort-select">
+                  <option value="asc">Ascending</option>
+                  <option value="desc">Descending</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="import-table" :style="{ minWidth: `${tableMinWidth}px` }">
+              <colgroup>
+                <col class="col-check" />
+                <col :style="{ width: `${columnWidths.folder}px` }" />
+                <col :style="{ width: `${columnWidths.path}px` }" />
+                <col :style="{ width: `${columnWidths.format}px` }" />
+                <col :style="{ width: `${columnWidths.match}px` }" />
+              </colgroup>
+
+              <thead>
+                <tr>
+                  <th class="col-check">
+                    <input
+                      type="checkbox"
+                      :checked="allMatchedSelected"
+                      :indeterminate="someSelected && !allMatchedSelected"
+                      @change="store.toggleSelectAll()"
+                      title="Select all matched"
+                    />
+                  </th>
+
+                  <th class="sortable-header" :aria-sort="getAriaSort('folder')">
+                    <button type="button" class="sort-button" @click="setSort('folder')">
+                      <span class="header-content">
+                        Book
+                        <component :is="getSortIcon('folder')" class="sort-icon" />
+                      </span>
+                    </button>
+                    <span
+                      class="resize-handle"
+                      :class="{ active: resizingColumn === 'folder' }"
+                      @pointerdown="startResize('folder', $event)"
+                    />
+                  </th>
+
+                  <th class="sortable-header col-path" :aria-sort="getAriaSort('path')">
+                    <button type="button" class="sort-button" @click="setSort('path')">
+                      <span class="header-content">
+                        Path
+                        <component :is="getSortIcon('path')" class="sort-icon" />
+                      </span>
+                    </button>
+                    <span
+                      class="resize-handle"
+                      :class="{ active: resizingColumn === 'path' }"
+                      @pointerdown="startResize('path', $event)"
+                    />
+                  </th>
+
+                  <th class="sortable-header col-format" :aria-sort="getAriaSort('format')">
+                    <button type="button" class="sort-button" @click="setSort('format')">
+                      <span class="header-content">
+                        Format
+                        <component :is="getSortIcon('format')" class="sort-icon" />
+                      </span>
+                    </button>
+                    <span
+                      class="resize-handle"
+                      :class="{ active: resizingColumn === 'format' }"
+                      @pointerdown="startResize('format', $event)"
+                    />
+                  </th>
+
+                  <th class="sortable-header col-match" :aria-sort="getAriaSort('match')">
+                    <button type="button" class="sort-button" @click="setSort('match')">
+                      <span class="header-content">
+                        Match
+                        <component :is="getSortIcon('match')" class="sort-icon" />
+                      </span>
+                    </button>
+                    <span
+                      class="resize-handle"
+                      :class="{ active: resizingColumn === 'match' }"
+                      @pointerdown="startResize('match', $event)"
+                    />
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody>
+                <LibraryImportRow v-for="item in sortedItems" :key="item.id" :item="item" />
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </ResultsReveal>
     </section>
 
     <LibraryImportFooter
@@ -362,7 +353,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import {
-  PhSpinner,
   PhMagnifyingGlass,
   PhWarning,
   PhCheckCircle,
@@ -374,7 +364,7 @@ import {
   PhClockCounterClockwise,
 } from '@phosphor-icons/vue'
 import { useLibraryImportStore } from '@/stores/libraryImport'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
+import ResultsReveal from '@/components/ui/ResultsReveal.vue'
 import { useLibraryImportScanControls } from '@/composables/useLibraryImportScanControls'
 import { useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
@@ -572,12 +562,13 @@ const unfinishedScan = computed(() =>
     : null,
 )
 
-// What a change of the area plays on what is shown: it fades out under the spinner
-const refreshingAttrs = computed(() => ({
-  class: { 'results-refreshing': store.refreshingResults },
-  style: { '--results-fade-ms': `${RESULTS_FADE_MS}ms` },
-  'aria-busy': store.refreshingResults,
-}))
+// What the area has under its wheel while a scan runs: the area as it was, greyed out
+const content = computed(() => store.resultsContent)
+const contentScan = computed(() =>
+  content.value?.kind === 'failed' || content.value?.kind === 'canceled'
+    ? (recentScans.value.find((scan) => scan.jobExternalId === content.value?.scanId) ?? null)
+    : null,
+)
 
 function folderName(folderId: number | null): string {
   const folder = rootFoldersStore.folders.find((f) => f.id === folderId)
@@ -897,37 +888,6 @@ async function refreshRootFolders(newFolder: RootFolder) {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
-}
-
-/* The rows of the results a newer scan replaces fade out; the spinner shows over them */
-.results-section .table-wrap {
-  transition: opacity var(--results-fade-ms) ease;
-}
-
-.results-refreshing .table-wrap,
-.state-panel.results-refreshing {
-  opacity: 0;
-}
-
-.state-panel {
-  transition: opacity var(--results-fade-ms, 300ms) ease;
-}
-
-.results-loading {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .results-section .table-wrap,
-  .state-panel {
-    transition: none;
-  }
 }
 
 .table-toolbar {

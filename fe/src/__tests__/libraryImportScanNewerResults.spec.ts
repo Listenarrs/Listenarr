@@ -20,8 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useToast } from '@/services/toastService'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import {
+  deferred,
   disposeStores,
   getSavedUnmatchedFiles,
   newStore,
@@ -36,7 +36,7 @@ import {
 } from './support/libraryImportScanHarness'
 import {
   anotherBrowserCompletes,
-  expectFadeThenNewRows,
+  expectRevealThenNewRows,
   followedScanCompletes,
   hideTab,
   listedJob,
@@ -44,6 +44,10 @@ import {
   NEWER_AT,
   pageShowingFolder1,
   paths,
+  REVEAL_MS,
+  revealOff,
+  revealOn,
+  revealsPlayed,
   savedResults,
   SHOWN_AT,
   toastMessages,
@@ -66,11 +70,13 @@ vi.mock(
 describe('the results of a scan another browser ran on the folder shown', () => {
   beforeEach(() => {
     resetHarness()
+    revealOn()
     useToast().toasts.splice(0)
-    // The page clock: the fade and its wait are driven by the test
+    // The page clock: the reveal and its wait are driven by the test
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   })
   afterEach(() => {
+    revealOff()
     vi.unstubAllGlobals()
     // jsdom's own: visible
     delete (document as { hidden?: boolean }).hidden
@@ -78,12 +84,12 @@ describe('the results of a scan another browser ran on the folder shown', () => 
   })
 
   describe('while Start Matching is not running', () => {
-    it('fades the rows of a scan learnt already completed through the job list, loads the new ones and says so', async () => {
+    it('loads the new rows of a scan learnt already completed through the job list and reveals where they come from', async () => {
       const store = await pageShowingFolder1()
 
       anotherBrowserCompletes()
 
-      await expectFadeThenNewRows(store)
+      await expectRevealThenNewRows(store)
       expect(paths(store)).toEqual(['/srv/1/B.mp3'])
     })
 
@@ -92,7 +98,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
 
       await followedScanCompletes(store)
 
-      await expectFadeThenNewRows(store)
+      await expectRevealThenNewRows(store)
       expect(paths(store)).toEqual(['/srv/1/B.mp3'])
     })
 
@@ -103,7 +109,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       anotherBrowserCompletes()
 
       await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
@@ -114,7 +120,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await followedScanCompletes(store)
 
       await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
@@ -137,30 +143,29 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       scanEnds('elsewhere-1')
 
       await vi.waitFor(() => expect(store.scanHistory).toHaveLength(1))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
       expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
     it.each([
-      ['Failed', 'A scan of Folder 1 from another browser failed: Scan failed'],
-      ['Canceled', 'A scan of Folder 1 from another browser was canceled'],
+      ['Failed', 'A scan from another browser failed'],
+      ['Canceled', 'Canceled from another browser'],
     ])(
       'does not load the saved results of a scan another browser ended %s (it says how it ended)',
-      async (status, notice) => {
+      async (status, line) => {
         const store = await pageShowingFolder1()
         getUnmatchedJobs.mockResolvedValue([listedJob({ status })])
         savedResults('/srv/1/B.mp3', NEWER_AT)
 
         scanEnds('elsewhere-1')
 
-        await vi.waitFor(() => expect(store.scanHistory).toHaveLength(1))
-        await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+        await vi.waitFor(() => expect(store.resultsReveal.revealText).toBe(line))
         await flushPromises()
         expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-        expect(toastMessages()).toEqual([notice])
+        expect(toastMessages()).toEqual([])
       },
     )
 
@@ -174,12 +179,12 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       anotherBrowserCompletes()
       await vi.waitFor(() => expect(store.scanHistory).toHaveLength(1))
       await flushPromises()
-      expect(store.refreshingResults).toBe(false)
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      expect(store.resultsReveal.revealing).toBe(false)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
 
       expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
@@ -201,16 +206,18 @@ describe('the results of a scan another browser ran on the folder shown', () => 
 
       await ends(store)
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      expect(paths(store)).toEqual([])
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
       await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
-      expect(toastMessages()).toEqual(['Newer scan results received for Folder 1'])
+      expect(store.resultsReveal.revealText).toBe(
+        'Newer scan results from another browser: 1 unmatched file',
+      )
+      expect(toastMessages()).toEqual([])
       // Not played again when the page is seen again
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
+      const reveals = revealsPlayed(store)
       document.dispatchEvent(new Event('visibilitychange'))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
-      expect(toastMessages()).toHaveLength(1)
+      expect(reveals).toEqual([])
     })
 
     it('leaves the rows alone for a scan found when the page opened', async () => {
@@ -228,7 +235,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await flushPromises()
 
       expect(store.scanHistory).toHaveLength(1)
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
     })
   })
@@ -241,7 +248,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
         async (store: Awaited<ReturnType<typeof newStore>>) => followedScanCompletes(store),
       ],
     ])(
-      'keeps the rows until matching ends, then fades them, loads the new ones and says so (%s)',
+      'keeps the rows until matching ends, then loads the new ones and reveals where they come from (%s)',
       async (_, anotherBrowserEnds) => {
         const store = await pageShowingFolder1()
         const search = await matchingHeld(store)
@@ -250,21 +257,18 @@ describe('the results of a scan another browser ran on the folder shown', () => 
         await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('done'))
         await flushPromises()
         expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-        expect(store.refreshingResults).toBe(false)
+        expect(store.resultsReveal.revealing).toBe(false)
         expect(toastMessages()).toEqual([])
         getSavedUnmatchedFiles.mockClear()
 
         search.resolve([])
-        await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-        // The old rows fade out before they are replaced
-        expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-        expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
-        await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
 
         await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
         expect(getSavedUnmatchedFiles).toHaveBeenCalledWith(1)
-        expect(store.refreshingResults).toBe(false)
-        expect(toastMessages()).toEqual(['Newer scan results received for Folder 1'])
+        expect(store.resultsReveal.revealText).toBe(
+          'Newer scan results from another browser: 1 unmatched file',
+        )
+        expect(toastMessages()).toEqual([])
       },
     )
 
@@ -278,26 +282,8 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       search.resolve([])
 
       await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
-    })
-
-    it('does not wait for the fade when the user asked for reduced motion', async () => {
-      vi.stubGlobal('matchMedia', (query: string) => ({
-        matches: query.includes('prefers-reduced-motion'),
-      }))
-      const store = await pageShowingFolder1()
-      const search = await matchingHeld(store)
-      anotherBrowserCompletes()
-      await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('done'))
-
-      search.resolve([])
-      // No timer is moved: there is no fade to wait for
-      await flushPromises()
-      await flushPromises()
-
-      expect(paths(store)).toEqual(['/srv/1/B.mp3'])
-      expect(toastMessages()).toEqual(['Newer scan results received for Folder 1'])
     })
 
     it('keeps the matches already made', async () => {
@@ -312,7 +298,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('done'))
 
       search.resolve([])
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
       await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/A.mp3', '/srv/1/B.mp3']))
       expect(store.items['/srv/1/A.mp3']?.hasSearched).toBe(true)
@@ -327,11 +313,11 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await store.initFromRootFolder(2)
       getSavedUnmatchedFiles.mockClear()
       search.resolve([])
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
 
       expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
@@ -346,7 +332,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await store.triggerScan(1)
       getSavedUnmatchedFiles.mockClear()
       search.resolve([])
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
 
       expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
@@ -372,26 +358,30 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       getSavedUnmatchedFiles.mockClear()
 
       search.resolve([])
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
 
       expect(toastMessages()).toEqual([])
     })
 
-    it('stops the fade when the user shows another folder during it', async () => {
+    it('stops its wheel when the user shows another folder while the results are loaded', async () => {
       const store = await pageShowingFolder1()
       const search = await matchingHeld(store)
       anotherBrowserCompletes()
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('done'))
+      const loading = deferred<{ items: unknown[]; lastScannedAt: string }>()
+      getSavedUnmatchedFiles.mockReturnValueOnce(loading.promise)
       search.resolve([])
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
+      await vi.waitFor(() => expect(store.resultsReveal.pending).toBe(true))
 
       await store.initFromRootFolder(2)
       getSavedUnmatchedFiles.mockClear()
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      loading.resolve({ items: [unmatchedFile('/srv/1/B.mp3')], lastScannedAt: NEWER_AT })
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
 
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.pending).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
       expect(toastMessages()).toEqual([])
     })
@@ -404,27 +394,32 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       getSavedUnmatchedFiles.mockRejectedValue(new Error('Network error'))
 
       search.resolve([])
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
 
       expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
-    it('stops its fade and its wait when the store is disposed', async () => {
+    it('stops its wheel and its wait when the store is disposed', async () => {
       const store = await pageShowingFolder1()
       const search = await matchingHeld(store)
       anotherBrowserCompletes()
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('done'))
+      const loading = deferred<{ items: unknown[]; lastScannedAt: string }>()
+      getSavedUnmatchedFiles.mockReturnValueOnce(loading.promise)
       search.resolve([])
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
+      await vi.waitFor(() => expect(store.resultsReveal.pending).toBe(true))
       getSavedUnmatchedFiles.mockClear()
 
       store.$dispose()
+      loading.resolve({ items: [unmatchedFile('/srv/1/B.mp3')], lastScannedAt: NEWER_AT })
+      await flushPromises()
 
+      // No reveal was started for a store that is gone
       expect(vi.getTimerCount()).toBe(0)
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS * 2)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS * 2)
       expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
       expect(toastMessages()).toEqual([])
     })

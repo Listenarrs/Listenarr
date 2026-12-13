@@ -18,10 +18,11 @@
 // What the specs of a scan another browser ran on the folder shown share: a page showing folder 1,
 // the server's list and the page clock helpers. A spec mocks the modules (see the harness)
 import { flushPromises } from '@vue/test-utils'
+import { watch } from 'vue'
 import { expect, vi } from 'vitest'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useToast } from '@/services/toastService'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
+import { resultsReveal } from '@/utils/resultsReveal'
 import {
   advancedSearch,
   completed,
@@ -35,6 +36,20 @@ import {
   serverSays,
   unmatchedFile,
 } from './libraryImportScanHarness'
+
+// The reveal of the results area plays in these specs, on the page clock: the line is readable for
+// the hold, then fades (the setup sets both to 0, which turns the reveal off)
+export const REVEAL_HOLD_MS = 300
+export const REVEAL_FADE_MS = 200
+export const REVEAL_MS = REVEAL_HOLD_MS + REVEAL_FADE_MS
+export function revealOn() {
+  resultsReveal.holdMs = REVEAL_HOLD_MS
+  resultsReveal.fadeMs = REVEAL_FADE_MS
+}
+export function revealOff() {
+  resultsReveal.holdMs = 0
+  resultsReveal.fadeMs = 0
+}
 
 export const SHOWN_AT = '2026-10-21T10:00:00Z'
 export const NEWER_AT = '2026-10-21T10:05:00Z'
@@ -98,15 +113,31 @@ export function hideTab() {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
 }
 
-// What the user who sees the page gets: the rows fade out, then the new ones, and a toast
-export async function expectFadeThenNewRows(store: Awaited<ReturnType<typeof newStore>>) {
-  await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-  expect(paths(store)).toEqual(['/srv/1/A.mp3'])
+// What the user who sees the page gets: the new rows come out of the grey with a line saying
+// where they come from, and no toast
+export async function expectRevealThenNewRows(store: Awaited<ReturnType<typeof newStore>>) {
+  await vi.waitFor(() => expect(store.resultsReveal.revealing).toBe(true))
+  expect(paths(store)).toEqual(['/srv/1/B.mp3'])
+  expect(store.resultsReveal.revealText).toBe(
+    'Newer scan results from another browser: 1 unmatched file',
+  )
+  expect(store.resultsReveal.revealTone).toBe('success')
   expect(toastMessages()).toEqual([])
-  await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-  await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
-  expect(store.refreshingResults).toBe(false)
-  expect(toastMessages()).toEqual(['Newer scan results received for Folder 1'])
+  await vi.advanceTimersByTimeAsync(REVEAL_MS)
+  expect(store.resultsReveal.revealing).toBe(false)
+}
+
+// The reveals played from now on: the line of each, in order
+export function revealsPlayed(store: Awaited<ReturnType<typeof newStore>>) {
+  const lines: Array<string | null> = []
+  watch(
+    () => store.resultsReveal.revealing,
+    (revealing) => {
+      if (revealing) lines.push(store.resultsReveal.revealText)
+    },
+    { flush: 'sync' },
+  )
+  return lines
 }
 
 // Another browser's scan of folder 1 that this page followed while it ran, ending now

@@ -48,7 +48,8 @@ export const waitingModal = (page: Page) => page.getByTestId('waiting-modal')
 export const toast = (page: Page) => page.locator('.toast-item')
 export const folderSelect = (page: Page) => page.locator('select.folder-select')
 export const cancelScanButton = (page: Page) => page.getByTestId('cancel-scan-button')
-export const scanningPanel = (page: Page) => page.getByText('Scanning for unmatched audio files...')
+// The wheel over the results area, with its line, while a scan runs
+export const scanningWheel = (page: Page) => page.getByTestId('results-reveal-pending')
 export const scanRunningModal = (page: Page) => page.getByTestId('scan-running-modal')
 export const scanError = (page: Page) => page.getByTestId('scan-error')
 export const historyLines = (page: Page) => page.getByTestId('scan-history-item')
@@ -119,7 +120,7 @@ export async function joinScanElsewhere(page: Page, api: ApiStubs) {
   await openLibraryImport(page, api)
   await page.getByTestId('scan-button').click()
   await api.wait('startLibraryImportScan-elsewhere')
-  await expect(scanningPanel(page)).toBeVisible()
+  await expect(scanningWheel(page)).toBeVisible()
   return scan
 }
 

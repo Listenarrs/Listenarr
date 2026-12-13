@@ -41,16 +41,6 @@ export function announceSettledScan(
   )
 }
 
-// The start of this tab was answered joined: the scan of the folder another browser started is
-// followed, and the user is told why the page shows a scan they did not start
-export function announceJoinedScan(folderName: string | null): void {
-  useToast().info(
-    SETTLED_NOTICE_TITLE,
-    `Another browser is already scanning ${folderName || 'root folder'}: following its scan`,
-    SETTLED_NOTICE_MS,
-  )
-}
-
 const SETTLED_DETAILS: Record<ScanResolvedAutomatically, string> = {
   'started-after-wait': 'started after the other scan',
 }

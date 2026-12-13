@@ -62,7 +62,7 @@ test.describe('Library Import scans of two browsers on one folder (API-stubbed)'
   }) => {
     await openLibraryImport(page, api)
 
-    await expect(page.getByText('All files are in your library')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
     await expect(page.getByTestId('results-gone')).toHaveCount(0)
     await openHistory(page)
     await expect(historyLines(page)).toHaveCount(2)
@@ -70,7 +70,7 @@ test.describe('Library Import scans of two browsers on one folder (API-stubbed)'
     await expect(historyLines(page).last()).toContainText('No longer known to the server')
 
     await page.reload()
-    await expect(page.getByText('All files are in your library')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
     await openHistory(page)
     await expect(historyLines(page).first()).toContainText('0 unmatched books')
   })

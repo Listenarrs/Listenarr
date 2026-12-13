@@ -51,8 +51,6 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).loggerModule,
 )
 
-const JOINED_TOAST = 'Another browser is already scanning Folder 1: following its scan'
-
 const endedAs =
   (status: string, extra: object = {}) =>
   (jobExternalId: string) => ({ jobExternalId, status, items: [], ...extra })
@@ -90,10 +88,15 @@ describe('a Library Import start answered joined', () => {
     expect(store.scanTaskActive).toBe(true)
   })
 
-  it('tells the user so once, in a toast', async () => {
-    await joinedStore()
+  // The wheel of the results area says whose scan it follows: no toast
+  it('says whose scan it follows in the wheel, with no toast', async () => {
+    const store = await joinedStore()
 
-    expect(toastMessages()).toEqual([JOINED_TOAST])
+    expect(store.resultsReveal.pending).toBe(true)
+    expect(store.resultsReveal.pendingText).toBe(
+      'Following the scan another browser started on Folder 1…',
+    )
+    expect(toastMessages()).toEqual([])
   })
 
   it('does not tell it again to a page that finds the joined scan after a reload', async () => {

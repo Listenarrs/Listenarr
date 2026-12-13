@@ -25,15 +25,17 @@ import {
   openLibraryImport,
   pauseClock,
   scanError,
-  scanningPanel,
+  SCAN_POLL_MS,
+  scanningWheel,
   stubScanFolders,
   toast,
 } from './support/library-import-scan-helpers.js'
 
-// The fade of what was shown (RESULTS_FADE_MS)
-const FADE_MS = 300
+// The reveal of the results area: its line stays readable for 300 ms, then fades over 200 ms
+const REVEAL_MS = 500
 
-const refreshing = (page: Page) => page.getByTestId('results-refreshing')
+// The line over the area when it was answered, and the wheel while it waits
+const revealLine = (page: Page) => page.getByTestId('results-reveal-found')
 // A tab shown again: one of the moments the page asks the server about the folder shown
 const askServerAgain = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
@@ -60,16 +62,18 @@ test.describe('Library Import changes of the results area the user did not cause
     scan.finish([])
     await askServerAgain(page)
 
-    await expect(refreshing(page)).toBeVisible()
-    // What was shown stays while it fades
-    await expect(page.getByText('No scan results yet')).toBeAttached()
-    await page.clock.runFor(FADE_MS)
-    await expect(page.getByText('All files are in your library')).toBeVisible()
-    await expect(refreshing(page)).toHaveCount(0)
-    await expect(toast(page)).toHaveText(/A newer scan of Incoming found no unmatched files/)
+    await expect(revealLine(page)).toHaveText(
+      'All files are in your library, says a newer scan from another browser',
+    )
+    await expect(revealLine(page)).toHaveClass(/results-reveal-success/)
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
+    await expect(toast(page)).toHaveCount(0)
+    // The line goes once its time has passed
+    await page.clock.runFor(REVEAL_MS)
+    await expect(revealLine(page)).toHaveCount(0)
   })
 
-  test('stages "Scanning…" when another browser starts a scan of the folder shown', async ({
+  test('shows the wheel with its line when another browser starts a scan of the folder shown', async ({
     page,
     api,
   }) => {
@@ -82,11 +86,78 @@ test.describe('Library Import changes of the results area the user did not cause
     await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
     await askServerAgain(page)
 
-    await expect(refreshing(page)).toBeVisible()
-    await expect(page.getByText('Found Book', { exact: true })).toBeAttached()
-    await page.clock.runFor(FADE_MS)
-    await expect(scanningPanel(page)).toBeVisible()
-    await expect(toast(page)).toHaveText(/Another browser is scanning Incoming/)
+    await expect(scanningWheel(page)).toBeVisible()
+    await expect(page.getByTestId('results-reveal-pending-text')).toHaveText(
+      'Another browser is scanning Incoming…',
+    )
+    // What was shown stays under the wheel, greyed out and not clickable
+    const rows = page.locator('.results-section')
+    await expect(rows).toBeAttached()
+    await expect(rows).toHaveCSS('opacity', '0.35')
+    await expect(rows).toHaveCSS('pointer-events', 'none')
+    await expect(toast(page)).toHaveCount(0)
+  })
+
+  test('keeps the new rows from being clicked while the line is readable, and does not animate with reduced motion', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    api.serverLosesResults(incoming.id)
+    await openLibraryImport(page, api)
+    await expect(page.getByText('No scan results yet')).toBeVisible()
+    await pauseClock(page)
+
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
+      startedElsewhere: true,
+    })
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
+    scan.finish([incomingBook])
+    await askServerAgain(page)
+
+    await expect(revealLine(page)).toHaveText(
+      'Newer scan results from another browser: 1 unmatched file',
+    )
+    const rows = page.locator('.results-section')
+    await expect(rows).toHaveCSS('pointer-events', 'none')
+    await expect(rows).toHaveCSS('animation-name', /results-reveal-unveil/)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(rows).toHaveCSS('animation-name', 'none')
+    await expect(revealLine(page)).toHaveCSS('animation-name', 'none')
+    // The line is still there for the same time, then the rows can be used
+    await expect(revealLine(page)).toBeVisible()
+    await page.clock.runFor(REVEAL_MS)
+    await expect(revealLine(page)).toHaveCount(0)
+    await expect(rows).toHaveCSS('pointer-events', 'auto')
+  })
+
+  test('goes from the wheel of a scan from elsewhere to the reveal of its results, with no second wheel', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    api.serverLosesResults(incoming.id)
+    await openLibraryImport(page, api)
+    await expect(page.getByText('No scan results yet')).toBeVisible()
+    await pauseClock(page)
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
+      startedElsewhere: true,
+    })
+    await askServerAgain(page)
+    await expect(page.getByTestId('results-reveal-pending-text')).toHaveText(
+      'Another browser is scanning Incoming…',
+    )
+
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
+    scan.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+
+    await expect(revealLine(page)).toHaveText(
+      'Newer scan results from another browser: 1 unmatched file',
+    )
+    await expect(scanningWheel(page)).toHaveCount(0)
+    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    await expect(toast(page)).toHaveCount(0)
   })
 
   // A slow server answers the list of jobs after the folder was shown: what it brings is what the
@@ -110,9 +181,9 @@ test.describe('Library Import changes of the results area the user did not cause
 
     releaseList()
 
-    await expect(scanningPanel(page)).toBeVisible()
-    await page.clock.runFor(FADE_MS)
-    await expect(refreshing(page)).toHaveCount(0)
+    await expect(scanningWheel(page)).toBeVisible()
+    await page.clock.runFor(REVEAL_MS)
+    await expect(revealLine(page)).toHaveCount(0)
     await expect(toast(page)).toHaveCount(0)
   })
 
@@ -126,7 +197,7 @@ test.describe('Library Import changes of the results area the user did not cause
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
     // Archive seen once, then Incoming shown again
     await folderSelect(page).selectOption(String(archive.id))
-    await expect(page.getByText('All files are in your library')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
     await folderSelect(page).selectOption(String(incoming.id))
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
     await pauseClock(page)
@@ -137,17 +208,17 @@ test.describe('Library Import changes of the results area the user did not cause
     scan.fail('The folder could not be read', 'folder-unavailable')
     await askServerAgain(page)
     // Incoming is the folder shown: nothing happens to it
-    await page.clock.runFor(FADE_MS)
-    await expect(refreshing(page)).toHaveCount(0)
+    await page.clock.runFor(REVEAL_MS)
+    await expect(revealLine(page)).toHaveCount(0)
     await expect(toast(page)).toHaveCount(0)
 
     await folderSelect(page).selectOption(String(archive.id))
 
-    await expect(refreshing(page)).toBeVisible()
-    await page.clock.runFor(FADE_MS)
-    await expect(scanError(page)).toBeVisible()
-    await expect(toast(page)).toHaveText(
-      /A scan of Archive from another browser failed: Folder became unavailable/,
+    await expect(revealLine(page)).toHaveText(
+      'A scan from another browser failed: Folder became unavailable',
     )
+    await expect(revealLine(page)).toHaveClass(/results-reveal-warning/)
+    await expect(scanError(page)).toBeVisible()
+    await expect(toast(page)).toHaveCount(0)
   })
 })

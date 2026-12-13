@@ -19,7 +19,6 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { useToast } from '@/services/toastService'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import {
   disposeStores,
   getSavedUnmatchedFiles,
@@ -37,6 +36,8 @@ import {
   NEWER_AT,
   pageShowingFolder1,
   paths,
+  revealOff,
+  revealOn,
   savedResults,
   SHOWN_AT,
   toastMessages,
@@ -177,22 +178,26 @@ describe('a done Library Import scan the server says changed', () => {
 
   describe('and the results area of the folder shown', () => {
     beforeEach(() => {
+      revealOn()
       useToast().toasts.splice(0)
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     })
+    afterEach(revealOff)
 
-    it('fades the rows out, shows the panel and says so when the scan behind them expired', async () => {
+    it('clears the rows, shows the panel and says so when the scan behind them expired', async () => {
       saveHistory([doneScan('job-a')])
       const store = await pageShowingFolder1()
       getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
 
       jobChanges('job-a', 'Expired')
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
       await vi.waitFor(() => expect(paths(store)).toEqual([]))
       expect(store.resultsGoneFolderId).toBe(1)
-      expect(toastMessages()).toEqual(['The results of Folder 1 are no longer on the server'])
+      expect(store.resultsReveal.revealText).toBe(
+        'Results no longer available: the server no longer has them',
+      )
+      expect(store.resultsReveal.revealTone).toBe('warning')
+      expect(toastMessages()).toEqual([])
     })
 
     it('shows the newer results when the scan behind the rows was replaced', async () => {
@@ -202,10 +207,11 @@ describe('a done Library Import scan the server says changed', () => {
 
       jobChanges('job-a', 'Replaced', 'job-newer')
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
       await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
-      expect(toastMessages()).toEqual(['Newer scan results received for Folder 1'])
+      expect(store.resultsReveal.revealText).toBe(
+        'Newer scan results from another browser: 1 unmatched file',
+      )
+      expect(toastMessages()).toEqual([])
     })
   })
 

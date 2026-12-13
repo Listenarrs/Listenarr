@@ -19,7 +19,6 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { useToast } from '@/services/toastService'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import {
   deferred,
   disposeStores,
@@ -42,6 +41,10 @@ import {
   NEWER_AT,
   pageShowingFolder1,
   paths,
+  REVEAL_MS,
+  revealOff,
+  revealOn,
+  revealsPlayed,
   savedResults,
   showTab,
   SHOWN_AT,
@@ -62,43 +65,45 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).loggerModule,
 )
 
-const GONE_TOAST = 'The results of Folder 1 are no longer on the server'
+const GONE_LINE = 'Results no longer available: the server no longer has them'
 
 // The server restarted (or the results expired): it has nothing for any folder
 const serverHasNoResults = () =>
   getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
 
-// The tab's rows, once the fade is over
+// The tab's rows are gone, and the reveal says why (a warning), with no toast
 async function expectRowsCleared(store: Awaited<ReturnType<typeof newStore>>) {
-  await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
   await vi.waitFor(() => expect(paths(store)).toEqual([]))
+  expect(store.resultsReveal.revealText).toBe(GONE_LINE)
+  expect(store.resultsReveal.revealTone).toBe('warning')
+  expect(toastMessages()).toEqual([])
 }
 
 describe('rows shown while the server has no results for the folder', () => {
   beforeEach(() => {
     resetHarness()
+    revealOn()
     useToast().toasts.splice(0)
-    // The page clock: the fade and its wait are driven by the test
+    // The page clock: the reveal and its wait are driven by the test
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   })
   afterEach(() => {
+    revealOff()
     delete (document as { hidden?: boolean }).hidden
     disposeStores(getActivePinia())
   })
 
-  it('fades the rows out, shows the panel and says so after a reconnection, in a tab that is seen', async () => {
+  it('clears the rows, shows the panel and says so after a reconnection, in a tab that is seen', async () => {
     const store = await pageShowingFolder1()
     serverHasNoResults()
 
     reconnect()
 
-    await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-    expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-    expect(toastMessages()).toEqual([])
     await expectRowsCleared(store)
-    expect(store.refreshingResults).toBe(false)
+    expect(store.resultsArea?.kind).toBe('gone')
     expect(store.resultsGoneFolderId).toBe(1)
-    expect(toastMessages()).toEqual([GONE_TOAST])
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
+    expect(store.resultsReveal.revealing).toBe(false)
   })
 
   // The scan's own state is enough to know the folder shows results: no rows needed
@@ -110,10 +115,9 @@ describe('rows shown while the server has no results for the folder', () => {
 
     reconnect()
 
-    await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
     await vi.waitFor(() => expect(store.resultsArea?.kind).toBe('gone'))
-    expect(toastMessages()).toEqual([GONE_TOAST])
+    expect(store.resultsReveal.revealText).toBe(GONE_LINE)
+    expect(toastMessages()).toEqual([])
   })
 
   it('says nothing after a reconnection for a folder that was never scanned', async () => {
@@ -122,7 +126,7 @@ describe('rows shown while the server has no results for the folder', () => {
 
     reconnect()
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
     expect(store.resultsArea?.kind).toBe('none')
     expect(toastMessages()).toEqual([])
@@ -136,7 +140,6 @@ describe('rows shown while the server has no results for the folder', () => {
 
     await expectRowsCleared(store)
     expect(store.resultsGoneFolderId).toBe(1)
-    expect(toastMessages()).toEqual([GONE_TOAST])
   })
 
   it('waits for Start Matching to end before clearing the rows', async () => {
@@ -146,16 +149,14 @@ describe('rows shown while the server has no results for the folder', () => {
 
     reconnect()
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
     expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-    expect(store.refreshingResults).toBe(false)
+    expect(store.resultsReveal.revealing).toBe(false)
     expect(toastMessages()).toEqual([])
 
     search.resolve([])
-    await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
     await expectRowsCleared(store)
-    expect(toastMessages()).toEqual([GONE_TOAST])
   })
 
   it('clears the rows plainly in a hidden tab, and says so when the folder is seen again', async () => {
@@ -166,19 +167,19 @@ describe('rows shown while the server has no results for the folder', () => {
     reconnect()
 
     await vi.waitFor(() => expect(paths(store)).toEqual([]))
-    expect(store.refreshingResults).toBe(false)
+    expect(store.resultsReveal.revealing).toBe(false)
     expect(store.resultsGoneFolderId).toBe(1)
     expect(toastMessages()).toEqual([])
 
+    const reveals = revealsPlayed(store)
     showTab()
-    await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-    await vi.waitFor(() => expect(toastMessages()).toEqual([GONE_TOAST]))
+    await vi.waitFor(() => expect(reveals).toEqual([GONE_LINE]))
+    expect(toastMessages()).toEqual([])
     // Told once
     showTab()
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
     await flushPromises()
-    expect(toastMessages()).toEqual([GONE_TOAST])
+    expect(reveals).toEqual([GONE_LINE])
   })
 
   it('says so when the page is shown again after it was left', async () => {
@@ -191,10 +192,9 @@ describe('rows shown while the server has no results for the folder', () => {
     expect(toastMessages()).toEqual([])
 
     store.setPageShown(true)
-    await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
 
-    await vi.waitFor(() => expect(toastMessages()).toEqual([GONE_TOAST]))
+    await vi.waitFor(() => expect(store.resultsReveal.revealText).toBe(GONE_LINE))
+    expect(toastMessages()).toEqual([])
   })
 
   it('asks again when the scan behind the rows turns invalid, and clears them', async () => {
@@ -211,7 +211,6 @@ describe('rows shown while the server has no results for the folder', () => {
     await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('invalid'))
     await expectRowsCleared(store)
     expect(store.resultsGoneFolderId).toBe(1)
-    expect(toastMessages()).toEqual([GONE_TOAST])
   })
 
   it('keeps the rows when the server has the same results', async () => {
@@ -221,10 +220,10 @@ describe('rows shown while the server has no results for the folder', () => {
     reconnect()
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1))
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
     expect(paths(store)).toEqual(['/srv/1/A.mp3'])
-    expect(store.refreshingResults).toBe(false)
+    expect(store.resultsReveal.revealing).toBe(false)
     expect(store.resultsGoneFolderId).toBeNull()
     expect(toastMessages()).toEqual([])
     // Asked once: the newer-results flow, which loads the folder again, was not started
@@ -237,11 +236,12 @@ describe('rows shown while the server has no results for the folder', () => {
 
     reconnect()
 
-    await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
     await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
     expect(store.resultsGoneFolderId).toBeNull()
-    expect(toastMessages()).toEqual(['Newer scan results received for Folder 1'])
+    expect(store.resultsReveal.revealText).toBe(
+      'Newer scan results from another browser: 1 unmatched file',
+    )
+    expect(toastMessages()).toEqual([])
   })
 
   it('does not ask while this browser scans the folder, and keeps the rows', async () => {
@@ -256,7 +256,7 @@ describe('rows shown while the server has no results for the folder', () => {
     reconnect()
     showTab()
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
     expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
     expect(paths(store)).toEqual(['/srv/1/A.mp3'])
@@ -277,7 +277,7 @@ describe('rows shown while the server has no results for the folder', () => {
     await store.initFromRootFolder(2)
     answer.resolve({ items: [], lastScannedAt: null })
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
     expect(store.rootFolderId).toBe(2)
     expect(store.resultsGoneFolderId).toBeNull()
@@ -298,7 +298,7 @@ describe('rows shown while the server has no results for the folder', () => {
     )
     answer.resolve({ items: [], lastScannedAt: null })
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
     expect(paths(store)).toEqual(['/srv/1/A.mp3'])
     expect(toastMessages()).toEqual([])
@@ -341,7 +341,6 @@ describe('rows shown while the server has no results for the folder', () => {
     firstAnswer.resolve({ items: [], lastScannedAt: SHOWN_AT })
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(2))
     await expectRowsCleared(store)
-    expect(toastMessages()).toEqual([GONE_TOAST])
   })
 
   it('keeps the rows when the server cannot be asked', async () => {
@@ -350,7 +349,7 @@ describe('rows shown while the server has no results for the folder', () => {
 
     reconnect()
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
     expect(paths(store)).toEqual(['/srv/1/A.mp3'])
     expect(toastMessages()).toEqual([])

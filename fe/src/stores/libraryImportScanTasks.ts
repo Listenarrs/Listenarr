@@ -231,7 +231,9 @@ export function createScanTasks(context: ScanTaskContext) {
     const settling = _settleWaiting(followedScanTask, scanState)
     // Told once it did settle: results that cannot be read end the scan failed, not settled
     const announce = () => {
-      if (settling.resolvedAutomatically)
+      // Library Import showing the folder says it itself, with the wheel of its scan
+      const seenHere = core.isSeen() && context.rootFolderId.value === followedScanTask.rootFolderId
+      if (settling.resolvedAutomatically && !seenHere)
         announceSettledScan(followedScanTask.folderName, settling.resolvedAutomatically)
     }
     if (scanState.kind === 'queued' || scanState.kind === 'running') {
@@ -354,13 +356,14 @@ export function createScanTasks(context: ScanTaskContext) {
 
   installScanElsewhere(core)
   const seen = installSeenResults(core)
-  const { resultsArea, refreshingResults, resultsGoneFolderId, resultsBeingApplied } =
+  const { resultsArea, resultsContent, resultsReveal, resultsGoneFolderId, resultsBeingApplied } =
     installResultsStaging(core, seen)
   installResultsGone(core, resultsBeingApplied)
 
   return {
     resultsArea,
-    refreshingResults,
+    resultsContent,
+    resultsReveal,
     resultsGoneFolderId,
     setPageShown: seen.setPageShown,
     scanTask,

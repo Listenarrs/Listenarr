@@ -145,6 +145,21 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       // The job is still in progress, and the page says it waits for the user
       await expect(page.getByTestId('job-row')).toContainText('Waiting for you')
 
+      scan.run()
+      await page.clock.runFor(SCAN_POLL_MS)
+      await waitForScanStatus(page, 'running')
+      // Not on Library Import: a toast says it started by itself
+      await expect(toast(page).filter({ hasText: 'started after the other scan' })).toBeVisible()
+    })
+
+    test("leads to the scan's folder, where its wheel says it started, with no toast", async ({
+      page,
+      api,
+    }) => {
+      await page.clock.install()
+      const scan = await startQueuedAndLeaveForJobs(page, api)
+      await expect(attentionToast(page)).toBeVisible(jobEnd)
+
       // The toast leads to the scan's folder, where the modal asks
       await attentionToast(page).getByTestId('toast-link').click()
       await expect(waitingModal(page)).toContainText('Archive')
@@ -154,7 +169,9 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       await page.clock.runFor(SCAN_POLL_MS)
       await expect(waitingModal(page)).toHaveCount(0)
       await waitForScanStatus(page, 'running')
-      await expect(toast(page).filter({ hasText: 'started after the other scan' })).toBeVisible()
+      // On Library Import the wheel says it; nothing else does
+      await expect(page.getByTestId('results-reveal-pending-text')).toHaveText('Scanning Incoming…')
+      await expect(toast(page).filter({ hasText: 'started after the other scan' })).toHaveCount(0)
     })
   })
 })

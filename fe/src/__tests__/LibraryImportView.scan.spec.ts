@@ -605,14 +605,17 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
   })
 
   describe("the results of a folder's latest scan", () => {
-    it('shows the scanning panel while the folder shown is scanned', async () => {
+    it('shows the wheel with the line of the scan while the folder shown is scanned', async () => {
       routeQuery.value = {}
       const { wrapper, store } = mountView()
       await flushPromises()
       store.scanTask = task(2)
       await flushPromises()
 
-      expect(wrapper.text()).toContain('Scanning for unmatched audio files...')
+      expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe(
+        'Scanning Folder 2…',
+      )
+      expect(wrapper.text()).not.toContain('Scanning for unmatched audio files...')
     })
 
     it('shows why the scan failed instead of results, and the results of another folder', async () => {

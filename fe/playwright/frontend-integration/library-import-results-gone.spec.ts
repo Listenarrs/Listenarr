@@ -26,11 +26,11 @@ import {
   toast,
 } from './support/library-import-scan-helpers.js'
 
-// The fade of the old rows (NEWER_RESULTS_FADE_MS)
-const FADE_MS = 300
-const GONE_TOAST = 'The results of Incoming are no longer on the server'
+// The reveal of the results area: its line stays readable for 300 ms, then fades over 200 ms
+const REVEAL_MS = 500
+const GONE_LINE = 'Results no longer available: the server no longer has them'
 
-const refreshing = (page: Page) => page.getByTestId('results-refreshing')
+const revealLine = (page: Page) => page.getByTestId('results-reveal-found')
 const resultsGone = (page: Page) => page.getByTestId('results-gone')
 const foundBook = (page: Page) => page.getByText('Found Book', { exact: true })
 const startMatching = (page: Page) =>
@@ -45,7 +45,7 @@ test.describe('Library Import rows the server no longer has results for (API-stu
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
   })
 
-  test('fades the rows out, shows the panel and says so once the server restarted', async ({
+  test('clears the rows, shows the panel and says so once the server restarted', async ({
     page,
     api,
   }) => {
@@ -57,14 +57,12 @@ test.describe('Library Import rows the server no longer has results for (API-stu
     api.serverLosesResults(incoming.id)
     await askServerAgain(page)
 
-    await expect(refreshing(page)).toBeVisible()
-    // The old rows are still there while they fade
-    await expect(foundBook(page)).toBeAttached()
-    await page.clock.runFor(FADE_MS)
+    await expect(revealLine(page)).toHaveText(GONE_LINE)
     await expect(foundBook(page)).toHaveCount(0)
     await expect(resultsGone(page)).toContainText('Results no longer available')
-    await expect(refreshing(page)).toHaveCount(0)
-    await expect(toast(page)).toHaveText(new RegExp(GONE_TOAST))
+    await expect(toast(page)).toHaveCount(0)
+    await page.clock.runFor(REVEAL_MS)
+    await expect(revealLine(page)).toHaveCount(0)
   })
 
   test('waits for Start Matching to end before it clears the rows', async ({ page, api }) => {
@@ -82,16 +80,15 @@ test.describe('Library Import rows the server no longer has results for (API-stu
 
     api.serverLosesResults(incoming.id)
     await askServerAgain(page)
-    await page.clock.runFor(FADE_MS)
+    await page.clock.runFor(REVEAL_MS)
     await expect(foundBook(page)).toBeVisible()
     await expect(resultsGone(page)).toHaveCount(0)
-    await expect(toast(page)).toHaveCount(0)
+    await expect(revealLine(page)).toHaveCount(0)
 
     endSearch()
-    await expect(refreshing(page)).toBeVisible()
-    await page.clock.runFor(FADE_MS)
+    await expect(revealLine(page)).toHaveText(GONE_LINE)
     await expect(resultsGone(page)).toBeVisible()
     await expect(foundBook(page)).toHaveCount(0)
-    await expect(toast(page)).toHaveText(new RegExp(GONE_TOAST))
+    await expect(toast(page)).toHaveCount(0)
   })
 })

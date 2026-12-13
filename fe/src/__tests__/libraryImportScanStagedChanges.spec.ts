@@ -19,7 +19,6 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { useToast } from '@/services/toastService'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import {
   deferred,
   disposeStores,
@@ -43,6 +42,10 @@ import {
   NEWER_AT,
   pageShowingFolder1,
   paths,
+  REVEAL_MS,
+  revealOff,
+  revealOn,
+  revealsPlayed,
   savedResults,
   showTab,
   toastMessages,
@@ -70,26 +73,35 @@ const elsewhere = (extra: Record<string, unknown> = {}) => {
   scanEnds('elsewhere-1')
 }
 
-// What the user sees of a change he did not cause: the area as it was under a spinner while it fades
-// out, then the new state and one toast
-async function expectStaged(store: Store, before: string, after: string, notice: string) {
-  await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-  expect(store.resultsArea?.kind).toBe(before)
-  expect(toastMessages()).toEqual([])
-  await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-  await vi.waitFor(() => expect(toastMessages()).toEqual([notice]))
+// What the user sees of a change he did not cause: the new state, with the reveal's line over it for
+// the time it lasts, and no toast
+async function expectStaged(store: Store, after: string, line: string) {
+  await vi.waitFor(() => expect(store.resultsReveal.revealText).toBe(line))
+  expect(store.resultsReveal.revealing).toBe(true)
   expect(store.resultsArea?.kind).toBe(after)
-  expect(store.refreshingResults).toBe(false)
+  expect(toastMessages()).toEqual([])
+  await vi.advanceTimersByTimeAsync(REVEAL_MS)
+  expect(store.resultsReveal.revealing).toBe(false)
+}
+
+// A scan from elsewhere that runs: its wheel, with the line saying whose scan it is, and no toast
+async function expectWheel(store: Store, line: string) {
+  await vi.waitFor(() => expect(store.resultsReveal.pendingText).toBe(line))
+  expect(store.resultsReveal.pending).toBe(true)
+  expect(store.resultsArea?.kind).toBe('scanning')
+  expect(toastMessages()).toEqual([])
 }
 
 describe('every change of the results area the user did not cause', () => {
   beforeEach(() => {
     resetHarness()
     useToast().toasts.splice(0)
-    // The page clock: the fade and its wait are driven by the test
+    revealOn()
+    // The page clock: the reveal and its wait are driven by the test
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   })
   afterEach(() => {
+    revealOff()
     vi.unstubAllGlobals()
     delete (document as { hidden?: boolean }).hidden
     disposeStores(getActivePinia())
@@ -104,9 +116,8 @@ describe('every change of the results area the user did not cause', () => {
 
       await expectStaged(
         store,
-        'rows',
         'empty',
-        'A newer scan of Folder 1 found no unmatched files',
+        'All files are in your library, says a newer scan from another browser',
       )
       expect(paths(store)).toEqual([])
     })
@@ -116,12 +127,7 @@ describe('every change of the results area the user did not cause', () => {
 
       elsewhere({ status: 'Failed' })
 
-      await expectStaged(
-        store,
-        'rows',
-        'failed',
-        'A scan of Folder 1 from another browser failed: Scan failed',
-      )
+      await expectStaged(store, 'failed', 'A scan from another browser failed')
       // The saved results of the scan that failed are not loaded in its place
       expect(paths(store)).toEqual(['/srv/1/A.mp3'])
     })
@@ -131,12 +137,7 @@ describe('every change of the results area the user did not cause', () => {
 
       elsewhere({ status: 'Canceled' })
 
-      await expectStaged(
-        store,
-        'rows',
-        'canceled',
-        'A scan of Folder 1 from another browser was canceled',
-      )
+      await expectStaged(store, 'canceled', 'Canceled from another browser')
       // The saved results of the scan that failed are not loaded in its place
       expect(paths(store)).toEqual(['/srv/1/A.mp3'])
     })
@@ -147,8 +148,8 @@ describe('every change of the results area the user did not cause', () => {
 
       elsewhere({ status: 'Processing', completedAt: null })
 
-      await expectStaged(store, 'rows', 'scanning', 'Another browser is scanning Folder 1')
-      // The rows stay under Scanning…
+      await expectWheel(store, 'Another browser is scanning Folder 1…')
+      // The rows stay under the wheel
       expect(paths(store)).toEqual(['/srv/1/A.mp3'])
     })
 
@@ -158,9 +159,9 @@ describe('every change of the results area the user did not cause', () => {
 
       elsewhere({ status: 'Queued', completedAt: null })
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('queued'))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
 
       serverSays(running)
@@ -168,7 +169,7 @@ describe('every change of the results area the user did not cause', () => {
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'), {
         timeout: 30_000,
       })
-      await expectStaged(store, 'scanning', 'scanning', 'Another browser is scanning Folder 1')
+      await expectWheel(store, 'Another browser is scanning Folder 1…')
     })
 
     // The job list answers after the folder was shown (a slow server): what it brings is what the
@@ -179,10 +180,10 @@ describe('every change of the results area the user did not cause', () => {
 
       const store = await pageShowingFolder1()
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
       expect(store.resultsArea?.kind).toBe('scanning')
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
@@ -195,9 +196,9 @@ describe('every change of the results area the user did not cause', () => {
 
       elsewhere({ status: 'Processing', completedAt: null })
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
@@ -207,19 +208,14 @@ describe('every change of the results area the user did not cause', () => {
 
       elsewhere({ status: 'Failed' })
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('failed'))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
       expect(store.resultsArea?.kind).toBe('rows')
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
 
       search.resolve([])
-      await expectStaged(
-        store,
-        'rows',
-        'failed',
-        'A scan of Folder 1 from another browser failed: Scan failed',
-      )
+      await expectStaged(store, 'failed', 'A scan from another browser failed')
     })
 
     it('reads the scans fresh when Start Matching ends: a scan another tab erased is not shown', async () => {
@@ -232,7 +228,7 @@ describe('every change of the results area the user did not cause', () => {
       getSavedUnmatchedFiles.mockClear()
 
       search.resolve([])
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
 
       expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
@@ -254,15 +250,17 @@ describe('every change of the results area the user did not cause', () => {
       await vi.waitFor(() => expect(store.resultsArea?.kind).toBe('rows'))
       expect(toastMessages()).toEqual([])
 
+      const reveals = revealsPlayed(store)
       showTab()
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
       await vi.waitFor(() =>
-        expect(toastMessages()).toEqual(['Newer scan results received for Folder 1']),
+        expect(reveals).toEqual(['Newer scan results from another browser: 1 unmatched file']),
       )
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
-      expect(toastMessages()).toHaveLength(1)
+      // Played once, with no toast
+      expect(reveals).toHaveLength(1)
+      expect(toastMessages()).toEqual([])
     })
   })
 
@@ -274,23 +272,19 @@ describe('every change of the results area the user did not cause', () => {
       elsewhere({ status: 'Failed' })
 
       await vi.waitFor(() => expect(store.resultsArea?.kind).toBe('failed'))
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
 
+      const reveals = revealsPlayed(store)
       showTab()
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-      await vi.waitFor(() =>
-        expect(toastMessages()).toEqual([
-          'A scan of Folder 1 from another browser failed: Scan failed',
-        ]),
-      )
+      await vi.waitFor(() => expect(reveals).toEqual(['A scan from another browser failed']))
+      expect(toastMessages()).toEqual([])
       // Seen now: seeing it again says nothing more
       showTab()
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       await flushPromises()
-      expect(toastMessages()).toHaveLength(1)
+      expect(reveals).toHaveLength(1)
     })
   })
 
@@ -319,12 +313,12 @@ describe('every change of the results area the user did not cause', () => {
       await flushPromises()
       const questionsBeforeSeen = getSavedUnmatchedFiles.mock.calls.length
 
+      const reveals = revealsPlayed(store)
       showTab()
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
       await vi.waitFor(() =>
-        expect(toastMessages()).toEqual(['Newer scan results received for Folder 1']),
+        expect(reveals).toEqual(['Newer scan results from another browser: 1 unmatched file']),
       )
+      expect(toastMessages()).toEqual([])
       // Played, not loaded again: the tab shown asks the server once, as it always does
       expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(questionsBeforeSeen + 1)
     })
@@ -369,20 +363,17 @@ describe('every change of the results area the user did not cause', () => {
 
       elsewhere({ rootFolderPath: '/srv/2', status: 'Failed' })
       await vi.waitFor(() => expect(store.scanHistory).toHaveLength(1))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
       // Folder 1 is the one shown: it is not touched
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
 
       await store.initFromRootFolder(2)
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
       await vi.waitFor(() =>
-        expect(toastMessages()).toEqual([
-          'A scan of Folder 2 from another browser failed: Scan failed',
-        ]),
+        expect(store.resultsReveal.revealText).toBe('A scan from another browser failed'),
       )
+      expect(toastMessages()).toEqual([])
     })
 
     it('says nothing on a folder that did not change since it was last seen', async () => {
@@ -394,9 +385,9 @@ describe('every change of the results area the user did not cause', () => {
 
       await store.initFromRootFolder(2)
       await flushPromises()
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
 
@@ -407,10 +398,10 @@ describe('every change of the results area the user did not cause', () => {
 
       await store.initFromRootFolder(2)
       await flushPromises()
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
       expect(store.resultsArea?.kind).toBe('failed')
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
   })
@@ -426,9 +417,9 @@ describe('every change of the results area the user did not cause', () => {
       await store.cancelScan()
       await vi.waitFor(() => expect(store.resultsArea?.kind).toBe('canceled'))
       await flushPromises()
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
+      await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
     })
   })

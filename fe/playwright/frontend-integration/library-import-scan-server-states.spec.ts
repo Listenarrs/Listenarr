@@ -229,6 +229,6 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await newTab.goto('/library-import')
 
     await expect(folderSelect(newTab)).toHaveValue(String(archive.id))
-    await expect(newTab.getByText('Scanning for unmatched audio files...')).toBeVisible()
+    await expect(newTab.getByTestId('results-reveal-pending')).toBeVisible()
   })
 })

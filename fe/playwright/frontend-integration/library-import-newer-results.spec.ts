@@ -28,9 +28,9 @@ import {
   toast,
 } from './support/library-import-scan-helpers.js'
 
-// The fade of the old rows (NEWER_RESULTS_FADE_MS)
-const FADE_MS = 300
-const NEWER_TOAST = 'Newer scan results received for Incoming'
+// The reveal of the results area: its line stays readable for 300 ms, then fades over 200 ms
+const REVEAL_MS = 500
+const NEWER_LINE = 'Newer scan results from another browser: 1 unmatched file'
 
 const newerBook = libraryImportUnmatchedFixture({
   fullPath: '/incoming/Author/Newer Book/Newer Book.m4b',
@@ -40,7 +40,7 @@ const newerBook = libraryImportUnmatchedFixture({
   author: 'Author',
 })
 
-const refreshing = (page: Page) => page.getByTestId('results-refreshing')
+const revealLine = (page: Page) => page.getByTestId('results-reveal-found')
 const startMatching = (page: Page) =>
   page.locator('.footer-center button', { hasText: 'Start Matching' })
 
@@ -68,7 +68,7 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
   })
 
-  test('fades the rows, loads the newer scan results and says so', async ({ page, api }) => {
+  test('loads the newer scan results and says where they come from', async ({ page, api }) => {
     await page.clock.install()
     await openLibraryImport(page, api)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
@@ -77,14 +77,12 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await anotherBrowserFinished(page, api)
     await askServerAgain(page)
 
-    await expect(refreshing(page)).toBeVisible()
-    // The old rows are still there while they fade
-    await expect(page.getByText('Found Book', { exact: true })).toBeAttached()
-    await page.clock.runFor(FADE_MS)
+    await expect(revealLine(page)).toHaveText(NEWER_LINE)
     await expect(page.getByText('Newer Book', { exact: true })).toBeVisible()
     await expect(page.getByText('Found Book', { exact: true })).toHaveCount(0)
-    await expect(refreshing(page)).toHaveCount(0)
-    await expect(toast(page)).toHaveText(new RegExp(NEWER_TOAST))
+    await expect(toast(page)).toHaveCount(0)
+    await page.clock.runFor(REVEAL_MS)
+    await expect(revealLine(page)).toHaveCount(0)
   })
 
   test('waits for Start Matching to end before it replaces the rows', async ({ page, api }) => {
@@ -102,16 +100,15 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
 
     await anotherBrowserFinished(page, api)
     await askServerAgain(page)
-    await page.clock.runFor(FADE_MS)
+    await page.clock.runFor(REVEAL_MS)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
-    await expect(refreshing(page)).toHaveCount(0)
+    await expect(revealLine(page)).toHaveCount(0)
     await expect(toast(page)).toHaveCount(0)
 
     endSearch()
-    await expect(refreshing(page)).toBeVisible()
-    await page.clock.runFor(FADE_MS)
+    await expect(revealLine(page)).toHaveText(NEWER_LINE)
     await expect(page.getByText('Newer Book', { exact: true })).toBeVisible()
-    await expect(toast(page)).toHaveText(new RegExp(NEWER_TOAST))
+    await expect(toast(page)).toHaveCount(0)
   })
 
   test('plays the change when the user comes back to the page after it landed', async ({
@@ -132,14 +129,13 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await pauseClock(page)
     await anotherBrowserFinished(page, api)
     await askServerAgain(page)
-    await page.clock.runFor(FADE_MS)
+    await page.clock.runFor(REVEAL_MS)
     await expect(toast(page)).toHaveCount(0)
 
     await page.goBack()
 
-    await expect(refreshing(page)).toBeVisible()
-    await page.clock.runFor(FADE_MS)
+    await expect(revealLine(page)).toHaveText(NEWER_LINE)
     await expect(page.getByText('Newer Book', { exact: true })).toBeVisible()
-    await expect(toast(page)).toHaveText(new RegExp(NEWER_TOAST))
+    await expect(toast(page)).toHaveCount(0)
   })
 })

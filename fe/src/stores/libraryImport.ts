@@ -347,7 +347,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     scanStatus,
     elsewhereScanning,
     resultsArea,
-    refreshingResults,
+    resultsContent,
+    resultsReveal,
     resultsGoneFolderId,
     setPageShown,
     waitingAnsweredFor,
@@ -363,6 +364,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     resultsLoaded,
     matching: isProcessing,
     hasRows: computed(() => itemList.value.length > 0),
+    rowCount: computed(() => itemList.value.length),
     lastScannedAt,
     loadedFolderId,
     showFolder: _showFolder,
@@ -808,8 +810,10 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     elsewhereScanning,
     // What the results area shows (see utils/libraryImportResultsArea), changes of it staged
     resultsArea,
-    // The area is being changed by a change the user did not cause (it fades out meanwhile)
-    refreshingResults,
+    // What the area has under its wheel while a scan runs (the area as it was), and what the wheel and
+    // the reveal say (components/ui/ResultsReveal)
+    resultsContent,
+    resultsReveal,
     // The folder whose rows were cleared because the server has no results for it
     resultsGoneFolderId,
     // Library Import opened or left: its results are shown to the user while it is open

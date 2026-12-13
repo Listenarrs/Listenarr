@@ -14,7 +14,7 @@ import {
   PHONE_FOOTER_PADDING,
   SCAN_ROUND_MS,
   scanError,
-  scanningPanel,
+  scanningWheel,
   scanRunningModal,
   SCAN_POLL_MS,
   signedIn,
@@ -44,7 +44,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(cancelScanButton(page)).toBeDisabled()
 
     await startScan(page, api, 'scan-a')
-    await expect(scanningPanel(page)).toBeVisible()
+    await expect(scanningWheel(page)).toBeVisible()
     await expect(cancelScanButton(page)).toBeEnabled()
 
     // Another folder shown: nothing of its own to cancel, and the button says whose scan runs
@@ -164,7 +164,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await openHistory(page)
     await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Stale', jobEnd)
     // "Scanning…" shows in place of the rows, which stay: the dropped saved results are not fetched
-    await expect(scanningPanel(page)).toBeVisible()
+    await expect(scanningWheel(page)).toBeVisible()
     expect(api.calls('savedIncoming')).toHaveLength(savedLoadsBeforeSecondStart)
     second.fail('The unmatched scan failed.', 'folder-unavailable')
     await page.clock.runFor(SCAN_POLL_MS)
@@ -215,7 +215,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
   test.describe('a Scan of a folder another browser is scanning', () => {
     const cancelJoinedModal = (page: Page) => page.getByTestId('cancel-joined-modal')
 
-    test('follows it at once, says so once, and shows its results at its end', async ({
+    test('follows it at once, says whose scan it follows in its wheel, and shows its results at its end', async ({
       page,
       api,
     }) => {
@@ -225,10 +225,10 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await expect(waitingModal(page)).toHaveCount(0)
       await expect(scanRunningModal(page)).toHaveCount(0)
       await expect(cancelScanButton(page)).toBeEnabled()
-      await expect(toast(page)).toHaveCount(1)
-      await expect(toast(page)).toContainText(
-        'Another browser is already scanning Incoming: following its scan',
+      await expect(page.getByTestId('results-reveal-pending-text')).toHaveText(
+        'Following the scan another browser started on Incoming…',
       )
+      await expect(toast(page)).toHaveCount(0)
       scan.finish([incomingBook])
       await page.clock.runFor(SCAN_POLL_MS)
 
@@ -299,7 +299,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       const secondTab = await page.context().newPage()
       await secondTab.goto(`/library-import?rootFolder=${incoming.id}`)
       await expect(folderSelect(secondTab)).toHaveValue(String(incoming.id))
-      await expect(scanningPanel(secondTab)).toBeVisible()
+      await expect(scanningWheel(secondTab)).toBeVisible()
       await expect(cancelScanButton(secondTab)).toBeEnabled()
 
       // Scan there says a scan is already running, as for a scan of this tab, and starts nothing
@@ -393,7 +393,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await scanRunningModal(page).getByRole('button', { name: 'Follow its results' }).click()
     await expect(scanRunningModal(page)).toHaveCount(0)
     await expect(folderSelect(page)).toHaveValue(String(incoming.id))
-    await expect(scanningPanel(page)).toBeVisible()
+    await expect(scanningWheel(page)).toBeVisible()
     expect(api.calls('startLibraryImportScan-scan-b')).toHaveLength(0)
   })
 
@@ -472,10 +472,10 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await expect(scanningPanel(page)).toBeVisible()
+    await expect(scanningWheel(page)).toBeVisible()
 
     await page.reload()
-    await expect(scanningPanel(page)).toBeVisible()
+    await expect(scanningWheel(page)).toBeVisible()
     await expect(cancelScanButton(page)).toBeEnabled()
     expect(api.calls('startLibraryImportScan-scan-a')).toHaveLength(1)
 
@@ -515,7 +515,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await startScan(page, api, 'scan-b')
     scan.finish([])
     await page.clock.runFor(SCAN_POLL_MS)
-    await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible(
+      jobEnd,
+    )
 
     // Back on another folder, and the scan's link followed before the folder list has arrived
     const folderList = heldFolderList()
@@ -686,7 +688,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await startScan(page, api, 'scan-a')
     first.finish([])
     await page.clock.runFor(SCAN_POLL_MS)
-    await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible(
+      jobEnd,
+    )
     // The latest stub answers first: the second click starts the second job
     const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
@@ -733,7 +737,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await startScan(page, api, 'scan-a')
     first.finish([])
     await page.clock.runFor(SCAN_POLL_MS)
-    await expect(page.getByText('All files are in your library')).toBeVisible(jobEnd)
+    await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible(
+      jobEnd,
+    )
     // The user reads the cog: the first scan is read
     await cogButton(page).click()
     await expect(cogButton(page)).toHaveAccessibleName('Jobs')
@@ -775,7 +781,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await expect(scanningPanel(page)).toBeVisible()
+    await expect(scanningWheel(page)).toBeVisible()
 
     await page.goto('/settings#rootfolders')
     await page

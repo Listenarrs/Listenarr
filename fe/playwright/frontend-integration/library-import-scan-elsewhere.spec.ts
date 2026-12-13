@@ -11,7 +11,7 @@ import {
   openHistory,
   openLibraryImport,
   SCAN_POLL_MS,
-  scanningPanel,
+  scanningWheel,
   scanRunningModal,
   stubScanFolders,
 } from './support/library-import-scan-helpers.js'
@@ -55,7 +55,7 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
 
     await openLibraryImport(page, api)
 
-    await expect(scanningPanel(page)).toBeVisible(jobEnd)
+    await expect(scanningWheel(page)).toBeVisible(jobEnd)
     // Its cancel is on the Jobs page, which asks first
     await expect(cancelScanButton(page)).toBeDisabled()
     // The server's saved results of the folder are those of its last completed scan, which the page
@@ -64,7 +64,7 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     scan.finish([incomingBook])
     await page.clock.runFor(SCAN_POLL_MS)
 
-    await expect(scanningPanel(page)).toHaveCount(0)
+    await expect(scanningWheel(page)).toHaveCount(0)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
   })
 
@@ -72,7 +72,7 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
     await api.stubLibraryImportScanJob(archive.id, 'own')
     await openLibraryImport(page, api)
-    await expect(scanningPanel(page)).toBeVisible(jobEnd)
+    await expect(scanningWheel(page)).toBeVisible(jobEnd)
 
     await folderSelect(page).selectOption(String(archive.id))
     await page.getByTestId('scan-button').click()
@@ -87,7 +87,7 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
   }) => {
     await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
     await openLibraryImport(page, api)
-    await expect(scanningPanel(page)).toBeVisible(jobEnd)
+    await expect(scanningWheel(page)).toBeVisible(jobEnd)
     const jobsTab = await page.context().newPage()
     await jobsTab.goto('/jobs')
 

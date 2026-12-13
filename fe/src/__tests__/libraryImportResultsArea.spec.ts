@@ -19,9 +19,10 @@ import { describe, expect, it } from 'vitest'
 import {
   isOwnResultsArea,
   isWaitingElsewhere,
-  resultsAreaNotice,
   resultsAreaOf,
+  resultsAreaReveal,
   sameResultsArea,
+  scanningLine,
   type ResultsAreaInputs,
 } from '@/utils/libraryImportResultsArea'
 import type { LibraryImportScanTask } from '@/utils/libraryImportScanTask'
@@ -201,29 +202,77 @@ describe('whose action a state is', () => {
   })
 })
 
-describe('what the user is told of a change', () => {
+// What the user is told when the area changes: the wheel's line while a scan runs, the reveal's line
+// and its tone when it ends, from his own scan or from another browser's
+describe('what the results area says', () => {
   const folderName = 'Folder 1'
-  it.each([
-    [{ kind: 'rows', scanId: null, at: 1 }, 'Newer scan results received for Folder 1'],
-    [{ kind: 'empty', scanId: null, at: 1 }, 'A newer scan of Folder 1 found no unmatched files'],
-    [
-      { kind: 'gone', scanId: null, at: null },
-      'The results of Folder 1 are no longer on the server',
-    ],
-    [{ kind: 'scanning', scanId: 'job-1', at: null }, 'Another browser is scanning Folder 1'],
-    [
-      { kind: 'canceled', scanId: 'job-1', at: null },
-      'A scan of Folder 1 from another browser was canceled',
-    ],
-    [
-      { kind: 'failed', scanId: 'job-1', at: null },
-      'A scan of Folder 1 from another browser failed: Scan failed',
-    ],
-  ] as const)('says %j', (state, notice) => {
-    expect(resultsAreaNotice(state, folderName, [scan({ status: 'failed' })])).toBe(notice)
+  const own = { startedElsewhere: false }
+  const elsewhere = { startedElsewhere: true }
+
+  describe('the reveal', () => {
+    it.each([
+      [own, 'Found 1 unmatched file'],
+      [elsewhere, 'Newer scan results from another browser: 1 unmatched file'],
+    ] as const)('counts a single file in the singular, for a scan %j', (whose, text) => {
+      const state = { kind: 'rows' as const, scanId: null, at: FINISHED_MS }
+      expect(
+        resultsAreaReveal(state, folderName, [scan({ status: 'done', ...whose })], 1)?.text,
+      ).toBe(text)
+    })
+
+    it.each([
+      ['rows', own, 'Found 3 unmatched files', 'success'],
+      ['rows', elsewhere, 'Newer scan results from another browser: 3 unmatched files', 'success'],
+      ['empty', own, 'All files are in your library', 'success'],
+      [
+        'empty',
+        elsewhere,
+        'All files are in your library, says a newer scan from another browser',
+        'success',
+      ],
+      ['gone', own, 'Results no longer available: the server no longer has them', 'warning'],
+      ['canceled', own, 'Scan canceled', 'warning'],
+      ['canceled', elsewhere, 'Canceled from another browser', 'warning'],
+      // The generic reason is the line itself, not repeated after it
+      ['failed', own, 'Scan failed', 'warning'],
+      ['failed', elsewhere, 'A scan from another browser failed', 'warning'],
+    ] as const)('says %s of a scan %j', (kind, whose, text, tone) => {
+      const status = kind === 'failed' || kind === 'canceled' ? kind : 'done'
+      const state = {
+        kind,
+        scanId: kind === 'failed' || kind === 'canceled' ? 'job-1' : null,
+        at: kind === 'rows' || kind === 'empty' ? FINISHED_MS : null,
+      }
+      expect(resultsAreaReveal(state, folderName, [scan({ status, ...whose })], 3)).toEqual({
+        text,
+        tone,
+      })
+    })
+
+    it("says a scan canceled from another browser, though it is this browser's, as another browser's", () => {
+      const state = { kind: 'canceled', scanId: 'job-1', at: null } as const
+      const canceled = scan({ status: 'canceled', errorReason: 'canceled-elsewhere' })
+      expect(resultsAreaReveal(state, folderName, [canceled], 0)?.text).toBe(
+        'Canceled from another browser',
+      )
+    })
+
+    it.each(['none', 'scanning'] as const)('has nothing to say of %s', (kind) => {
+      expect(resultsAreaReveal({ kind, scanId: null, at: null }, folderName, [], 0)).toBeNull()
+    })
   })
 
-  it('has nothing to say of a folder with no results', () => {
-    expect(resultsAreaNotice({ kind: 'none', scanId: null, at: null }, folderName, [])).toBeNull()
+  describe('the wheel', () => {
+    it.each([
+      [{ startedElsewhere: true }, 'Another browser is scanning Folder 1…'],
+      [{ joined: true }, 'Following the scan another browser started on Folder 1…'],
+      [{}, 'Scanning Folder 1…'],
+    ])('says %j', (whose, text) => {
+      expect(scanningLine(whose, folderName)).toBe(text)
+    })
+
+    it('says nothing of a scan that is not known', () => {
+      expect(scanningLine(undefined, folderName)).toBeNull()
+    })
   })
 })

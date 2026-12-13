@@ -93,6 +93,41 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
     )
   })
 
+  // Library Import shows it: the wheel of the folder takes the place of the toast
+  it('says nothing when Library Import is seen on the folder of the scan', async () => {
+    const store = await waitingStore()
+    store.setPageShown(true)
+    await store.initFromRootFolder(1)
+    await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeDefined())
+    serverSays(running)
+
+    scanEnds('job-1')
+
+    await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
+    expect(store.resultsReveal.pendingText).toBe('Scanning Audiobooks A…')
+    expect(toastMessages()).toEqual([])
+  })
+
+  it("says so when Library Import shows another folder than the scan's", async () => {
+    const store = await waitingStore()
+    useRootFoldersStore().folders = [
+      { id: 1, name: FOLDER_NAME, path: '/srv/1' },
+      { id: 2, name: 'Audiobooks B', path: '/srv/2' },
+    ] as never
+    store.setPageShown(true)
+    await store.initFromRootFolder(2)
+    await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeDefined())
+    serverSays(running)
+
+    scanEnds('job-1')
+
+    await vi.waitFor(() =>
+      expect(toastMessages()).toEqual([
+        'Scan of Audiobooks A: settled automatically, started after the other scan',
+      ]),
+    )
+  })
+
   it('says nothing when the user queued the scan', async () => {
     const store = await waitingStore()
     await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))

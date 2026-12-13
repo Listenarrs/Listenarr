@@ -19,7 +19,6 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { useToast } from '@/services/toastService'
-import { RESULTS_FADE_MS } from '@/stores/libraryImportResultsStaging'
 import {
   disposeStores,
   getUnmatchedJobs,
@@ -227,58 +226,54 @@ describe('a scan another browser starts, as the server tells it', () => {
   })
 
   describe('and the results area of the folder shown', () => {
-    it('stages Scanning… with a toast when the folder is seen', async () => {
+    const WHEEL = 'Another browser is scanning Folder 1…'
+
+    it('shows the wheel with the line of its scan, and no toast, when the folder is seen', async () => {
       const store = await pageShowingFolder1()
       serverSays(running)
 
       jobStarts('elsewhere-1', 'Processing')
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      expect(toastMessages()).toEqual([])
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-      await vi.waitFor(() =>
-        expect(toastMessages()).toEqual(['Another browser is scanning Folder 1']),
-      )
+      await vi.waitFor(() => expect(store.resultsReveal.pendingText).toBe(WHEEL))
+      expect(store.resultsReveal.pending).toBe(true)
       expect(store.resultsArea?.kind).toBe('scanning')
+      expect(store.resultsReveal.revealing).toBe(false)
+      expect(toastMessages()).toEqual([])
     })
 
-    it('says nothing while the job waits behind another, and stages when it runs', async () => {
+    it('shows the wheel while the job waits behind another too, and keeps it when it runs', async () => {
       const store = await pageShowingFolder1()
       serverSays(queued)
 
       jobStarts('elsewhere-1', 'Queued')
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('queued'))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.pendingText).toBe(WHEEL)
       expect(toastMessages()).toEqual([])
 
       jobStarts('elsewhere-1', 'Processing')
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-      await vi.waitFor(() =>
-        expect(toastMessages()).toEqual(['Another browser is scanning Folder 1']),
-      )
+      await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
+      expect(store.resultsReveal.pendingText).toBe(WHEEL)
+      expect(store.resultsReveal.revealing).toBe(false)
+      expect(toastMessages()).toEqual([])
     })
 
-    it('applies it plainly in a tab nobody sees, and stages it once seen if it still runs', async () => {
+    it('shows the wheel in a tab nobody sees, and still when it is seen', async () => {
       const store = await pageShowingFolder1()
       serverSays(running)
       hideTab()
 
       jobStarts('elsewhere-1', 'Processing')
       await vi.waitFor(() => expect(store.resultsArea?.kind).toBe('scanning'))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-      expect(store.refreshingResults).toBe(false)
+      expect(store.resultsReveal.pendingText).toBe(WHEEL)
       expect(toastMessages()).toEqual([])
 
       showTab()
+      await flushPromises()
 
-      await vi.waitFor(() => expect(store.refreshingResults).toBe(true))
-      await vi.advanceTimersByTimeAsync(RESULTS_FADE_MS)
-      await vi.waitFor(() =>
-        expect(toastMessages()).toEqual(['Another browser is scanning Folder 1']),
-      )
+      expect(store.resultsReveal.pendingText).toBe(WHEEL)
+      expect(store.resultsReveal.revealing).toBe(false)
+      expect(toastMessages()).toEqual([])
     })
   })
 })
