@@ -16,10 +16,11 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
-import { onScopeDispose } from 'vue'
+import { onScopeDispose, watch } from 'vue'
 import { apiService } from '@/services/api'
 import { HTTP_NOT_FOUND } from '@/services/httpStatus'
 import { signalRService } from '@/services/signalr'
+import { useAuthStore } from '@/stores/auth'
 import { endedScanPatch, serverStatusKind } from '@/utils/libraryImportScanServerState'
 import { onScanStateChanged, withScanStateLock } from '@/utils/libraryImportScanStorage'
 import { type LibraryImportScanTask, SCAN_ROUND_INTERVAL_MS } from '@/utils/libraryImportScanTask'
@@ -29,7 +30,7 @@ import { logger } from '@/utils/logger'
 // forgotten them. The server says so when it can (UnmatchedScanJobChanged); the page asks (it never
 // concludes) at the page load, on a reconnection (a restart tells nothing), when a scan ends, and in
 // a round every SCAN_ROUND_INTERVAL_MS while the tab is visible and when it is shown again. The
-// round and the same moments list the jobs the server holds for other browsers (modules/elsewhere)
+// round and the same moments list the jobs the server holds for other browsers (libraryImportScanElsewhere)
 export function installScanChecks(core: ScanTaskCore) {
   const { scanTask, scanHistory } = core
 
@@ -248,6 +249,31 @@ export function installScanChecks(core: ScanTaskCore) {
         void core.recheckShownFolder({ replaced: true })
     })
   }
+
+  // The app stays open after a logout: its requests would only be refused. What listened, followed or
+  // ticked stops, and the next login makes the first check again (another user may be there)
+  function _stopForLogout() {
+    core.signedOut = true
+    for (const stop of stopListening.splice(0)) stop()
+    listening = false
+    core.stopFollowingScan?.()
+    core.stopFollowingScan = null
+    core.followElsewhereScans()
+  }
+
+  function _resumeAfterLogin() {
+    if (!core.signedOut) return
+    core.signedOut = false
+    checkedSinceLoad = false
+    void checkScanResults()
+  }
+
+  // Only a change is acted on: the page that never knew a user (nothing restored yet) is left alone
+  watch(
+    () => useAuthStore().user.authenticated,
+    (authenticated) => (authenticated ? _resumeAfterLogin() : _stopForLogout()),
+    { flush: 'sync' },
+  )
 
   core.askFolderDoneScans = _askAboutFolderDoneScans
   core.listenToServer = _listenToServer

@@ -69,12 +69,12 @@
             type="button"
             class="btn btn-secondary btn-sm job-action-btn"
             data-testid="job-action"
+            :aria-label="jobEntry.action.label"
             :disabled="!jobEntry.action.to"
             @click="jobEntry.action.to && router.push(jobEntry.action.to)"
           >
             <PhArrowSquareOut v-if="jobEntry.action.kind === 'results'" />
             <PhEye v-else />
-            <span>{{ jobEntry.action.label }}</span>
           </button>
         </span>
       </template>
@@ -213,8 +213,8 @@ import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/Librar
 // On the mobile card: title and status, description, progress and the cancel or dismiss button,
 // the action, duration and phase, then the details
 const columns: DataGridColumn[] = [
-  // As wide as its button, the same for every row
-  { key: 'action', label: 'Action', width: '11.5rem', mobile: { column: '1 / -1', row: 4 } },
+  // An icon button: its text is its name and its tooltip
+  { key: 'action', label: 'Action', width: '4.5rem', mobile: { column: '1 / -1', row: 4 } },
   { key: 'title', label: 'Job', width: 'minmax(0, 2.5fr)', mobile: { column: '1', row: 1 } },
   {
     key: 'description',
@@ -409,22 +409,18 @@ onMounted(() => jobsStore.checkScanResults())
   display: inline-flex;
 }
 
-/* One width for every button, and no taller than the row's text */
+/* An icon, no taller than the row's text */
 .job-action-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
-  width: 10.5rem;
   padding: 0.15rem 0.5rem;
-  font-size: 0.75rem;
   line-height: 1.2;
-  white-space: nowrap;
 }
 
 .job-action-btn svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
 }
 

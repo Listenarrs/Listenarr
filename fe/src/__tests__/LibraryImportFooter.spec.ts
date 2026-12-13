@@ -169,7 +169,9 @@ describe('LibraryImportFooter', () => {
 
     const importButton = wrapper.get('button.btn.btn-primary')
     expect(importButton.attributes('disabled')).toBeDefined()
-    expect(importButton.attributes('title')).toContain('filesystem initialization')
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toContain(
+      'filesystem initialization',
+    )
     await importButton.trigger('click')
     expect(importSelected).not.toHaveBeenCalled()
   })
@@ -256,14 +258,14 @@ describe('LibraryImportFooter', () => {
     await wrapper.setProps({ unfinishedScan: 'failed' })
 
     expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
-    expect(importButton().attributes('title')).toBe(
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
       'The last scan of this folder failed: scan it again to import its books',
     )
 
     await wrapper.setProps({ unfinishedScan: 'canceled' })
 
     expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
-    expect(importButton().attributes('title')).toBe(
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
       'The last scan of this folder was canceled: scan it again to import its books',
     )
   })
@@ -430,7 +432,9 @@ describe('LibraryImportFooter', () => {
     )
     const importButton = wrapper.get('button.btn.btn-primary')
     expect(importButton.attributes('disabled')).toBeDefined()
-    expect(importButton.attributes('title')).toBe('Select the folder to import into')
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+      'Select the folder to import into',
+    )
     await importButton.trigger('click')
     expect(importSelected).not.toHaveBeenCalled()
 
@@ -642,13 +646,15 @@ describe('LibraryImportFooter', () => {
 
       const importButton = wrapper.get('button.btn.btn-primary')
       expect(importButton.attributes('disabled')).toBeDefined()
-      expect(importButton.attributes('title')).toBe('Select the quality profile for new books')
+      expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+        'Select the quality profile for new books',
+      )
       await importButton.trigger('click')
       expect(importSelected).not.toHaveBeenCalled()
 
       await wrapper.get(profileSelector).setValue('3')
       expect(importButton.attributes('disabled')).toBeUndefined()
-      expect(importButton.attributes('title')).toBeUndefined()
+      expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBeUndefined()
       await importButton.trigger('click')
       expect(importSelected).toHaveBeenCalledWith('', 3)
     })

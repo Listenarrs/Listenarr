@@ -93,7 +93,9 @@ describe('LibraryImportView while newer scan results are loaded', () => {
 
     expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="results-reveal-found"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="results-reveal"]').attributes('aria-busy')).toBe('false')
+    expect(wrapper.get('[data-testid="results-reveal-content"]').attributes('aria-busy')).toBe(
+      'false',
+    )
   })
 
   // The old Scanning panel, spinner and fade are gone: the rows stay, greyed out under the wheel
@@ -108,7 +110,11 @@ describe('LibraryImportView while newer scan results are loaded', () => {
     )
     const reveal = wrapper.get('[data-testid="results-reveal"]')
     expect(reveal.classes()).toContain('results-reveal-pending')
-    expect(reveal.attributes('aria-busy')).toBe('true')
+    // Only the greyed content is busy and out of the keyboard's reach, not the live region beside it
+    expect(reveal.get('[data-testid="results-reveal-content"]').attributes('aria-busy')).toBe(
+      'true',
+    )
+    expect(reveal.get('.results-section').element.closest('[inert]')).not.toBeNull()
     expect(reveal.get('.results-section').classes()).toContain('results-reveal-target')
     expect(reveal.text()).not.toContain('Scanning for unmatched audio files')
     expect(wrapper.find('[data-testid="results-refreshing"]').exists()).toBe(false)

@@ -24,9 +24,11 @@ import {
   completed,
   deferred,
   disposeStores,
+  getRootFolders,
   getUnmatchedJobs,
   getUnmatchedScanStatus,
   HISTORY_KEY,
+  jobStarts,
   newStore,
   queued,
   reconnect,
@@ -485,6 +487,44 @@ describe('the scans the server holds for other browsers', () => {
       scanEnds('another-job')
 
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('replaced'))
+    })
+  })
+
+  // The Jobs page and the cog are open without Library Import ever loaded the root folders
+  describe('before the root folders are loaded', () => {
+    const FOLDERS = [{ id: 1, name: 'Folder 1', path: '/srv/1' }]
+
+    it('loads them to list the job a fresh page finds, as found when it opened', async () => {
+      getRootFolders.mockResolvedValue(FOLDERS)
+      getUnmatchedJobs.mockResolvedValue([listedJob()])
+      const store = await newStore()
+
+      await store.checkScanResults()
+
+      await vi.waitFor(() =>
+        expect(store.scanHistory).toMatchObject([
+          {
+            jobExternalId: 'elsewhere-1',
+            rootFolderId: 1,
+            folderName: 'Folder 1',
+            foundAtOpenActive: false,
+          },
+        ]),
+      )
+    })
+
+    it('loads them once for the events that come at the same time', async () => {
+      getRootFolders.mockResolvedValue(FOLDERS)
+      const store = await newStore()
+      await store.checkScanResults()
+
+      jobStarts('theirs-1', 'Queued')
+      jobStarts('theirs-1', 'Processing')
+
+      await vi.waitFor(() =>
+        expect(store.scanHistory).toMatchObject([{ jobExternalId: 'theirs-1', status: 'running' }]),
+      )
+      expect(getRootFolders).toHaveBeenCalledTimes(1)
     })
   })
 })

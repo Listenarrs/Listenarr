@@ -103,7 +103,7 @@ describe('the footer while the results area is being updated', () => {
     expect(startMatching()?.attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="footer-start-matching-wrap"]').attributes('title')).toBe(WAIT)
     expect(importButton()?.attributes('disabled')).toBeDefined()
-    expect(importButton()?.attributes('title')).toBe(WAIT)
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(WAIT)
 
     // The reveal says what changed
     answer.resolve({ items: [unmatchedFile('/srv/1/B.mp3')], lastScannedAt: NEWER_AT })
@@ -111,7 +111,7 @@ describe('the footer while the results area is being updated', () => {
     expect(startMatching()?.attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="footer-start-matching-wrap"]').attributes('title')).toBe(WAIT)
     expect(importButton()?.attributes('disabled')).toBeDefined()
-    expect(importButton()?.attributes('title')).toBe(WAIT)
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(WAIT)
 
     // Over: the footer works again
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
@@ -120,7 +120,9 @@ describe('the footer while the results area is being updated', () => {
     expect(
       wrapper.get('[data-testid="footer-start-matching-wrap"]').attributes('title'),
     ).toBeUndefined()
-    expect(importButton()?.attributes('title') ?? '').not.toBe(WAIT)
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title') ?? '').not.toBe(
+      WAIT,
+    )
   })
 
   it('enables Start Matching and Import again once the reveal is over', async () => {

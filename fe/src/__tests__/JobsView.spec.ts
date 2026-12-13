@@ -465,7 +465,10 @@ describe('JobsView', () => {
 
       expect(w.find('.jobs-header > div').text()).toBe('Action')
       expect(rows(w)[0]!.element.firstElementChild?.classList).toContain('col-action')
-      expect(actionButton(rows(w)[0]!).text()).toBe('Follow job progress')
+      // Icon only: the full text is the button's name, and its tooltip
+      expect(actionButton(rows(w)[0]!).text()).toBe('')
+      expect(actionButton(rows(w)[0]!).attributes('aria-label')).toBe('Follow job progress')
+      expect(rows(w)[0]!.get('.job-action-wrap').attributes('title')).toBe('Follow job progress')
     })
 
     it('follows a running job, and shows the results of a finished one', async () => {
@@ -486,7 +489,7 @@ describe('JobsView', () => {
       ]
       const { wrapper: w, router } = await mountView()
 
-      expect(actionButton(rows(w)[1]!).text()).toBe('See job results')
+      expect(actionButton(rows(w)[1]!).attributes('aria-label')).toBe('See job results')
       await actionButton(rows(w)[1]!).trigger('click')
       await flushPromises()
 
@@ -510,6 +513,9 @@ describe('JobsView', () => {
 
       expect(actionButton(row).attributes('disabled')).toBeDefined()
       expect(row.find('.col-action [title]').attributes('title')).toBe(reason)
+      // Greyed, still the icon with its name; the reason is the tooltip
+      expect(actionButton(row).attributes('aria-label')).toBe('See job results')
+      expect(actionButton(row).find('svg').exists()).toBe(true)
       expect(row.find('a.title-link').exists()).toBe(false)
       expect(row.classes()).toContain('jobs-row--stale')
       await actionButton(row).trigger('click')

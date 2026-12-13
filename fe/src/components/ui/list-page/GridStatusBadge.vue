@@ -54,8 +54,8 @@ defineProps<{
 
 .status-badge.failed,
 .status-badge.importblocked {
-  background-color: rgba(250, 82, 82, 0.15);
-  color: #fa5252;
+  background-color: color-mix(in srgb, var(--grid-status-failed) 15%, transparent);
+  color: var(--grid-status-failed);
 }
 
 .status-badge.paused {

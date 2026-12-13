@@ -28,6 +28,8 @@ export const cancelUnmatchedScan = vi.fn()
 export const failUnmatchedScan = vi.fn()
 export const getSavedUnmatchedFiles = vi.fn()
 export const getUnmatchedJobs = vi.fn()
+// The root folders the page loads (a page that did not visit Library Import has none yet)
+export const getRootFolders = vi.fn()
 // Start Matching's search: a test holds it to keep a matching run going
 export const advancedSearch = vi.fn()
 
@@ -40,6 +42,7 @@ export const apiModule = {
     failUnmatchedScan,
     getSavedUnmatchedFiles,
     getUnmatchedJobs,
+    getRootFolders,
     advancedSearch,
     // What the store's other features call when it loads
     getApplicationSettings: vi.fn().mockResolvedValue({ defaultSearchRegion: 'fr' }),
@@ -241,6 +244,8 @@ export function resetHarness() {
   getSavedUnmatchedFiles.mockReset()
   getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
   getUnmatchedJobs.mockReset()
+  getRootFolders.mockReset()
+  getRootFolders.mockResolvedValue([])
   advancedSearch.mockReset()
   advancedSearch.mockResolvedValue([])
   // A server that holds no job but the page's own

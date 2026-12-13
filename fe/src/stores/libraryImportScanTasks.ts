@@ -116,8 +116,10 @@ export function createScanTasks(context: ScanTaskContext) {
       if (
         keptScanTask.startedElsewhere &&
         keptScanTask.status === 'done' &&
-        before !== undefined &&
-        before !== 'done'
+        before !== 'done' &&
+        // Never seen here: another tab learnt it already done (a list, a reconnection), unless this
+        // is the page opening on it, which is no news
+        (before !== undefined || keptScanTask.foundAtOpenActive === undefined)
       )
         elsewhereScanEnded = true
       if (
@@ -193,7 +195,7 @@ export function createScanTasks(context: ScanTaskContext) {
   // One follower at a time: a scan followed again (its start answered here and in another tab) stops
   // the previous one
   function _followScan(jobExternalId: string) {
-    if (core.disposed) return
+    if (core.disposed || core.signedOut) return
     core.stopFollowingScan?.()
     core.stopFollowingScan = followUnmatchedScanJob(jobExternalId, (scanState) => {
       // Applied under the lock, from the scans read fresh: another tab may have ended it first (a
@@ -360,6 +362,7 @@ export function createScanTasks(context: ScanTaskContext) {
     scanSequence: 0,
     stopFollowingScan: null,
     disposed: false,
+    signedOut: false,
   } as ScanTaskCore
   core.syncSharedState = _syncSharedState
   core.setTask = _setTask

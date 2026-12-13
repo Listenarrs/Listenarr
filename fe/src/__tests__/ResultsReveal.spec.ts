@@ -151,6 +151,28 @@ describe('ResultsReveal', () => {
     expect(wrapper.get('[data-testid="results-reveal-live"]').text()).toBe('')
   })
 
+  // A live region inside a busy element is held back by screen readers until the busy ends, by when
+  // its line is gone: only the greyed content is busy, and it is out of reach of the keyboard
+  it.each([
+    ['waits', { pending: true, pendingText: 'Scanning Incoming…' }],
+    ['reveals', { revealing: true, revealText: 'Found 3 unmatched files' }],
+  ])('keeps its live region out of what is busy while it %s, and the content inert', (_, props) => {
+    const wrapper = show({ backdrop: true, ...props })
+    const live = wrapper.get('[data-testid="results-reveal-live"]').element
+    expect(live.closest('[aria-busy="true"]')).toBeNull()
+    const content = wrapper.get('[data-testid="content"]').element.closest('[aria-busy="true"]')
+    expect(content).not.toBeNull()
+    expect(content?.hasAttribute('inert')).toBe(true)
+    expect(wrapper.get('[data-testid="content"]').element.closest('[inert]')).not.toBeNull()
+  })
+
+  it('leaves its content usable when nothing is waited for or revealed', () => {
+    const wrapper = show({ backdrop: true })
+    const content = wrapper.get('[data-testid="content"]').element
+    expect(content.closest('[inert]')).toBeNull()
+    expect(content.closest('[aria-busy="true"]')).toBeNull()
+  })
+
   it('has no live region of its own without a backdrop', () => {
     const wrapper = show({ pending: true, pendingText: 'x' })
     expect(wrapper.find('[role="status"]').exists()).toBe(false)

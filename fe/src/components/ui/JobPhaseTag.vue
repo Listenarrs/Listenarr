@@ -55,7 +55,7 @@ const tag = computed(() => jobTag(props.job))
 }
 
 .job-phase-tag--failed {
-  color: #fa5252;
+  color: var(--grid-status-failed);
 }
 
 .job-phase-tag--canceled {

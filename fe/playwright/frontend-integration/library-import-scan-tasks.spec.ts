@@ -280,11 +280,14 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       await expect(page.getByTestId('results-reveal-pending-text')).toHaveText(
         'Following the scan another browser started on Incoming…',
       )
+      // Out of the keyboard's reach under the wheel, back once the results are shown
+      await expect(page.getByTestId('results-reveal-content')).toHaveAttribute('inert', '')
       await expect(toast(page)).toHaveCount(0)
       scan.finish([incomingBook])
       await page.clock.runFor(SCAN_POLL_MS)
 
       await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+      await expect(page.getByTestId('results-reveal-content')).not.toHaveAttribute('inert')
       // Nothing was settled by the page, and its own scan was never started
       expect(api.calls('startLibraryImportScan-elsewhere')).toHaveLength(1)
     })
@@ -656,7 +659,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     const row = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     await expect(row).toHaveCount(1)
     const action = row.getByTestId('job-action')
-    await expect(action).toHaveText('See job results')
+    await expect(action).toHaveAccessibleName('See job results')
     await expect(action).toBeEnabled()
 
     await action.click()
@@ -683,7 +686,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     const row = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     const action = row.getByTestId('job-action')
-    await expect(action).toHaveText('See job results')
+    await expect(action).toHaveAccessibleName('See job results')
     await expect(action).toBeDisabled()
     await expect(row.locator('.job-action-wrap')).toHaveAttribute(
       'title',
@@ -810,10 +813,9 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     const rows = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     await expect(rows).toHaveCount(2)
     await expect(rows.getByTestId('job-phase')).toHaveText(['Finished', 'Stale'])
-    await expect(
-      rows.getByTestId('job-action').filter({ hasText: 'See job results' }).first(),
-    ).toBeEnabled()
-    const stale = rows.getByTestId('job-action').filter({ hasText: 'See job results' }).last()
+    const seeResults = rows.getByRole('button', { name: 'See job results' })
+    await expect(seeResults.first()).toBeEnabled()
+    const stale = seeResults.last()
     await expect(stale).toBeDisabled()
     // The tooltip is on the button's wrapper: a disabled button shows none in every browser
     await expect(rows.locator('.job-action-wrap').last()).toHaveAttribute(

@@ -225,6 +225,67 @@ describe('the Library Import scans shared by every tab of the browser', () => {
     },
   )
 
+  // The other tab learnt the scan already done (a reconnection listed it): this tab never saw it run
+  it('shows the results of a scan another browser ran when another tab learnt it already done', async () => {
+    const store = await pageShowingFolder1()
+    savedResults('/srv/1/B.mp3', NEWER_AT)
+
+    saveHistory([
+      savedScan({
+        jobExternalId: 'elsewhere-1',
+        status: 'done',
+        startedElsewhere: true,
+        finishedAt: NEWER_AT,
+        itemCount: 1,
+      }),
+    ])
+    otherTabSaved()
+
+    await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
+  })
+
+  it('leaves the rows alone for a scan another tab found when its page opened', async () => {
+    const store = await pageShowingFolder1()
+    savedResults('/srv/1/B.mp3', NEWER_AT)
+
+    saveHistory([
+      savedScan({
+        jobExternalId: 'elsewhere-1',
+        status: 'done',
+        startedElsewhere: true,
+        foundAtOpenActive: false,
+        finishedAt: NEWER_AT,
+        itemCount: 1,
+      }),
+    ])
+    otherTabSaved()
+    await flushPromises()
+
+    expect(paths(store)).toEqual(['/srv/1/A.mp3'])
+  })
+
+  // A writer saves the current scan, then the history: a storage event may reach this tab between
+  // the two writes, and this tab reads the new current scan next to the old history
+  it('shows nothing lost and asks nothing when it reads another tab’s two writes one at a time', async () => {
+    const doneScan = savedScan({ jobExternalId: 'old', status: 'done', itemCount: 1 })
+    saveTask(doneScan)
+    const store = await pageShowingFolder1()
+    getUnmatchedScanStatus.mockClear()
+
+    saveTask(
+      savedScan({ jobExternalId: 'newer', status: 'running', startedAt: '2026-10-21T11:00:00Z' }),
+    )
+    otherTabSaved()
+    saveHistory([doneScan])
+    otherTabSaved()
+    await flushPromises()
+
+    expect(store.scanTask?.jobExternalId).toBe('newer')
+    expect(store.scanHistory.map((scan) => scan.jobExternalId)).toEqual(['old'])
+    expect(getUnmatchedScanStatus).not.toHaveBeenCalledWith('old')
+    expect(paths(store)).toEqual(['/srv/1/A.mp3'])
+  })
+
   // The tab that started the new scan heard the older one replaced: this tab shows the folder's rows
   // while that scan runs, and does not reload them (the server dropped them, Start Matching goes on)
   it('keeps the rows shown when another tab replaced the folder’s done scan by a scan that runs', async () => {

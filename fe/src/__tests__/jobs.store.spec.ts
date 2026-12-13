@@ -408,6 +408,16 @@ describe('jobs store', () => {
         expect(old.action?.disabledReason).toContain('from another browser')
       })
 
+      it('does not say from another browser when the replacing scan is not known here', () => {
+        libraryImport.scanHistory = [
+          scanTask({ jobExternalId: 'old', status: 'replaced', replacedBy: 'erased-newer' }),
+        ]
+
+        const old = useJobsStore().libraryImportJobs.find((job) => job.id.endsWith('old'))!
+
+        expect(old.action?.disabledReason).not.toContain('another browser')
+      })
+
       it('does not say from another browser when this browser started the replacing scan', () => {
         libraryImport.scanHistory = [
           scanTask({ jobExternalId: 'old', status: 'replaced', replacedBy: 'newer' }),

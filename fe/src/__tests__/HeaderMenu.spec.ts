@@ -104,7 +104,7 @@ describe('HeaderMenu', () => {
     expect(rows.map((row) => row.attributes('data-item-id'))).toEqual(['job-1', 'job-2'])
   })
 
-  it('shows the tag of an item next to its title, and in the accessible names', async () => {
+  it('shows the tag of an item under its title, and in the accessible names', async () => {
     const { wrapper: w } = await mountMenu([
       item({ tag: 'Joined', dismissible: true, to: { name: 'library-import' } }),
       item({ id: 'job-2', title: 'Own scan' }),
@@ -218,6 +218,35 @@ describe('HeaderMenu', () => {
       ])
       expect(w.findAll('.notification-item')).toHaveLength(2)
       expect(w.find('.notification-empty').exists()).toBe(false)
+    })
+
+    // A screen reader says the header with the list it names, and items outside any list are not
+    // lost among list items without a list
+    it('names the list of each section by its header, the items belonging to it', async () => {
+      const { wrapper: w } = await mountMenu([], {
+        sections: sections({
+          'In progress': [item()],
+          Stale: [item({ id: 'job-old', title: 'Scan of A finished', active: false })],
+        }),
+      })
+      await open(w)
+
+      const lists = w.findAll('ul.notification-section-list')
+      expect(lists).toHaveLength(2)
+      lists.forEach((list, index) => {
+        const header = w.get(`#${list.attributes('aria-labelledby')}`)
+        expect(header.text()).toBe(['In progress', 'Stale'][index])
+        expect(list.findAll('.notification-item')).toHaveLength(1)
+      })
+      expect(w.find('li[role="presentation"]').exists()).toBe(false)
+    })
+
+    it('keeps a flat list flat', async () => {
+      const { wrapper: w } = await mountMenu([item()])
+      await open(w)
+
+      expect(w.find('.notification-section-list').exists()).toBe(false)
+      expect(w.findAll('.notification-list > .notification-item')).toHaveLength(1)
     })
 
     it('says it is empty when every section is', async () => {

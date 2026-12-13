@@ -56,6 +56,7 @@
                 type="button"
                 class="scan-history-link"
                 data-testid="scan-history-link"
+                :aria-label="linkName(historyScanTask)"
                 @click="router.push(jobOf(historyScanTask)!.action!.to!)"
               >
                 <strong>{{ folderName(historyScanTask) }}</strong>
@@ -94,7 +95,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatClockTime, jobOriginLabel } from '@/utils/jobDisplay'
+import { formatClockTime, jobOriginLabel, titleWithTag } from '@/utils/jobDisplay'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { PhCaretDown, PhCaretUp } from '@phosphor-icons/vue'
@@ -125,6 +126,14 @@ function jobOf(historyScanTask: LibraryImportScanTask): JobEntry | undefined {
 function originOf(historyScanTask: LibraryImportScanTask): string | null {
   const job = jobOf(historyScanTask)
   return job ? jobOriginLabel(job) : null
+}
+
+// The tag follows the link, so its name carries the origin; with no tag the visible text is the name
+function linkName(historyScanTask: LibraryImportScanTask): string | undefined {
+  const origin = originOf(historyScanTask)
+  return origin
+    ? titleWithTag(`${props.folderName(historyScanTask)} ${resultOf(historyScanTask)}`, origin)
+    : undefined
 }
 
 const open = ref(false)

@@ -122,26 +122,28 @@
       <span v-if="displayImportCount > 0" class="selected-label">
         {{ displayImportCount }} selected
       </span>
-      <button
-        class="btn btn-primary"
-        :disabled="
-          !!unfinishedScan ||
-          store.selectedCount === 0 ||
-          store.isProcessing ||
-          store.findMatchSearching ||
-          resultsUpdating ||
-          isImporting ||
-          !filesystemReadinessStore.filesystemReady ||
-          destinationMissing ||
-          qualityProfileMissing
-        "
-        :title="importDisabledReason"
-        @click="handleImport"
-      >
-        <PhSpinner v-if="isImporting" class="ph-spin" :size="14" />
-        <PhDownload v-else :size="14" />
-        {{ importButtonLabel }}
-      </button>
+      <!-- A disabled button shows no tooltip of its own (Firefox): its wrapper does -->
+      <span data-testid="footer-import-wrap" :title="importDisabledReason">
+        <button
+          class="btn btn-primary"
+          :disabled="
+            !!unfinishedScan ||
+            store.selectedCount === 0 ||
+            store.isProcessing ||
+            store.findMatchSearching ||
+            resultsUpdating ||
+            isImporting ||
+            !filesystemReadinessStore.filesystemReady ||
+            destinationMissing ||
+            qualityProfileMissing
+          "
+          @click="handleImport"
+        >
+          <PhSpinner v-if="isImporting" class="ph-spin" :size="14" />
+          <PhDownload v-else :size="14" />
+          {{ importButtonLabel }}
+        </button>
+      </span>
     </div>
   </div>
 </template>

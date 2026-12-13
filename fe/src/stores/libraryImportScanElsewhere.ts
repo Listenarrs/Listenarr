@@ -102,6 +102,19 @@ export function installScanElsewhere(core: ScanTaskCore) {
     }
   }
 
+  // A job's folder is found among the root folders, which only Library Import loads. Asked from any
+  // page, the list and the events load them first, once for all that wait (null when they are there)
+  let loadingRootFolders: Promise<void> | null = null
+
+  function _rootFoldersLoading(): Promise<void> | null {
+    const rootFolders = useRootFoldersStore()
+    if (rootFolders.folders.length > 0) return null
+    loadingRootFolders ??= rootFolders.load().finally(() => {
+      loadingRootFolders = null
+    })
+    return loadingRootFolders
+  }
+
   // Under the lock, on the scans read fresh: the jobs the page does not know are added to the
   // history. A job it knows is left to what asks about it already (a followed job's status, a done
   // job's check), so the list can never downgrade or duplicate one; one the user erased stays erased
@@ -139,6 +152,7 @@ export function installScanElsewhere(core: ScanTaskCore) {
     }
     // Nothing listed, nothing to merge: no need to take the lock
     if (!Array.isArray(listedJobs) || listedJobs.length === 0) return new Set()
+    await _rootFoldersLoading()
     await withScanStateLock(() => {
       // Disposed while the list was on its way, or the merge waited for the lock: nothing would stop
       // the jobs it would follow
@@ -152,6 +166,13 @@ export function installScanElsewhere(core: ScanTaskCore) {
   // at once, as the list would, and followed. A job of another browser it knows moves from queued
   // to running; whatever else it holds (an end, a request of its own) is left to what asks about it
   function jobStartedElsewhere(change: UnmatchedScanJobChangedPayload) {
+    const rootFoldersLoading = _rootFoldersLoading()
+    return rootFoldersLoading
+      ? rootFoldersLoading.then(() => _applyStartedElsewhere(change))
+      : _applyStartedElsewhere(change)
+  }
+
+  function _applyStartedElsewhere(change: UnmatchedScanJobChangedPayload) {
     return withScanStateLock(() => {
       if (core.disposed) return
       core.syncSharedState()
@@ -188,10 +209,13 @@ export function installScanElsewhere(core: ScanTaskCore) {
   // joined them)
   function _followElsewhereScans() {
     if (core.disposed) return
+    // Nobody is followed for a user who logged out
     const wanted = new Set(
-      scanHistory.value
-        .filter((scan) => scan.startedElsewhere && isFollowedScanStatus(scan.status))
-        .map((scan) => scan.jobExternalId),
+      core.signedOut
+        ? []
+        : scanHistory.value
+            .filter((scan) => scan.startedElsewhere && isFollowedScanStatus(scan.status))
+            .map((scan) => scan.jobExternalId),
     )
     for (const [jobExternalId, stopFollowing] of followers)
       if (!wanted.has(jobExternalId)) {

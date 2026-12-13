@@ -181,6 +181,21 @@ describe('LibraryImportScanHistory', () => {
     expect(tagOf(lines(wrapper)[2]!).text()).toBe('Another browser')
   })
 
+  // The tag sits after the link, so a screen reader listing the links would not hear it without this
+  it('puts the tag of a scan in the accessible name of its link', async () => {
+    const scans = [scan(1), scan(2, 'done', { joined: true })]
+    const wrapper = mountHistory(scans, [jobOf(scans[0]!), jobOf(scans[1]!, { origin: 'joined' })])
+
+    await toggle(wrapper).trigger('click')
+
+    const linkOf = (line: ReturnType<typeof lines>[number]) =>
+      line.get('[data-testid="scan-history-link"]')
+    expect(linkOf(lines(wrapper)[0]!).attributes('aria-label')).toBeUndefined()
+    const name = linkOf(lines(wrapper)[1]!).attributes('aria-label')
+    expect(name).toContain('Folder 2')
+    expect(name?.endsWith(', joined')).toBe(true)
+  })
+
   it('says a scan was replaced by a scan of another browser', async () => {
     const scans = [
       scan(1, 'replaced', { replacedBy: 'job-2' }),

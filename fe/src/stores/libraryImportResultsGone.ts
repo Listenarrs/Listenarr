@@ -28,7 +28,7 @@ import { logger } from '@/utils/logger'
 // server's current results for the folder: asked when the connection comes back (how a restart
 // shows), when the tab is shown again, and when the scan behind the rows turns invalid or expired.
 // No results: the rows go and the page says so; newer ones: they are loaded; the same: nothing. What
-// it finds is staged like any change the user did not cause (modules/resultsStaging)
+// it finds is staged like any change the user did not cause (libraryImportResultsStaging)
 export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<boolean>) {
   const { context } = core
 
@@ -41,6 +41,8 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
   // Results are already on their way to the rows (a newer scan's): they bring the server's answer,
   // and the question is asked once they are there
   let waitingForResults = false
+  // What the two waits above were asked for: a replaced scan's recheck is not a normal one
+  let waitingReplaced = false
 
   // replaced: a scan of the folder was replaced by a newer one, which may only have started (the
   // server dropped the old results then): newer results are loaded, none is not a result
@@ -63,10 +65,12 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
       return
     if (context.matching.value) {
       waitingForMatching = true
+      waitingReplaced ||= options.replaced === true
       return
     }
     if (resultsBeingApplied.value) {
       waitingForResults = true
+      waitingReplaced ||= options.replaced === true
       return
     }
     asking = true
@@ -128,20 +132,27 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
       })
   }
 
+  function _takeWaitingReplaced() {
+    const replaced = waitingReplaced
+    waitingReplaced = false
+    return replaced
+  }
+
   watch(context.matching, (matching) => {
     if (matching || !waitingForMatching) return
     waitingForMatching = false
-    void recheckShownFolder()
+    void recheckShownFolder({ replaced: _takeWaitingReplaced() })
   })
   watch(resultsBeingApplied, (applying) => {
     if (applying || !waitingForResults) return
     waitingForResults = false
-    void recheckShownFolder()
+    void recheckShownFolder({ replaced: _takeWaitingReplaced() })
   })
   core.recheckShownFolder = recheckShownFolder
   onScopeDispose(() => {
     waitingForMatching = false
     waitingForResults = false
+    waitingReplaced = false
     askAgain = false
     askAgainReplaced = false
   })

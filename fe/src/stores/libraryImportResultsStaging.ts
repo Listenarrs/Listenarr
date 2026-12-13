@@ -44,7 +44,7 @@ export type StagedChange = PendingResultsChange & { folderId: number; scanId?: s
 // server that lost the results): the wheel while the change is loaded, then the new state with the
 // reveal's line saying what changed and why (components/ui/ResultsReveal). A page nobody sees gets
 // the change plainly, and the user is shown it when he sees the folder again (what he last saw is
-// remembered per tab, modules/seenResults). Start Matching works on the rows, so it is waited for
+// remembered per tab, libraryImportSeenResults). Start Matching works on the rows, so it is waited for
 // first. What the user does himself (his own scans, their end or cancel, opening a folder) is never
 // staged
 export function installResultsStaging(
@@ -429,6 +429,8 @@ export function installResultsStaging(
     (area) => {
       if (area && area.kind !== 'scanning') keptContent = area
       else if (!area) keptContent = null
+      // A line of an earlier change must not come back once the wheel is gone
+      if (area?.kind === 'scanning') _endReveal()
     },
     { flush: 'sync' },
   )

@@ -18,8 +18,9 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
 import { useRootFoldersStore } from '@/stores/rootFolders'
-import { SCAN_ROUND_INTERVAL_MS } from '@/utils/libraryImportScanTask'
+import { SCAN_POLL_INTERVAL_MS, SCAN_ROUND_INTERVAL_MS } from '@/utils/libraryImportScanTask'
 import {
   deferred,
   disposeStores,
@@ -32,6 +33,7 @@ import {
   saveHistory,
   savedScan,
   signalR,
+  saveTask,
 } from './support/libraryImportScanHarness'
 import { hideTab, showTab } from './support/libraryImportNewerResultsHelpers'
 
@@ -233,6 +235,45 @@ describe('the round the Library Import scans make every 30 seconds', () => {
 
       expect(getUnmatchedJobs).toHaveBeenCalledOnce()
       expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-a')
+    })
+  })
+
+  describe('when the user logs out of the app', () => {
+    async function signedInStore(...scans: object[]) {
+      useAuthStore().user = { authenticated: true }
+      return storeWith(...scans)
+    }
+
+    it('makes no round, follows no job and keeps no listener, then starts again at the next login', async () => {
+      saveTask(savedScan({ jobExternalId: 'own-1', status: 'running' }))
+      await signedInStore(
+        doneScan('job-a'),
+        savedScan({ jobExternalId: 'theirs-1', status: 'running', startedElsewhere: true }),
+      )
+      await vi.advanceTimersByTimeAsync(SCAN_POLL_INTERVAL_MS)
+      expect(getUnmatchedScanStatus).toHaveBeenCalledWith('own-1')
+      expect(getUnmatchedScanStatus).toHaveBeenCalledWith('theirs-1')
+
+      useAuthStore().user = { authenticated: false }
+      getUnmatchedJobs.mockClear()
+      getUnmatchedScanStatus.mockClear()
+      await oneRound()
+      await oneRound()
+
+      expect(getUnmatchedJobs).not.toHaveBeenCalled()
+      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(signalR.jobChanged.size).toBe(0)
+      expect(signalR.connected.size).toBe(0)
+
+      useAuthStore().user = { authenticated: true }
+      await flushPromises()
+      await oneRound()
+
+      expect(getUnmatchedJobs).toHaveBeenCalled()
+      expect(getUnmatchedScanStatus).toHaveBeenCalledWith('own-1')
+      expect(getUnmatchedScanStatus).toHaveBeenCalledWith('theirs-1')
+      expect(signalR.jobChanged.size).toBe(1)
     })
   })
 

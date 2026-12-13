@@ -168,7 +168,7 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await expect(startMatching(page)).toBeDisabled()
     await expect(page.getByTestId('footer-start-matching-wrap')).toHaveAttribute('title', WAIT)
     await expect(importButton(page)).toBeDisabled()
-    await expect(importButton(page)).toHaveAttribute('title', WAIT)
+    await expect(page.getByTestId('footer-import-wrap')).toHaveAttribute('title', WAIT)
     // Past the book search's 500 ms: still there
     await page.clock.runFor(REVEAL_MS)
     await expect(revealLine(page)).toHaveText(NEWER_LINE)

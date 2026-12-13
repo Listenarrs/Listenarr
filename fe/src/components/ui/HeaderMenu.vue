@@ -18,6 +18,53 @@
 <template>
   <!-- A header button and its dropdown list (the notification bell, the jobs cog) -->
   <div ref="rootRef" class="notification-wrapper" :data-testid="testId">
+    <DefineItem v-slot="{ menuItem }">
+      <li class="notification-item" :data-testid="menuItem.testId" :data-item-id="menuItem.id">
+        <div class="notif-icon">
+          <PhSpinner v-if="menuItem.spinner" class="ph-spin" />
+          <component :is="iconComponents[menuItem.id]" v-else-if="iconComponents[menuItem.id]" />
+          <i v-else :class="menuItem.icon"></i>
+        </div>
+        <div class="notif-content">
+          <!-- An item's title leads back to where it was started -->
+          <RouterLink
+            v-if="menuItem.to"
+            :to="menuItem.to"
+            class="notif-title notif-title-link"
+            :aria-label="titleWithTag(menuItem.title, menuItem.tag)"
+            @click="open = false"
+            >{{ menuItem.title }}</RouterLink
+          >
+          <div v-else class="notif-title">{{ menuItem.title }}</div>
+          <JobOriginTag v-if="menuItem.tag" :label="menuItem.tag" class="notif-origin-tag" />
+          <div class="notif-message">{{ menuItem.message }}</div>
+          <ProgressBar
+            v-if="menuItem.progress != null"
+            :value="menuItem.progress"
+            variant="activity"
+            height="small"
+            :show-percentage="menuItem.showProgressPercentage !== false"
+            :show-size="false"
+            :animating="menuItem.active === true && menuItem.indeterminate !== true"
+            :indeterminate="menuItem.indeterminate === true"
+          />
+          <div v-if="menuItem.timestamp" class="notif-time">
+            {{ formatTime(menuItem.timestamp) }}
+          </div>
+        </div>
+        <div class="notif-actions">
+          <button
+            v-if="menuItem.dismissible ?? !menuItem.active"
+            class="dismiss-btn"
+            title="Dismiss"
+            :aria-label="`Dismiss ${titleWithTag(menuItem.title, menuItem.tag)}`"
+            @click.stop="emit('dismiss', menuItem.id)"
+          >
+            <PhX />
+          </button>
+        </div>
+      </li>
+    </DefineItem>
     <button
       class="nav-btn"
       :title="label"
@@ -39,64 +86,23 @@
         <button class="clear-btn" title="Clear" @click.stop="emit('clear')">Clear</button>
       </div>
       <ul class="notification-list">
-        <template v-for="section in shownSections" :key="section.id">
-          <li v-if="section.label" class="notification-section-header" role="presentation">
-            {{ section.label }}
-          </li>
-          <li
-            v-for="menuItem in section.items"
-            :key="menuItem.id"
-            class="notification-item"
-            :data-testid="menuItem.testId"
-            :data-item-id="menuItem.id"
-          >
-            <div class="notif-icon">
-              <PhSpinner v-if="menuItem.spinner" class="ph-spin" />
-              <component
-                :is="iconComponents[menuItem.id]"
-                v-else-if="iconComponents[menuItem.id]"
+        <template v-for="(section, sectionIndex) in shownSections" :key="section.id">
+          <!-- A labelled section is a list of its own, named by its header -->
+          <li v-if="section.label" class="notification-section">
+            <div :id="`${menuId}-${sectionIndex}`" class="notification-section-header">
+              {{ section.label }}
+            </div>
+            <ul class="notification-section-list" :aria-labelledby="`${menuId}-${sectionIndex}`">
+              <ReuseItem
+                v-for="menuItem in section.items"
+                :key="menuItem.id"
+                :menu-item="menuItem"
               />
-              <i v-else :class="menuItem.icon"></i>
-            </div>
-            <div class="notif-content">
-              <!-- An item's title leads back to where it was started -->
-              <RouterLink
-                v-if="menuItem.to"
-                :to="menuItem.to"
-                class="notif-title notif-title-link"
-                :aria-label="titleWithTag(menuItem.title, menuItem.tag)"
-                @click="open = false"
-                >{{ menuItem.title }}</RouterLink
-              >
-              <div v-else class="notif-title">{{ menuItem.title }}</div>
-              <JobOriginTag v-if="menuItem.tag" :label="menuItem.tag" class="notif-origin-tag" />
-              <div class="notif-message">{{ menuItem.message }}</div>
-              <ProgressBar
-                v-if="menuItem.progress != null"
-                :value="menuItem.progress"
-                variant="activity"
-                height="small"
-                :show-percentage="menuItem.showProgressPercentage !== false"
-                :show-size="false"
-                :animating="menuItem.active === true && menuItem.indeterminate !== true"
-                :indeterminate="menuItem.indeterminate === true"
-              />
-              <div v-if="menuItem.timestamp" class="notif-time">
-                {{ formatTime(menuItem.timestamp) }}
-              </div>
-            </div>
-            <div class="notif-actions">
-              <button
-                v-if="menuItem.dismissible ?? !menuItem.active"
-                class="dismiss-btn"
-                title="Dismiss"
-                :aria-label="`Dismiss ${titleWithTag(menuItem.title, menuItem.tag)}`"
-                @click.stop="emit('dismiss', menuItem.id)"
-              >
-                <PhX />
-              </button>
-            </div>
+            </ul>
           </li>
+          <template v-else>
+            <ReuseItem v-for="menuItem in section.items" :key="menuItem.id" :menu-item="menuItem" />
+          </template>
         </template>
         <li v-if="allItems.length === 0" class="notification-empty">{{ emptyText }}</li>
       </ul>
@@ -110,21 +116,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, ref, useId, watch, type Component } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
-import { useEventListener } from '@vueuse/core'
-import {
-  PhCheckCircle,
-  PhDownload,
-  PhFileMinus,
-  PhProhibit,
-  PhSpinner,
-  PhWarning,
-  PhX,
-} from '@phosphor-icons/vue'
+import { createReusableTemplate, useEventListener } from '@vueuse/core'
+import { PhSpinner, PhX } from '@phosphor-icons/vue'
 import { ProgressBar } from '@/components/base'
 import { useMenuReadState } from '@/composables/useMenuReadState'
 import JobOriginTag from '@/components/ui/JobOriginTag.vue'
+import { iconComponent } from '@/components/ui/headerMenuIcons'
 import { titleWithTag } from '@/utils/jobDisplay'
 import type { HeaderMenuItem, HeaderMenuSection } from '@/types/headerMenu'
 
@@ -149,6 +148,10 @@ const emit = defineEmits<{
 }>()
 
 const open = ref(false)
+// One item's markup, in a flat list or under a section's header
+const [DefineItem, ReuseItem] = createReusableTemplate<{ menuItem: HeaderMenuItem }>()
+// Ties each section's list to its header, whichever menus are on the page
+const menuId = useId()
 
 const allItems = computed(() =>
   props.sections ? props.sections.flatMap((section) => section.items) : (props.items ?? []),
@@ -206,24 +209,6 @@ function formatTime(timestamp: string) {
 const iconComponents = computed<Record<string, Component | null>>(() =>
   Object.fromEntries(allItems.value.map((menuItem) => [menuItem.id, iconComponent(menuItem.icon)])),
 )
-
-// Icon class names to Phosphor components, when one exists
-function iconComponent(icon?: string): Component | null {
-  switch (icon) {
-    case 'ph ph-file-remove':
-      return PhFileMinus
-    case 'ph ph-download':
-      return PhDownload
-    case 'ph ph-check-circle':
-      return PhCheckCircle
-    case 'ph ph-warning':
-      return PhWarning
-    case 'ph ph-prohibit':
-      return PhProhibit
-    default:
-      return null
-  }
-}
 </script>
 
 <style scoped>
@@ -334,6 +319,12 @@ function iconComponent(icon?: string): Component | null {
   padding: 0;
   max-height: 280px;
   overflow-y: auto;
+}
+
+.notification-section-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 .notification-item {

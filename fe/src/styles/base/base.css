@@ -73,6 +73,7 @@
   --grid-status-done: #51cf66;
   --grid-status-running: #4dabf7;
   --grid-status-waiting: #9775fa;
+  --grid-status-failed: #fa5252;
 
   /* Neutral Colors */
   --gray-50: #f9fafb;

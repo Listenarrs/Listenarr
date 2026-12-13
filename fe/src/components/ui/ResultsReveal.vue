@@ -38,10 +38,21 @@
       '--results-reveal-hold': `${holdMs ?? resultsReveal.holdMs}ms`,
       '--results-reveal-fade': `${resultsReveal.fadeMs}ms`,
     }"
-    :aria-busy="isPending || isRevealing"
+    :aria-busy="backdrop ? undefined : isBusy"
     :data-testid="name"
   >
-    <slot />
+    <!-- Library Import: only the content is busy and out of reach (inert), never the live region
+         below, which a busy ancestor would hold back until the line is gone -->
+    <div
+      v-if="backdrop"
+      class="results-reveal-content"
+      :aria-busy="isBusy"
+      :inert="isBusy || undefined"
+      :data-testid="`${name}-content`"
+    >
+      <slot />
+    </div>
+    <slot v-else />
     <!-- Library Import only: a region that stays, whose text changes, is announced where a line that
          appears with its region often is not. Hidden from sight (the card shows the line) -->
     <span
@@ -111,6 +122,7 @@ const props = withDefaults(
 const isPending = computed(() => props.pending)
 // The wheel comes first: what is still waited for is not revealed
 const isRevealing = computed(() => props.revealing && !props.pending)
+const isBusy = computed(() => isPending.value || isRevealing.value)
 // The line that is on screen, for the live region
 const announcedText = computed(() =>
   isPending.value ? (props.pendingText ?? '') : isRevealing.value ? (props.revealText ?? '') : '',
@@ -120,6 +132,11 @@ const announcedText = computed(() =>
 <style scoped>
 .results-reveal {
   position: relative;
+}
+
+/* The wrapper adds no box: the content lays out as if it were the root's own */
+.results-reveal-content {
+  display: contents;
 }
 
 .results-reveal-pending :deep(.results-reveal-target) {

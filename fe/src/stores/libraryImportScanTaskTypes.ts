@@ -68,6 +68,9 @@ export interface ScanTaskCore {
   // The store disposed (tests, hot reload): nothing it set up keeps running, and what it still has
   // on its way (a start, a check) arms nothing more
   disposed: boolean
+  // The user logged out of the app (the page stays open): nothing is asked of the server and no job is
+  // followed until the next login
+  signedOut: boolean
   syncSharedState: () => void
   setTask: (scanTaskToSave: LibraryImportScanTask) => void
   patchScan: (jobExternalId: string, patch: Partial<LibraryImportScanTask>) => void
@@ -89,14 +92,14 @@ export interface ScanTaskCore {
   // not reloaded meanwhile, they stay until the scan ends
   folderIsBeingScanned: (folderId: number, task?: LibraryImportScanTask | null) => boolean
   folderLabels: (folderId: number) => Pick<LibraryImportScanTask, 'folderName' | 'folderPath'>
-  // The start steps (modules/starts): a start sent, a starting scan asked about, a start waited for
+  // The start steps (libraryImportScanStarts): a start sent, a starting scan asked about, a start waited for
   resumeStartingScan: () => void
   retryStartLater: (startingScanTask: LibraryImportScanTask) => void
   sendPendingCancels: () => void
   // Asks the server about the done scans of a folder (a new job of it just started)
   askFolderDoneScans: (folderId: number) => void
   listenToServer: () => void
-  // The scans other browsers started (modules/elsewhere): the server's jobs listed and merged into
+  // The scans other browsers started (libraryImportScanElsewhere): the server's jobs listed and merged into
   // the history (foundAtOpen: the page just opened, so what it finds is not news), the active ones
   // followed, and the results of one that completed written to the rows when its folder is shown
   askServerJobs: (options?: { foundAtOpen?: boolean }) => Promise<Set<string> | null>
@@ -106,15 +109,15 @@ export interface ScanTaskCore {
   jobStartedElsewhere: (change: UnmatchedScanJobChangedPayload) => Promise<void>
   finishElsewhereScan: (jobExternalId: string, unmatchedResults: UnmatchedFilesResponse) => void
   // Under the lock, the scans synced: a scan of another browser may have finished after the rows
-  // shown (modules/resultsStaging)
+  // shown (libraryImportResultsStaging)
   noticeNewerResults: () => void
   // Results of the folder shown to put in the rows or take out, once Start Matching is done and the
-  // user was shown the change (modules/resultsStaging)
+  // user was shown the change (libraryImportResultsStaging)
   stageResultsChange: (change: StagedChange) => void
   // The server's results of the folder shown asked, and the rows made to match them
-  // (modules/resultsGone)
+  // (libraryImportResultsGone)
   recheckShownFolder: (options?: { replaced?: boolean }) => Promise<void>
-  // What the user last saw of a folder's results area in this tab, and remembering it (modules/seenResults)
+  // What the user last saw of a folder's results area in this tab, and remembering it (libraryImportSeenResults)
   seenArea: (folderId: number) => ResultsAreaState | null
   rememberArea: (folderId: number, state: ResultsAreaState) => void
   // Library Import is open in a tab that is visible

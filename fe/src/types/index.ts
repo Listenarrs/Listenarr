@@ -1281,7 +1281,8 @@ export interface UnmatchedFilesResponse {
   replacedBy?: string
   // null for a held job (the server sends it), absent in a record's answer
   error?: string | null
-  // Why a failed scan failed: folder-inaccessible, folder-changed, folder-unavailable, scan-failed
+  // Why a failed scan failed: folder-inaccessible, folder-changed, folder-unavailable, scan-failed, or
+  // start-unanswered (the page could not get its start answered and said so)
   errorReason?: string | null
   enqueuedAt?: string
   completedAt?: string | null

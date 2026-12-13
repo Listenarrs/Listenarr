@@ -23,8 +23,10 @@ import {
   deferred,
   disposeStores,
   getSavedUnmatchedFiles,
+  getUnmatchedJobs,
   getUnmatchedScanStatus,
   httpError,
+  jobChanges,
   newStore,
   nextJobExternalIds,
   reconnect,
@@ -37,6 +39,7 @@ import {
 } from './support/libraryImportScanHarness'
 import {
   hideTab,
+  listedJob,
   matchingHeld,
   NEWER_AT,
   pageShowingFolder1,
@@ -157,6 +160,60 @@ describe('rows shown while the server has no results for the folder', () => {
 
     search.resolve([])
     await expectRowsCleared(store)
+  })
+
+  // The server dropped the old results for a scan that only started: it has none yet, which is no
+  // "results gone"
+  it('keeps the rows of a replaced scan the server has no results for yet, after Start Matching', async () => {
+    saveHistory([savedScan({ jobExternalId: 'old', status: 'done', itemCount: 1 })])
+    const store = await pageShowingFolder1()
+    const search = await matchingHeld(store)
+    serverHasNoResults()
+
+    jobChanges('old', 'Replaced')
+    await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('replaced'))
+    search.resolve([])
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
+
+    expect(paths(store)).toEqual(['/srv/1/A.mp3'])
+    expect(store.resultsReveal.revealText).toBeNull()
+  })
+
+  // Old scans of other browsers stay in the history after the clear: only a scan learnt anew asks the
+  // server for the folder's results again, never the same ones heard twice
+  it('asks the server once for a scan of another browser learnt after the rows were cleared', async () => {
+    saveHistory([
+      savedScan({
+        jobExternalId: 'elsewhere-0',
+        status: 'done',
+        startedElsewhere: true,
+        foundAtOpenActive: false,
+        finishedAt: '2026-10-21T09:00:00Z',
+        itemCount: 1,
+      }),
+    ])
+    const store = await pageShowingFolder1()
+    serverHasNoResults()
+    reconnect()
+    await expectRowsCleared(store)
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
+    getSavedUnmatchedFiles.mockClear()
+    const reveals = revealsPlayed(store)
+    getUnmatchedJobs.mockResolvedValue([
+      listedJob({ jobExternalId: 'elsewhere-2', completedAt: '2026-10-21T09:30:00Z' }),
+    ])
+
+    scanEnds('elsewhere-2')
+    await vi.waitFor(() => expect(store.scanHistory).toHaveLength(2))
+    await flushPromises()
+    scanEnds('elsewhere-2')
+    scanEnds('elsewhere-2')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(REVEAL_MS)
+
+    expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1)
+    expect(reveals).toEqual([])
   })
 
   it('clears the rows plainly in a hidden tab, and says so when the folder is seen again', async () => {
