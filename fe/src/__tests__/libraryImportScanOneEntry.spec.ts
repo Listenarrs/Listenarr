@@ -64,6 +64,14 @@ const cogUnread = () => {
   return useMenuReadState('listenarr.jobs.read').unreadCount(items)
 }
 
+// These specs count what the cog holds, which a scan of the folder the user is watching never does
+// (libraryImportScanSeenNotUnread.spec): the page is not the one open, so the scans count as news
+async function pageShowingFolder1ButNotSeen() {
+  const store = await pageShowingFolder1()
+  store.setPageShown(false)
+  return store
+}
+
 describe('one job, one entry: the cog, the Jobs page and the history', () => {
   beforeEach(() => {
     resetHarness()
@@ -72,7 +80,7 @@ describe('one job, one entry: the cog, the Jobs page and the history', () => {
   afterEach(() => disposeStores(getActivePinia()))
 
   it('lists the browser that started a scan once, whatever order the start answer and the start events come in', async () => {
-    const store = await pageShowingFolder1()
+    const store = await pageShowingFolder1ButNotSeen()
     const jobs = useJobsStore()
     nextJobExternalIds('mine-1')
     const answer = deferred<{ jobExternalId: string; outcome: string }>()
@@ -96,7 +104,7 @@ describe('one job, one entry: the cog, the Jobs page and the history', () => {
   })
 
   it('lists the browser that joins a scan once, and the end updates that entry', async () => {
-    const store = await pageShowingFolder1()
+    const store = await pageShowingFolder1ButNotSeen()
     const jobs = useJobsStore()
     // Another browser's scan, told by its start event
     jobStarts('theirs-1', 'Queued')
@@ -126,7 +134,7 @@ describe('one job, one entry: the cog, the Jobs page and the history', () => {
   })
 
   it('lists a joiner once when the start event of the joined scan comes after the join answer', async () => {
-    const store = await pageShowingFolder1()
+    const store = await pageShowingFolder1ButNotSeen()
     const jobs = useJobsStore()
     nextJobExternalIds('mine-1')
     scanUnmatchedFiles.mockResolvedValueOnce({ jobExternalId: 'theirs-1', outcome: 'joined' })
@@ -161,7 +169,7 @@ describe('one job, one entry: the cog, the Jobs page and the history', () => {
   })
 
   it('lists a fast scan once when its end event and the job list come before the start answer', async () => {
-    const store = await pageShowingFolder1()
+    const store = await pageShowingFolder1ButNotSeen()
     const jobs = useJobsStore()
     nextJobExternalIds('mine-1')
     const answer = deferred<{ jobExternalId: string; outcome: string }>()
@@ -194,7 +202,7 @@ describe('one job, one entry: the cog, the Jobs page and the history', () => {
         itemCount: 0,
       }),
     )
-    const store = await pageShowingFolder1()
+    const store = await pageShowingFolder1ButNotSeen()
     const jobs = useJobsStore()
     // The user has seen the earlier scan in the cog
     const seen = toMenuSections(jobs.notificationJobs).flatMap((section) => section.items)

@@ -16,10 +16,11 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
-import { formatClockTime } from '@/utils/jobDisplay'
+import { JOBS_MENU_READ_STORAGE_KEY, formatClockTime, toMenuItem } from '@/utils/jobDisplay'
+import { useMenuReadState } from '@/composables/useMenuReadState'
 import { describeScanFailure } from '@/utils/libraryImportScanFailure'
 import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { isActiveScanStatus, sessionScansNewestFirst } from '@/utils/libraryImportScanTask'
@@ -67,6 +68,8 @@ export interface JobEntry {
   cancelable: boolean
   // Why Cancel is shown but can't be pressed: the cancel is on its way to the server
   cancelBlockedReason?: string
+  // The root folder a scan is of (a move has none)
+  rootFolderId?: number
   // A scan another browser started (this page's start joined it, or the server's list showed it):
   // canceling it stops it there too, so the page asks first
   startedElsewhere?: boolean
@@ -218,6 +221,7 @@ export const useJobsStore = defineStore('jobs', () => {
     return {
       id: libraryImportScanJobEntryId(scanTask.jobExternalId),
       kind: 'library-import-scan',
+      rootFolderId: scanTask.rootFolderId,
       ...shown,
       message: scanTask.resolvedAutomatically
         ? `${shown.message} · ${settledDetails(scanTask.resolvedAutomatically)}`
@@ -243,6 +247,25 @@ export const useJobsStore = defineStore('jobs', () => {
       },
     }
   }
+
+  // The scans of the folder Library Import shows are read as they change while the user looks at it:
+  // he sees them on the results area (the wheel, the reveal), so the cog has no news in them. Looked
+  // at again whenever he comes back to the folder: what happened meanwhile counted until then
+  const cogReadState = useMenuReadState(JOBS_MENU_READ_STORAGE_KEY)
+  watch(
+    [
+      libraryImportJobs,
+      () => libraryImportStore.resultsSeen,
+      () => libraryImportStore.rootFolderId,
+    ],
+    ([scanJobs, looking, shownFolderId]) => {
+      if (!looking || shownFolderId === null) return
+      cogReadState.markRead(
+        scanJobs.filter((scanJob) => scanJob.rootFolderId === shownFolderId).map(toMenuItem),
+      )
+    },
+    { immediate: true },
+  )
 
   // A move is tracked while it runs only: its store drops it once it ends
   const moveJobs = computed<JobEntry[]>(() =>

@@ -74,6 +74,14 @@ export const historyLines = (page: Page) => page.getByTestId('scan-history-item'
 export const cogButton = (page: Page) =>
   page.getByTestId('jobs-menu').getByRole('button', { name: /^Jobs(, \d+ unread)?$/ })
 
+// The tab is hidden (or shown again), as the browser tells the page: nobody sees the results area
+export async function setTabHidden(page: Page, hidden: boolean) {
+  await page.evaluate((hiddenNow) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hiddenNow })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+}
+
 export async function openHistory(page: Page) {
   const toggle = page.getByTestId('scan-history-toggle')
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()

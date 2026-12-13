@@ -364,6 +364,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     resultsReveal,
     resultsGoneFolderId,
     setPageShown,
+    resultsSeen,
     waitingAnsweredFor,
     triggerScan,
     cancelScan,
@@ -832,6 +833,8 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     resultsGoneFolderId,
     // Library Import opened or left: its results are shown to the user while it is open
     setPageShown,
+    // Whether the results are being looked at: Library Import open in a visible tab
+    resultsSeen,
     scanTask,
     scanHistory,
     scanTaskActive,

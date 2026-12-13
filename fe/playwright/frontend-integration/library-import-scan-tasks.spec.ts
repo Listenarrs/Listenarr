@@ -34,6 +34,7 @@ import {
   scanError,
   scanningWheel,
   scanRunningModal,
+  setTabHidden,
   SCAN_POLL_MS,
   signedIn,
   startScan,
@@ -731,6 +732,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       const scan = await api.stubLibraryImportScanJob(folder.id, name)
       if (name === 'scan-a') await openLibraryImport(page, api)
       if (name === 'scan-b') await folderSelect(page).selectOption(String(archive.id))
+      // The last scan ends while nobody sees the results area: it counts on the cog
+      if (name === 'scan-b2') await setTabHidden(page, true)
       await startScan(page, api, name)
       scan.finish([...items])
       await page.clock.runFor(SCAN_POLL_MS)
@@ -834,6 +837,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await cogButton(page).click()
 
     const second = await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
+    // The new scan runs while nobody sees the results area, else it is read as it changes
+    await setTabHidden(page, true)
     await startScan(page, api, 'scan-a2')
     second.finish([incomingBook])
     await page.clock.runFor(SCAN_POLL_MS)

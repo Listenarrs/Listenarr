@@ -386,6 +386,7 @@ export function createScanTasks(context: ScanTaskContext) {
     resultsReveal,
     resultsGoneFolderId,
     setPageShown: seen.setPageShown,
+    resultsSeen: seen.resultsSeen,
     scanTask,
     scanHistory,
     scanTaskActive,

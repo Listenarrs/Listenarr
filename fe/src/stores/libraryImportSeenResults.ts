@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
-import { onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import type { ResultsAreaKind, ResultsAreaState } from '@/utils/libraryImportResultsArea'
 
 // Per tab (so it survives a reload of the tab, but a new tab or browser expects nothing): for each
@@ -93,6 +93,12 @@ export function installSeenResults(core: ScanTaskCore) {
   return {
     pageShown,
     tabChanges,
+    // Whether the user is looking, as something to watch (isSeen reads the document, which is not
+    // reactive): the job notifications read what he watches
+    resultsSeen: computed(() => {
+      void tabChanges.value
+      return core.isSeen()
+    }),
     // Library Import opened (or left): called by the page
     setPageShown: (shownNow: boolean) => {
       pageShown.value = shownNow
