@@ -78,16 +78,19 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // taken by the worker (Processing), so a browser that did not start the scan learns of it at its
         // start, and a job dropped as Replaced or Expired (see UnmatchedScanJobChange)
         ChannelReader<UnmatchedScanJobChange> Changes { get; }
-        // Returns after purging, once an ended job's hour is up (the next expiresAt among the held jobs,
-        // moved by every new end): expiry is announced at its time, not at the next request
+        // Returns after one purge pass, once an ended job's hour is up (the next expiresAt among the held
+        // jobs, moved by every new end): the caller loops. Expiry is announced at its time, not at the
+        // next request
         Task PurgeWhenDueAsync(CancellationToken cancellationToken);
     }
 
     public partial class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
-        // The ended jobs held at most (the hour of retention is the normal way out): more than a page
-        // makes in an hour, so only a client starting and canceling in a loop reaches it. Past it the
-        // oldest ended job is dropped as the purge drops it. Active jobs are never counted
+        // The ended jobs held at most (the hour of retention is the normal way out). A start drops the
+        // folder's ended jobs, so a folder holds at most one: this is only reached with more than this many
+        // root folders, a safety net and not a limit a client can hit by starting scans in a loop (the
+        // records' cap bounds that). Past it the oldest ended job is dropped as the purge drops it. Active
+        // jobs are never counted
         internal const int MaxEndedJobs = 1000;
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
         // Lock order: _enqueueGate, then a job's lock. Nothing takes them the other way round
@@ -126,8 +129,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         public ChannelReader<UnmatchedScanJobChange> Changes => _changes.Reader;
 
-        // Run on every access, not only when a scan starts: otherwise the last scans' results would
-        // stay in memory for good once nobody scans again
+        // Run on every access and by the expiry timer (PurgeWhenDueAsync), not only when a scan starts:
+        // otherwise the last scans' results would stay in memory for good once nobody scans again
         private void PurgeExpired()
         {
             var now = UtcNow;
@@ -423,7 +426,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 // The folder's saved results are this scan's. No earlier job of the folder can be left to
                 // replace: the start that made this job dropped every ended one, and a start of the folder
                 // meanwhile joined this job (the start is the only place a folder's jobs are replaced)
-                if (status == UnmatchedScanStatus.Completed) _lastJobByPath[job.RootFolderPath] = id;
+                // Only while the job is held: a repeated write for a job already dropped would leave a key
+                // nothing removes
+                if (status == UnmatchedScanStatus.Completed && _jobs.TryGetValue(id, out var held) && ReferenceEquals(held, job))
+                    _lastJobByPath[job.RootFolderPath] = id;
             }
         }
 

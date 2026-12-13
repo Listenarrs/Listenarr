@@ -69,6 +69,8 @@ public sealed class UnmatchedScanBackgroundServiceJobChangeTests : BaseTests
             return Task.CompletedTask;
         }));
 
+        // The timer is made on the worker's thread once the service started: a move before it is not seen
+        await clock.WaitForPendingTimersAsync(1, CancellationToken.None).WaitAsync(WaitLimit);
         clock.Advance(TimeSpan.FromHours(1));
 
         var change = await published.Reader.ReadAsync().AsTask().WaitAsync(WaitLimit);

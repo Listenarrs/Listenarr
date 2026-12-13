@@ -1,3 +1,20 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 namespace Listenarr.Tests.Common;
 
 /// <summary>
@@ -9,10 +26,35 @@ internal sealed class MovableClock : TimeProvider
     private readonly object _gate = new();
     private readonly List<MovableTimer> _timers = [];
     private DateTimeOffset _now = DateTimeOffset.UtcNow;
+    // Replaced at every timer made, so a test can wait for one without polling
+    private TaskCompletionSource _timerMade = NewTimerMadeSignal();
+
+    private static TaskCompletionSource NewTimerMadeSignal() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public override DateTimeOffset GetUtcNow()
     {
         lock (_gate) return _now;
+    }
+
+    /// <summary>
+    /// Completes once the given number of timers wait on this clock. A wait that reads the clock and then
+    /// makes its timer on another thread is not armed yet when the code that woke it returns: a move
+    /// made before it is armed is not seen by that timer, so a test moves the clock only after this.
+    /// </summary>
+    public async Task WaitForPendingTimersAsync(int count, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task made;
+            lock (_gate)
+            {
+                if (_timers.Count >= count) return;
+                made = _timerMade.Task;
+            }
+
+            await made.WaitAsync(cancellationToken);
+        }
     }
 
     public void Advance(TimeSpan duration)
@@ -52,6 +94,7 @@ internal sealed class MovableClock : TimeProvider
                 if (dueTime == Timeout.InfiniteTimeSpan) return true;
                 DueAt = clock._now + dueTime;
                 clock._timers.Add(this);
+                Interlocked.Exchange(ref clock._timerMade, NewTimerMadeSignal()).TrySetResult();
             }
 
             return true;

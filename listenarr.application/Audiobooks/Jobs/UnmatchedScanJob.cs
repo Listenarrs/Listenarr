@@ -115,7 +115,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         public CancellationToken CancellationToken => _cancellation.Token;
 
-        internal void RequestCancellation() => _cancellation.Cancel();
+        // The token is canceled when this returns (the worker's checks rely on it), but the callbacks
+        // registered on it (the scan's linked token, the kill of a probe process) run on the thread pool,
+        // not here: the stop calls this under the queue's gate and the job's lock, which a slow or failing
+        // callback must not hold up. The task ends when they have all run, and faults with what they threw
+        internal Task RequestCancellation() => _cancellation.CancelAsync();
 
         // Status, error, times and the list references are read together under the lock: the queue
         // updates a job field by field, so a reader without it could see Completed before the

@@ -209,6 +209,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 UnmatchedScanStatus.Completed,
                 outcome.Results,
                 warnings: outcome.Warnings);
+            // A cancel that landed before the Completed write made the queue drop it: the job is Canceled,
+            // already announced, so no Complete event may follow
             job.CancellationToken.ThrowIfCancellationRequested();
             _logger.LogInformation(
                 "Unmatched scan job {JobId} completed: {Count} unmatched items, {WarningCount} warning(s)",

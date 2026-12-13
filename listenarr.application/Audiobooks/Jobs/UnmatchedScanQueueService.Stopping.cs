@@ -45,6 +45,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         private string StopOrRecord(Guid jobExternalId, string status, string? error, string? errorReason)
         {
             UnmatchedScanJob? unmatchedScanJob;
+            Task callbacks;
             // Under the gate, as a start: a start that creates the job meanwhile is either seen here
             // (and its job stopped below) or finds this record, never runs past it. The job's lock is
             // taken inside it (gate, then job: the declared order), so a replace or a purge, which
@@ -72,10 +73,21 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     unmatchedScanJob.Status = status;
                     unmatchedScanJob.Error = error;
                     unmatchedScanJob.ErrorReason = errorReason;
-                    unmatchedScanJob.RequestCancellation();
+                    callbacks = unmatchedScanJob.RequestCancellation();
                 }
             }
 
+            // Never awaited, so a slow callback holds nobody up; looked at only to log what one threw, which
+            // must neither be lost nor undo a stop that happened
+            var stoppedJobId = unmatchedScanJob.Id;
+            _ = callbacks.ContinueWith(
+                finished => _logger.LogError(
+                    finished.Exception,
+                    "A callback of the token of unmatched scan job {JobId} threw when it was stopped",
+                    stoppedJobId),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default);
             // Unbounded: never full, so never lost
             _stopped.Writer.TryWrite(unmatchedScanJob);
             _logger.LogInformation("Stopped unmatched scan job {JobId} as {Status}", unmatchedScanJob.Id, status);

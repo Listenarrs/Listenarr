@@ -170,6 +170,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var waiting = queue.PurgeWhenDueAsync(CancellationToken.None);
 
             var ended = await EndedAsync(queue, RootFolderPath, ending);
+            // The end wakes the wait on another thread, which makes its timer after reading the clock: a move
+            // made before that is not seen by the timer
+            await clock.WaitForPendingTimersAsync(1, CancellationToken.None).WaitAsync(WaitLimit);
             clock.Advance(Retention);
             await waiting.WaitAsync(WaitLimit);
 
@@ -189,6 +192,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var jobId = await queue.EnqueueJobIdAsync(RootFolderPath, Guid.NewGuid());
 
             queue.ForceFailed(jobId, "boom", UnmatchedScanFailureReason.ScanFailed);
+            await clock.WaitForPendingTimersAsync(1, CancellationToken.None).WaitAsync(WaitLimit);
             clock.Advance(Retention);
             await waiting.WaitAsync(WaitLimit);
 
