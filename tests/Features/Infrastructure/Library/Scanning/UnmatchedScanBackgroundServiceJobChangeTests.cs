@@ -42,7 +42,7 @@ public sealed class UnmatchedScanBackgroundServiceJobChangeTests : BaseTests
         var published = Channel.CreateUnbounded<JsonElement>();
         await using var worker = await StartAsync(queue, CreateHub(change =>
         {
-            published.Writer.TryWrite(change);
+            if (IsDrop(change)) published.Writer.TryWrite(change);
             return Task.CompletedTask;
         }));
 
@@ -65,7 +65,7 @@ public sealed class UnmatchedScanBackgroundServiceJobChangeTests : BaseTests
         var published = Channel.CreateUnbounded<JsonElement>();
         await using var worker = await StartAsync(queue, CreateHub(change =>
         {
-            published.Writer.TryWrite(change);
+            if (IsDrop(change)) published.Writer.TryWrite(change);
             return Task.CompletedTask;
         }));
 
@@ -87,8 +87,9 @@ public sealed class UnmatchedScanBackgroundServiceJobChangeTests : BaseTests
         var published = Channel.CreateUnbounded<JsonElement>();
         await using var worker = await StartAsync(queue, CreateHub(change =>
         {
+            if (!IsDrop(change)) return Task.CompletedTask;
             if (Interlocked.Increment(ref attempts) == 1) throw new HubException("hub unavailable");
-            published.Writer.TryWrite(change);
+            if (IsDrop(change)) published.Writer.TryWrite(change);
             return Task.CompletedTask;
         }));
 
@@ -98,6 +99,10 @@ public sealed class UnmatchedScanBackgroundServiceJobChangeTests : BaseTests
         var change = await published.Reader.ReadAsync().AsTask().WaitAsync(WaitLimit);
         Assert.Equal(second.ToString(), change.GetProperty("jobExternalId").GetString());
     }
+
+    // These tests follow the drops; the start of each job they make is told too, and has its own tests
+    private static bool IsDrop(JsonElement change) =>
+        change.GetProperty("status").GetString() is UnmatchedScanStatus.Replaced or UnmatchedScanStatus.Expired;
 
     private static UnmatchedScanQueueService CreateQueue(TimeProvider clock) =>
         new(

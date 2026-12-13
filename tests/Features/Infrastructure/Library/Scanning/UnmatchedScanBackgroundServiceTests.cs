@@ -907,7 +907,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
 
         public ChannelReader<UnmatchedScanJob> Stopped => inner.Stopped;
 
-        public ChannelReader<UnmatchedScanJobChange> Dropped => inner.Dropped;
+        public ChannelReader<UnmatchedScanJobChange> Changes => inner.Changes;
 
         public Task PurgeWhenDueAsync(CancellationToken cancellationToken) => inner.PurgeWhenDueAsync(cancellationToken);
 
@@ -1010,7 +1010,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         queue.SetupGet(candidate => candidate.Reader).Returns(channel.Reader);
         queue.SetupGet(candidate => candidate.Stopped)
             .Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
-        queue.SetupGet(candidate => candidate.Dropped)
+        queue.SetupGet(candidate => candidate.Changes)
             .Returns(Channel.CreateUnbounded<UnmatchedScanJobChange>().Reader);
         queue.Setup(candidate => candidate.PurgeWhenDueAsync(It.IsAny<CancellationToken>()))
             .Returns<CancellationToken>(cancellationToken => Task.Delay(Timeout.Infinite, cancellationToken));

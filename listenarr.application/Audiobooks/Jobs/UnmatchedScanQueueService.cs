@@ -74,9 +74,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // after the jobs before it, and a running one only stops at its next checkpoint, so it
         // announces the stop from here at once (a tab following the job would wait)
         ChannelReader<UnmatchedScanJob> Stopped { get; }
-        // Each job the server drops as Replaced or Expired, once, as it drops it: the page can't see such a
-        // drop coming, so it is told of it from here
-        ChannelReader<UnmatchedScanJobChange> Dropped { get; }
+        // Each change of a job a page can't see coming, once, as the queue makes it: a job made (Queued) and
+        // taken by the worker (Processing), so a browser that did not start the scan learns of it at its
+        // start, and a job dropped as Replaced or Expired (see UnmatchedScanJobChange)
+        ChannelReader<UnmatchedScanJobChange> Changes { get; }
         // Returns after purging, once an ended job's hour is up (the next expiresAt among the held jobs,
         // moved by every new end): expiry is announced at its time, not at the next request
         Task PurgeWhenDueAsync(CancellationToken cancellationToken);
@@ -95,7 +96,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
         private readonly Channel<UnmatchedScanJob> _stopped = Channel.CreateUnbounded<UnmatchedScanJob>();
-        private readonly Channel<UnmatchedScanJobChange> _dropped = Channel.CreateUnbounded<UnmatchedScanJobChange>();
+        private readonly Channel<UnmatchedScanJobChange> _changes = Channel.CreateUnbounded<UnmatchedScanJobChange>();
         // What became of the ids no job is held for. Guarded by _enqueueGate: a cancel's look-up and its
         // record, a job's removal and its record, and a start's check, are each one step with the
         // creation
@@ -123,7 +124,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         public ChannelReader<UnmatchedScanJob> Stopped => _stopped.Reader;
 
-        public ChannelReader<UnmatchedScanJobChange> Dropped => _dropped.Reader;
+        public ChannelReader<UnmatchedScanJobChange> Changes => _changes.Reader;
 
         // Run on every access, not only when a scan starts: otherwise the last scans' results would
         // stay in memory for good once nobody scans again
@@ -202,7 +203,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 // Handed over in the same step as the record, so what the announcer tells is what a status
                 // answers. Only a drop the page can't see coming: a failed or canceled job's end was announced
                 if (record.Status is UnmatchedScanStatus.Replaced or UnmatchedScanStatus.Expired)
-                    _dropped.Writer.TryWrite(new UnmatchedScanJobChange(unmatchedScanJob.JobExternalId, record.Status, record.ReplacedBy));
+                    _changes.Writer.TryWrite(new UnmatchedScanJobChange(unmatchedScanJob.JobExternalId, record.Status, record.ReplacedBy));
             }
         }
 
@@ -271,6 +272,14 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 };
                 _jobIdByJobExternalId[jobExternalId] = newUnmatchedScanJob.Id;
                 _jobs[newUnmatchedScanJob.Id] = newUnmatchedScanJob;
+                // Told before the worker can reach the job (and so before its Processing), in the same step
+                // as the job: what the pages are told is what a status answers
+                _changes.Writer.TryWrite(new UnmatchedScanJobChange(
+                    jobExternalId,
+                    UnmatchedScanStatus.Queued,
+                    RootFolderPath: rootFolderPath,
+                    StartedAt: newUnmatchedScanJob.EnqueuedAt,
+                    BlockedBy: blockedBy));
                 // Still under the gate, so the worker gets the jobs in the order of their Sequence, the
                 // one every blockedBy was told with. Unbounded: the write is synchronous and never refused
                 if (!_channel.Writer.TryWrite(newUnmatchedScanJob))
@@ -398,6 +407,14 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     SignalJobEnded();
                 }
 
+                // The worker taking a queued job: told once (a repeat finds it Processing already). Under the
+                // job's lock only, which the gate never waits for: the write never blocks, nothing is published
+                if (status == UnmatchedScanStatus.Processing && job.Status == UnmatchedScanStatus.Queued)
+                    _changes.Writer.TryWrite(new UnmatchedScanJobChange(
+                        job.JobExternalId,
+                        UnmatchedScanStatus.Processing,
+                        RootFolderPath: job.RootFolderPath,
+                        StartedAt: job.EnqueuedAt));
                 job.Status = status;
                 job.Error = error;
                 job.ErrorReason = errorReason;

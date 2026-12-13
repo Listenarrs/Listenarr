@@ -41,7 +41,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
             using var announcerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             var announcing = Task.WhenAll(
                 AnnounceStoppedAsync(announcerStop.Token),
-                AnnounceDroppedAsync(announcerStop.Token),
+                AnnounceChangesAsync(announcerStop.Token),
                 PurgeAtExpiryAsync(announcerStop.Token));
             try
             {

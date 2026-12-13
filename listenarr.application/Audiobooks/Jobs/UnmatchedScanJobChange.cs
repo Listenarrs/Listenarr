@@ -17,8 +17,18 @@
  */
 namespace Listenarr.Application.Audiobooks.Jobs
 {
-    // A job the server no longer holds and the pages must be told of: it was Replaced by the new scan of
-    // its folder (replacedBy names it) or Expired (retention or cap). Not made for a Failed or Canceled
-    // job the purge drops: its end was announced when it happened, and its record keeps that state
-    public sealed record UnmatchedScanJobChange(Guid JobExternalId, string Status, Guid? ReplacedBy);
+    // A change of a job the pages can't see coming, handed over as the queue makes it. Four kinds:
+    // Queued (a job was made: its folder, its start time, and what it waits behind if anything),
+    // Processing (the worker took it: the same folder and start time, so a page that missed Queued can
+    // still show it), Replaced (a new scan of its folder; ReplacedBy names it) and Expired (retention or
+    // cap). Not made for a join or a resend (no new job), nor for a Failed or Canceled job the purge
+    // drops: its end was announced when it happened, and its record keeps that state. Only the fields
+    // of its kind are set
+    public sealed record UnmatchedScanJobChange(
+        Guid JobExternalId,
+        string Status,
+        Guid? ReplacedBy = null,
+        string? RootFolderPath = null,
+        DateTime? StartedAt = null,
+        UnmatchedScanBlocker? BlockedBy = null);
 }

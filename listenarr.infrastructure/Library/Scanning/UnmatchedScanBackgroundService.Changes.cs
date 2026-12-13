@@ -19,19 +19,20 @@ using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Library.Scanning
 {
-    // What the pages are told of a job the server drops: it was replaced by a newer scan of its folder, or
-    // its hour ended. The queue hands the change over as it writes the record, and nothing is published
-    // under its locks: the announcer reads it here
+    // What the pages are told of a job's changes they can't see coming: it was made (Queued), taken by
+    // the worker (Processing), replaced by a newer scan of its folder, or its hour ended. The queue hands
+    // the change over as it makes it, and nothing is published under its locks: the announcer reads it here
     public partial class UnmatchedScanBackgroundService
     {
-        // The event the pages follow a finished scan with (the front subscribes to this name)
+        // The event the pages follow a scan with, from its start to the server dropping it (the front
+        // subscribes to this name)
         internal const string JobChangedEvent = "UnmatchedScanJobChanged";
 
-        private async Task AnnounceDroppedAsync(CancellationToken stoppingToken)
+        private async Task AnnounceChangesAsync(CancellationToken stoppingToken)
         {
             try
             {
-                await foreach (var change in queue.Dropped.ReadAllAsync(stoppingToken))
+                await foreach (var change in queue.Changes.ReadAllAsync(stoppingToken))
                     await PublishChangeAsync(change, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -54,15 +55,29 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
         }
 
+        // Only the keys the change sets (a key set to null would reach the page as null, not as absent):
+        // replacedBy for a replaced job, rootFolderPath and startedAt for a start, blockedBy for a start
+        // queued behind another scan. blockedBy has the shape of the start answer's
+        private static Dictionary<string, object> ToNotification(UnmatchedScanJobChange change)
+        {
+            var notification = new Dictionary<string, object>
+            {
+                ["jobExternalId"] = change.JobExternalId,
+                ["status"] = change.Status
+            };
+            if (change.ReplacedBy is { } replacedBy) notification["replacedBy"] = replacedBy;
+            if (change.RootFolderPath is { } rootFolderPath) notification["rootFolderPath"] = rootFolderPath;
+            if (change.StartedAt is { } startedAt) notification["startedAt"] = startedAt;
+            if (change.BlockedBy is { } blockedBy)
+                notification["blockedBy"] = new { rootFolderPath = blockedBy.RootFolderPath, startedAt = blockedBy.StartedAt };
+            return notification;
+        }
+
         private async Task PublishChangeAsync(UnmatchedScanJobChange change, CancellationToken stoppingToken)
         {
             try
             {
-                // replacedBy only for a replaced job: an expired one has no successor to name
-                object notification = change.ReplacedBy is { } replacedBy
-                    ? new { jobExternalId = change.JobExternalId, status = change.Status, replacedBy }
-                    : new { jobExternalId = change.JobExternalId, status = change.Status };
-                await hubContext.Clients.All.SendAsync(JobChangedEvent, notification, stoppingToken);
+                await hubContext.Clients.All.SendAsync(JobChangedEvent, ToNotification(change), stoppingToken);
             }
             catch (Exception notificationException) when (
                 notificationException is OperationCanceledException

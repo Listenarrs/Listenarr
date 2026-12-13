@@ -213,7 +213,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         private static List<UnmatchedScanJobChange> DrainDropped(UnmatchedScanQueueService queue)
         {
             var changes = new List<UnmatchedScanJobChange>();
-            while (queue.Dropped.TryRead(out var change)) changes.Add(change);
+            // Only the drops: the starts of the jobs these tests make have their own tests
+            while (queue.Changes.TryRead(out var change))
+                if (change.Status is UnmatchedScanStatus.Replaced or UnmatchedScanStatus.Expired) changes.Add(change);
             return changes;
         }
 
