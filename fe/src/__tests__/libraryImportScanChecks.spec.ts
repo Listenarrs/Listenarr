@@ -85,10 +85,10 @@ describe('keeping the done Library Import scans in step with the server', () => 
       return store
     }
 
-    it('keeps it done, with the time the server gave, when it still has it', async () => {
+    it('keeps it done when it still has it', async () => {
       const store = await checkOne(answers('Completed', { expiresAt: LATER }))
 
-      await vi.waitFor(() => expect(store.scanHistory[0]?.expiresAt).toBe(LATER))
+      await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalledWith('job-a'))
       expect(store.scanHistory[0]).toMatchObject({ status: 'done', itemCount: 3 })
       // Asking whether the results still exist does not download them
       expect(getUnmatchedResults).not.toHaveBeenCalled()
@@ -248,11 +248,8 @@ describe('keeping the done Library Import scans in step with the server', () => 
     // The server may have restarted, or another browser replaced the results, while the page was
     // closed, which no reconnection tells
     it('asks once at the page load about every done scan, even the older ones of a folder', async () => {
-      saveTask(doneScan('job-new', { expiresAt: LATER }))
-      saveHistory([
-        doneScan('job-old', { expiresAt: LATER }),
-        doneScan('job-b', { rootFolderId: 2 }),
-      ])
+      saveTask(doneScan('job-new'))
+      saveHistory([doneScan('job-old'), doneScan('job-b', { rootFolderId: 2 })])
       const store = await newStore()
 
       store.checkScanResults()
@@ -267,23 +264,24 @@ describe('keeping the done Library Import scans in step with the server', () => 
       ])
     })
 
-    it('asks later only about a done scan whose expiry it does not know', async () => {
-      saveHistory([doneScan('job-known', { expiresAt: LATER })])
+    // The events, the round and the reconnection cover the done scans from then on
+    it('asks only at the page load, not at the later restores of the scans', async () => {
+      saveHistory([doneScan('job-known')])
       const store = await newStore()
       store.checkScanResults()
       await settle()
       getUnmatchedScanStatus.mockClear()
-      // A scan another tab finished since: its expiry is not known yet
+      // A scan another tab finished since
       saveTask(doneScan('job-new', { rootFolderId: 2 }))
 
       store.checkScanResults()
       await settle()
 
-      expect(getUnmatchedScanStatus).toHaveBeenCalledExactlyOnceWith('job-new')
+      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
     })
 
     it('restores the saved scans before its first check, wherever it is called from first', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: LATER })])
+      saveHistory([doneScan('job-a')])
       const store = await newStore()
 
       // The Jobs page checks before the app has restored anything
@@ -313,10 +311,7 @@ describe('keeping the done Library Import scans in step with the server', () => 
     )
 
     it('asks again about the done scans when SignalR reconnects (a restart)', async () => {
-      saveHistory([
-        doneScan('job-a', { expiresAt: LATER }),
-        doneScan('job-gone', { status: 'expired' }),
-      ])
+      saveHistory([doneScan('job-a'), doneScan('job-gone', { status: 'expired' })])
       const store = await newStore()
       store.checkScanResults()
       await settle()
@@ -329,7 +324,7 @@ describe('keeping the done Library Import scans in step with the server', () => 
     })
 
     it('does not ask when SignalR connects for the first time', async () => {
-      saveHistory([doneScan('job-a', { expiresAt: LATER })])
+      saveHistory([doneScan('job-a')])
       const store = await newStore()
       store.checkScanResults()
       await settle()
@@ -347,10 +342,7 @@ describe('keeping the done Library Import scans in step with the server', () => 
       ['a scan of this browser', 'job-b'],
       ['a scan it does not know', 'job-from-another-browser'],
     ])('asks when %s ends', async (_, endedJobExternalId) => {
-      saveHistory([
-        doneScan('job-a', { expiresAt: LATER }),
-        doneScan('job-b', { status: 'canceled' }),
-      ])
+      saveHistory([doneScan('job-a'), doneScan('job-b', { status: 'canceled' })])
       const store = await newStore()
       store.checkScanResults()
       await settle()

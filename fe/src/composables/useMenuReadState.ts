@@ -16,17 +16,12 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { ref, type Ref } from 'vue'
+import type { HeaderMenuItem } from '@/types/headerMenu'
 
 // What a header menu counts as read: an item is read under its title, so a new title (a job that
-// ends) counts again while a progress or message update doesn't; readKey replaces both when given
-export interface ReadableMenuItem {
-  id: string
-  title: string
-  // Left out of the unread count (a scan whose results the server lost: not news): listed, never
-  // counted
-  countsAsUnread?: boolean
-  readKey?: string
-}
+// ends) counts again while a progress or message update doesn't; readKey replaces both when given.
+// The fields are the header menu item's own (types/headerMenu), so the two cannot drift
+export type ReadableMenuItem = Pick<HeaderMenuItem, 'id' | 'title' | 'countsAsUnread' | 'readKey'>
 
 const READ_KEYS_KEPT = 200
 

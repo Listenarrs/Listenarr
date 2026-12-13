@@ -173,6 +173,18 @@ describe('whose action a state is', () => {
     )
   })
 
+  it("is the user's for a scan of another browser that he canceled from this one", () => {
+    const canceled = scan({
+      status: 'canceled',
+      errorReason: 'canceled-here',
+      startedElsewhere: true,
+    })
+    const state = { kind: 'canceled', scanId: 'job-1', at: null } as const
+
+    expect(isOwnResultsArea(state, [canceled])).toBe(true)
+    expect(resultsAreaReveal(state, 'Folder 1', [canceled], 0)?.text).toBe('Scan canceled')
+  })
+
   it("is the user's for results of an own scan, not for those of another browser's", () => {
     expect(isOwnResultsArea({ kind: 'rows', scanId: null, at: FINISHED_MS }, [scan()])).toBe(true)
     const elsewhere = scan({ startedElsewhere: true })

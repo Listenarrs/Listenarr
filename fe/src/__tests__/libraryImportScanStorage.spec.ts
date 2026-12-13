@@ -135,9 +135,7 @@ describe('libraryImportScanStorage', () => {
   it('keeps what a scan waiting for another job saved', () => {
     const waiting = scan('saved', {
       status: 'queued',
-      ownJobExternalId: 'own',
       startTries: 2,
-      expiresAt: '2026-10-21T11:42:00Z',
       replacedBy: 'newer',
       waitingForUser: {
         reason: 'queued',
@@ -156,7 +154,6 @@ describe('libraryImportScanStorage', () => {
     ['a folder that is not a number', { rootFolderId: '1' }],
     ['a negative start count', { status: 'starting', startTries: -1 }],
     ['a start count that is not a whole number', { status: 'starting', startTries: 1.5 }],
-    ['an expiry that is not text', { expiresAt: 7 }],
     [
       'a waiting reason it does not know',
       {

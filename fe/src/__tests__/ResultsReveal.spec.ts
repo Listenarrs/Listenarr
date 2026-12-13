@@ -62,10 +62,11 @@ describe('ResultsReveal', () => {
     )
   })
 
-  it('shows the wheel without a line when it has none', () => {
+  // The book search's markup as canary has it: the line's element is always there, empty or not
+  it('shows the wheel with an empty line element when it has no line', () => {
     const wrapper = show({ pending: true })
     expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="results-reveal-pending-text"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe('')
   })
 
   it.each([
@@ -114,6 +115,38 @@ describe('ResultsReveal', () => {
     expect(waiting.get('.results-reveal-card').text()).toContain('x')
     const revealed = show({ revealing: true, revealText: 'Found 1', backdrop: true })
     expect(revealed.get('.results-reveal-card').text()).toContain('Found 1')
+  })
+
+  // A line that only appears is often not announced: the region stays, its text changes. The book
+  // search keeps canary's markup, with no region of its own
+  it('announces its line in a live region that stays, when asked for a backdrop', async () => {
+    const wrapper = show({ backdrop: true })
+    const region = wrapper.get('[data-testid="results-reveal-live"]')
+    expect(region.attributes('role')).toBe('status')
+    expect(region.attributes('aria-live')).toBe('polite')
+    expect(region.attributes('aria-atomic')).toBe('true')
+    expect(region.text()).toBe('')
+
+    await wrapper.setProps({ pending: true, pendingText: 'Scanning Incoming…' })
+    expect(wrapper.get('[data-testid="results-reveal-live"]').text()).toBe('Scanning Incoming…')
+
+    await wrapper.setProps({
+      pending: false,
+      pendingText: null,
+      revealing: true,
+      revealText: 'Newer scan results from another browser: 3 unmatched files',
+    })
+    expect(wrapper.get('[data-testid="results-reveal-live"]').text()).toBe(
+      'Newer scan results from another browser: 3 unmatched files',
+    )
+
+    await wrapper.setProps({ revealing: false })
+    expect(wrapper.get('[data-testid="results-reveal-live"]').text()).toBe('')
+  })
+
+  it('has no live region of its own without a backdrop', () => {
+    const wrapper = show({ pending: true, pendingText: 'x' })
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
   it('is named by its owner for the ids and classes it gives', () => {

@@ -24,6 +24,7 @@
     confirm-label="Cancel the scan"
     cancel-label="Close"
     :danger="true"
+    :confirm-icon="PhStop"
     size="md"
     data-testid="cancel-joined-modal"
     @confirm="emit('confirm')"
@@ -37,6 +38,7 @@
 </template>
 
 <script setup lang="ts">
+import { PhStop } from '@phosphor-icons/vue'
 import { ConfirmModal } from '@/components/feedback'
 
 const emit = defineEmits<{

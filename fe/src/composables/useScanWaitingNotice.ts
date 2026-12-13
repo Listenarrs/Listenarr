@@ -49,14 +49,9 @@ export function useScanWaitingNotice(): void {
   watch(
     scanNeedingAttention,
     (waitingScan) => {
-      if (!waitingScan) {
-        // Back on Library Import the scan still waits (its modal asks): the toast stays until it times out
-        if (shownToastId && !store.scanTask?.waitingForUser) {
-          toast.dismiss(shownToastId)
-          shownToastId = null
-        }
-        return
-      }
+      // Back on Library Import the scan still waits (its modal asks): the toast stays until the wait
+      // ends (below) or it times out
+      if (!waitingScan) return
       if (notifiedScans.has(waitingScan.jobExternalId)) return
       notifiedScans.add(waitingScan.jobExternalId)
       shownToastId = toast.warning(
@@ -70,5 +65,16 @@ export function useScanWaitingNotice(): void {
       )
     },
     { immediate: true },
+  )
+
+  // Whatever way the wait ends (the answer in this tab or another, the scan's end, on any page), the
+  // toast closes
+  watch(
+    () => !!store.scanTask?.waitingForUser,
+    (waiting) => {
+      if (waiting || !shownToastId) return
+      toast.dismiss(shownToastId)
+      shownToastId = null
+    },
   )
 }

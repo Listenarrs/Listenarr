@@ -132,8 +132,8 @@ const GONE_RESULTS: Partial<Record<LibraryImportScanTask['status'], string>> = {
 
 function resultOf(historyScanTask: LibraryImportScanTask): string {
   if (historyScanTask.status === 'canceling') return 'Canceling…'
-  if (historyScanTask.waitingForUser) return 'Waiting for your choice'
-  if (isActive(historyScanTask)) return 'Scanning...'
+  if (historyScanTask.waitingForUser) return 'Waiting for you'
+  if (isActive(historyScanTask)) return 'Scanning…'
   if (historyScanTask.status === 'done')
     return historyScanTask.itemCount === 1
       ? '1 unmatched book'

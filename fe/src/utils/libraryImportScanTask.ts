@@ -43,7 +43,8 @@ export const SCAN_TASK_STATUSES = [
   'failed',
   // The server's Canceled
   'canceled',
-  // The server's Replaced (replacedBy): a newer scan of the folder completed
+  // The server's Replaced (replacedBy): a newer scan of the folder started, and its results took
+  // this scan's place
   'replaced',
   // The server's Expired: the hour it keeps a finished job passed
   'expired',
@@ -91,8 +92,6 @@ export interface LibraryImportScanTask {
   // Why it failed (see utils/libraryImportScanFailure)
   errorReason?: string | null
   itemCount: number | null
-  // When the server removes a done scan's job (the time it gave)
-  expiresAt?: string | null
   // The newer scan that replaced it, when the server said Replaced
   replacedBy?: string
   // Started by another browser: this page's start joined it (the server answered with its id).

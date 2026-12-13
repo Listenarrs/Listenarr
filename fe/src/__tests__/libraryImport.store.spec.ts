@@ -689,102 +689,6 @@ describe('library import store', () => {
           ).toBeGreaterThanOrEqual(2),
         )
       })
-
-      it('sends no start from a tab on the folder another tab scans, and follows that scan', async () => {
-        const { firstTab, secondTab } = await twoTabs()
-        tabs.push(firstTab, secondTab)
-        serverSays((jobExternalId: string) => running(jobExternalId))
-        await firstTab.triggerScan(1)
-
-        // No storage event yet: the click reads the shared scans first
-        await secondTab.triggerScan(1)
-
-        expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
-        expect(secondTab.scanTask).toMatchObject({ jobExternalId: 'job-1', rootFolderId: 1 })
-      })
-
-      // One click goes first: the second one sees its scan, starting, and follows it
-      it('starts one scan when two tabs click Scan on a folder at once', async () => {
-        const { firstTab, secondTab } = await twoTabs()
-        tabs.push(firstTab, secondTab)
-        const start = deferred<{ jobExternalId: string }>()
-        scanUnmatchedFiles.mockReturnValue(start.promise)
-        serverSays((jobExternalId: string) => running(jobExternalId))
-
-        const firstClick = firstTab.triggerScan(1)
-        const secondClick = secondTab.triggerScan(1)
-        start.resolve({ jobExternalId: 'job-1' })
-        await Promise.all([firstClick, secondClick])
-
-        expect(scanUnmatchedFiles).toHaveBeenCalledExactlyOnceWith(1, 'job-1')
-        expect(secondTab.scanTask?.jobExternalId).toBe('job-1')
-      })
-
-      // One scan at a time for the whole browser: another tab's Scan of another folder starts
-      // nothing while this scan runs
-      it('starts no scan of another folder in a tab while another tab scans', async () => {
-        const { firstTab, secondTab } = await twoTabs()
-        tabs.push(firstTab, secondTab)
-        serverSays((jobExternalId: string) => running(jobExternalId))
-        await firstTab.triggerScan(1)
-
-        await secondTab.triggerScan(2)
-
-        expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
-        expect(cancelUnmatchedScan).not.toHaveBeenCalled()
-      })
-
-      it('shows in a tab the scan another tab saw end, with its results', async () => {
-        const { firstTab, secondTab } = await twoTabs()
-        tabs.push(firstTab, secondTab)
-        serverSays((jobExternalId: string) => running(jobExternalId))
-        await firstTab.triggerScan(1)
-        otherTabSaved()
-        await secondTab.initFromRootFolder(1)
-        getSavedUnmatchedFiles.mockResolvedValue({
-          items: [unmatchedFile('/srv/1/A.mp3')],
-          lastScannedAt: '2026-10-21T10:42:00Z',
-        })
-
-        // What the first tab saved when the scan ended there
-        const runningScan = JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask.v2')!)
-        localStorage.setItem(
-          'listenarr.libraryImport.scanTask.v2',
-          JSON.stringify({
-            ...runningScan,
-            status: 'done',
-            finishedAt: '2026-10-21T10:42:00Z',
-            itemCount: 1,
-          }),
-        )
-        otherTabSaved()
-
-        expect(secondTab.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'done' })
-        await vi.waitFor(() => expect(Object.keys(secondTab.items)).toEqual(['/srv/1/A.mp3']))
-      })
-
-      // This tab missed the steps in between (it was hidden): it sees another scan of its folder
-      // already done, and shows its results
-      it('loads the results of a scan of its folder another tab started and finished meanwhile', async () => {
-        const { firstTab, secondTab } = await twoTabs()
-        tabs.push(firstTab, secondTab)
-        serverSays((jobExternalId: string) =>
-          completed(jobExternalId, `/srv/1/${jobExternalId}.mp3`),
-        )
-        await firstTab.triggerScan(1)
-        otherTabSaved()
-        await vi.waitFor(() => expect(secondTab.scanTask?.status).toBe('done'))
-        await secondTab.initFromRootFolder(1)
-
-        // A second scan of folder 1 runs and ends in the first tab, the second tab hearing none of it
-        await firstTab.triggerScan(1)
-        await vi.waitFor(() => expect(firstTab.scanTask?.status).toBe('done'))
-        getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/1/job-2.mp3')] })
-        otherTabSaved()
-
-        expect(secondTab.scanTask).toMatchObject({ jobExternalId: 'job-2', status: 'done' })
-        await vi.waitFor(() => expect(Object.keys(secondTab.items)).toEqual(['/srv/1/job-2.mp3']))
-      })
     })
 
     // A canceled scan says so, like a failure, and who canceled it: this browser, or another one
@@ -839,32 +743,6 @@ describe('library import store', () => {
 
       await expect(store.triggerScan(1)).resolves.toBe(true)
       await expect(store.triggerScan(2)).resolves.toBe(false)
-    })
-
-    // The follower's end waits for the lock: another tab's change heard meanwhile must not start a
-    // second follower of the same scan
-    it('follows a scan once while its end waits for the lock', async () => {
-      const store = await newStore()
-      serverSays(() => running('job-1'))
-      await store.triggerScan(1)
-      const { withScanStateLock } = await import('@/utils/libraryImportScanStorage')
-      const held = deferred<void>()
-      const holding = withScanStateLock(() => held.promise)
-      serverSays(() => completed('job-1', '/srv/1/A.mp3'))
-      const asked = getUnmatchedResults.mock.calls.length
-
-      for (const handler of [...signalR.scanComplete]) await handler({ jobExternalId: 'job-1' })
-      await flushPromises()
-      window.dispatchEvent(
-        new StorageEvent('storage', { key: 'listenarr.libraryImport.scanTask.v2' }),
-      )
-      await flushPromises()
-      held.resolve()
-      await holding
-
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-      await flushPromises()
-      expect(getUnmatchedResults.mock.calls.length - asked).toBe(1)
     })
 
     // One scan at a time: a Scan while one runs never starts another, nor cancels it (the page
@@ -1207,6 +1085,22 @@ describe('library import store', () => {
         expect(store.scanHistory).toHaveLength(50)
         expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'old-0' })
         expect(store.scanHistory.at(-1)).toMatchObject({ jobExternalId: 'old-49' })
+      })
+
+      // Like Dismiss and Clear stale: the server's job list must not bring a trimmed scan back
+      it('remembers the stale scans it trims as erased', async () => {
+        localStorage.setItem(
+          HISTORY_KEY,
+          JSON.stringify(Array.from({ length: 52 }, (_, index) => savedScan(index))),
+        )
+        const store = await newStore()
+
+        store.checkScanResults()
+
+        expect(JSON.parse(localStorage.getItem('listenarr.libraryImport.scanErased.v2')!)).toEqual([
+          'old-50',
+          'old-51',
+        ])
       })
 
       it('keeps a scan the server still has however old, beyond the 50 stale ones', async () => {

@@ -153,6 +153,23 @@ describe('the toast of a Library Import scan that waits for the user', () => {
     expect(toasts()).toHaveLength(0)
   })
 
+  // Library Import reached from the nav: the scan still waits there, so the toast stays, until the
+  // modal's answer ends the wait
+  it('closes its toast when the user answers on Library Import, reached from the nav', async () => {
+    const router = await mountApp('/jobs')
+    libraryImportStore.scanTask = waitingScan()
+    libraryImportStore.waitingAnsweredFor = 'job-1'
+    await flushPromises()
+    await router.push('/library-import')
+    await flushPromises()
+    expect(toasts()).toHaveLength(1)
+
+    libraryImportStore.scanTask = waitingScan({ waitingForUser: undefined })
+    await flushPromises()
+
+    expect(toasts()).toHaveLength(0)
+  })
+
   it('says it again for the next scan that waits', async () => {
     await mountApp('/jobs')
     libraryImportStore.scanTask = waitingScan()

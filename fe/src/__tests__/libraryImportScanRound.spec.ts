@@ -55,7 +55,6 @@ const doneScan = (jobExternalId: string, extra: object = {}) =>
     status: 'done',
     finishedAt: '2026-10-21T10:42:00Z',
     itemCount: 1,
-    expiresAt: null,
     ...extra,
   })
 
@@ -183,7 +182,7 @@ describe('the round the Library Import scans make every 30 seconds', () => {
     })
     const expiresAt = new Date(Date.now() + 45_000).toISOString()
     getUnmatchedJobs.mockResolvedValue([listedJob('job-a', { expiresAt })])
-    const store = await storeWith(doneScan('job-a', { expiresAt }))
+    const store = await storeWith(doneScan('job-a'))
 
     await vi.advanceTimersByTimeAsync(44_000)
     // Past the time the server gave, between two rounds

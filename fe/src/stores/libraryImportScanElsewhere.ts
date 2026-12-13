@@ -97,7 +97,6 @@ export function installScanElsewhere(core: ScanTaskCore) {
             ? SCAN_CANCELED_ELSEWHERE
             : null,
       itemCount: listedJob.itemCount ?? null,
-      expiresAt: listedJob.expiresAt ?? null,
       startedElsewhere: true,
       ...(foundAtOpen ? { foundAtOpenActive: active } : {}),
     }
@@ -240,10 +239,10 @@ export function installScanElsewhere(core: ScanTaskCore) {
     const finishedScan = scanHistory.value.find((scan) => scan.jobExternalId === jobExternalId)
     if (!finishedScan) return
     const finishedAt = unmatchedResults.completedAt ?? new Date().toISOString()
-    // The rows of the folder shown are not written here when the user can be shown the change: they
-    // stay while this browser scans the folder or Start Matching works on them, and the staging
-    // loads the saved results once he can be (noticeNewerResults). A page nobody sees gets them
-    // plainly, and is shown the change when it is seen
+    // The rows of the folder shown stay when the user can be shown the change, or must not lose them:
+    // this browser scans the folder, Start Matching works on them, or the page is seen. The staging
+    // loads the saved results once he can be shown them (noticeNewerResults). A page nobody sees
+    // gets them plainly, and is shown the change when it is seen
     const folderShown = core.context.rootFolderId.value === finishedScan.rootFolderId
     const rowsStay =
       core.folderIsBeingScanned(finishedScan.rootFolderId) ||
@@ -267,7 +266,6 @@ export function installScanElsewhere(core: ScanTaskCore) {
       errorReason: null,
       finishedAt,
       itemCount: unmatchedResults.items.length,
-      expiresAt: unmatchedResults.expiresAt ?? null,
     })
     if (rowsStay) core.noticeNewerResults()
   }

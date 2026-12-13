@@ -49,7 +49,7 @@
           :disabled="saving"
         >
           <PhSpinner v-if="saving" class="ph-spin" />
-          <PhCheck v-else />
+          <component :is="saveIcon" v-else />
           {{ saving ? saveLabelLoading : saveLabel }}
         </button>
       </slot>
@@ -58,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+import type { Component, PropType } from 'vue'
 import { PhX, PhSpinner, PhGear, PhCheck } from '@phosphor-icons/vue'
 
 defineProps({
@@ -68,6 +69,8 @@ defineProps({
   saving: { type: Boolean, default: false },
   // The save destroys or stops something: red instead of the primary colour
   saveDanger: { type: Boolean, default: false },
+  // The save button's icon: a check, or what the action does (a stop for a cancel)
+  saveIcon: { type: Object as PropType<Component>, default: PhCheck },
   cancelLabel: { type: String, default: 'Cancel' },
   testLabel: { type: String, default: 'Test' },
   testLabelLoading: { type: String, default: 'Testing...' },

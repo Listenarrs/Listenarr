@@ -40,8 +40,12 @@ import {
   isFollowedScanStatus,
   type LibraryImportScanTask,
   SCAN_END_UNREADABLE_MESSAGE,
+  type ScanTaskStatus,
 } from '@/utils/libraryImportScanTask'
 import { logger } from '@/utils/logger'
+
+// A done scan turns one of these when the server no longer holds its results as the rows show them
+const SCAN_RESULTS_DROPPED_STATUSES: ScanTaskStatus[] = ['replaced', 'expired', 'invalid']
 
 export type { ScanTaskContext, ScanTaskCore } from '@/stores/libraryImportScanTaskTypes'
 import type { ScanTaskContext, ScanTaskCore } from '@/stores/libraryImportScanTaskTypes'
@@ -90,26 +94,40 @@ export function createScanTasks(context: ScanTaskContext) {
   // following one another tab ended
   function _syncSharedState() {
     const savedScanTask = loadScanTask()
-    // The scans this tab had as done, to see which another tab found replaced meanwhile
-    const doneJobExternalIds = new Set(
-      [scanTask.value, ...scanHistory.value]
-        .filter((keptScanTask) => keptScanTask?.status === 'done')
-        .map((keptScanTask) => keptScanTask!.jobExternalId),
+    // What this tab had of each scan, to see which ones another tab moved on meanwhile
+    const statusesBefore = new Map(
+      [scanTask.value, ...scanHistory.value].map((keptScanTask) => [
+        keptScanTask?.jobExternalId,
+        keptScanTask?.status,
+      ]),
     )
     // One entry per scan: the current one is never also in the history
     scanHistory.value = loadScanHistory().filter(
       (historyScanTask) => historyScanTask.jobExternalId !== savedScanTask?.jobExternalId,
     )
     // Only the tab that heard the server say it reloads the folder otherwise: the others show its
-    // older rows until they hear it here
-    for (const keptScanTask of [savedScanTask, ...scanHistory.value])
+    // older rows until they hear it here. A done scan another tab found replaced, expired or
+    // invalid: the server dropped or replaced its results. A scan of another browser another tab saw
+    // end: its results are newer than the rows shown
+    let elsewhereScanEnded = false
+    for (const keptScanTask of [savedScanTask, ...scanHistory.value]) {
+      if (!keptScanTask) continue
+      const before = statusesBefore.get(keptScanTask.jobExternalId)
       if (
-        keptScanTask?.status === 'replaced' &&
-        doneJobExternalIds.has(keptScanTask.jobExternalId) &&
+        keptScanTask.startedElsewhere &&
+        keptScanTask.status === 'done' &&
+        before !== undefined &&
+        before !== 'done'
+      )
+        elsewhereScanEnded = true
+      if (
+        before === 'done' &&
+        SCAN_RESULTS_DROPPED_STATUSES.includes(keptScanTask.status) &&
         rootFolderId.value === keptScanTask.rootFolderId &&
         !core.folderIsBeingScanned(keptScanTask.rootFolderId, savedScanTask)
       )
-        void core.recheckShownFolder({ replaced: true })
+        void core.recheckShownFolder({ replaced: keptScanTask.status === 'replaced' })
+    }
     const shownScanTask = scanTask.value
     if (savedScanTask?.jobExternalId !== shownScanTask?.jobExternalId) {
       // Another scan is the current one now (or none): what this tab still has on its way for the
@@ -151,6 +169,7 @@ export function createScanTasks(context: ScanTaskContext) {
         void loadFolder(savedScanTask.rootFolderId)
     }
     core.followElsewhereScans()
+    if (elsewhereScanEnded) core.noticeNewerResults()
   }
 
   // Under the lock, on the scans read fresh
@@ -219,6 +238,8 @@ export function createScanTasks(context: ScanTaskContext) {
 
   // Under the lock: what a followed scan's state does to the scan
   function _applyFollowedState(jobExternalId: string, scanState: ScanServerState) {
+    // Disposed while it waited for the lock: it writes nothing, the scan is another tab's to follow
+    if (core.disposed) return
     _syncSharedState()
     const followedScanTask = scanTask.value
     if (
@@ -271,7 +292,6 @@ export function createScanTasks(context: ScanTaskContext) {
       errorReason: null,
       finishedAt,
       itemCount,
-      expiresAt: unmatchedResults.expiresAt ?? null,
     })
   }
 

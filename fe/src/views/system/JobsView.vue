@@ -45,6 +45,7 @@
       :columns="columns"
       :sections="jobSections"
       :row-key="(jobEntry: JobEntry) => jobEntry.id"
+      :row-memo="jobRowMemo"
       class-prefix="jobs"
       min-width="70rem"
       :row-class="
@@ -322,6 +323,32 @@ function duration(jobEntry: JobEntry): string | null {
   return jobDuration(jobEntry, now.value)
 }
 
+// What a row shows or acts on: it is drawn again when one of these changes, and not for another
+// field. The clock is one of them for a running job only, so the ticks leave the ended rows alone
+function jobRowMemo(jobEntry: JobEntry): unknown[] {
+  return [
+    jobEntry.title,
+    jobEntry.description,
+    jobEntry.message,
+    jobEntry.status,
+    jobEntry.active,
+    jobEntry.progress,
+    jobEntry.startedAt,
+    jobEntry.finishedAt,
+    jobEntry.to,
+    jobEntry.cancelable,
+    jobEntry.cancelBlockedReason,
+    jobEntry.startedElsewhere,
+    jobEntry.stale,
+    jobEntry.clearBlockedReason,
+    jobEntry.action?.kind,
+    jobEntry.action?.label,
+    jobEntry.action?.to,
+    jobEntry.action?.disabledReason,
+    jobEntry.active ? now.value : null,
+  ]
+}
+
 const filteredJobs = computed(() => {
   const needle = filterText.value.trim().toLowerCase()
   if (!needle) return jobsStore.jobs
@@ -336,8 +363,8 @@ const filteredJobs = computed(() => {
 const jobGroups = computed(() => groupJobsByPhase(filteredJobs.value))
 // The grid's sections. Only the duration cell reads the clock, and a slot runs inside DataGrid's
 // own render: so the grid (not this page) re-renders every second while a job runs, whether or not
-// this computed is stable. It is a computed to keep the sections from being rebuilt when nothing
-// about the jobs changed.
+// this computed is stable; its rows are skipped unless their memo keys changed (jobRowMemo). It is a
+// computed to keep the sections from being rebuilt when nothing about the jobs changed.
 const jobSections = computed(() =>
   jobGroups.value.map((group) => ({ id: group.phase, label: group.label, rows: group.jobs })),
 )

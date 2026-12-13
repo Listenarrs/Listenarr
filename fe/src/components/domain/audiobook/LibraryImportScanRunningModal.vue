@@ -29,7 +29,8 @@
     @confirm="onConfirm"
     @cancel="onCancel"
   >
-    <!-- The scan's details wait under the wheel while it runs; when it ends, the reveal says how -->
+    <!-- The scan's details wait under the wheel while it runs, its explanation stays readable; when it
+         ends, the reveal says how -->
     <ResultsReveal
       backdrop
       :pending="!ended"
@@ -38,14 +39,14 @@
       :reveal-text="revealLine?.text"
       :reveal-tone="revealLine?.tone"
     >
-      <p v-if="ended && hasResults" class="scan-running-text results-reveal-target">
+      <p v-if="ended && hasResults" class="scan-running-text">
         It ended while this was open. Show its results, or close to scan again.
       </p>
-      <p v-else-if="ended" class="scan-running-text results-reveal-target">
+      <p v-else-if="ended" class="scan-running-text">
         It ended while this was open, without results. Show its folder to see why, or close to scan
         again.
       </p>
-      <p v-else class="scan-running-text results-reveal-target">
+      <p v-else class="scan-running-text">
         One scan runs at a time. Follow this one, or cancel it from its folder to start another.
       </p>
       <dl class="scan-running-details results-reveal-target">

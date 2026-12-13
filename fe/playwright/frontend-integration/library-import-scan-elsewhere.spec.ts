@@ -1,3 +1,20 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import { expect, test } from '../support/test.js'
 import {
   archive,
@@ -13,6 +30,7 @@ import {
   SCAN_POLL_MS,
   scanningWheel,
   scanRunningModal,
+  startScan,
   stubScanFolders,
 } from './support/library-import-scan-helpers.js'
 
@@ -66,6 +84,27 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
 
     await expect(scanningWheel(page)).toHaveCount(0)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+  })
+
+  // The server replaces a folder's ended jobs when any browser starts a scan of it
+  test("a scan another browser starts replaces this browser's finished scan of the folder", async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    const first = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await startScan(page, api, 'scan-a')
+    first.finish([incomingBook])
+    await page.clock.runFor(SCAN_POLL_MS)
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+
+    await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+
+    await expect(scanningWheel(page)).toBeVisible(jobEnd)
+    await openHistory(page)
+    await expect(historyLines(page).filter({ hasText: 'Stale' })).toHaveCount(1, jobEnd)
   })
 
   test('does not stop this browser from scanning another folder', async ({ page, api }) => {

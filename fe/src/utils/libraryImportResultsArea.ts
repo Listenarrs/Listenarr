@@ -15,7 +15,11 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { describeScanFailure, SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
+import {
+  describeScanFailure,
+  SCAN_CANCELED_ELSEWHERE,
+  SCAN_CANCELED_HERE,
+} from '@/utils/libraryImportScanFailure'
 import { isActiveScanStatus, type LibraryImportScanTask } from '@/utils/libraryImportScanTask'
 
 // What the results area of a folder shows. One function says it for the view's panels and for the
@@ -128,7 +132,10 @@ export function isOwnResultsArea(
         parsedTime(scan.finishedAt) === state.at,
     )
   const scan = scanBehind(state, scans)
-  if (!scan || scan.startedElsewhere) return false
+  if (!scan) return false
+  // The user canceled it himself, from this browser, whoever started the scan
+  if (state.kind === 'canceled' && scan.errorReason === SCAN_CANCELED_HERE) return true
+  if (scan.startedElsewhere) return false
   // Canceled from another browser, though the scan is this browser's
   return !(state.kind === 'canceled' && scan.errorReason === SCAN_CANCELED_ELSEWHERE)
 }

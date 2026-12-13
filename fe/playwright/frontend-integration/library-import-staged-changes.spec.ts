@@ -215,7 +215,6 @@ test.describe('Library Import changes of the results area the user did not cause
   }) => {
     await page.clock.install()
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
-    await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
     let releaseList!: () => void
     const listHeld = new Promise<void>((resolve) => (releaseList = resolve))
     await page.route('**/api/v1/rootfolders/unmatched-jobs', async (route) => {
@@ -225,10 +224,27 @@ test.describe('Library Import changes of the results area the user did not cause
     await openLibraryImport(page, api)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
     await pauseClock(page)
+    // The other browser's scan started after the saved results were answered, so it dropped them on
+    // the server meanwhile: the list that comes late is the first the page hears of it
+    await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
+    // Every line the wheel has: a staged change would first show the wheel of the load
+    await page.evaluate(() => {
+      const seen: string[] = []
+      ;(window as unknown as { wheelLines: string[] }).wheelLines = seen
+      new MutationObserver(() => {
+        const line = document.querySelector('[data-testid="results-reveal-pending-text"]')
+        // An empty line is the wheel of a load, which says nothing
+        const text = line?.textContent?.trim()
+        if (text !== undefined && seen.at(-1) !== text) seen.push(text)
+      }).observe(document.body, { childList: true, subtree: true, characterData: true })
+    })
 
     releaseList()
 
     await expect(scanningWheel(page)).toBeVisible()
+    expect(
+      await page.evaluate(() => (window as unknown as { wheelLines: string[] }).wheelLines),
+    ).toEqual(['Another browser is scanning Incoming…'])
     await page.clock.runFor(REVEAL_MS)
     await expect(revealLine(page)).toHaveCount(0)
     await expect(toast(page)).toHaveCount(0)

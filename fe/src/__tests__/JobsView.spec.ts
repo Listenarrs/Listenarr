@@ -34,9 +34,14 @@ const jobsStore = reactive({
 })
 
 vi.mock('@/stores/jobs', () => ({ useJobsStore: () => jobsStore }))
+// The duration cell is what a re-rendered row runs again: counting its calls counts the re-renders
+vi.mock('@/utils/jobDisplay', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/jobDisplay')>()
+  return { ...actual, jobDuration: vi.fn(actual.jobDuration) }
+})
 
 import JobsView from '@/views/system/JobsView.vue'
-import { JOBS_MENU_READ_STORAGE_KEY } from '@/utils/jobDisplay'
+import { JOBS_MENU_READ_STORAGE_KEY, jobDuration } from '@/utils/jobDisplay'
 
 function job(overrides: Partial<JobEntry> = {}): JobEntry {
   return {
@@ -537,6 +542,42 @@ describe('JobsView', () => {
       const { wrapper: w } = await mountView()
 
       expect(rows(w)[0]!.find('.col-duration').text()).toBe('-')
+    })
+
+    // The clock ticks every second while a job runs: only the rows that read it are drawn again
+    it('redraws only the rows of running jobs when the clock ticks', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+      vi.setSystemTime(new Date('2026-08-08T10:40:45Z'))
+      jobsStore.jobs = [
+        job({ id: 'running' }),
+        job({
+          id: 'ended',
+          status: 'done',
+          active: false,
+          cancelable: false,
+          finishedAt: '2026-08-08T10:41:00Z',
+        }),
+      ]
+      const { wrapper: w } = await mountView()
+      vi.mocked(jobDuration).mockClear()
+
+      vi.advanceTimersByTime(3000)
+      await w.vm.$nextTick()
+
+      const drawnJobs = new Set(vi.mocked(jobDuration).mock.calls.map(([drawn]) => drawn.id))
+      expect([...drawnJobs]).toEqual(['running'])
+    })
+
+    // The memo keys of a row must not hide a change the row shows
+    it('draws a row again when its status is the only thing that changed', async () => {
+      jobsStore.jobs = [job({ status: 'queued' })]
+      const { wrapper: w } = await mountView()
+      expect(rows(w)[0]!.find('.status-badge').text()).toBe('Queued')
+
+      jobsStore.jobs = [{ ...jobsStore.jobs[0]!, status: 'waiting' }]
+      await w.vm.$nextTick()
+
+      expect(rows(w)[0]!.find('.status-badge').text()).toBe('Waiting for you')
     })
 
     it('counts the duration of a running job as it goes', async () => {

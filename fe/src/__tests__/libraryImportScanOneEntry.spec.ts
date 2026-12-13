@@ -192,7 +192,6 @@ describe('one job, one entry: the cog, the Jobs page and the history', () => {
         startedAt: '2026-10-21T08:59:00Z',
         finishedAt: '2026-10-21T09:00:00Z',
         itemCount: 0,
-        expiresAt: '2099-01-01T00:00:00Z',
       }),
     )
     const store = await pageShowingFolder1()

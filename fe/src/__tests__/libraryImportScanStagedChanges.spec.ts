@@ -18,6 +18,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
+import { watch } from 'vue'
 import { useToast } from '@/services/toastService'
 import {
   deferred,
@@ -177,11 +178,21 @@ describe('every change of the results area the user did not cause', () => {
     it('does not stage a scan from elsewhere found when the page opened', async () => {
       serverSays(running)
       getUnmatchedJobs.mockResolvedValue([listedJob({ status: 'Processing', completedAt: null })])
+      // A staged change loads under a wheel with no line first: the wheel goes straight to its line
+      const wheels: string[] = []
 
-      const store = await pageShowingFolder1()
+      const store = await pageShowingFolder1({
+        beforeCheck: (opened) =>
+          watch(
+            () => `${opened.resultsReveal.pending}|${opened.resultsReveal.pendingText}`,
+            (wheel) => wheels.push(wheel),
+            { flush: 'sync' },
+          ),
+      })
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
       await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
+      expect(wheels).toEqual(['true|Another browser is scanning Folder 1…'])
       expect(store.resultsArea?.kind).toBe('scanning')
       expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])

@@ -198,9 +198,7 @@ describe('rows shown while the server has no results for the folder', () => {
   })
 
   it('asks again when the scan behind the rows turns invalid, and clears them', async () => {
-    saveHistory([
-      savedScan({ status: 'done', finishedAt: SHOWN_AT, itemCount: 1, expiresAt: null }),
-    ])
+    saveHistory([savedScan({ status: 'done', finishedAt: SHOWN_AT, itemCount: 1 })])
     const store = await pageShowingFolder1()
     getSavedUnmatchedFiles.mockClear()
     serverHasNoResults()

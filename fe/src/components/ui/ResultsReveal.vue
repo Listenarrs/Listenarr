@@ -42,15 +42,23 @@
     :data-testid="name"
   >
     <slot />
+    <!-- Library Import only: a region that stays, whose text changes, is announced where a line that
+         appears with its region often is not. Hidden from sight (the card shows the line) -->
+    <span
+      v-if="backdrop"
+      class="results-reveal-live"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      :data-testid="`${name}-live`"
+      >{{ announcedText }}</span
+    >
     <span v-if="isPending" class="results-reveal-overlay" :data-testid="`${name}-pending`">
       <span class="results-reveal-card">
         <PhSpinner class="ph-spin" :size="28" />
-        <span
-          v-if="pendingText"
-          class="results-reveal-text"
-          :data-testid="`${name}-pending-text`"
-          >{{ pendingText }}</span
-        >
+        <span class="results-reveal-text" :data-testid="`${name}-pending-text`">{{
+          pendingText
+        }}</span>
       </span>
     </span>
     <span
@@ -100,6 +108,10 @@ const props = withDefaults(
 const isPending = computed(() => props.pending)
 // The wheel comes first: what is still waited for is not revealed
 const isRevealing = computed(() => props.revealing && !props.pending)
+// The line that is on screen, for the live region
+const announcedText = computed(() =>
+  isPending.value ? (props.pendingText ?? '') : isRevealing.value ? (props.revealText ?? '') : '',
+)
 </script>
 
 <style scoped>
@@ -119,10 +131,18 @@ const isRevealing = computed(() => props.revealing && !props.pending)
     both;
 }
 
+.results-reveal-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .results-reveal-overlay {
   position: absolute;
   inset: 0;
-  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -166,6 +186,16 @@ const isRevealing = computed(() => props.revealing && !props.pending)
 
 .results-reveal-backdrop .results-reveal-text {
   color: #f0f0f0;
+}
+
+/* The line's element is always there, as the book search has it: empty, it takes no room */
+.results-reveal-text:empty {
+  display: none;
+}
+
+/* Over Library Import's rows, whose own positioned parts would otherwise paint over the card */
+.results-reveal-backdrop .results-reveal-overlay {
+  z-index: 1;
 }
 
 .results-reveal-text {

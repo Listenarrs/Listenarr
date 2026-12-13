@@ -102,9 +102,9 @@ export type LibraryImportScanJobOptions = {
 }
 
 /**
- * What the stubbed server holds of each folder, shared by the folder's jobs: a job of its own that
- * starts replaces the folder's ended jobs and drops the folder's saved results, as the server does at
- * the start (a join replaces nothing).
+ * What the stubbed server holds of each folder, shared by the folder's jobs: a job that starts, here or
+ * in another browser, replaces the folder's ended jobs and drops the folder's saved results, as the
+ * server does at the start (a join replaces nothing).
  */
 export class ScanFolders {
   private readonly jobs = new Map<number, Set<EndedJobReplacer>>()
@@ -228,8 +228,11 @@ export async function registerLibraryImportScanJob(
     if (!held || !['Completed', 'Failed', 'Canceled'].includes(state.status)) return
     state = { status: 'Replaced', replacedBy }
   }
-  // A job started elsewhere is no job of its own to start: it replaces nothing
+  // A job started elsewhere is replaced by none of this page's starts (a start of its folder joins it)
   if (!startedElsewhere) folders.add(rootFolderId, replaceIfEnded)
+  // Its start, whichever browser made it, replaced the folder's ended jobs and dropped its saved
+  // results: the server did it when the job was created, so it is done when the stub is made
+  if (startedElsewhere) folders.started(rootFolderId, jobExternalId!, replaceIfEnded)
 
   // The jobs the server holds answer with their state; those it only remembers (replaced, expired,
   // recorded) with what became of them and no results

@@ -73,7 +73,12 @@ export const savedResults = (fullPath: string, lastScannedAt: string) =>
 
 // The page shows folder 1, and the server holds no other job yet. Its saved results: one file scanned
 // at SHOWN_AT; a scan at SHOWN_AT that found nothing; or none, the folder was never scanned
-export async function pageShowingFolder1({ saved = 'a file' } = {}) {
+// beforeCheck: called with the store once the folder is shown, before the page asks the server
+// about the scans (to watch what the check brings)
+export async function pageShowingFolder1({
+  saved = 'a file',
+  beforeCheck,
+}: { saved?: string; beforeCheck?: (store: Awaited<ReturnType<typeof newStore>>) => void } = {}) {
   if (saved === 'nothing found')
     getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: SHOWN_AT })
   else if (saved === 'never scanned')
@@ -86,6 +91,7 @@ export async function pageShowingFolder1({ saved = 'a file' } = {}) {
   ] as never
   store.setPageShown(true)
   await store.initFromRootFolder(1)
+  beforeCheck?.(store)
   await store.checkScanResults()
   await flushPromises()
   getUnmatchedJobs.mockClear()

@@ -81,7 +81,8 @@ export function installScanHistory(core: ScanTaskCore) {
     )
   }
 
-  // Saved trimmed: the stale scans beyond SCAN_JOB_STALE_HISTORY_KEPT are erased, the current scan
+  // Saved trimmed: the stale scans beyond SCAN_JOB_STALE_HISTORY_KEPT are erased (remembered as
+  // erased, like Dismiss, so the server's job list does not bring them back), the current scan
   // counted when it is stale (but never erased)
   function _saveHistory(
     historyToSave: LibraryImportScanTask[],
@@ -89,14 +90,17 @@ export function installScanHistory(core: ScanTaskCore) {
   ) {
     const staleIds = staleScanIds(sessionScansNewestFirst(currentScanTask, historyToSave))
     let staleKept = currentScanTask && staleIds.has(currentScanTask.jobExternalId) ? 1 : 0
+    const trimmedIds: string[] = []
     const history = historyToSave.filter((historyScanTask) => {
       if (!staleIds.has(historyScanTask.jobExternalId)) return true
       if (staleKept < SCAN_JOB_STALE_HISTORY_KEPT) {
         staleKept += 1
         return true
       }
+      trimmedIds.push(historyScanTask.jobExternalId)
       return false
     })
+    rememberErasedScans(trimmedIds)
     scanHistory.value = history
     saveScanHistory(history)
   }

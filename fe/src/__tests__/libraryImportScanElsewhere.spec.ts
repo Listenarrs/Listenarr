@@ -100,7 +100,6 @@ describe('the scans the server holds for other browsers', () => {
             status: 'done',
             startedElsewhere: true,
             itemCount: 3,
-            expiresAt: '2099-01-01T00:00:00Z',
             startedAt: '2026-10-21T10:00:00Z',
             finishedAt: '2026-10-21T10:05:00Z',
           },

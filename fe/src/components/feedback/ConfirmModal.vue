@@ -35,6 +35,7 @@
         show-save
         :saving="confirming"
         :save-danger="danger"
+        :save-icon="confirmIcon"
         :cancel-label="cancelLabel"
         :save-label="confirmLabel"
         :save-label-loading="CONFIRMING_LABEL"
@@ -48,6 +49,7 @@
 <script setup lang="ts">
 import { Modal, ModalHeader, ModalBody, ModalFooter } from '@/components/feedback'
 import type { Component } from 'vue'
+import { PhCheck } from '@phosphor-icons/vue'
 
 // The confirm button while confirming (a search, a delete: not only a save)
 const CONFIRMING_LABEL = 'Working...'
@@ -64,6 +66,8 @@ withDefaults(
     // The confirm destroys or stops something: shown as a danger action (red), a plain one is the
     // primary action
     danger?: boolean
+    // The confirm button's icon, a check unless the action says what it does
+    confirmIcon?: Component
     icon?: Component | undefined
     iconLabel?: string | undefined
   }>(),
@@ -76,6 +80,7 @@ withDefaults(
     size: 'sm',
     confirming: false,
     danger: false,
+    confirmIcon: PhCheck,
   },
 )
 

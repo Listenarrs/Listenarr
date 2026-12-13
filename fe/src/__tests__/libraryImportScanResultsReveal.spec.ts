@@ -312,7 +312,6 @@ describe('the results area reveals what happened to it', () => {
         status: 'done',
         finishedAt: SHOWN_AT,
         itemCount: 1,
-        expiresAt: null,
       })
     const started = () => jobStarts('elsewhere-1', 'Processing')
     const replaced = () => jobChanges('job-old', 'Replaced', 'elsewhere-1')

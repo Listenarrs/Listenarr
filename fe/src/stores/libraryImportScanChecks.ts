@@ -46,8 +46,8 @@ export function installScanChecks(core: ScanTaskCore) {
 
   // The first check of a page load asks about every done scan: the server may have restarted, or
   // another browser replaced the results, while the page was closed or reloading, which no
-  // reconnection tells. Later checks ask only about a scan whose expiry is unknown. Called when the
-  // scans are restored: app start, Library Import, Jobs.
+  // reconnection tells. Later checks ask nothing (the events, the round and the reconnection cover
+  // the done scans). Called when the scans are restored: app start, Library Import, Jobs.
   function checkScanResults() {
     return withScanStateLock(() => {
       // The scans as every tab has them first: the Jobs page, opened directly, checks before the
@@ -60,8 +60,7 @@ export function installScanChecks(core: ScanTaskCore) {
       core.resumeStartingScan()
       const firstCheck = !checkedSinceLoad
       checkedSinceLoad = true
-      for (const doneScanTask of _doneScans())
-        if (firstCheck || !doneScanTask.expiresAt) void _checkDoneScan(doneScanTask.jobExternalId)
+      if (firstCheck) _askAboutDoneScans()
       // The jobs of other browsers, after the restore (never awaited). What the first check finds is
       // not news for the cog: the user opened the page to see it
       void core.askServerJobs({ foundAtOpen: firstCheck })
@@ -117,8 +116,9 @@ export function installScanChecks(core: ScanTaskCore) {
     // The server says a job it holds was replaced or expired: the scan takes that state, as it would
     // from the answer to a status question
     const jobChanged = signalRService.onUnmatchedScanJobChanged((change) => {
+      const kind = serverStatusKind(change.status)
       // A job of another browser created or started: no done scan changes
-      if (change.status === 'Queued' || change.status === 'Processing') {
+      if (kind === 'queued' || kind === 'running') {
         void core
           .jobStartedElsewhere(change)
           .catch((startError) =>
@@ -126,10 +126,10 @@ export function installScanChecks(core: ScanTaskCore) {
           )
         return
       }
+      // Only a replaced or expired job changes a done scan; any other status is not one to act on
+      if (kind !== 'replaced' && kind !== 'expired') return
       const patch = endedScanPatch(
-        change.status === 'Replaced'
-          ? { kind: 'replaced', replacedBy: change.replacedBy }
-          : { kind: 'expired' },
+        kind === 'replaced' ? { kind, replacedBy: change.replacedBy } : { kind },
         false,
         new Date().toISOString(),
       )
@@ -194,13 +194,9 @@ export function installScanChecks(core: ScanTaskCore) {
       const statusAnswer = await apiService.getUnmatchedScanStatus(jobExternalId)
       const kind = serverStatusKind(statusAnswer.status)
       const endedAt = new Date().toISOString()
-      // Completed: still there, and the server says until when. A job still queued or running can't
-      // follow a done one: nothing is concluded from it
-      if (kind === 'completed') {
-        if (statusAnswer.expiresAt)
-          await _updateDoneScan(jobExternalId, { expiresAt: statusAnswer.expiresAt })
-        return
-      }
+      // Completed: still there. A job still queued or running can't follow a done one: nothing is
+      // concluded from either
+      if (kind === 'completed') return
       const patch =
         kind === 'failed'
           ? endedScanPatch(

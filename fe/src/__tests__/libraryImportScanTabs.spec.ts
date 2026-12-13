@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, getActivePinia } from 'pinia'
 import {
+  cancelUnmatchedScan,
   completed,
   deferred,
   disposeStores,
@@ -41,6 +42,12 @@ import {
   twoTabs,
   unmatchedFile,
 } from './support/libraryImportScanHarness'
+import {
+  NEWER_AT,
+  pageShowingFolder1,
+  paths,
+  savedResults,
+} from './support/libraryImportNewerResultsHelpers'
 
 vi.mock(
   '@/services/api',
@@ -182,6 +189,41 @@ describe('the Library Import scans shared by every tab of the browser', () => {
 
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(2))
   })
+
+  // Both tabs follow the scan of the other browser and hear it end; the first to take the lock saves
+  // it done, the other finds it done already and must still show the folder's new rows
+  it('shows the results of a scan another browser ran when another tab saved it done', async () => {
+    const elsewhereScan = savedScan({
+      jobExternalId: 'elsewhere-1',
+      status: 'running',
+      startedElsewhere: true,
+    })
+    saveHistory([elsewhereScan])
+    const store = await pageShowingFolder1()
+    savedResults('/srv/1/B.mp3', NEWER_AT)
+
+    saveHistory([{ ...elsewhereScan, status: 'done', finishedAt: NEWER_AT, itemCount: 1 }])
+    otherTabSaved()
+
+    await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
+  })
+
+  // Both tabs are told, and only the first to take the lock sees the done scan turn: the other finds
+  // it ended already, and must still ask the server for the folder's results
+  it.each(['expired', 'invalid'])(
+    'clears the rows in a tab showing the folder when another tab found the scan behind them %s',
+    async (status) => {
+      const doneScan = savedScan({ jobExternalId: 'old', status: 'done', itemCount: 1 })
+      saveHistory([doneScan])
+      const store = await pageShowingFolder1()
+      getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
+
+      saveHistory([{ ...doneScan, status }])
+      otherTabSaved()
+
+      await vi.waitFor(() => expect(paths(store)).toEqual([]))
+    },
+  )
 
   // The tab that started the new scan heard the older one replaced: this tab shows the folder's rows
   // while that scan runs, and does not reload them (the server dropped them, Start Matching goes on)
@@ -353,6 +395,7 @@ describe('the Library Import scans shared by every tab of the browser', () => {
     await secondTab.triggerScan(2)
 
     expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
+    expect(cancelUnmatchedScan).not.toHaveBeenCalled()
   })
 
   // The follower's answer waits for the lock: what another tab did meanwhile stands

@@ -1,3 +1,20 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
 import type { Page } from '@playwright/test'
 import { expect, test } from '../support/test.js'
 import {
@@ -209,6 +226,39 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect.poll(() => api.calls('savedWithWarnings').length).toBe(2)
     await expect(scanError(page)).toContainText('Folder became unavailable')
     await expect(page.locator('.scan-warning')).toHaveCount(0)
+  })
+
+  // The failure panel is still what the body shows while a new scan runs, greyed out under the wheel:
+  // the header and the footer say the same, not what the rows hidden behind it would say
+  test('the header and the footer keep following the failure panel while a new scan runs', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncoming')
+    const first = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    await openLibraryImport(page, api)
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
+    await startScan(page, api, 'scan-a')
+    first.fail('The unmatched scan failed.', 'folder-unavailable')
+    await page.clock.runFor(SCAN_POLL_MS)
+    await expect(scanError(page)).toContainText('Folder became unavailable', jobEnd)
+    const header = page.getByTestId('results-header')
+    const importButton = page.locator('.footer-right .btn-primary')
+    const startMatching = page.locator('.footer-center button', { hasText: 'Start Matching' })
+    await expect(header).toContainText('Scan failed')
+    await expect(importButton).toBeDisabled()
+
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-b')
+    await startScan(page, api, 'scan-b')
+
+    await expect(scanningWheel(page)).toBeVisible()
+    await expect(scanError(page)).toBeVisible()
+    await expect(header).toContainText('Scan failed')
+    await expect(header).not.toContainText('Last scanned')
+    await expect(importButton).toBeDisabled()
+    await expect(startMatching).toHaveCount(0)
+    await expect(page.locator('.selected-label')).toHaveCount(0)
   })
 
   // Another browser is scanning the folder: a Scan joins that scan, which is followed at once and

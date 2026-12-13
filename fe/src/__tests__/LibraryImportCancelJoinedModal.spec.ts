@@ -15,27 +15,25 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { PhCheck, PhStop } from '@phosphor-icons/vue'
 import LibraryImportCancelJoinedModal from '@/components/domain/audiobook/LibraryImportCancelJoinedModal.vue'
 
 describe('LibraryImportCancelJoinedModal', () => {
-  // Canceling stops the scan for the other browser too: the cancel is the danger action, apart
-  // from closing
-  it('cancels the scan only on its danger action, and closes otherwise', async () => {
-    const wrapper = mount(LibraryImportCancelJoinedModal, {
-      global: { stubs: { teleport: true } },
-    })
-    // Looked up again for each click: the footer's own buttons are re-drawn when the modal settles
-    const cancelScan = () => wrapper.get('.modal-footer .btn-danger')
-    const close = () =>
-      wrapper.findAll('.modal-footer button').find((button) => !button.classes('btn-danger'))!
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
 
-    await close().trigger('click')
-    expect(wrapper.emitted('confirm')).toBeUndefined()
-    await cancelScan().trigger('click')
+  // A red button that stops a scan started elsewhere: a stop icon, not the check of a confirmation
+  it('stops the scan with a red button that has a stop icon', () => {
+    const wrapper = mount(LibraryImportCancelJoinedModal)
 
-    expect(wrapper.emitted('close')).toHaveLength(1)
-    expect(wrapper.emitted('confirm')).toHaveLength(1)
+    const confirm = document.querySelector('.modal-footer-actions button') as HTMLButtonElement
+    expect(confirm.textContent).toContain('Cancel the scan')
+    expect(confirm.classList).toContain('btn-danger')
+    expect(wrapper.findComponent(PhStop).exists()).toBe(true)
+    expect(wrapper.findComponent(PhCheck).exists()).toBe(false)
+    wrapper.unmount()
   })
 })

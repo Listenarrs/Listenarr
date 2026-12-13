@@ -30,6 +30,8 @@ import {
   savedScan,
   saveTask,
   savedTask,
+  scanEnds,
+  serverSays,
   signalR,
 } from './support/libraryImportScanHarness'
 import {
@@ -64,7 +66,6 @@ const doneScan = (jobExternalId: string, extra: object = {}) =>
     status: 'done',
     finishedAt: SHOWN_AT,
     itemCount: 1,
-    expiresAt: null,
     ...extra,
   })
 
@@ -132,6 +133,55 @@ describe('a done Library Import scan the server says changed', () => {
     },
   )
 
+  it('ignores a status it does not know of a job, as a done scan stays done', async () => {
+    const store = await storeWith(doneScan('job-a'))
+
+    for (const heard of signalR.jobChanged)
+      heard({ jobExternalId: 'job-a', status: 'Completed' } as never)
+    await flushPromises()
+
+    expect(store.scanHistory[0]?.status).toBe('done')
+  })
+
+  // The server completes a job, a newer start replaces it, and the two events are not ordered: the
+  // page may hear Replaced before the end of a scan it still follows
+  describe('when Replaced arrives before the end event of a scan being followed', () => {
+    it.each([
+      ['its own scan', {}],
+      ['a scan another browser ran', { startedElsewhere: true }],
+    ])('ends %s as the server says, once', async (_, extra) => {
+      const followed = savedScan({ jobExternalId: 'job-a', status: 'running', ...extra })
+      if (extra.startedElsewhere) saveHistory([followed])
+      else saveTask(followed)
+      const store = await newStore()
+      store.checkScanResults()
+      await flushPromises()
+
+      jobChanges('job-a', 'Replaced', 'job-newer')
+      await flushPromises()
+      expect([store.scanTask, ...store.scanHistory].map((scan) => scan?.status)).toContain(
+        'running',
+      )
+      serverSays((jobExternalId) => ({
+        jobExternalId,
+        status: 'Replaced',
+        replacedBy: 'job-newer',
+        items: [],
+      }))
+      scanEnds('job-a')
+
+      await vi.waitFor(() =>
+        expect(
+          [store.scanTask, ...store.scanHistory].find((scan) => scan?.jobExternalId === 'job-a'),
+        ).toMatchObject({ status: 'replaced', replacedBy: 'job-newer' }),
+      )
+      const entries = [store.scanTask, ...store.scanHistory].filter(
+        (scan) => scan?.jobExternalId === 'job-a',
+      )
+      expect(entries).toHaveLength(1)
+    })
+  })
+
   it('ignores a job the page does not have', async () => {
     const store = await storeWith(doneScan('job-a'))
 
@@ -141,14 +191,18 @@ describe('a done Library Import scan the server says changed', () => {
     expect(store.scanHistory.map((scan) => scan.status)).toEqual(['done'])
   })
 
-  it('leaves a scan another tab ended as that tab left it', async () => {
-    const store = await storeWith(doneScan('job-a'))
+  it('leaves a scan another tab ended as that tab left it, and asks the server for the folder shown', async () => {
+    saveHistory([doneScan('job-a')])
+    const store = await pageShowingFolder1()
+    getSavedUnmatchedFiles.mockClear()
+    // Saved by another tab, the page not told by a storage event
     saveHistory([doneScan('job-a', { status: 'invalid' })])
 
     jobChanges('job-a', 'Expired')
     await flushPromises()
 
     expect(store.scanHistory[0]?.status).toBe('invalid')
+    expect(getSavedUnmatchedFiles).toHaveBeenCalledWith(1)
   })
 
   it('listens once however often the scans are restored, and stops once disposed', async () => {

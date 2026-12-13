@@ -107,9 +107,10 @@ describe('LibraryImportView when a scan waits for the user', () => {
     store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="results-header"]').text()).toContain(
-      'Waiting for your choice',
-    )
+    // The Jobs page's words
+    const header = wrapper.get('[data-testid="results-header"]').text()
+    expect(header).toContain('Waiting for you')
+    expect(header).not.toContain('your choice')
     expect(wrapper.get('.state-panel').text()).not.toContain('Scanning for unmatched')
   })
 
@@ -120,9 +121,7 @@ describe('LibraryImportView when a scan waits for the user', () => {
     store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="results-header"]').text()).not.toContain(
-      'Waiting for your choice',
-    )
+    expect(wrapper.get('[data-testid="results-header"]').text()).not.toContain('Waiting for you')
   })
 })
 

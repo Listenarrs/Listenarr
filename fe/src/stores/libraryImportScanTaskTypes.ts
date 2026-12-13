@@ -42,10 +42,10 @@ export interface ScanTaskContext {
   showFolder: (folderId: number) => number
   // Shows a folder and loads its saved results
   loadFolder: (folderId: number) => Promise<void>
-  // Writes a scan's results to the rows, when its folder is the one shown
   // Empties the rows of the folder shown: the server has no results for it (matches made stay
   // saved in the browser)
   clearResults: (folderId: number) => void
+  // Writes a scan's results to the rows, when its folder is the one shown
   showScanResults: (
     folderId: number,
     unmatchedResults: UnmatchedFilesResponse,

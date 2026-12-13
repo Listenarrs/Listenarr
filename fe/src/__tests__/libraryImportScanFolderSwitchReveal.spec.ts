@@ -26,6 +26,7 @@ import {
   disposeStores,
   getSavedUnmatchedFiles,
   getUnmatchedJobs,
+  httpError,
   newStore,
   resetHarness,
   scanEnds,
@@ -200,6 +201,19 @@ describe('the results area, when another folder is shown', () => {
 
       expect(wheel(store)).toBeNull()
       expect(reveals).toEqual([])
+    })
+
+    // The folder was removed meanwhile: the server has nothing to say of it
+    it('ends the wheel and shows no results when the folder’s saved results cannot be loaded', async () => {
+      const store = await pageShowingFolder1({ saved: 'a file' })
+      getSavedUnmatchedFiles.mockRejectedValueOnce(httpError(404))
+
+      await store.initFromRootFolder(2)
+      await flushPromises()
+
+      expect(wheel(store)).toBeNull()
+      expect(store.resultsArea).toMatchObject({ kind: 'none' })
+      expect(store.resultsContent).toMatchObject({ kind: 'none' })
     })
   })
 })

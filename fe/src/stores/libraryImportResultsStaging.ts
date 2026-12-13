@@ -42,10 +42,11 @@ export type StagedChange = PendingResultsChange & { folderId: number; scanId?: s
 
 // How the user is shown a change of the results area he did not cause (a scan another browser ran, a
 // server that lost the results): the wheel while the change is loaded, then the new state with the
-// reveal's line saying what changed and why (components/ui/ResultsReveal). A page nobody sees gets the change plainly, and the user is shown it when he sees
-// the folder again (what he last saw is remembered per tab, modules/seenResults). Start Matching
-// works on the rows, so it is waited for first. What the user does himself (his own scans, their
-// end or cancel, opening a folder) is never staged
+// reveal's line saying what changed and why (components/ui/ResultsReveal). A page nobody sees gets
+// the change plainly, and the user is shown it when he sees the folder again (what he last saw is
+// remembered per tab, modules/seenResults). Start Matching works on the rows, so it is waited for
+// first. What the user does himself (his own scans, their end or cancel, opening a folder) is never
+// staged
 export function installResultsStaging(
   core: ScanTaskCore,
   seen: { pageShown: Ref<boolean>; tabChanges: Ref<number> },
@@ -131,7 +132,6 @@ export function installResultsStaging(
     }
   }
 
-  // What the server said of the folder shown (modules/resultsGone): its results are newer, or gone
   // A scan another browser runs on the folder: the server replaced the folder's results when it
   // started, so what it says of them meanwhile is not news; the scan's end brings the new ones
   const _scannedElsewhere = (folderId: number) =>
@@ -397,6 +397,8 @@ export function installResultsStaging(
       context.rootFolderId,
       context.matching,
       context.loadedFolderId,
+      // A load that failed ends without a loaded folder: the area is looked at again all the same
+      context.folderLoading,
       pending,
       loading,
       flightsEnded,

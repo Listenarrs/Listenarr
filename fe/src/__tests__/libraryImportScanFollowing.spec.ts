@@ -18,6 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { getActivePinia } from 'pinia'
+import { withScanStateLock } from '@/utils/libraryImportScanStorage'
 import { SCAN_POLL_INTERVAL_MS } from '@/utils/libraryImportScanTask'
 import {
   completed,
@@ -94,6 +95,26 @@ describe('a followed Library Import scan shows what the server says', () => {
     expect(getUnmatchedResults).not.toHaveBeenCalled()
   })
 
+  // The scan's end waits for the lock another tab holds, and the page is closed meanwhile
+  it('writes nothing of a scan end that was waiting for the lock once the store was disposed', async () => {
+    const store = await newStore()
+    await store.triggerScan(1)
+    await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalled())
+    let release!: () => void
+    const held = withScanStateLock(() => new Promise<void>((resolve) => (release = resolve)))
+    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
+    scanEnds('job-1')
+    await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalled())
+    await flushPromises()
+
+    store.$dispose()
+    release()
+    await held
+    await flushPromises()
+
+    expect(savedTask()).toMatchObject({ status: 'running' })
+  })
+
   it('asks at once when its end event arrives', async () => {
     const store = await newStore()
     await store.triggerScan(1)
@@ -105,7 +126,7 @@ describe('a followed Library Import scan shows what the server says', () => {
     await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
   })
 
-  it('takes the results of a completed scan once, with when the server removes them', async () => {
+  it('takes the results of a completed scan once', async () => {
     serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
     const store = await newStore()
 
@@ -114,7 +135,6 @@ describe('a followed Library Import scan shows what the server says', () => {
 
     expect(store.scanTask).toMatchObject({
       itemCount: 1,
-      expiresAt: '2099-01-01T00:00:00Z',
       error: null,
     })
     expect(Object.keys(store.items)).toEqual(['/srv/1/A.mp3'])

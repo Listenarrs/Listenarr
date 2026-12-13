@@ -150,6 +150,8 @@ describe('LibraryImportScanRunningModal reveal', () => {
       'Scanning Folder 2…',
     )
     expect(wrapper.get('.scan-running-details').classes()).toContain('results-reveal-target')
+    // The explanation of why Scan did nothing stays readable
+    expect(wrapper.get('.scan-running-text').classes()).not.toContain('results-reveal-target')
     expect(wrapper.get('[data-testid="results-reveal"]').classes()).toContain(
       'results-reveal-backdrop',
     )

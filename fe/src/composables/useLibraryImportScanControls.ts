@@ -194,7 +194,7 @@ export function useLibraryImportScanControls({
 
   // What the scan of the folder shown is waiting for, when it is not simply scanning: the user's
   // choice (see the waiting modal), or the server's answer to the cancel
-  const SCAN_WAITING_FOR_USER_NOTICE = 'Waiting for your choice'
+  const SCAN_WAITING_FOR_USER_NOTICE = 'Waiting for you'
   const SCAN_CANCELING_NOTICE = 'Canceling…'
   const CANCEL_ON_ITS_WAY_REASON = 'The cancel is on its way to the server'
   // Another browser's scan of the folder shown is not the page's current scan, so Cancel Scan can't

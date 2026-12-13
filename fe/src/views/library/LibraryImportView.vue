@@ -164,8 +164,8 @@
       >
         <!-- The folder's latest scan failed or was canceled: why, in place of older results -->
         <LibraryImportScanError
-          v-if="contentScan"
-          :task="contentScan"
+          v-if="unfinishedScan"
+          :task="unfinishedScan"
           class="results-reveal-target"
         />
 
@@ -556,19 +556,13 @@ async function onFolderChange() {
 // The session's scans, newest started first, whichever browser ran them
 const recentScans = computed(() => sessionScansNewestFirst(store.scanTask, store.scanHistory))
 
-// What the results area shows: the state staging keeps (a change the user did not cause plays first)
-const resultsArea = computed(() => store.resultsArea)
-
-// The scan behind the area when it shows how a scan ended without results: failed, or canceled
-const unfinishedScan = computed(() =>
-  resultsArea.value?.kind === 'failed' || resultsArea.value?.kind === 'canceled'
-    ? (recentScans.value.find((scan) => scan.jobExternalId === resultsArea.value?.scanId) ?? null)
-    : null,
-)
-
 // What the area has under its wheel while a scan runs: the area as it was, greyed out
 const content = computed(() => store.resultsContent)
-const contentScan = computed(() =>
+
+// The scan behind the content when it shows how a scan ended without results: failed, or canceled.
+// The header and the footer follow it, as they must say what the body shows (under the wheel it is
+// still that failure panel), not what the live area will show
+const unfinishedScan = computed(() =>
   content.value?.kind === 'failed' || content.value?.kind === 'canceled'
     ? (recentScans.value.find((scan) => scan.jobExternalId === content.value?.scanId) ?? null)
     : null,

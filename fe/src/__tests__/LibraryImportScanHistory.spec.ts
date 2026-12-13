@@ -121,7 +121,7 @@ describe('LibraryImportScanHistory', () => {
       'Settled automatically: started after the other scan',
     )
     expect(lines(wrapper)[1]!.text()).toContain('Canceling…')
-    expect(lines(wrapper)[1]!.text()).not.toContain('Scanning...')
+    expect(lines(wrapper)[1]!.text()).not.toContain('Scanning…')
   })
 
   it('says a scan that waits for the user waits', async () => {
@@ -136,7 +136,9 @@ describe('LibraryImportScanHistory', () => {
 
     await toggle(wrapper).trigger('click')
 
-    expect(lines(wrapper)[0]!.text()).toContain('Waiting for your choice')
+    // The same words as the Jobs page's status
+    expect(lines(wrapper)[0]!.text()).toContain('Waiting for you')
+    expect(lines(wrapper)[0]!.text()).not.toContain('your choice')
   })
 
   it('opens on a click, offering to hide them, and closes on the next', async () => {
@@ -239,7 +241,7 @@ describe('LibraryImportScanHistory', () => {
   })
 
   it.each([
-    ['queued', 'Scanning...'],
+    ['queued', 'Scanning…'],
     ['canceling', 'Canceling…'],
   ] as const)('shows a %s scan as still going', async (status, said) => {
     const wrapper = mountHistory([scan(1, status)])
