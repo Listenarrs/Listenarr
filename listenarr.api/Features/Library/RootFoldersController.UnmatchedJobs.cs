@@ -86,17 +86,17 @@ public sealed record UnmatchedScanListedJobAnswer(
     [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason,
     [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy)
 {
-    public static UnmatchedScanListedJobAnswer From(UnmatchedScanJobListing job) =>
+    public static UnmatchedScanListedJobAnswer From(UnmatchedScanJobListing listedJob) =>
         new(
-            job.JobExternalId.ToString(),
-            job.RootFolderPath,
-            job.Status,
-            job.EnqueuedAt,
-            job.CompletedAt,
-            job.ExpiresAt,
-            job.ItemCount,
-            job.ErrorReason,
-            UnmatchedScanBlockerAnswer.From(job.BlockedBy));
+            listedJob.JobExternalId.ToString(),
+            listedJob.RootFolderPath,
+            listedJob.Status,
+            listedJob.EnqueuedAt,
+            listedJob.CompletedAt,
+            listedJob.ExpiresAt,
+            listedJob.ItemCount,
+            listedJob.ErrorReason,
+            UnmatchedScanBlockerAnswer.From(listedJob.BlockedBy));
 }
 
 // The results of a job the server no longer holds: none, with what became of it

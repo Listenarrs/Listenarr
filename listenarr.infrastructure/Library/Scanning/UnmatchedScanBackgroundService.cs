@@ -45,15 +45,15 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 PurgeAtExpiryAsync(announcerStop.Token));
             try
             {
-                await foreach (var job in queue.Reader.ReadAllAsync(stoppingToken))
+                await foreach (var unmatchedScanJob in queue.Reader.ReadAllAsync(stoppingToken))
                 {
-                    if (job.CancellationToken.IsCancellationRequested)
+                    if (unmatchedScanJob.CancellationToken.IsCancellationRequested)
                     {
                         // Canceled while it waited in the queue (its token is only canceled with the
                         // job, under its lock): already announced by AnnounceStoppedAsync, so
                         // skipped without an event
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
-                        logger.LogInformation("Skipping canceled unmatched scan job {JobId}", job.Id);
+                        logger.LogInformation("Skipping canceled unmatched scan job {JobId}", unmatchedScanJob.Id);
                         continue;
                     }
 
@@ -62,8 +62,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.started");
                         using var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(
                             stoppingToken,
-                            job.CancellationToken);
-                        await processor.ProcessJobAsync(job, jobCancellation.Token);
+                            unmatchedScanJob.CancellationToken);
+                        await processor.ProcessJobAsync(unmatchedScanJob, jobCancellation.Token);
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.completed");
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -71,20 +71,20 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.skipped");
                         throw;
                     }
-                    catch (OperationCanceledException) when (job.CancellationToken.IsCancellationRequested)
+                    catch (OperationCanceledException) when (unmatchedScanJob.CancellationToken.IsCancellationRequested)
                     {
                         // Canceled while it ran: the queue holds the Canceled status, and the announcer
                         // announced it when it was canceled, so no event here
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
-                        logger.LogInformation("Unmatched scan job {JobId} stopped after being canceled", job.Id);
+                        logger.LogInformation("Unmatched scan job {JobId} stopped after being canceled", unmatchedScanJob.Id);
                     }
                     catch (OperationCanceledException ex)
                     {
-                        await HandleJobFailureAsync(job, ex, stoppingToken);
+                        await HandleJobFailureAsync(unmatchedScanJob, ex, stoppingToken);
                     }
                     catch (Exception ex) when (WorkerExceptionClassifier.IsNonFatal(ex))
                     {
-                        await HandleJobFailureAsync(job, ex, stoppingToken);
+                        await HandleJobFailureAsync(unmatchedScanJob, ex, stoppingToken);
                     }
                 }
             }
@@ -195,26 +195,26 @@ namespace Listenarr.Infrastructure.Library.Scanning
 
     public partial class UnmatchedScanProcessor
     {
-        public async Task ProcessJobAsync(UnmatchedScanJob job, CancellationToken cancellationToken)
+        public async Task ProcessJobAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken cancellationToken)
         {
-            _logger.LogInformation("Processing unmatched scan job {JobId} for {Path}", job.Id, job.RootFolderPath);
-            _queue.UpdateJob(job.Id, UnmatchedScanStatus.Processing);
+            _logger.LogInformation("Processing unmatched scan job {JobId} for {Path}", unmatchedScanJob.Id, unmatchedScanJob.RootFolderPath);
+            _queue.UpdateJob(unmatchedScanJob.Id, UnmatchedScanStatus.Processing);
             // A job canceled meanwhile keeps its Canceled status: stop here rather than report it
-            job.CancellationToken.ThrowIfCancellationRequested();
+            unmatchedScanJob.CancellationToken.ThrowIfCancellationRequested();
 
-            var outcome = await ScanAsync(job.RootFolderPath, cancellationToken);
+            var outcome = await ScanAsync(unmatchedScanJob.RootFolderPath, cancellationToken);
 
             _queue.UpdateJob(
-                job.Id,
+                unmatchedScanJob.Id,
                 UnmatchedScanStatus.Completed,
                 outcome.Results,
                 warnings: outcome.Warnings);
             // A cancel that landed before the Completed write made the queue drop it: the job is Canceled,
             // already announced, so no Complete event may follow
-            job.CancellationToken.ThrowIfCancellationRequested();
+            unmatchedScanJob.CancellationToken.ThrowIfCancellationRequested();
             _logger.LogInformation(
                 "Unmatched scan job {JobId} completed: {Count} unmatched items, {WarningCount} warning(s)",
-                job.Id,
+                unmatchedScanJob.Id,
                 outcome.Results.Count,
                 outcome.Warnings.Count);
 
@@ -222,7 +222,7 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 "UnmatchedScanComplete",
                 new
                 {
-                    jobExternalId = job.JobExternalId,
+                    jobExternalId = unmatchedScanJob.JobExternalId,
                     count = outcome.Results.Count,
                     warningCount = outcome.Warnings.Count
                 },

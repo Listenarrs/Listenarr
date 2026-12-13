@@ -30,12 +30,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
             // (gate, then the job's lock: the declared order), never field by field
             lock (_enqueueGate)
             {
-                foreach (var job in _jobs.Values)
+                foreach (var unmatchedScanJob in _jobs.Values)
                 {
-                    var snapshot = job.Snapshot();
-                    listed.Add((job.Sequence, new UnmatchedScanJobListing(
+                    var snapshot = unmatchedScanJob.Snapshot();
+                    listed.Add((unmatchedScanJob.Sequence, new UnmatchedScanJobListing(
                         snapshot.JobExternalId,
-                        job.RootFolderPath,
+                        unmatchedScanJob.RootFolderPath,
                         snapshot.Status,
                         snapshot.EnqueuedAt,
                         snapshot.CompletedAt,
@@ -46,7 +46,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                             ? snapshot.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
                             : null,
                         // Only while it waits behind another active job
-                        snapshot.Status == UnmatchedScanStatus.Queued ? FindBlockerAhead(job) : null)));
+                        snapshot.Status == UnmatchedScanStatus.Queued ? FindBlockerAhead(unmatchedScanJob) : null)));
                 }
             }
 
