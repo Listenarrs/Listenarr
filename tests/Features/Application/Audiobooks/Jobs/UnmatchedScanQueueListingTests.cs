@@ -204,20 +204,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         {
             var queue = CreateQueue();
             var stop = new CancellationTokenSource();
-            var writers = Enumerable.Range(0, 4).Select(writer => Task.Run(async () =>
-            {
-                for (var start = 0; start < 50; start++)
-                {
-                    var jobExternalId = (await queue.EnqueueAsync($"/library/{writer}-{start}", Guid.NewGuid())).JobExternalId;
-                    var jobId = JobId(queue, jobExternalId);
-                    queue.UpdateJob(jobId, UnmatchedScanStatus.Processing);
-                    queue.UpdateJob(jobId, UnmatchedScanStatus.Completed, []);
-                }
-            })).ToArray();
+            // The writers start only once the listing has made a round: on a loaded runner the listing task can start
+            // after the 200 starts are done, and a test that listened to nothing guarded nothing
+            var listingRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var listings = Task.Run(() =>
             {
                 var rounds = 0;
-                while (!stop.IsCancellationRequested)
+                do
                 {
                     foreach (var job in queue.ListJobs())
                     {
@@ -229,10 +222,23 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                     }
 
                     rounds++;
+                    listingRunning.TrySetResult();
                 }
+                while (!stop.IsCancellationRequested);
 
                 return rounds;
             });
+            await listingRunning.Task.WaitAsync(HeldAtMost);
+            var writers = Enumerable.Range(0, 4).Select(writer => Task.Run(async () =>
+            {
+                for (var start = 0; start < 50; start++)
+                {
+                    var jobExternalId = (await queue.EnqueueAsync($"/library/{writer}-{start}", Guid.NewGuid())).JobExternalId;
+                    var jobId = JobId(queue, jobExternalId);
+                    queue.UpdateJob(jobId, UnmatchedScanStatus.Processing);
+                    queue.UpdateJob(jobId, UnmatchedScanStatus.Completed, []);
+                }
+            })).ToArray();
 
             await Task.WhenAll(writers).WaitAsync(TimeSpan.FromSeconds(30));
             await stop.CancelAsync();

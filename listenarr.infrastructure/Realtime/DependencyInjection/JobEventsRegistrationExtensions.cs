@@ -31,6 +31,14 @@ namespace Listenarr.Infrastructure.Realtime.DependencyInjection
             services.TryAddSingleton<JobEventQueue>();
             services.TryAddSingleton<IJobEventQueue>(provider => provider.GetRequiredService<JobEventQueue>());
             services.TryAddSingleton<IJobEventSender, SignalRJobEventSender>();
+            // Every job type registers a handler, and the API's controller reaches them through one dispatcher
+            // (scoped: the handlers use the scoped repositories)
+            if (!services.Any(descriptor => descriptor.ServiceType == typeof(UnmatchedScanJobEventHandler)))
+            {
+                services.AddScoped<UnmatchedScanJobEventHandler>();
+                services.AddScoped<IJobEventHandler>(provider => provider.GetRequiredService<UnmatchedScanJobEventHandler>());
+            }
+            services.TryAddScoped<IJobEventDispatcher, JobEventDispatcher>();
             return services;
         }
 

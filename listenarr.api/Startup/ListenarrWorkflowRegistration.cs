@@ -17,11 +17,9 @@
  */
 
 using Listenarr.Application.Common;
-using Listenarr.Application.Realtime.JobEvents;
 using Listenarr.Application.Search.Filters;
 using Listenarr.Application.Search.Matching;
 using Listenarr.Application.Search.Strategies;
-using Listenarr.Infrastructure.Realtime.JobEvents;
 
 namespace Listenarr.Api.Startup;
 
@@ -30,10 +28,6 @@ public static class ListenarrWorkflowRegistration
     public static IServiceCollection AddListenarrDomainWorkflows(this IServiceCollection services)
     {
         services.AddScoped<IRootFolderService, RootFolderService>();
-        // The job event service: every job type registers a handler, and the controller reaches them through one dispatcher
-        services.AddScoped<UnmatchedScanJobEventHandler>();
-        services.AddScoped<IJobEventHandler>(provider => provider.GetRequiredService<UnmatchedScanJobEventHandler>());
-        services.AddScoped<IJobEventDispatcher, JobEventDispatcher>();
         services.AddScoped<IAudiobookDestinationRewriteService, AudiobookDestinationRewriteService>();
         services.AddScoped<ILegacyOutputPathMigrator, LegacyOutputPathMigrator>();
         services.AddMemoryCache();
