@@ -307,7 +307,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                             bool.TrueString,
                             StringComparison.OrdinalIgnoreCase),
                         CompatibilityBatchId: ResolveCompatibilityBatchId(job.Id),
-                        ForceCopyAndRetainSource: retainSource);
+                        ForceCopyAndRetainSource: retainSource, ProcessingJob: job);
                     results = await downloadImportService.ImportDownloadFilesAsync(
                         audiobook,
                         files,
@@ -449,10 +449,12 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 Guid scanJobId;
                 try
                 {
-                    scanJobId = await scanQueueService.EnqueueScanAsync(
-                        audiobook,
-                        correlationId: correlationId,
-                        downloadId: download.Id);
+                    scanJobId = job.HasCheckpoint("ReleaseUpgraded")
+                        ? await scanQueueService.EnqueueScanAsync(new ScanEnqueueCommand(
+                            audiobook, CorrelationId: correlationId, DownloadId: download.Id,
+                            IsAuthoritativeScope: false, TrackedFilesOnly: true))
+                        : await scanQueueService.EnqueueScanAsync(
+                            audiobook, correlationId: correlationId, downloadId: download.Id);
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {

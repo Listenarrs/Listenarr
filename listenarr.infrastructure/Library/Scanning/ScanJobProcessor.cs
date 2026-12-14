@@ -369,7 +369,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         _ => false
                     },
                     Source: "LibraryScan",
-                    CorrelationId: job.CorrelationId ?? job.Id.ToString("N")),
+                    CorrelationId: job.CorrelationId ?? job.Id.ToString("N"),
+                    TrackedFilesOnly: job.TrackedFilesOnly),
                 "worker.scan.job.completed");
         }
 

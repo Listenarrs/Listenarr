@@ -28,6 +28,14 @@ internal sealed class LibraryFilesystemStartupReconciliationService(
         AudiobookFileIdentityReconciliationResult? fileIdentityResult = null;
         try
         {
+            phase = "ReleaseReplacementRecovery";
+            readiness.MarkRunning(phase);
+            using (var scope = scopeFactory.CreateScope())
+            {
+                var recovery = scope.ServiceProvider.GetService<IImportFinalizationService>();
+                if (recovery != null) await recovery.RecoverReplacementsAsync(stoppingToken);
+            }
+
             phase = "FileRegistrationOwnerAdoption";
             readiness.MarkRunning(phase);
             await RunScopedPhaseAsync<IFileRegistrationRecoveryService>(phase,

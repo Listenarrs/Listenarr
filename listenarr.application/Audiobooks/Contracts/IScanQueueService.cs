@@ -41,7 +41,8 @@ namespace Listenarr.Application.Audiobooks.Contracts
         string? CorrelationId = null,
         string? DownloadId = null,
         bool IsAuthoritativeScope = true,
-        ScanAuthorizationMode AuthorizationMode = ScanAuthorizationMode.ResolveCurrentAudiobookPath);
+        ScanAuthorizationMode AuthorizationMode = ScanAuthorizationMode.ResolveCurrentAudiobookPath,
+        bool TrackedFilesOnly = false);
 
     public interface IScanQueueService
     {

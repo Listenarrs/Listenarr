@@ -86,6 +86,13 @@ internal sealed partial class AudiobookScanService(
         await ValidateCommandAsync(command, cancellationToken);
         ValidateDiscoverySnapshot(command, pinnedAuthority, discovery);
 
+        if (command.TrackedFilesOnly)
+        {
+            // Upgrade publication already registered the complete release. Ambient
+            // audio in a shared folder must not become part of the next replacement.
+            var owned = resolvedExistingPaths.Values.ToHashSet(semantics.Comparer);
+            discovery = discovery with { AttributedFiles = discovery.AttributedFiles.Where(owned.Contains).ToArray() };
+        }
         var previousBasePath = audiobook.BasePath;
         var plannedBasePath = PlanInitialBasePath(
             command,

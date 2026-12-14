@@ -18,6 +18,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
         // file import completes its publication. Every other conflict code waits for a repair.
         private static readonly HashSet<string> TemporaryConflictCodes = new(StringComparer.Ordinal)
         {
+            "replacement_retry",
             "move_already_active",
             "move_active_options_conflict",
             "registration_recovery_pending"

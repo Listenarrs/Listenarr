@@ -10,7 +10,8 @@ public sealed record AudiobookScanCommand(
     bool AllowReconciliation = true,
     bool IsAuthoritativeScope = true,
     string Source = "Scan",
-    string CorrelationId = "");
+    string CorrelationId = "",
+    bool TrackedFilesOnly = false);
 
 public sealed record AudiobookScanDiagnostic(
     string Code,
