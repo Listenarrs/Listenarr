@@ -21,6 +21,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import AudiobooksView from '@/views/library/AudiobooksView.vue'
 import BulkEditModal from '@/components/domain/collection/BulkEditModal.vue'
+import DeleteConfirmationModal from '@/components/feedback/DeleteConfirmationModal.vue'
 import RenamePreviewModal from '@/components/domain/organize/RenamePreviewModal.vue'
 import RepairBooksModal from '@/components/domain/repair/RepairBooksModal.vue'
 import { useLibraryStore } from '@/stores/library'
@@ -635,6 +636,21 @@ describe('AudiobooksView bulk actions while the library is not on screen', () =>
 
     expect(deletedIds()).toEqual([])
     expect(selected()).toEqual([1, 2, 3])
+  })
+
+  it('deletes nothing from the single book dialog when a refresh fails while it is open', async () => {
+    const wrapper = await mountView()
+    await wrapper.get('[title="Delete"]').trigger('click')
+    await flushPromises()
+    libraryReplies.push(failure)
+    await useLibraryStore().fetchLibrary()
+    await flushPromises()
+    const dialog = wrapper.getComponent(DeleteConfirmationModal)
+    expect(dialog.props('visible')).toBe(true)
+    dialog.vm.$emit('confirm')
+    await flushPromises()
+
+    expect(deletedIds()).toEqual([])
   })
 
   it('reconciles the kept selection after a successful retry', async () => {
