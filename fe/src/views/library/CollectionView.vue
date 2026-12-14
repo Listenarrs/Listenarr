@@ -240,20 +240,36 @@
         <button
           v-if="selectableAudiobookCount > 0 && selectedCount === 0"
           class="toolbar-btn"
+          :disabled="!libraryReady"
           @click="selectAllVisible()"
         >
           <PhCheckSquare />
           Select All
         </button>
-        <button v-if="selectedCount > 0" class="toolbar-btn edit-btn" @click="showBulkEdit">
+        <button
+          v-if="selectedCount > 0"
+          class="toolbar-btn edit-btn"
+          :disabled="!libraryReady"
+          @click="showBulkEdit"
+        >
           <PhPencil />
           Edit Selected
         </button>
-        <button v-if="selectedCount > 0" class="toolbar-btn" @click="showOrganize">
+        <button
+          v-if="selectedCount > 0"
+          class="toolbar-btn"
+          :disabled="!libraryReady"
+          @click="showOrganize"
+        >
           <PhFolderOpen />
           Organize Selected
         </button>
-        <button v-if="selectedCount > 0" class="toolbar-btn delete-btn" @click="confirmBulkDelete">
+        <button
+          v-if="selectedCount > 0"
+          class="toolbar-btn delete-btn"
+          :disabled="!libraryReady"
+          @click="confirmBulkDelete"
+        >
           <PhTrash />
           Delete Selected ({{ selectedCount }})
         </button>
@@ -1609,6 +1625,10 @@ const paginatedAudiobookSections = computed<AvailabilitySection[]>(() => {
   return sections
 })
 
+// While loading or on the error screen the cached books are not on screen, so no toolbar action
+// may select or change them
+const libraryReady = computed(() => !loading.value && !error.value)
+
 const selectedIdsForView = computed(
   () =>
     new Set(
@@ -2002,23 +2022,27 @@ async function confirmBulkDelete() {
     confirmText: 'Delete',
     cancelText: 'Cancel',
   })
-  if (!ok) return
+  // A refresh may have started or failed while the confirmation was open
+  if (!ok || !libraryReady.value) return
+  // As on the Library page: never more than counted, and only those still selected and shown
+  const stillSelected = idsToDelete.filter((id) => selectedIdsForView.value.has(id))
+  if (stillSelected.length === 0) return
   deleting.value = true
   try {
-    await libraryStore.bulkRemoveFromLibrary(idsToDelete)
+    await libraryStore.bulkRemoveFromLibrary(stillSelected)
   } catch (err) {
     errorTracking.captureException(err as Error, {
       component: 'CollectionView',
       operation: 'confirmBulkDelete',
-      metadata: { count: idsToDelete.length },
+      metadata: { count: stillSelected.length },
     })
   } finally {
     deleting.value = false
   }
 }
 
+// The selection is kept: it has to survive a failed refresh
 const refreshLibrary = async () => {
-  libraryStore.clearSelection()
   await loadCollectionData(true)
 }
 
@@ -2428,6 +2452,8 @@ function cancelDelete() {
 
 async function executeDelete() {
   if (deleting.value || !deleteTarget.value) return
+  // A refresh may have started or failed while the confirmation was open
+  if (!libraryReady.value) return cancelDelete()
 
   deleting.value = true
   try {
@@ -2454,6 +2480,7 @@ async function executeDelete() {
 
 const onAudiobookSaved = () => {
   editingAudiobook.value = null
+  libraryStore.clearSelection()
   void refreshLibrary()
 }
 
@@ -2705,6 +2732,11 @@ defineExpose({
 }
 
 /* Accessibility: strong focus ring for keyboard users */
+.toolbar-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .toolbar-btn:focus-visible {
   outline: 3px solid rgba(33, 150, 243, 0.18);
   outline-offset: 2px;
