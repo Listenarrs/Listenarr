@@ -154,16 +154,11 @@ namespace Listenarr.Api.Features.Metadata
         {
             try
             {
-                if (!string.IsNullOrWhiteSpace(normalizedAsin))
-                {
-                    var byAsin = await _audiobookRepository.GetCachedSeriesByAsinAsync(normalizedAsin, region);
-                    if (byAsin != null)
-                    {
-                        return byAsin;
-                    }
-                }
-
-                return await _audiobookRepository.GetCachedSeriesByNameAsync(normalizedName, region);
+                // Entries are keyed by Audible's series name, so the entry for the name may be a
+                // different Audible series of the same name: a given ASIN is looked up by itself only.
+                return string.IsNullOrWhiteSpace(normalizedAsin)
+                    ? await _audiobookRepository.GetCachedSeriesByNameAsync(normalizedName, region)
+                    : await _audiobookRepository.GetCachedSeriesByAsinAsync(normalizedAsin, region);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {

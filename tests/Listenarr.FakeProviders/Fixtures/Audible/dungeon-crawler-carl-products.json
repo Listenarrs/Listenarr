@@ -1,0 +1,29 @@
+{
+  "products": [
+    {
+      "asin": "BDCCCOMP01",
+      "title": "The Dungeon Crawler Carl Companion",
+      "authors": [{ "name": "Matt Dinniman", "asin": "AAAAAAAAAA" }],
+      "series": [{ "asin": "BDCCCOMPSR", "title": "Dungeon Crawler Carl Companion", "sequence": "1" }],
+      "content_type": "Product",
+      "content_delivery_type": "SinglePartBook"
+    },
+    {
+      "asin": "BDCC000001",
+      "title": "Dungeon Crawler Carl",
+      "authors": [{ "name": "Matt Dinniman", "asin": "AAAAAAAAAA" }],
+      "series": [{ "asin": "B0937JMKYV", "title": "Dungeon Crawler Carl", "sequence": "1" }],
+      "content_type": "Product",
+      "content_delivery_type": "SinglePartBook"
+    },
+    {
+      "asin": "BDCC000002",
+      "title": "Carl's Doomsday Scenario",
+      "authors": [{ "name": "Matt Dinniman", "asin": "AAAAAAAAAA" }],
+      "series": [{ "asin": "B0937JMKYV", "title": "Dungeon Crawler Carl", "sequence": "2" }],
+      "content_type": "Product",
+      "content_delivery_type": "SinglePartBook"
+    }
+  ],
+  "total_results": 3
+}

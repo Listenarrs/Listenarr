@@ -215,5 +215,190 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
                     entry.CatalogBooks[0].SeriesNumber == "3")),
                 Times.Once);
         }
+
+        // "Alchemy": every library book's series membership names series B0CB7XHPTH, but Audible's
+        // search for the name never returns that series.
+        private const string AlchemyAsin = "B0CB7XHPTH";
+        // Another Audible series that is also named "Alchemy" (cache rows are keyed by Audible's
+        // series name, so both share one name key).
+        private const string OtherAlchemyAsin = "B0ALCHEMY2";
+
+        [Fact]
+        public async Task GetCatalogAsync_SeriesAsinGiven_ResolvesSeriesByAsin_WithoutNameSearch()
+        {
+            using var httpClientForAudible = new HttpClient();
+            var audible = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>()) { CallBase = false };
+            var audiobookRepository = new Mock<IAudiobookRepository>();
+
+            audible
+                .Setup(service => service.GetSeriesByAsinAsync(AlchemyAsin, "us"))
+                .ReturnsAsync(new SeriesLookupItem { Asin = AlchemyAsin, Name = "Alchemy", Region = "us" });
+            audible
+                .Setup(service => service.GetTypedBooksBySeriesAsinAsync(AlchemyAsin, "us"))
+                .ReturnsAsync(new List<AudibleSearchResult>
+                {
+                    new()
+                    {
+                        Asin = "ALCHEMY01",
+                        Title = "Alchemy, Book 1",
+                        Series = new List<AudibleSeries> { new() { Asin = AlchemyAsin, Name = "Alchemy", Position = "1" } }
+                    }
+                });
+            audiobookRepository
+                .Setup(repository => repository.UpsertCachedSeriesAsync(It.IsAny<SeriesCacheEntry>()))
+                .ReturnsAsync((SeriesCacheEntry entry) => entry);
+
+            var service = new SeriesCatalogService(
+                audible.Object,
+                audiobookRepository.Object,
+                Mock.Of<ILogger<SeriesCatalogService>>());
+
+            var result = await service.GetCatalogAsync("Alchemy", "us", 10, seriesAsin: AlchemyAsin);
+
+            Assert.NotNull(result);
+            Assert.Equal(AlchemyAsin, result!.Series.Asin);
+            Assert.Equal("Alchemy", result.Series.Name);
+            Assert.Equal("Alchemy, Book 1", Assert.Single(result.Books).Title);
+
+            audible.Verify(service => service.LookupSeriesAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            audiobookRepository.Verify(
+                repository => repository.UpsertCachedSeriesAsync(It.Is<SeriesCacheEntry>(entry =>
+                    entry.SeriesAsin == AlchemyAsin &&
+                    entry.CatalogBooks != null &&
+                    entry.CatalogBooks.Count == 1)),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task GetCatalogAsync_SeriesAsinGiven_UsesCatalogCachedForThatAsin_BeforeAudible()
+        {
+            using var httpClientForAudible = new HttpClient();
+            var audible = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>()) { CallBase = false };
+            var audiobookRepository = new Mock<IAudiobookRepository>();
+
+            audiobookRepository
+                .Setup(repository => repository.GetCachedSeriesByAsinAsync(AlchemyAsin, "us"))
+                .ReturnsAsync(new SeriesCacheEntry
+                {
+                    SeriesName = "Alchemy",
+                    SeriesNameNormalized = "alchemy",
+                    SeriesAsin = AlchemyAsin,
+                    Region = "us",
+                    CatalogBooks = new List<CachedSeriesCatalogBook>
+                    {
+                        new() { Asin = "ALCHEMY01", Title = "Alchemy, Book 1", Series = "Alchemy", SeriesNumber = "1" }
+                    }
+                });
+
+            var service = new SeriesCatalogService(
+                audible.Object,
+                audiobookRepository.Object,
+                Mock.Of<ILogger<SeriesCatalogService>>());
+
+            var result = await service.GetCatalogAsync("Alchemy", "us", 10, seriesAsin: AlchemyAsin);
+
+            Assert.NotNull(result);
+            Assert.Equal(AlchemyAsin, result!.Series.Asin);
+            Assert.Equal("Alchemy, Book 1", Assert.Single(result.Books).Title);
+
+            audible.Verify(service => service.LookupSeriesAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            audible.Verify(service => service.GetSeriesByAsinAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            audible.Verify(service => service.GetTypedBooksBySeriesAsinAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetCatalogAsync_SeriesAsinGiven_IgnoresEntryCachedUnderTheNameForAnotherSeriesOfThatName()
+        {
+            using var httpClientForAudible = new HttpClient();
+            var audible = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>()) { CallBase = false };
+            var audiobookRepository = new Mock<IAudiobookRepository>();
+
+            // The other Audible series named "Alchemy" is cached under that name.
+            var nameCachedEntry = new SeriesCacheEntry
+            {
+                Id = 7,
+                SeriesName = "Alchemy",
+                SeriesNameNormalized = "alchemy",
+                SeriesAsin = OtherAlchemyAsin,
+                Region = "us",
+                CatalogBooks = new List<CachedSeriesCatalogBook>
+                {
+                    new() { Asin = "OTHERALC01", Title = "Another Alchemy Book", Series = "Alchemy" }
+                }
+            };
+            audiobookRepository
+                .Setup(repository => repository.GetCachedSeriesByNameAsync("Alchemy", "us"))
+                .ReturnsAsync(nameCachedEntry);
+            audiobookRepository
+                .Setup(repository => repository.UpsertCachedSeriesAsync(It.IsAny<SeriesCacheEntry>()))
+                .ReturnsAsync((SeriesCacheEntry entry) => entry);
+            audible
+                .Setup(service => service.GetSeriesByAsinAsync(AlchemyAsin, "us"))
+                .ReturnsAsync(new SeriesLookupItem { Asin = AlchemyAsin, Name = "Alchemy", Region = "us" });
+            audible
+                .Setup(service => service.GetTypedBooksBySeriesAsinAsync(AlchemyAsin, "us"))
+                .ReturnsAsync(new List<AudibleSearchResult>
+                {
+                    new() { Asin = "ALCHEMY01", Title = "Alchemy, Book 1" }
+                });
+
+            var service = new SeriesCatalogService(
+                audible.Object,
+                audiobookRepository.Object,
+                Mock.Of<ILogger<SeriesCatalogService>>());
+
+            var result = await service.GetCatalogAsync("Alchemy", "us", 10, seriesAsin: AlchemyAsin);
+
+            Assert.NotNull(result);
+            Assert.Equal(AlchemyAsin, result!.Series.Asin);
+            Assert.Equal("Alchemy, Book 1", Assert.Single(result.Books).Title);
+
+            audible.Verify(service => service.GetTypedBooksBySeriesAsinAsync(OtherAlchemyAsin, It.IsAny<string>()), Times.Never);
+            // The other series' cache entry is neither reused nor overwritten in memory.
+            Assert.Equal(OtherAlchemyAsin, nameCachedEntry.SeriesAsin);
+            audiobookRepository.Verify(
+                repository => repository.UpsertCachedSeriesAsync(It.Is<SeriesCacheEntry>(entry =>
+                    entry.SeriesAsin == AlchemyAsin && entry.Id != nameCachedEntry.Id)),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task GetCatalogAsync_SeriesAsinUnknownToAudible_ReturnsNull_WithoutNameSearch()
+        {
+            using var httpClientForAudible = new HttpClient();
+            var audible = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>()) { CallBase = false };
+            var audiobookRepository = new Mock<IAudiobookRepository>();
+
+            audible
+                .Setup(service => service.GetSeriesByAsinAsync(AlchemyAsin, "us"))
+                .ReturnsAsync((SeriesLookupItem?)null);
+            // A series of that name exists, but it isn't the series the ASIN names.
+            audible
+                .Setup(service => service.LookupSeriesAsync("Alchemy", "us"))
+                .ReturnsAsync(new SeriesLookupItem { Asin = OtherAlchemyAsin, Name = "Alchemy", Region = "us" });
+            audiobookRepository
+                .Setup(repository => repository.GetCachedSeriesByNameAsync("Alchemy", "us"))
+                .ReturnsAsync(new SeriesCacheEntry
+                {
+                    SeriesName = "Alchemy",
+                    SeriesNameNormalized = "alchemy",
+                    SeriesAsin = OtherAlchemyAsin,
+                    Region = "us",
+                    CatalogBooks = new List<CachedSeriesCatalogBook> { new() { Title = "Another Alchemy Book" } }
+                });
+
+            var service = new SeriesCatalogService(
+                audible.Object,
+                audiobookRepository.Object,
+                Mock.Of<ILogger<SeriesCatalogService>>());
+
+            var result = await service.GetCatalogAsync("Alchemy", "us", 10, forceRefresh: true, seriesAsin: AlchemyAsin);
+
+            Assert.Null(result);
+            audible.Verify(service => service.GetSeriesByAsinAsync(AlchemyAsin, "us"), Times.Once);
+            audible.Verify(service => service.LookupSeriesAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            audible.Verify(service => service.GetTypedBooksBySeriesAsinAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            audiobookRepository.Verify(repository => repository.UpsertCachedSeriesAsync(It.IsAny<SeriesCacheEntry>()), Times.Never);
+        }
     }
 }

@@ -26,6 +26,7 @@ namespace Listenarr.Application.Audiobooks.Contracts
             int limit = 250,
             string? language = null,
             bool forceRefresh = false,
+            string? seriesAsin = null,
             CancellationToken cancellationToken = default);
     }
 

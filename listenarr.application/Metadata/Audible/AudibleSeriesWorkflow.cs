@@ -17,6 +17,7 @@
  */
 
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
@@ -26,6 +27,12 @@ namespace Listenarr.Application.Metadata.Audible
     {
         private const string DefaultSeriesResponseGroups =
             "relationships,product_attrs,product_desc,product_extended_attrs";
+
+        // Case, diacritics, punctuation, spacing, width and kana type are not part of a series name:
+        // "Les Misérables", "les miserables" and "Les-Miserables." are the same series.
+        private const CompareOptions ExactSeriesNameCompareOptions =
+            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreSymbols |
+            CompareOptions.IgnoreWidth | CompareOptions.IgnoreKanaType;
 
         private readonly AudibleApiClient _apiClient;
         private readonly AudibleProductMetadataWorkflow _metadataWorkflow;
@@ -66,18 +73,44 @@ namespace Listenarr.Application.Metadata.Audible
 
             try
             {
-                var items = await LookupSeriesItemsAsync(seriesName, region);
-                return items.FirstOrDefault(item =>
-                           !string.IsNullOrWhiteSpace(item.Asin) &&
-                           string.Equals(item.Region, region, StringComparison.OrdinalIgnoreCase))
-                       ?? items.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Asin))
-                       ?? items.FirstOrDefault();
+                var candidates = await SearchSeriesCandidatesAsync(seriesName, region);
+                var match = SelectExactSeriesMatch(candidates, seriesName, region);
+                if (match == null && candidates.Count > 0)
+                {
+                    _logger.LogInformation("LookupSeriesAsync '{SeriesName}' region={Region}: none of the {Count} Audible series found has exactly that name",
+                        LogRedaction.SanitizeText(seriesName), LogRedaction.SanitizeText(region), candidates.Count);
+                }
+
+                return match;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 _logger.LogWarning(ex, "Failed to lookup series {Series}", LogRedaction.SanitizeText(seriesName));
                 return null;
             }
+        }
+
+        // The series page and series monitoring act on the one series picked here, so it must be the
+        // requested series itself: a partial match ("Dungeon Crawler Carl Audio Immersion Tunnel" ->
+        // "Dungeon Crawler Carl") is a different series, and monitoring would keep adding its books.
+        // Searching (LookupSeriesItemsAsync) still lists partial matches.
+        internal static SeriesLookupItem? SelectExactSeriesMatch(IEnumerable<SeriesLookupItem> candidates, string seriesName, string region)
+        {
+            // A name of symbols only ("...") would equal every other such name once symbols are ignored.
+            if (string.IsNullOrWhiteSpace(seriesName) || !seriesName.EnumerateRunes().Any(Rune.IsLetterOrDigit))
+            {
+                return null;
+            }
+
+            var items = candidates
+                .Where(item => !string.IsNullOrWhiteSpace(item.Name) &&
+                               CultureInfo.InvariantCulture.CompareInfo.Compare(item.Name, seriesName, ExactSeriesNameCompareOptions) == 0)
+                .ToList();
+            return items.FirstOrDefault(item =>
+                       !string.IsNullOrWhiteSpace(item.Asin) &&
+                       string.Equals(item.Region, region, StringComparison.OrdinalIgnoreCase))
+                   ?? items.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.Asin))
+                   ?? items.FirstOrDefault();
         }
 
         public async Task<SeriesLookupItem?> GetSeriesByAsinAsync(string seriesAsin, string region)
@@ -97,10 +130,17 @@ namespace Listenarr.Application.Metadata.Audible
                     return null;
                 }
 
+                // A product without a title names no series the page or monitoring could show.
+                var title = GetString(product, "title");
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    return null;
+                }
+
                 return new SeriesLookupItem
                 {
                     Asin = GetString(product, "asin") ?? seriesAsin,
-                    Name = GetString(product, "title"),
+                    Name = title,
                     Region = AudibleRequestHelper.NormalizeRegion(region),
                     Description = GetString(product, "publisher_summary") ?? GetString(product, "extended_product_description"),
                     Image = GetHighestResolutionImage(product)
@@ -216,6 +256,31 @@ namespace Listenarr.Application.Metadata.Audible
 
         public async Task<List<SeriesLookupItem>> LookupSeriesItemsAsync(string seriesName, string region)
         {
+            var allSeriesItems = await SearchSeriesCandidatesAsync(seriesName, region);
+
+            var normalizedSeries = seriesName.Trim();
+            var compareInfo = CultureInfo.InvariantCulture.CompareInfo;
+            const CompareOptions diacriticIgnore = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace;
+
+            var matched = allSeriesItems
+                .Where(item =>
+                    compareInfo.Compare(item.Name, normalizedSeries, diacriticIgnore) == 0 ||
+                    compareInfo.IndexOf(item.Name!, normalizedSeries, diacriticIgnore) >= 0 ||
+                    compareInfo.IndexOf(normalizedSeries, item.Name!, diacriticIgnore) >= 0)
+                .GroupBy(item => $"{item.Asin}|{item.Name}", StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .OrderBy(item => compareInfo.Compare(item.Name, normalizedSeries, diacriticIgnore) == 0 ? 0 : 1)
+                .ToList();
+
+            _logger.LogInformation("LookupSeriesItemsAsync '{SeriesName}': {MatchCount} series items matched after name filter",
+                LogRedaction.SanitizeText(seriesName), matched.Count);
+
+            return matched;
+        }
+
+        // Every series of the products Audible's title and keyword searches return for the name.
+        private async Task<List<SeriesLookupItem>> SearchSeriesCandidatesAsync(string seriesName, string region)
+        {
             var responses = new List<SearchProductsDirectResponse>();
 
             responses.Add(await _productSearchWorkflow.SearchProductsDirectAsync(
@@ -244,14 +309,10 @@ namespace Listenarr.Application.Metadata.Audible
                 sortBy: "Relevance",
                 returnRawProducts: true));
 
-            _logger.LogInformation("LookupSeriesItemsAsync '{SeriesName}' region={Region}: title search returned {TitleCount} raw products, query search returned {QueryCount} raw products",
+            _logger.LogInformation("Series name search '{SeriesName}' region={Region}: title search returned {TitleCount} raw products, query search returned {QueryCount} raw products",
                 LogRedaction.SanitizeText(seriesName), LogRedaction.SanitizeText(region),
                 responses.ElementAtOrDefault(0)?.RawProducts?.Count ?? 0,
                 responses.ElementAtOrDefault(1)?.RawProducts?.Count ?? 0);
-
-            var normalizedSeries = seriesName.Trim();
-            var compareInfo = CultureInfo.InvariantCulture.CompareInfo;
-            const CompareOptions diacriticIgnore = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace;
 
             var allSeriesItems = responses
                 .SelectMany(response => response.RawProducts ?? new List<JsonElement>())
@@ -271,24 +332,11 @@ namespace Listenarr.Application.Metadata.Audible
                 .Where(item => !string.IsNullOrWhiteSpace(item.Name))
                 .ToList();
 
-            _logger.LogInformation("LookupSeriesItemsAsync '{SeriesName}': extracted {Count} series items from raw products. Unique names: {Names}",
+            _logger.LogInformation("Series name search '{SeriesName}': extracted {Count} series items from raw products. Unique names: {Names}",
                 LogRedaction.SanitizeText(seriesName), allSeriesItems.Count,
                 string.Join(", ", allSeriesItems.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase).Take(10)));
 
-            var matched = allSeriesItems
-                .Where(item =>
-                    compareInfo.Compare(item.Name, normalizedSeries, diacriticIgnore) == 0 ||
-                    compareInfo.IndexOf(item.Name!, normalizedSeries, diacriticIgnore) >= 0 ||
-                    compareInfo.IndexOf(normalizedSeries, item.Name!, diacriticIgnore) >= 0)
-                .GroupBy(item => $"{item.Asin}|{item.Name}", StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.First())
-                .OrderBy(item => compareInfo.Compare(item.Name, normalizedSeries, diacriticIgnore) == 0 ? 0 : 1)
-                .ToList();
-
-            _logger.LogInformation("LookupSeriesItemsAsync '{SeriesName}': {MatchCount} series items matched after name filter",
-                LogRedaction.SanitizeText(seriesName), matched.Count);
-
-            return matched;
+            return allSeriesItems;
         }
 
         private static IEnumerable<JsonElement> GetArray(JsonElement element, string propertyName)

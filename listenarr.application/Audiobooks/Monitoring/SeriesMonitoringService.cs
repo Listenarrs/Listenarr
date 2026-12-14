@@ -148,7 +148,7 @@ namespace Listenarr.Application.Audiobooks.Monitoring
                     QualityProfileId = qualityProfileId,
                     SeriesName = displayName,
                     SeriesNameNormalized = normalizedName,
-                    SeriesAsin = NormalizeOptionalIdentifier(request.Asin),
+                    SeriesAsin = NormalizeRequestedSeriesAsin(request.Asin),
                     Region = normalizedRegion,
                     Language = normalizedLanguage,
                     CreatedAt = DateTime.UtcNow,
@@ -158,7 +158,7 @@ namespace Listenarr.Application.Audiobooks.Monitoring
             else
             {
                 monitoredSeries.SeriesName = displayName;
-                monitoredSeries.SeriesAsin = NormalizeOptionalIdentifier(request.Asin) ?? monitoredSeries.SeriesAsin;
+                monitoredSeries.SeriesAsin = NormalizeRequestedSeriesAsin(request.Asin) ?? monitoredSeries.SeriesAsin;
                 monitoredSeries.QualityProfileId = qualityProfileId;
                 monitoredSeries.UpdatedAt = DateTime.UtcNow;
             }
@@ -235,6 +235,7 @@ namespace Listenarr.Application.Audiobooks.Monitoring
                     limit: 500,
                     language: null,
                     forceRefresh: true,
+                    seriesAsin: monitoredSeries.SeriesAsin,
                     cancellationToken: cancellationToken);
 
                 if (catalog == null)
@@ -248,7 +249,25 @@ namespace Listenarr.Application.Audiobooks.Monitoring
                     return result;
                 }
 
-                monitoredSeries.SeriesAsin = NormalizeOptionalIdentifier(catalog.Series.Asin) ?? monitoredSeries.SeriesAsin;
+                // The catalog should answer for the stored ASIN. If it answers for another series,
+                // adding its books and taking its ASIN would turn this monitored series into that one.
+                var storedSeriesAsin = NormalizeOptionalIdentifier(monitoredSeries.SeriesAsin);
+                var catalogSeriesAsin = NormalizeOptionalIdentifier(catalog.Series.Asin);
+                if (storedSeriesAsin != null &&
+                    catalogSeriesAsin != null &&
+                    !string.Equals(storedSeriesAsin, catalogSeriesAsin, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Succeeded = false;
+                    result.ErrorMessage =
+                        $"Series resolved to a different Audible series ({catalogSeriesAsin}) than the monitored one ({storedSeriesAsin}); nothing was added.";
+                    monitoredSeries.LastError = TruncateError(result.ErrorMessage);
+                    monitoredSeries.LastCheckedAt = DateTime.UtcNow;
+                    monitoredSeries.UpdatedAt = DateTime.UtcNow;
+                    await _series.UpsertAsync(monitoredSeries, cancellationToken);
+                    return result;
+                }
+
+                monitoredSeries.SeriesAsin = catalogSeriesAsin ?? monitoredSeries.SeriesAsin;
 
                 var existingLibrary = await _audiobooks.GetAllAsync();
 
