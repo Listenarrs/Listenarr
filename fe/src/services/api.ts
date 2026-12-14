@@ -1018,6 +1018,24 @@ class ApiService {
     })
   }
 
+  // The job event service's two calls (jobs of every type): the answer is the command's or query's
+  // typed response, and a refusal is an error with its status and body
+  async postJobCommand(body: unknown): Promise<unknown> {
+    return this.request<unknown>('/job-events/commands', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  async postJobQuery(body: unknown): Promise<unknown> {
+    return this.request<unknown>('/job-events/queries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
   async getUnmatchedResults(jobExternalId: string): Promise<UnmatchedFilesResponse> {
     return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobExternalId}`)
   }

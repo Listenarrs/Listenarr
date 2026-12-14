@@ -1,0 +1,63 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+import { beforeEach, describe, expect, it } from 'vitest'
+import { getBrowserId, getSessionId } from '@/services/jobEvents/jobEventIdentity'
+
+describe('who a tab is for the server', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+
+  it('makes a browser id once and keeps it in localStorage, for every tab', () => {
+    const first = getBrowserId()
+
+    expect(first).toMatch(/^[0-9a-f-]{36}$/)
+    expect(getBrowserId()).toBe(first)
+    expect(localStorage.getItem('listenarr.browserId')).toBe(first)
+  })
+
+  it('keeps the tab id in sessionStorage: it survives a reload of the tab, another tab has its own', () => {
+    const first = getSessionId()
+
+    expect(getSessionId()).toBe(first)
+    expect(sessionStorage.getItem('listenarr.sessionId')).toBe(first)
+    expect(first).not.toBe(getBrowserId())
+  })
+
+  it('makes a new tab id when the tab has none, and reads one a duplicated tab copied', () => {
+    sessionStorage.setItem('listenarr.sessionId', 'copied-id')
+
+    expect(getSessionId()).toBe('copied-id')
+  })
+
+  it('still answers when storage is blocked, with an id of its own for the life of the page', () => {
+    const blocked = {
+      getItem() {
+        throw new Error('blocked')
+      },
+      setItem() {
+        throw new Error('blocked')
+      },
+    }
+    const browserId = getBrowserId(blocked as unknown as Storage)
+
+    expect(browserId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(getBrowserId(blocked as unknown as Storage)).toBe(browserId)
+  })
+})

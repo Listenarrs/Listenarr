@@ -269,6 +269,8 @@ class SignalRService {
   private unmatchedScanJobChangedCallbacks: Set<
     (jobChangedPayload: UnmatchedScanJobChangedPayload) => void
   > = new Set()
+  // The job event service's listeners: every job event as the server sent it, by its event name
+  private jobEventCallbacks: Set<(eventName: string, event: unknown) => void> = new Set()
   private pingInterval: number | null = null
   private visibilityListener: (() => void) | null = null
   // Connection state listeners (for UI to subscribe to connect/disconnect events)
@@ -552,8 +554,13 @@ class SignalRService {
         }
         break
 
+      case 'JobEventsOverflow':
+        if (args && args[0]) this.jobEventCallbacks.forEach((cb) => cb(target, args[0]))
+        break
+
       case 'UnmatchedScanComplete':
         if (args && args[0]) {
+          this.jobEventCallbacks.forEach((cb) => cb(target, args[0]))
           const payload = args[0] as UnmatchedScanCompletePayload
           this.unmatchedScanCompleteCallbacks.forEach((cb) => cb(payload))
         }
@@ -561,6 +568,7 @@ class SignalRService {
 
       case 'UnmatchedScanJobChanged':
         if (args && args[0]) {
+          this.jobEventCallbacks.forEach((cb) => cb(target, args[0]))
           const payload = args[0] as UnmatchedScanJobChangedPayload
           this.unmatchedScanJobChangedCallbacks.forEach((cb) => cb(payload))
         }
@@ -871,6 +879,14 @@ class SignalRService {
     this.indexersUpdatedCallbacks.add(callback)
     return () => {
       this.indexersUpdatedCallbacks.delete(callback)
+    }
+  }
+
+  // Subscribe to the job events (every job type), named as the server sent them
+  onJobEvent(callback: (eventName: string, event: unknown) => void): () => void {
+    this.jobEventCallbacks.add(callback)
+    return () => {
+      this.jobEventCallbacks.delete(callback)
     }
   }
 
