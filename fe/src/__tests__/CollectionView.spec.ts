@@ -21,6 +21,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import CollectionView from '@/views/library/CollectionView.vue'
 import { useLibraryStore } from '@/stores/library'
+import confirmService from '@/composables/confirmService'
+import DeleteConfirmationModal from '@/components/feedback/DeleteConfirmationModal.vue'
 
 const {
   mockGetLibrary,
@@ -1747,5 +1749,127 @@ describe('CollectionView', () => {
     // Shows the Mistborn position (#2 from the membership), not the primary 'Other Series' #5.
     expect(card.text()).toContain('#2')
     expect(card.text()).not.toContain('#5')
+  })
+
+  describe('while the library is not on screen', () => {
+    const books = [
+      { id: 1, title: 'First', authors: ['Author'], series: 'Series 1', files: [] },
+      { id: 2, title: 'Second', authors: ['Author'], series: 'Series 1', files: [] },
+    ]
+    const actions = ['Edit Selected', 'Organize Selected', 'Delete Selected']
+
+    async function mountSeries() {
+      ;(globalThis as unknown as Record<string, unknown>).ResizeObserver ??= class {
+        observe() {}
+        disconnect() {}
+      }
+      mockGetLibrary.mockResolvedValue(books as never)
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/collection/:type/:name', name: 'collection', component: CollectionView },
+        ],
+      })
+      await router.push('/collection/series/Series%201')
+      await router.isReady()
+      const wrapper = mount(CollectionView, {
+        global: {
+          plugins: [router],
+          stubs: [
+            'BulkEditModal',
+            'EditAudiobookModal',
+            'RenamePreviewModal',
+            'CustomSelect',
+            'AddLibraryModal',
+          ],
+        },
+      })
+      await flushPromises()
+      const store = useLibraryStore()
+      store.bulkRemoveFromLibrary = vi.fn(async () => ({ success: true, deletedCount: 0 }))
+      store.removeFromLibrary = vi.fn(async () => true)
+      return { wrapper, store }
+    }
+
+    const button = (wrapper: ReturnType<typeof mount>, label: string) =>
+      wrapper.findAll('button.toolbar-btn').find((b) => b.text().startsWith(label))!
+    const disabled = (wrapper: ReturnType<typeof mount>, label: string) =>
+      button(wrapper, label).attributes('disabled') !== undefined
+
+    async function failRefresh() {
+      mockGetLibrary.mockRejectedValueOnce(new Error('Unavailable'))
+      await useLibraryStore().fetchLibrary()
+      await flushPromises()
+    }
+
+    it('disables Select All after a failed refresh', async () => {
+      const { wrapper } = await mountSeries()
+      await failRefresh()
+
+      expect(disabled(wrapper, 'Select All')).toBe(true)
+    })
+
+    it('disables the bulk actions while a refresh is loading', async () => {
+      const { wrapper, store } = await mountSeries()
+      await button(wrapper, 'Select All').trigger('click')
+      mockGetLibrary.mockReturnValueOnce(new Promise<never>(() => {}))
+      void store.fetchLibrary()
+      await flushPromises()
+
+      expect(actions.map((label) => disabled(wrapper, label))).toEqual([true, true, true])
+    })
+
+    it('keeps the selection through a failed refresh and reconciles it on retry', async () => {
+      const { wrapper } = await mountSeries()
+      await button(wrapper, 'Select All').trigger('click')
+      mockGetLibrary.mockRejectedValueOnce(new Error('Unavailable'))
+      await button(wrapper, 'Refresh').trigger('click')
+      await flushPromises()
+
+      expect(actions.map((label) => disabled(wrapper, label))).toEqual([true, true, true])
+      expect([...useLibraryStore().selectedIds].sort()).toEqual([1, 2])
+
+      mockGetLibrary.mockResolvedValue([books[0]] as never)
+      await wrapper.get('.retry-button').trigger('click')
+      await flushPromises()
+
+      expect(button(wrapper, 'Delete Selected').text()).toBe('Delete Selected (1)')
+      expect(disabled(wrapper, 'Delete Selected')).toBe(false)
+    })
+
+    it('leaves out a book deselected while the bulk confirmation is open', async () => {
+      const { wrapper, store } = await mountSeries()
+      await button(wrapper, 'Select All').trigger('click')
+      await button(wrapper, 'Delete Selected').trigger('click')
+      store.toggleSelection(1)
+      confirmService.confirm()
+      await flushPromises()
+
+      expect(store.bulkRemoveFromLibrary).toHaveBeenCalledWith([2])
+    })
+
+    it('deletes nothing when a refresh fails while the bulk confirmation is open', async () => {
+      const { wrapper, store } = await mountSeries()
+      await button(wrapper, 'Select All').trigger('click')
+      await button(wrapper, 'Delete Selected').trigger('click')
+      await failRefresh()
+      confirmService.confirm()
+      await flushPromises()
+
+      expect(store.bulkRemoveFromLibrary).not.toHaveBeenCalled()
+    })
+
+    it('deletes nothing from the single book dialog when a refresh fails while it is open', async () => {
+      const { wrapper, store } = await mountSeries()
+      await wrapper.get('[title="Delete"]').trigger('click')
+      await flushPromises()
+      await failRefresh()
+      const dialog = wrapper.getComponent(DeleteConfirmationModal)
+      expect(dialog.props('visible')).toBe(true)
+      dialog.vm.$emit('confirm')
+      await flushPromises()
+
+      expect(store.removeFromLibrary).not.toHaveBeenCalled()
+    })
   })
 })
