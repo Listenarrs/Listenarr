@@ -155,6 +155,37 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
         }
 
         [Fact]
+        public async Task GetQueueAsync_SkippedClientItemStaysHiddenWithoutHidingNewRelease()
+        {
+            var client = new DownloadClientConfiguration { Id = "qb-1", Type = "qbittorrent", IsEnabled = true };
+            var config = new Mock<IConfigurationService>();
+            config.Setup(c => c.GetDownloadClientConfigurationsAsync()).ReturnsAsync([client]);
+            config.Setup(c => c.GetApplicationSettingsAsync())
+                .ReturnsAsync(new ApplicationSettings { ShowCompletedExternalDownloads = true });
+            var repository = new Mock<IDownloadRepository>();
+            var skipped = new Download
+            {
+                Id = "skipped",
+                DownloadClientId = client.Id,
+                Title = "Same title",
+                Status = DownloadStatus.QualitySkipped
+            };
+            skipped.SetExternalId("previous");
+            SetupQueueRepository(repository, [skipped]);
+            var gateway = new Mock<IDownloadClientGateway>();
+            gateway.Setup(g => g.GetQueueSnapshotAsync(client, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(DownloadClientQueueSnapshot.Complete([
+                    new QueueItem { Id = "previous", Title = skipped.Title, Status = "completed" },
+                    new QueueItem { Id = "new", Title = skipped.Title, Status = "completed" }
+                ]));
+            var service = CreateService(config.Object, repository.Object,
+                Mock.Of<IDownloadProcessingJobRepository>(), gateway.Object, Mock.Of<IAppMetricsService>());
+
+            var item = Assert.Single(await service.GetQueueAsync());
+            Assert.Equal("new", item.Id);
+        }
+
+        [Fact]
         [Trait("Scenario", "QueueRebindPrefersIdBeforeTitle")]
         public async Task GetQueueAsync_RebindsByIdBeforeTitle_WhenMultipleMatchesExist()
         {
@@ -1951,7 +1982,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
         private static bool IsQueueDisplayCandidate(Download d)
         {
             bool isDdl = d.DownloadClientId == "DDL";
-            bool notMoved = d.Status != DownloadStatus.Moved;
+            bool notMoved = d.Status is not (DownloadStatus.Moved or DownloadStatus.QualitySkipped);
             bool notFailed = d.Status != DownloadStatus.Failed;
             bool notCompletedWithPath = d.Status != DownloadStatus.Completed || string.IsNullOrEmpty(d.FinalPath);
             return (isDdl && notMoved) || (!isDdl && notMoved && notFailed && notCompletedWithPath);

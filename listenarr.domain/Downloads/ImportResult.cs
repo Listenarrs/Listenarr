@@ -119,6 +119,19 @@ namespace Listenarr.Domain.Downloads
             };
         }
 
+        public bool IsQualitySkip { get; private set; }
+
+        public static ImportResult QualitySkip(string message, string sourcePath)
+        {
+            var result = Skipped(message, sourcePath);
+            result.IsQualitySkip = true;
+            return result;
+        }
+
+        public static bool AllQualitySkipped(IReadOnlyCollection<ImportResult> results) =>
+            results.Count > 0 && results.All(r => r.Success && r.IsQualitySkip &&
+                !r.WasRegisteredToAudiobook && string.IsNullOrWhiteSpace(r.FinalPath));
+
         public static ImportResult Skipped(
             string message,
             string? sourcePath = null)

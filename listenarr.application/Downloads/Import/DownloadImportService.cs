@@ -182,7 +182,7 @@ namespace Listenarr.Application.Downloads.Import
                                     var reason = $"Batch skipped because candidate quality '{ImportQualityEvaluator.Describe(candidate, profile)}' " +
                                         $"is not better than existing '{ImportQualityEvaluator.Describe(existing, profile)}'";
                                     logger.LogInformation("Skipping import for audiobook {AudiobookId}: {Reason}", audiobook.Id, reason);
-                                    results.AddRange(orderedFiles.Select(path => ImportResult.Skipped(reason, path)));
+                                    results.AddRange(orderedFiles.Select(path => ImportResult.QualitySkip(reason, path)));
                                     return results;
                                 }
 

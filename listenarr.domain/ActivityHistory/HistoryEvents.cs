@@ -17,6 +17,7 @@ namespace Listenarr.Domain.ActivityHistory
         public const string DownloadFailed = "DownloadFailed";
         public const string ImportStarted = "ImportStarted";
         public const string Imported = "Imported";
+        public const string QualitySkipped = "QualitySkipped";
         public const string ImportFailed = "ImportFailed";
         public const string ImportRetry = "ImportRetry";
         public const string CleanupRequested = "CleanupRequested";

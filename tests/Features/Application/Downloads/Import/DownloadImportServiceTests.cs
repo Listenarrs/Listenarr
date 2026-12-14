@@ -1206,15 +1206,17 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
             Assert.False(ImportQualityEvaluator.IsAcceptable(mp3, flac, null));
         }
 
-        [Fact]
-        public void QualityGating_DisabledRungCannotWinByBitrate()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void QualityGating_DisabledRungCannotWinByBitrate(bool enableLowerRung)
         {
             var profile = new QualityProfile
             {
                 Qualities =
                 [
                     new() { Quality = "MP3 320kbps", Priority = 1, Allowed = false },
-                    new() { Quality = "MP3 128kbps", Priority = 2, Allowed = true }
+                    new() { Quality = "MP3 128kbps", Priority = 2, Allowed = enableLowerRung }
                 ]
             };
             var high = new AudioQualityInput { Codec = "mp3", BitrateBitsPerSecond = 320000 };
@@ -2129,13 +2131,13 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
         public async Task ImportDownloadFilesAsync_VerifiedCleanup_LowerQualityChapterSkipsWholeBatch()
         {
 
+            var cleanup = new Mock<ICompatibilitySourceCleanupCoordinator>(MockBehavior.Strict);
             var publicationResolver = new Mock<IFilePublicationCapabilityResolver>(
                 MockBehavior.Strict);
             Init(builder => builder
                 .WithSingleton<IFilePublicationCapabilityResolver>(
                     publicationResolver.Object)
-                .WithScoped<ICompatibilitySourceCleanupCoordinator,
-                    CompatibilitySourceCleanupCoordinator>());
+                .WithSingleton<ICompatibilitySourceCleanupCoordinator>(cleanup.Object));
 
             var outputDirectory = FileService.GetTempDirectory(
                 "download-import-verified-skip-dst");
@@ -2223,6 +2225,8 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
             await using var db = await factory.CreateDbContextAsync();
             Assert.False(await db.CompatibilityFilePublicationJournals.AnyAsync());
             publicationResolver.VerifyNoOtherCalls();
+            cleanup.VerifyNoOtherCalls();
+            Assert.True(ImportResult.AllQualitySkipped(results));
         }
 
         [Fact]

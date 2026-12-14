@@ -259,9 +259,8 @@ namespace Listenarr.Domain.Downloads
             RetryCount++;
             Status = ProcessingJobStatus.Pending;
 
-            // Exponential backoff: 30s, 2m, 8m, etc.
-            var backoffMinutes = Math.Pow(2, RetryCount) * 0.5; // 0.5, 1, 2, 4, 8 minutes
-            NextRetryAt = DateTime.UtcNow.AddMinutes(backoffMinutes);
+            // With the default three retries, wait 1, 2, then 4 minutes.
+            NextRetryAt = DateTime.UtcNow.AddMinutes(Math.Pow(2, RetryCount - 1));
 
             AddLogEntry($"Scheduled for retry #{RetryCount} at {NextRetryAt}");
             return this;

@@ -15,6 +15,64 @@ namespace Listenarr.Tests.Features.Infrastructure.Persistence
         }
 
         [Fact]
+        public async Task RetryOrder_WhenReady_JoinsBehindWaitingJobsWithoutStarving()
+        {
+            var now = DateTime.UtcNow;
+            var queue = _provider.GetRequiredService<IDownloadProcessingJobService>();
+            async Task Add(string id, int createdMinutes, int? readyMinutes = null, int priority = 5)
+            {
+                var job = new DownloadProcessingJobBuilder()
+                    .WithId(id)
+                    .WithPending(now.AddMinutes(createdMinutes))
+                    .Build();
+                job.Priority = priority;
+                if (readyMinutes.HasValue)
+                {
+                    job.ScheduleRetry();
+                    job.NextRetryAt = now.AddMinutes(readyMinutes.Value);
+                }
+                await _downloadProcessingJobRepository.AddAsync(job);
+            }
+
+            await Add("oldest", -120, -3);
+            await Add("waiting", -10);
+            await Add("earlier-retry", -90, -8);
+            await Add("later-arrival", -1);
+            await Add("same-time", -3);
+            await Add("still-delayed", -150, 30, 10);
+            await Add("priority", -1, priority: 9);
+
+            foreach (var id in new[] { "priority", "waiting", "earlier-retry", "same-time", "oldest", "later-arrival" })
+            {
+                var next = await queue.GetNextJobAsync();
+                Assert.NotNull(next);
+                Assert.Equal(id, next.Id);
+                await queue.UpdateJobAsync(next.MarkAsCompleted());
+            }
+            Assert.Null(await queue.GetNextJobAsync());
+        }
+
+        [Fact]
+        public void RetryOrder_UsesBoundedExponentialBackoffAndPreservesCheckpoints()
+        {
+            var job = new DownloadProcessingJobBuilder().Build();
+            job.SetCheckpoint("FilesImported");
+            var created = job.CreatedAt;
+            foreach (var minutes in new[] { 1, 2, 4 })
+            {
+                var earliest = DateTime.UtcNow.AddMinutes(minutes);
+                job.MarkAsProcessing().ScheduleRetry();
+                Assert.Equal(ProcessingJobStatus.Pending, job.Status);
+                Assert.InRange(job.NextRetryAt!.Value, earliest, DateTime.UtcNow.AddMinutes(minutes));
+                Assert.True(job.HasCheckpoint("FilesImported"));
+                Assert.Equal(created, job.CreatedAt);
+            }
+            job.MarkAsProcessing().ScheduleRetry();
+            Assert.Equal(ProcessingJobStatus.Failed, job.Status);
+            Assert.Equal(3, job.RetryCount);
+        }
+
+        [Fact]
         public async Task TryRequeueFailed_WhenTheJobIsStillFailed_ResetsOnlyTheRequeueStateAndKeepsTheCheckpoints()
         {
             var job = await AddJobAsync(ProcessingJobStatus.Failed);

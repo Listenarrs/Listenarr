@@ -167,7 +167,7 @@ public class DownloadsController : ControllerBase
     }
 
     /// <summary>
-    /// Retry importing a download that was blocked due to import issues. Resets status to ImportPending and makes its import job runnable again.
+    /// Retry a blocked or quality-skipped import using the current profile.
     /// </summary>
     /// <param name="id">Download record ID.</param>
     [HttpPost("{id}/retry-import")]
@@ -183,17 +183,17 @@ public class DownloadsController : ControllerBase
 
             // ImportPending is accepted too: a previous retry may have unblocked the download and then failed
             // to requeue its job. Requeueing is a no-op while a job is active.
-            if (download.Status is not (DownloadStatus.ImportBlocked or DownloadStatus.ImportPending))
+            if (download.Status is not (DownloadStatus.ImportBlocked or DownloadStatus.ImportPending or DownloadStatus.QualitySkipped))
             {
                 return BadRequest(new
                 {
-                    error = "Download is not import blocked",
+                    error = "Download is not eligible for an import retry",
                     id,
                     status = download.Status.ToString()
                 });
             }
 
-            if (download.IsBlocked())
+            if (download.IsBlocked() || download.Status == DownloadStatus.QualitySkipped)
             {
                 // Conditional update: a snapshot loaded above may be stale by now, and a whole-row save would
                 // overwrite an import the worker finished in between.
@@ -229,7 +229,7 @@ public class DownloadsController : ControllerBase
             // The download must be ImportPending before its job runs, or the processor rejects it as not ready.
             await _downloadProcessingJobService.RequeueAsync(current);
 
-            _logger.LogInformation("Reset blocked import {DownloadId} back to ImportPending", LogRedaction.SanitizeText(id));
+            _logger.LogInformation("Reset import {DownloadId} back to ImportPending", LogRedaction.SanitizeText(id));
             return Ok(new
             {
                 message = "Import retry queued",

@@ -33,7 +33,8 @@ namespace Listenarr.Domain.Downloads
         Ready,
         Moved,           // Added to track completed moves
         ImportBlocked,   // Added: Block re-processing of bad imports
-        ImportPending    // Added: Explicitly waiting on import completion/manual interaction
+        ImportPending,   // Added: Explicitly waiting on import completion/manual interaction
+        QualitySkipped
     }
 
     public class Download
@@ -273,13 +274,15 @@ namespace Listenarr.Domain.Downloads
                     or DownloadStatus.Paused
                     or DownloadStatus.Processing
                     or DownloadStatus.Completed
-                    or DownloadStatus.ImportBlocked,
+                    or DownloadStatus.ImportBlocked
+                    or DownloadStatus.QualitySkipped,
 
                 DownloadStatus.ImportBlocked => Status is DownloadStatus.ImportPending
                     or DownloadStatus.Processing
                     or DownloadStatus.Completed
                     or DownloadStatus.Downloading,
 
+                DownloadStatus.QualitySkipped => Status == DownloadStatus.ImportPending,
                 DownloadStatus.Moved => Status is DownloadStatus.ImportPending
                     or DownloadStatus.Completed
                     or DownloadStatus.Processing

@@ -17,6 +17,74 @@ namespace Listenarr.Infrastructure.Downloads.Import
         IDbContextFactory<ListenArrDbContext> dbFactory,
         INotificationService notificationService) : IImportFinalizationService
     {
+        public async Task SkipQualityAsync(
+            string jobId,
+            string correlationId,
+            IReadOnlyCollection<ImportResult> results,
+            CancellationToken ct)
+        {
+            if (!ImportResult.AllQualitySkipped(results))
+            {
+                throw new InvalidOperationException("Quality rejection requires an entirely skipped batch.");
+            }
+
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(ct)
+                : null;
+            var job = await db.DownloadProcessingJobs.FindAsync([jobId], ct)
+                ?? throw new InvalidOperationException($"Import job {jobId} no longer exists");
+            if (job.HasCheckpoint(HistoryEvents.QualitySkipped))
+            {
+                return;
+            }
+
+            var download = await db.Downloads.FindAsync([job.DownloadId], ct)
+                ?? throw new InvalidOperationException($"Download {job.DownloadId} no longer exists");
+            if (job.HasCheckpoint("FilesImported") || job.Status != ProcessingJobStatus.Processing ||
+                download.Status != DownloadStatus.ImportPending)
+            {
+                throw new InvalidOperationException($"Import job {jobId} is no longer eligible for quality rejection.");
+            }
+
+            var now = DateTime.UtcNow;
+            void Record(string kind, string title, string? reason) => db.History.Add(new History
+            {
+                AudiobookId = download.AudiobookId,
+                AudiobookTitle = download.Title,
+                SourceTitle = title,
+                DownloadId = download.Id.ToUpperInvariant(),
+                DownloadClientId = download.DownloadClientId,
+                EventType = kind,
+                Outcome = HistoryOutcome.Skipped,
+                Source = "DownloadImport",
+                Message = reason,
+                Timestamp = now,
+                CorrelationId = correlationId
+            });
+
+            foreach (var result in results)
+            {
+                Record(HistoryEvents.FileSkipped, Path.GetFileName(result.SourcePath) ?? download.Title, result.Message);
+            }
+
+            var reason = results.First().Message;
+            Record(HistoryEvents.QualitySkipped, download.Title, reason);
+            download.SetStatus(DownloadStatus.QualitySkipped);
+            download.ActiveAudiobookDeduplicationKey = null;
+            download.SetMetadata(Download.SourceRetainedMetadataKey, true);
+            job.JobData[Download.SourceRetainedMetadataKey] = true;
+            job.SetCheckpoint(HistoryEvents.QualitySkipped, reason);
+            job.MarkAsCompleted();
+            job.ActiveDeduplicationKey = null;
+
+            await db.SaveChangesAsync(ct);
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+        }
+
         public async Task FinalizeAsync(
             string jobId,
             string downloadId,

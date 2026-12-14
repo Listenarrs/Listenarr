@@ -37,7 +37,7 @@ public partial class DownloadImportService
                         options,
                         recoveryReceipts,
                         compatibilityBatchId);
-                    if (compatibilitySourceCleanupCoordinator != null
+                    if (!ImportResult.AllQualitySkipped(results) && compatibilitySourceCleanupCoordinator != null
                         && options?.ForceCopyAndRetainSource != true)
                     {
                         var batchSucceeded = results.All(result =>

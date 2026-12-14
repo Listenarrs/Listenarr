@@ -11,6 +11,13 @@ namespace Listenarr.Application.Downloads.Contracts
 {
     public interface IImportFinalizationService
     {
+        Task SkipQualityAsync(
+            string jobId,
+            string correlationId,
+            IReadOnlyCollection<ImportResult> results,
+            CancellationToken ct);
+
+
         Task FinalizeAsync(
             string jobId,
             string downloadId,

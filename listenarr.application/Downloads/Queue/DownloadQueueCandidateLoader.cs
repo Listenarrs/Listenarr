@@ -48,6 +48,14 @@ namespace Listenarr.Application.Downloads.Queue
             var visibleDownloads = ddlToShow.Concat(externalDownloads).ToList();
             var allKnownClientItemIds = new HashSet<string>(knownClientItemIds, StringComparer.OrdinalIgnoreCase);
 
+            // A retained client item must not reappear as an active or external download.
+            // Keep its identifiers, but never match a later release to it by title.
+            foreach (var skipped in queueMatchingCandidates.Where(d => d.Status == DownloadStatus.QualitySkipped))
+            {
+                allKnownClientItemIds.Add(skipped.Id);
+            }
+            queueMatchingCandidates.RemoveAll(d => d.Status == DownloadStatus.QualitySkipped);
+
             logger.LogDebug(
                 "Final filtering result: {FinalCount} downloads to include in queue filtering ({DdlCount} DDL, {ExternalCount} external), {MatchingCount} in matching pool",
                 visibleDownloads.Count,

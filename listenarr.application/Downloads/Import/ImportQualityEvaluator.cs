@@ -74,6 +74,13 @@ public static class ImportQualityEvaluator
     {
         if (profile?.Qualities is { Count: > 0 })
         {
+            // Match returns Unknown when there are no enabled rungs. A deliberately
+            // disabled profile must not fall back to accepting a higher bitrate.
+            if (profile.Qualities.All(quality => !quality.Allowed))
+            {
+                return false;
+            }
+
             var candidateMatch = QualityMatcher.Match(candidate, profile);
             // The matcher returns NoBitrateRung when the selected rung is disabled.
             // A higher raw bitrate must not override that decision.

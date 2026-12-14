@@ -83,7 +83,7 @@ describe('WantedView image recache behavior', () => {
     expect(src).toContain(`${imageBasePath}/ASIN1`)
   })
 
-  it('treats ImportPending as active and ImportBlocked as terminal for wanted items', async () => {
+  it('treats pending imports as active and blocked or quality-skipped imports as terminal', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
 
@@ -91,6 +91,7 @@ describe('WantedView image recache behavior', () => {
     libraryStore.audiobooks = [
       { id: 101, title: 'Pending Book', monitored: true, files: [] },
       { id: 202, title: 'Blocked Book', monitored: true, files: [] },
+      { id: 303, title: 'Skipped Book', monitored: true, files: [] },
     ] as unknown as ReturnType<typeof useLibraryStore>['audiobooks']
     libraryStore.fetchLibrary = vi.fn(async () => undefined)
 
@@ -104,6 +105,17 @@ describe('WantedView image recache behavior', () => {
         totalSize: 1000,
         downloadedSize: 1000,
         audiobookId: 101,
+        startedAt: new Date().toISOString(),
+        metadata: {},
+      },
+      {
+        id: 'd-skipped',
+        title: 'Skipped Book',
+        status: 'QualitySkipped',
+        progress: 100,
+        totalSize: 1000,
+        downloadedSize: 1000,
+        audiobookId: 303,
         startedAt: new Date().toISOString(),
         metadata: {},
       },
@@ -137,6 +149,7 @@ describe('WantedView image recache behavior', () => {
 
     expect(vm.hasActiveDownload({ id: 202 })).toBe(false)
     expect(vm.getStatusText({ id: 202 })).toBe('Missing')
+    expect(vm.hasActiveDownload({ id: 303 })).toBe(false)
   })
 
   it('renders the full wanted list without virtualization on mobile', async () => {
