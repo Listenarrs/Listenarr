@@ -129,26 +129,43 @@
           v-if="shownBookIds.size > 0 && selectedShownCount === 0"
           class="toolbar-btn"
           data-testid="select-all-audiobooks"
+          :disabled="!libraryReady"
           @click="selectAllBooks"
         >
           <PhCheckSquare />
           Select All
         </button>
-        <button v-if="selectedShownCount > 0" class="toolbar-btn edit-btn" @click="showBulkEdit">
+        <button
+          v-if="selectedShownCount > 0"
+          class="toolbar-btn edit-btn"
+          :disabled="!libraryReady"
+          @click="showBulkEdit"
+        >
           <PhPencil />
           Edit Selected
         </button>
-        <button v-if="selectedShownCount > 0" class="toolbar-btn" @click="showOrganize">
+        <button
+          v-if="selectedShownCount > 0"
+          class="toolbar-btn"
+          :disabled="!libraryReady"
+          @click="showOrganize"
+        >
           <PhFolderOpen />
           Organize Selected
         </button>
-        <button v-if="selectedShownCount > 0" class="toolbar-btn repair-btn" @click="showRepair">
+        <button
+          v-if="selectedShownCount > 0"
+          class="toolbar-btn repair-btn"
+          :disabled="!libraryReady"
+          @click="showRepair"
+        >
           <PhWrench />
           Repair Selected ({{ selectedShownCount }})
         </button>
         <button
           v-if="selectedShownCount > 0"
           class="toolbar-btn delete-btn"
+          :disabled="!libraryReady"
           @click="confirmBulkDelete"
         >
           <PhTrash />
@@ -1723,6 +1740,9 @@ function clearFilters() {
 }
 const loading = computed(() => libraryStore.loading)
 const error = computed(() => libraryStore.error)
+// While loading or on the error screen the cached books are not on screen, so no toolbar action
+// may select or change them
+const libraryReady = computed(() => !loading.value && !error.value)
 const selectedCount = computed(() => libraryStore.selectedIds.size)
 const hasRootFolderConfigured = computed(() => {
   return (
@@ -2407,7 +2427,8 @@ async function confirmBulkDelete() {
     confirmText: 'Delete',
     cancelText: 'Cancel',
   })
-  if (!ok) return
+  // A refresh may have started or failed while the confirmation was open
+  if (!ok || !libraryReady.value) return
 
   // Of the books counted, those still selected and shown at confirm time: never more than counted
   const stillShown = new Set(selectedShownIds.value)
@@ -2752,6 +2773,11 @@ defineExpose({
 
 .toolbar-btn.delete-btn:hover {
   background-color: #c0392b;
+}
+
+.toolbar-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Accessibility: strong focus ring for keyboard users */
