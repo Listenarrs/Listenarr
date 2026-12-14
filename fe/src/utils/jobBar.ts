@@ -53,7 +53,8 @@ export function jobBarLook(jobEntry: JobEntry): JobBarLook {
       // A solid violet bar that breathes: waiting is not nothing, and an empty fill would show none
       return { state, tone: 'waiting', isBreathing: true }
     case 'running':
-      return { state, tone: 'progress', isBreathing: true, percent: jobEntry.progress }
+      // A scan has no percentage to show while it runs: a solid bar
+      return { state, tone: 'progress', isBreathing: true }
     case 'done':
       return { state, tone: 'success', isBreathing: false, percent: FULL }
     case 'failed':

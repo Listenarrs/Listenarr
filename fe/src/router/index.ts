@@ -100,7 +100,7 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
-    // The session's background jobs: Library Import scans and library moves, for now
+    // The session's background jobs: Library Import scans, for now
     path: '/jobs',
     name: 'jobs',
     component: () => import('../views/system/JobsView.vue'),

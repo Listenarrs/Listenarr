@@ -104,14 +104,6 @@ describe('JobsView filter', () => {
   const running = job({ id: 'running' })
   const joined = job({ id: 'joined', origin: 'joined' })
   const seen = job({ id: 'seen', origin: 'elsewhere' })
-  const move = job({
-    id: 'move',
-    kind: 'move',
-    origin: undefined,
-    cancelable: false,
-    progress: 3,
-    startedAt: undefined,
-  })
   const stale = job({
     id: 'stale',
     status: 'done',
@@ -123,17 +115,16 @@ describe('JobsView filter', () => {
       disabledReason: 'Stale result: this scan was replaced by a more recent scan',
     },
   })
-  const all = [failed, done, canceled, queued, running, joined, seen, move, stale]
+  const all = [failed, done, canceled, queued, running, joined, seen, stale]
 
   it.each([
     ['failed', ['failed']],
     ['canceled', ['canceled']],
     ['another browser', ['seen']],
     ['joined', ['joined']],
-    ['server', ['move']],
     ['waiting', ['queued']],
     ['stale', ['stale']],
-    ['in progress', ['queued', 'running', 'joined', 'seen', 'move']],
+    ['in progress', ['queued', 'running', 'joined', 'seen']],
     ['finished', ['failed', 'done', 'canceled']],
     ['replaced', ['stale']],
     ['1m 15s', ['done']],

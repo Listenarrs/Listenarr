@@ -183,18 +183,6 @@ describe('JobsView', () => {
     expect(rows(w)[0]!.find('a.title-link').attributes('href')).toBe('/library-import?rootFolder=7')
   })
 
-  it('shows a move with its percentage in its bar, and a running scan with a solid one', async () => {
-    jobsStore.jobs = [
-      job(),
-      job({ id: 'move-1', kind: 'move', title: 'Moving Dune', progress: 42, cancelable: false }),
-    ]
-    const { wrapper: w } = await mountView()
-
-    expect(rows(w)[0]!.find('.status-bar-fill').exists()).toBe(false)
-    expect(rows(w)[1]!.get('.status-bar-fill').attributes('style')).toContain('width: 42%')
-    expect(rows(w)[1]!.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('42')
-  })
-
   it("leads to the job's source from its title", async () => {
     jobsStore.jobs = [job()]
     const { wrapper: w, router } = await mountView()
@@ -384,7 +372,7 @@ describe('JobsView', () => {
 
     expect(read()).toHaveLength(1)
 
-    jobsStore.notificationJobs = [job(), job({ id: 'move-1', kind: 'move', title: 'Moving Dune' })]
+    jobsStore.notificationJobs = [job(), job({ id: 'scan-2', title: 'Scan of Audiobooks B' })]
     await w.vm.$nextTick()
 
     expect(read()).toHaveLength(2)
@@ -393,14 +381,14 @@ describe('JobsView', () => {
   it('filters the jobs on their title and details', async () => {
     jobsStore.jobs = [
       job(),
-      job({ id: 'move-1', kind: 'move', title: 'Moving Dune', message: 'Copying to /new' }),
+      job({ id: 'scan-2', title: 'Scan of Audiobooks B', message: 'Copying to /new' }),
     ]
     const { wrapper: w } = await mountView()
 
     await w.find('input.filter-input').setValue('copying')
 
     expect(rows(w)).toHaveLength(1)
-    expect(rows(w)[0]!.text()).toContain('Moving Dune')
+    expect(rows(w)[0]!.text()).toContain('Scan of Audiobooks B')
   })
 
   it('says when there are no jobs', async () => {
@@ -408,8 +396,9 @@ describe('JobsView', () => {
 
     expect(rows(w)).toHaveLength(0)
     expect(w.text()).toContain('No jobs')
-    // What the page lists for now: Library Import scans and library moves
-    expect(w.text()).toContain('Library Import scans and library moves')
+    // What the page lists for now: Library Import scans
+    expect(w.text()).toContain('Library Import scans of this session')
+    expect(w.text()).not.toContain('moves')
     expect(w.text()).not.toContain('deletes')
   })
 
@@ -481,7 +470,7 @@ describe('JobsView', () => {
     })
 
     it('has no button for a job without results to show', async () => {
-      jobsStore.jobs = [job({ id: 'move-1', kind: 'move', action: undefined, cancelable: false })]
+      jobsStore.jobs = [job({ id: 'scan-2', action: undefined, cancelable: false })]
       const { wrapper: w } = await mountView()
 
       expect(rows(w)[0]!.find('.col-action').exists()).toBe(true)
@@ -520,9 +509,7 @@ describe('JobsView', () => {
     })
 
     it('shows no duration when the start is unknown', async () => {
-      jobsStore.jobs = [
-        job({ id: 'move-1', kind: 'move', startedAt: undefined, action: undefined }),
-      ]
+      jobsStore.jobs = [job({ id: 'scan-2', startedAt: undefined, action: undefined })]
       const { wrapper: w } = await mountView()
 
       expect(rows(w)[0]!.find('.col-duration').text()).toBe('-')

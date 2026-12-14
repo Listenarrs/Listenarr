@@ -52,7 +52,7 @@ const ended = (overrides: Partial<JobEntry> = {}) =>
 describe('jobPhase', () => {
   it('puts a running or queued job in progress', () => {
     expect(jobPhase(job())).toBe('in-progress')
-    // A queued job is active (a queued move is)
+    // A queued job is active
     expect(jobPhase(job({ status: 'queued' }))).toBe('in-progress')
   })
 
@@ -107,24 +107,24 @@ describe('groupJobsByPhase', () => {
     expect(groupJobsByPhase([])).toEqual([])
   })
 
-  it('puts the newest first within each group, whatever the kind of job', () => {
+  it('puts the newest first within each group', () => {
     const groups = groupJobsByPhase([
       ended({ id: 'scan-early', startedAt: '2026-08-08T10:00:00Z' }),
-      ended({ id: 'move-late', kind: 'move', startedAt: '2026-08-08T11:00:00Z' }),
+      ended({ id: 'scan-late', startedAt: '2026-08-08T11:00:00Z' }),
       job({ id: 'scan-running', startedAt: '2026-08-08T10:30:00Z' }),
-      // A running move knows no start: it is the latest news
-      job({ id: 'move', kind: 'move', startedAt: undefined }),
+      // A queued scan knows no start: it is the latest news
+      job({ id: 'scan-queued', status: 'queued', startedAt: undefined }),
     ])
 
     expect(groups.map((group) => group.jobs.map((j) => j.id))).toEqual([
-      ['move', 'scan-running'],
-      ['move-late', 'scan-early'],
+      ['scan-queued', 'scan-running'],
+      ['scan-late', 'scan-early'],
     ])
   })
 })
 
 describe('toMenuItem', () => {
-  it('shows a running job with a spinner, or its progress bar when it knows a percentage', () => {
+  it('shows a running job with a spinner', () => {
     expect(toMenuItem(job())).toMatchObject({
       id: 'scan-a',
       title: 'Scanning Audiobooks A for unmatched files',
@@ -136,12 +136,6 @@ describe('toMenuItem', () => {
       to: { name: 'library-import', query: { rootFolder: '7' } },
       testId: 'notification-library-import-scan',
       countsAsUnread: true,
-    })
-    expect(toMenuItem(job({ kind: 'move', id: 'move-1', progress: 42 }))).toMatchObject({
-      spinner: false,
-      progress: 42,
-      showProgressPercentage: true,
-      testId: undefined,
     })
   })
 
@@ -177,7 +171,7 @@ describe('the origin tag of a scan', () => {
       { origin: 'joined' as const, status: 'queued' as const },
       'Joined',
     ],
-    ['a move has none', { kind: 'move' as const, status: 'queued' as const }, null],
+    ['a scan this browser started that runs has none', { origin: 'here' as const }, null],
   ])('%s', (_, fields, label) => {
     expect(jobOriginLabel(job(fields))).toBe(label)
   })

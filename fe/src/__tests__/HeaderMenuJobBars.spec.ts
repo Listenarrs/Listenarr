@@ -111,19 +111,18 @@ describe('HeaderMenu job bars, legend and reveal', () => {
   it('draws the bar of a job under its item, and none under another item', async () => {
     const w = await mountMenu([
       toMenuItem(job()),
-      toMenuItem(job({ id: 'move', kind: 'move', title: 'Moving Dune', progress: 42 })),
       { id: 'download', title: 'Downloaded', message: 'A book' },
     ])
     await open(w)
 
-    const [scan, move, download] = w.findAll('.notification-item')
+    const [scan, download] = w.findAll('.notification-item')
     expect(scan!.get('[role="progressbar"]').attributes('aria-label')).toBe(
       'Scan of Audiobooks A: running',
     )
     expect(scan!.get('.status-bar').attributes('data-tone')).toBe('progress')
-    expect(move!.get('.status-bar-fill').attributes('style')).toContain('width: 42%')
-    // The bar says the percentage: no second bar
-    expect(move!.find('.progress-fill').exists()).toBe(false)
+    // A scan has no percentage: a solid bar, and no second one
+    expect(scan!.find('.status-bar-fill').exists()).toBe(false)
+    expect(scan!.find('.progress-fill').exists()).toBe(false)
     expect(download!.find('[role="progressbar"]').exists()).toBe(false)
     // The tag line stays under the title for now
     expect(scan!.get('[data-testid="origin-tag"]').text()).toBe('Joined')

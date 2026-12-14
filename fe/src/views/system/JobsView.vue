@@ -16,7 +16,7 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
 <template>
-  <!-- The session's background jobs (Library Import scans and library moves, for now): in
+  <!-- The session's background jobs (Library Import scans, for now): in
        progress, finished, then stale, under the same columns -->
   <ListPage
     v-model:filter="filterText"
@@ -162,7 +162,7 @@
           :message="
             filterText
               ? 'No job matches this filter.'
-              : 'Library Import scans and library moves of this session show here while they run and after they end.'
+              : 'Library Import scans of this session show here while they run and after they end.'
           "
         >
           <template #icon><PhGear :size="48" /></template>
@@ -283,7 +283,6 @@ function jobRowMemo(jobEntry: JobEntry): unknown[] {
     jobEntry.message,
     jobEntry.status,
     jobEntry.active,
-    jobEntry.progress,
     jobEntry.startedAt,
     jobEntry.finishedAt,
     jobEntry.to,

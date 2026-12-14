@@ -135,7 +135,7 @@
             </div>
           </div>
         </div>
-        <!-- Background jobs (Library Import scans, library moves): the cog spins while one runs -->
+        <!-- Background jobs (Library Import scans): the cog spins while one runs -->
         <HeaderMenu
           label="Jobs"
           :icon="PhGear"
@@ -873,12 +873,30 @@ const activityCount = computed(() => {
   return count
 })
 
-// The bell: downloads, messages from the server, folder scans and deletes (Library Import scans
-// and moves are jobs, under the cog)
+// The bell: downloads, messages from the server, library moves, folder scans and deletes (Library
+// Import scans are jobs, under the cog)
 type HistoryNotification = HeaderMenuItem & { dismissed?: boolean }
 
 const recentNotifications = reactive<HistoryNotification[]>([])
 const recentDownloadTitles = ref<Set<string>>(new Set()) // Track recent download titles to avoid spam
+
+// A library move's notification: its progress and phase, for as long as it is tracked
+const activeMoveNotifications = computed<HistoryNotification[]>(() =>
+  moveJobsStore.trackedJobs.map((job) => {
+    const audiobookTitle = job.audiobookId
+      ? libraryStore.audiobooks.find((book) => book.id === job.audiobookId)?.title
+      : undefined
+    const target = job.target ? ` to ${job.target}` : ''
+    return {
+      id: `move-${job.jobId}`,
+      title: audiobookTitle ? `Moving ${audiobookTitle}` : 'Moving audiobook',
+      message: `${job.phase || 'Preparing move'}${target}`,
+      icon: 'ph ph-folder-open',
+      progress: job.progress,
+      active: true,
+    }
+  }),
+)
 
 // A folder scan's notification id: the scan job's id behind this prefix
 const FOLDER_SCAN_NOTIFICATION_PREFIX = 'scan-'
@@ -975,6 +993,7 @@ const deleteNotifications = computed<HistoryNotification[]>(() =>
 )
 
 const visibleNotifications = computed(() => [
+  ...activeMoveNotifications.value,
   ...scanNotifications.value,
   ...deleteNotifications.value,
   ...recentNotifications.filter((notification) => !notification.dismissed),

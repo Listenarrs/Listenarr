@@ -89,10 +89,10 @@
             :value="queueItem.progress"
             :downloaded="queueItem.downloaded"
             :total="queueItem.size"
-            :showPercentage="false"
+            :showPercentage="queueItem.downloadClientType === 'move'"
             variant="activity"
             height="small"
-            :animating="queueItem.status === 'downloading'"
+            :animating="queueItem.status === 'downloading' || queueItem.status === 'moving'"
           />
         </div>
       </template>
@@ -165,6 +165,7 @@ import { errorTracking } from '@/services/errorTracking'
 import { apiService } from '@/services/api'
 import { signalRService } from '@/services/signalr'
 import { useDownloadsStore } from '@/stores/downloads'
+import { useMoveJobsStore, type TrackedMoveJob } from '@/stores/moveJobs'
 import { useLibraryStore } from '@/stores/library'
 import { EmptyState, LoadingState, ProgressBar } from '@/components/base'
 import { useConfigurationStore } from '@/stores/configuration'
@@ -207,6 +208,7 @@ const columns: DataGridColumn[] = [
 ]
 
 const downloadsStore = useDownloadsStore()
+const moveJobsStore = useMoveJobsStore()
 const libraryStore = useLibraryStore()
 const configStore = useConfigurationStore()
 
@@ -360,6 +362,26 @@ const convertDownloadToQueueItem = (download: Download): QueueItem => {
   }
 }
 
+const convertMoveJobToQueueItem = (job: TrackedMoveJob): QueueItem => ({
+  id: `move:${job.jobId}`,
+  title: 'Library move',
+  audiobookId: job.audiobookId,
+  status: job.status === 'Queued' || job.status === 'RetryScheduled' ? 'queued' : 'moving',
+  progress: job.progress,
+  size: 0,
+  downloaded: 0,
+  downloadSpeed: 0,
+  eta: undefined,
+  quality: '',
+  downloadClient: job.phase ? `Library move · ${job.phase}` : 'Library move',
+  downloadClientId: 'LISTENARR_MOVE',
+  downloadClientType: 'move',
+  addedAt: '',
+  errorMessage: job.error,
+  canPause: false,
+  canRemove: false,
+})
+
 // Read user preference from configuration store
 const showCompletedExternalDownloads = computed(
   () => configStore.applicationSettings?.showCompletedExternalDownloads ?? false,
@@ -429,7 +451,18 @@ const allActivityItems = computed(() => {
   const failedFromDownloads = (downloadsStore.failedDownloads || []).map(convertDownloadToQueueItem)
 
   const finalMap = new Map<string, QueueItem>()
-  // Library moves are background jobs: they are listed on the Jobs page, not here
+  // Library moves in progress, listed with the downloads
+  for (const job of moveJobsStore.trackedJobs) {
+    if (
+      job.status !== 'Completed' &&
+      job.status !== 'Failed' &&
+      job.status !== 'NeedsAttention' &&
+      job.status !== 'Superseded'
+    ) {
+      const item = convertMoveJobToQueueItem(job)
+      finalMap.set(item.id, item)
+    }
+  }
   for (const it of combined) finalMap.set(it.id, it)
   for (const it of completedExternal) if (!finalMap.has(it.id)) finalMap.set(it.id, it)
   for (const it of failedFromDownloads) if (!finalMap.has(it.id)) finalMap.set(it.id, it)
@@ -560,6 +593,7 @@ const formatStatus = (status: string): string => {
     completed: 'Completed',
     failed: 'Failed',
     processing: 'Processing',
+    moving: 'Moving',
     importpending: 'Importing',
     importblocked: 'Import Blocked',
     imported: 'Imported',
@@ -576,6 +610,7 @@ const formatEta = (seconds: number): string => {
 
 // Subscribe to SignalR for real-time updates
 onMounted(async () => {
+  moveJobsStore.start()
   await downloadsStore.loadDownloads()
   await configStore.loadApplicationSettings()
 

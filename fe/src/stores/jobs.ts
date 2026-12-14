@@ -26,12 +26,10 @@ import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
 import { isActiveScanStatus, sessionScansNewestFirst } from '@/utils/libraryImportScanTask'
 import { SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
-import { useMoveJobsStore } from '@/stores/moveJobs'
-import { useLibraryStore } from '@/stores/library'
 
-// For now the job log holds Library Import scans and library moves; folder scans and deletes stay
-// under the bell, as on canary (they will come back as jobs later)
-export type JobKind = 'library-import-scan' | 'move'
+// For now the job log holds Library Import scans; folder scans, deletes and library moves stay under
+// the bell and the Activity list, as on canary (they will come back as jobs later)
+export type JobKind = 'library-import-scan'
 
 const LIBRARY_IMPORT_SCAN_JOB_PREFIX = 'library-import-scan-'
 
@@ -62,11 +60,9 @@ export interface JobEntry {
   description: string
   message: string
   status: JobStatus
-  // Queued or running: shown with a spinner (or its progress); the Jobs page can't dismiss it (the
+  // Queued or running: shown with a spinner; the Jobs page can't dismiss it (the
   // cog can hide it, and shows it again when it ends)
   active: boolean
-  // A percentage, for the jobs that know one (moves)
-  progress?: number
   startedAt?: string
   finishedAt?: string
   // The page the job was started from (none for a stale job)
@@ -74,9 +70,9 @@ export interface JobEntry {
   cancelable: boolean
   // Why Cancel is shown but can't be pressed: the cancel is on its way to the server
   cancelBlockedReason?: string
-  // The root folder a scan is of (a move has none)
+  // The root folder a scan is of
   rootFolderId?: number
-  // Where a scan comes from (a move has no origin)
+  // Where a scan comes from
   origin?: ScanOrigin
   // A scan another browser started (this page's start joined it, or the server's list showed it):
   // canceling it stops it there too, so the page asks first
@@ -131,25 +127,10 @@ function scanOrigin(scanTask: LibraryImportScanTask): ScanOrigin {
   return scanTask.startedElsewhere ? 'elsewhere' : 'here'
 }
 
-// The background jobs of the session: Library Import scans and library moves, for now.
+// The background jobs of the session: Library Import scans, for now.
 // The jobs stay in their own stores; this one only lists them and routes dismiss, clear and cancel.
 export const useJobsStore = defineStore('jobs', () => {
   const libraryImportStore = useLibraryImportStore()
-  const moveJobsStore = useMoveJobsStore()
-  const libraryStore = useLibraryStore()
-
-  function bookTitle(audiobookId?: number | null): string | undefined {
-    return audiobookId
-      ? libraryStore.audiobooks.find((book) => book.id === audiobookId)?.title
-      : undefined
-  }
-
-  function bookPage(audiobookId?: number | null): RouteLocationRaw | undefined {
-    return audiobookId
-      ? { name: 'audiobook-detail', params: { id: String(audiobookId) } }
-      : undefined
-  }
-
   // One job per scan kept in this browser, newest first. A scan is stale when the server says its
   // results are gone (replaced, expired, unknown), or when it failed or was canceled and its folder
   // has a newer scan (utils/libraryImportScanStaleness).
@@ -311,30 +292,8 @@ export const useJobsStore = defineStore('jobs', () => {
     { immediate: true },
   )
 
-  // A move is tracked while it runs only: its store drops it once it ends
-  const moveJobs = computed<JobEntry[]>(() =>
-    moveJobsStore.trackedJobs.map((moveJob) => {
-      const title = bookTitle(moveJob.audiobookId)
-      const target = moveJob.target ? ` to ${moveJob.target}` : ''
-      return {
-        id: `move-${moveJob.jobId}`,
-        kind: 'move',
-        title: title ? `Moving ${title}` : 'Moving audiobook',
-        description: `Move ${title || 'audiobook'}${target}`,
-        message: `${moveJob.phase || 'Preparing move'}${target}`,
-        status: moveJob.status === 'Queued' ? 'queued' : 'running',
-        active: true,
-        progress: moveJob.progress,
-        cancelable: false,
-        stale: false,
-        to: bookPage(moveJob.audiobookId),
-        icon: 'ph ph-folder-open',
-      }
-    }),
-  )
-
   // The job log
-  const jobs = computed<JobEntry[]>(() => [...libraryImportJobs.value, ...moveJobs.value])
+  const jobs = computed<JobEntry[]>(() => libraryImportJobs.value)
 
   const hasActiveJobs = computed(() => jobs.value.some((jobEntry) => jobEntry.active))
 
@@ -391,7 +350,7 @@ export const useJobsStore = defineStore('jobs', () => {
 
   // ─── Job log (the Jobs page) ──────────────────────────────────────────────
 
-  // Only stale jobs leave the log (stale scans: a move leaves it once done). A folder's latest scan
+  // Only stale jobs leave the log (stale scans). A folder's latest scan
   // is what the folder shows: erasing it would leave results whose scan is gone from the history
   const clearable = (jobEntry: JobEntry) => jobEntry.stale && !jobEntry.clearBlockedReason
   const staleJobIds = computed(() => jobs.value.filter(clearable).map((jobEntry) => jobEntry.id))

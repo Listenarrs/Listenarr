@@ -260,7 +260,7 @@ describe('App.vue activity badge', () => {
     })
   }
 
-  it('shows active move progress in the jobs menu', async () => {
+  it('shows active move progress in the notification dropdown, and counts it on the bell', async () => {
     moveJobsMock.trackedJobs.push({
       jobId: 'move-1',
       audiobookId: 98,
@@ -286,16 +286,21 @@ describe('App.vue activity badge', () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
 
-    await wrapper.find(JOBS_BUTTON).trigger('click')
+    // The bell counts it, as on canary
+    expect(wrapper.find(`${BELL_BUTTON} .notification-badge`).text()).toBe('1')
+    await wrapper.find(BELL_BUTTON).trigger('click')
 
-    const dropdown = wrapper.find(JOBS_LIST)
+    const dropdown = wrapper.find(BELL_LIST)
     expect(dropdown.exists()).toBe(true)
     expect(dropdown.text()).toContain('Moving audiobook')
     expect(dropdown.text()).toContain('Verifying source')
-    // The job's state bar carries the percentage
-    const bar = dropdown.get('[role="progressbar"]')
-    expect(bar.attributes('aria-valuenow')).toBe('42.4')
-    expect(bar.get('.status-bar-fill').attributes('style')).toContain('width: 42.4%')
+    expect(dropdown.text()).toContain('42%')
+    expect(dropdown.find('.progress-fill').attributes('style')).toContain('width: 42.4%')
+
+    // And the jobs menu does not list it
+    await wrapper.find(JOBS_BUTTON).trigger('click')
+    expect(wrapper.find(JOBS_LIST).text()).not.toContain('Moving')
+    expect(wrapper.find(`${JOBS_BUTTON} .notification-badge`).exists()).toBe(false)
   })
 
   // A book's folder scan is shown under the bell, as on canary, not listed as a job

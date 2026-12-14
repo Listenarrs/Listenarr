@@ -89,7 +89,6 @@ describe('JobsView bars, legend and source', () => {
   it('draws a bar under each job line, in the colour of its state, named by it', async () => {
     jobsStore.jobs = [
       job({ id: 'run' }),
-      job({ id: 'move', kind: 'move', title: 'Moving Dune', progress: 42, cancelable: false }),
       job({ id: 'done', status: 'done', ...ended }),
       job({ id: 'failed', status: 'failed', ...ended }),
       job({ id: 'canceled', status: 'canceled', ...ended }),
@@ -100,7 +99,6 @@ describe('JobsView bars, legend and source', () => {
     const bars = rows(w).map((row) => row.get('[data-testid="job-bar"]'))
     expect(bars.map((bar) => bar.attributes('aria-label'))).toEqual([
       'Scan of Audiobooks A: running',
-      'Moving Dune: running',
       'Scan of Audiobooks A: done',
       'Scan of Audiobooks A: failed',
       'Scan of Audiobooks A: canceled',
@@ -108,13 +106,13 @@ describe('JobsView bars, legend and source', () => {
     ])
     expect(bars.map((bar) => bar.get('.status-bar').attributes('data-tone'))).toEqual([
       'progress',
-      'progress',
       'success',
       'error',
       'warning',
       'idle',
     ])
-    expect((bars[1]!.get('.status-bar-fill').element as HTMLElement).style.width).toBe('42%')
+    // A running scan has no percentage: a solid bar
+    expect(bars[0]!.find('.status-bar-fill').exists()).toBe(false)
   })
 
   it('has no Progress, Status or Phase column, nor origin tags in the titles', async () => {
@@ -170,7 +168,6 @@ describe('JobsView bars, legend and source', () => {
       job({ id: 'queued', status: 'queued' }),
       job({ id: 'joined', origin: 'joined' }),
       job({ id: 'seen', origin: 'elsewhere' }),
-      job({ id: 'move', kind: 'move', origin: undefined, cancelable: false, progress: 3 }),
     ]
     const w = await mountView()
 
@@ -182,7 +179,6 @@ describe('JobsView bars, legend and source', () => {
       'This browser',
       'Joined',
       'Another browser',
-      'Server',
     ])
   })
 })

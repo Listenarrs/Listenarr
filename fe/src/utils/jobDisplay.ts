@@ -69,7 +69,7 @@ export function groupJobsByPhase(jobs: JobEntry[]): JobGroup[] {
   })).filter((group) => group.jobs.length > 0)
 }
 
-// Newest first, whatever the kind of job; a job without a start (a running move) is the latest.
+// Newest first; a job without a start (a scan still queued) is the latest.
 // Jobs started at the same time keep their order.
 function newestFirst(left: JobEntry, right: JobEntry): number {
   const start = (jobEntry: JobEntry) =>
@@ -80,7 +80,7 @@ function newestFirst(left: JobEntry, right: JobEntry): number {
 
 // The tag saying where a scan comes from, for what isn't the user's own: a scan joined, a scan only
 // seen, and a scan of this browser that still waits behind another job. None for a scan this browser
-// started and that runs, and for a move
+// started and that runs
 export function jobOriginLabel(jobEntry: JobEntry): string | null {
   if (jobEntry.origin === 'joined') return 'Joined'
   if (jobEntry.origin === 'elsewhere') return 'Another browser'
@@ -90,11 +90,11 @@ export function jobOriginLabel(jobEntry: JobEntry): string | null {
 
 // Where a job comes from, from this browser's point of view: any tab of this browser (a scan of its
 // own that still waits behind another job included), the scan it joined, the scan only seen from
-// another browser, or the server (a library move)
+// another browser
 export function jobSourceLabel(jobEntry: JobEntry): string {
   if (jobEntry.origin === 'joined') return 'Joined'
   if (jobEntry.origin === 'elsewhere') return 'Another browser'
-  return jobEntry.origin === 'here' ? 'This browser' : 'Server'
+  return 'This browser'
 }
 
 // What a screen reader says of an entry: its title and its tag ("Scan of X, joined")
@@ -102,9 +102,8 @@ export function titleWithTag(title: string, tag: string | null | undefined): str
   return tag ? `${title}, ${tag.toLowerCase()}` : title
 }
 
-// A job in the cog. A running job shows a spinner, or its progress bar when it knows a
-// percentage, and can be dismissed: it goes on, and a scan is notified again when it ends (a move
-// leaves the log once done, so it does not come back). A job whose results the server lost (a
+// A job in the cog. A running job shows a spinner and can be dismissed: it goes on, and a scan is
+// notified again when it ends. A job whose results the server lost (a
 // restart), or one of another browser still as the page found it when it opened, is listed but not
 // counted as unread. A scan replaced by a newer one is not news again: the newer scan is.
 export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
@@ -116,14 +115,11 @@ export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
     timestamp: jobEntry.startedAt,
     active: jobEntry.active,
     dismissible: true,
-    spinner: jobEntry.active && jobEntry.progress == null,
-    progress: jobEntry.progress,
-    showProgressPercentage: jobEntry.progress != null,
+    spinner: jobEntry.active,
     to: jobEntry.to,
     tag: jobOriginLabel(jobEntry) ?? undefined,
     job: jobEntry,
-    testId:
-      jobEntry.kind === 'library-import-scan' ? 'notification-library-import-scan' : undefined,
+    testId: 'notification-library-import-scan',
     countsAsUnread: !jobEntry.resultsLost && !jobEntry.foundAtOpen,
     // Coming to wait for the user is news: the read mark is for what the job was when read, so a scan
     // asking a question counts again. Going stale is not: a scan replaced by a newer scan of its folder

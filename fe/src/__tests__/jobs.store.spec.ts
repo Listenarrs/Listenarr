@@ -63,22 +63,7 @@ const libraryImport = reactive({
   checkScanResults: vi.fn(),
 })
 
-const moveJobs = reactive({
-  trackedJobs: [] as Array<{
-    jobId: string
-    audiobookId?: number
-    status: string
-    progress: number
-    phase?: string
-    target?: string
-  }>,
-})
-
-const library = reactive({ audiobooks: [] as Array<{ id: number; title: string }> })
-
 vi.mock('@/stores/libraryImport', () => ({ useLibraryImportStore: () => libraryImport }))
-vi.mock('@/stores/moveJobs', () => ({ useMoveJobsStore: () => moveJobs }))
-vi.mock('@/stores/library', () => ({ useLibraryStore: () => library }))
 
 import { useJobsStore } from '@/stores/jobs'
 
@@ -104,8 +89,6 @@ describe('jobs store', () => {
     libraryImport.dismissScan.mockReset()
     libraryImport.deleteScans.mockReset()
     libraryImport.cancelScan.mockReset()
-    moveJobs.trackedJobs = []
-    library.audiobooks = [{ id: 42, title: 'Dune' }]
   })
 
   describe('the Library Import scan that waits for the user', () => {
@@ -582,35 +565,7 @@ describe('jobs store', () => {
     })
   })
 
-  it('lists a move with its book, phase, target and progress, linked to the book', () => {
-    moveJobs.trackedJobs = [
-      {
-        jobId: 'm1',
-        audiobookId: 42,
-        status: 'Running',
-        progress: 42.4,
-        phase: 'Copying',
-        target: '/new',
-      },
-      { jobId: 'm2', status: 'Queued', progress: 0 },
-    ]
-
-    const jobs = useJobsStore().jobs
-
-    expect(jobs[0]).toMatchObject({
-      id: 'move-m1',
-      kind: 'move',
-      title: 'Moving Dune',
-      message: 'Copying to /new',
-      status: 'running',
-      progress: 42.4,
-      active: true,
-      to: { name: 'audiobook-detail', params: { id: '42' } },
-    })
-    expect(jobs[1]).toMatchObject({ title: 'Moving audiobook', status: 'queued', to: undefined })
-  })
-
-  // For now the job log holds Library Import scans and moves; folder scans and deletes toast
+  // For now the job log holds Library Import scans; folder scans, deletes and moves are not jobs
   it('lists no folder scan nor delete', () => {
     useScanNotificationsStore().registerManualScan('s1', 42)
     const deletes = useLibraryDeleteOperationsStore()
@@ -634,8 +589,7 @@ describe('jobs store', () => {
     expect(store.hasActiveJobs).toBe(true)
 
     libraryImport.scanTask = null
-    moveJobs.trackedJobs = [{ jobId: 'm1', status: 'Running', progress: 1 }]
-    expect(store.hasActiveJobs).toBe(true)
+    expect(store.hasActiveJobs).toBe(false)
   })
 
   it('dismisses a stale Library Import scan through its store', () => {
@@ -716,16 +670,6 @@ describe('jobs store', () => {
       expect(current?.description).toBe('Scan root dir: /media/audiobooks')
       // Saved before scans kept their path: its name
       expect(saved?.description).toBe('Scan root dir: Audiobooks A')
-    })
-
-    it('describes a move', () => {
-      moveJobs.trackedJobs = [
-        { jobId: 'm1', audiobookId: 42, status: 'Running', progress: 1, target: '/new' },
-      ]
-
-      expect(useJobsStore().jobs.find((job) => job.id === 'move-m1')?.description).toBe(
-        'Move Dune to /new',
-      )
     })
   })
 

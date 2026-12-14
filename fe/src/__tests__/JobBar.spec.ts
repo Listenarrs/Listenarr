@@ -44,7 +44,6 @@ const CASES: Array<[string, Partial<JobEntry>, string, boolean, number | null, s
   ['queued', { status: 'queued' }, 'waiting', true, null, 'waiting'],
   ['waiting for the user', { status: 'waiting' }, 'waiting', true, null, 'waiting'],
   ['a running scan', {}, 'progress', true, null, 'running'],
-  ['a running move', { kind: 'move', progress: 42 }, 'progress', true, 42, 'running'],
   ['done', { status: 'done', ...ended }, 'success', false, 100, 'done'],
   ['failed', { status: 'failed', ...ended }, 'error', false, 100, 'failed'],
   ['canceled', { status: 'canceled', ...ended }, 'warning', false, 100, 'canceled'],
@@ -67,11 +66,9 @@ describe('JobBar', () => {
     )
   })
 
-  it('gives a move its percent to assistive technology, and a scan none (it has none to give)', () => {
-    const move = mount(JobBar, { props: { job: job({ kind: 'move', progress: 42 }) } })
+  it('gives a scan no percent to assistive technology (it has none to give)', () => {
     const scan = mount(JobBar, { props: { job: job() } })
 
-    expect(move.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('42')
     expect(scan.get('[role="progressbar"]').attributes('aria-valuenow')).toBeUndefined()
   })
 })

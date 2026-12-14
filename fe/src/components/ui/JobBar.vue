@@ -24,7 +24,6 @@
     :aria-label="`${job.title}: ${look.state}`"
     aria-valuemin="0"
     aria-valuemax="100"
-    :aria-valuenow="job.kind === 'move' && look.state === 'running' ? look.percent : undefined"
     :aria-valuetext="look.state"
     data-testid="job-bar"
     :data-state="look.state"
