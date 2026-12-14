@@ -94,13 +94,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             queue.ForceFailed(jobId, ForcedError, UnmatchedScanFailureReason.ScanFailed);
 
             Assert.Equal(UnmatchedScanStatus.Failed, queue.Cancel(jobExternalId));
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
             var nextExternalId = Guid.NewGuid();
             Assert.Equal(nextExternalId, (await queue.EnqueueAsync(RootFolderPath, nextExternalId)).JobExternalId);
         }
 
         private static UnmatchedScanQueueService CreateQueue(TimeProvider clock) =>
-            new(
+            UnmatchedScanQueueEvents.CreateObserved(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object,
                 clock);

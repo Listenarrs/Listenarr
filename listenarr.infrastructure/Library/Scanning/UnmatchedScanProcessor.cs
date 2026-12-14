@@ -32,7 +32,6 @@ namespace Listenarr.Infrastructure.Library.Scanning
         private readonly IUnmatchedScanQueueService _queue;
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<UnmatchedScanProcessor> _logger;
-        private readonly IHubContext<SettingsHub> _hubContext;
         private readonly IFfmpegService _ffmpegService;
         private readonly IFileSystemSemanticsResolver _semanticsResolver;
 
@@ -40,14 +39,12 @@ namespace Listenarr.Infrastructure.Library.Scanning
             IUnmatchedScanQueueService queue,
             IServiceScopeFactory scopeFactory,
             ILogger<UnmatchedScanProcessor> logger,
-            IHubContext<SettingsHub> hubContext,
             IFfmpegService ffmpegService,
             IFileSystemSemanticsResolver semanticsResolver)
         {
             _queue = queue;
             _scopeFactory = scopeFactory;
             _logger = logger;
-            _hubContext = hubContext;
             _ffmpegService = ffmpegService;
             _semanticsResolver = semanticsResolver;
         }

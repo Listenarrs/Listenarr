@@ -142,12 +142,12 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         private static List<UnmatchedScanJobChange> Drain(UnmatchedScanQueueService queue)
         {
             var changes = new List<UnmatchedScanJobChange>();
-            while (queue.Changes.TryRead(out var change)) changes.Add(change);
+            while (queue.TryReadChange(out var change)) changes.Add(change);
             return changes;
         }
 
         private static UnmatchedScanQueueService CreateQueue(TimeProvider clock) =>
-            new(
+            UnmatchedScanQueueEvents.CreateObserved(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object,
                 clock);

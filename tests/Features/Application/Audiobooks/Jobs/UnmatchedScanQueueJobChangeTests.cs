@@ -218,7 +218,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         {
             var changes = new List<UnmatchedScanJobChange>();
             // Only the drops: the starts of the jobs these tests make have their own tests
-            while (queue.Changes.TryRead(out var change))
+            while (queue.TryReadChange(out var change))
                 if (change.Status is UnmatchedScanStatus.Replaced or UnmatchedScanStatus.Expired) changes.Add(change);
             return changes;
         }
@@ -238,7 +238,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         private static UnmatchedScanQueueService CreateQueue(TimeProvider clock) =>
-            new(
+            UnmatchedScanQueueEvents.CreateObserved(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object,
                 clock);

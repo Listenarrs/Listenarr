@@ -1,0 +1,182 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Listenarr.Application.Realtime.JobEvents;
+using Listenarr.Infrastructure.Realtime.JobEvents;
+using Listenarr.Tests.Common;
+using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
+
+namespace Listenarr.Tests.Features.Api.Features.JobEvents;
+
+// The two endpoints in the real application: the composition wires the event queue to the scan queue, the commands
+// and queries reach the unmatched-scan handler, and the API description lists its typed classes
+[Trait("Name", "JobEventsEndpointTests")]
+[Trait("Category", "Api")]
+public sealed class JobEventsEndpointTests : BaseTests
+{
+    private const string CommandsPath = "/api/v1/job-events/commands";
+    private const string QueriesPath = "/api/v1/job-events/queries";
+
+    [Fact]
+    public async Task TheScanQueueOfTheApplication_QueuesItsEventsInTheServicesEventQueue()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        var queue = factory.Services.GetRequiredService<IUnmatchedScanQueueService>();
+        var events = factory.Services.GetRequiredService<JobEventQueue>();
+        Assert.Null(events.LatestEventId(JobEventTypes.UnmatchedScan));
+
+        await queue.EnqueueAsync(FileUtils.GetAbsolutePath("wired-root"), Guid.NewGuid());
+
+        Assert.NotNull(events.LatestEventId(JobEventTypes.UnmatchedScan));
+        // The same instance records what was sent
+        Assert.Same(queue, factory.Services.GetRequiredService<IEnumerable<IJobEventSentObserver>>().Single());
+    }
+
+    [Fact]
+    public async Task Commands_WithoutTheBrowserAndSessionIds_Are400OriginRequired()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await PostAsync(
+            client,
+            CommandsPath,
+            """{"jobType":"UnmatchedScan","command":"cancel","payload":{"jobExternalId":"11111111-2222-3333-4444-555555555555"}}""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(JobEventErrorCodes.OriginRequired, (await ReadAsync(response)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Commands_ACancelWithItsIds_AnswersTheTypedResponse_WithWhoActed()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var scan = Guid.NewGuid();
+
+        using var response = await PostAsync(
+            client,
+            CommandsPath,
+            $$$"""{"browserId":"b1","sessionId":"s1","jobType":"UnmatchedScan","command":"cancel","payload":{"jobExternalId":"{{{scan}}}"}}""");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var answer = await ReadAsync(response);
+        Assert.Equal(scan.ToString(), answer.GetProperty("jobExternalId").GetString());
+        Assert.Equal(UnmatchedScanStatus.Canceled, answer.GetProperty("status").GetString());
+        // Present as null, not left out
+        Assert.Equal(JsonValueKind.Null, answer.GetProperty("origin").ValueKind);
+        Assert.Equal("b1", answer.GetProperty("lastChangeBy").GetProperty("browserId").GetString());
+    }
+
+    [Fact]
+    public async Task Commands_AnInvalidPayload_Is400WithTheFieldErrors()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await PostAsync(
+            client,
+            CommandsPath,
+            """{"browserId":"b1","sessionId":"s1","jobType":"UnmatchedScan","command":"start","payload":{"rootFolderId":1}}""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = await ReadAsync(response);
+        Assert.Equal(JobEventErrorCodes.InvalidPayload, error.GetProperty("code").GetString());
+        Assert.Equal("jobExternalId", error.GetProperty("fieldErrors")[0].GetProperty("field").GetString());
+    }
+
+    [Fact]
+    public async Task Queries_LatestAndList_AnswerTheBootTheLimitAndTheEventIds()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        using var latest = await PostAsync(client, QueriesPath, """{"jobType":"UnmatchedScan","query":"latest"}""");
+        using var list = await PostAsync(client, QueriesPath, """{"jobType":"UnmatchedScan","query":"list"}""");
+
+        var latestAnswer = await ReadAsync(latest);
+        Assert.True(latestAnswer.GetProperty("bootTimestamp").GetInt64() > 0);
+        Assert.Equal(JobEventLimits.DefaultEventReplayLimit, latestAnswer.GetProperty("eventReplayLimit").GetInt32());
+        Assert.Equal(JsonValueKind.Null, latestAnswer.GetProperty("latestEventIds").GetProperty("UnmatchedScan").ValueKind);
+        var listAnswer = await ReadAsync(list);
+        Assert.Equal(JsonValueKind.Null, listAnswer.GetProperty("latestEventId").ValueKind);
+        Assert.Equal(0, listAnswer.GetProperty("jobs").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Queries_AnUnknownQuery_Is400UnknownQuery_AndAReplayFromAnotherBootIsRefusedAsBootMismatch()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        using var unknown = await PostAsync(client, QueriesPath, """{"jobType":"UnmatchedScan","query":"nope"}""");
+        using var replay = await PostAsync(
+            client,
+            QueriesPath,
+            """{"jobType":"UnmatchedScan","query":"replay","payload":{"ranges":[{"after":"1-0"}]}}""");
+
+        Assert.Equal(JobEventErrorCodes.UnknownQuery, (await ReadAsync(unknown)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.Gone, replay.StatusCode);
+        Assert.Equal(JobEventReplayError.BootMismatch, (await ReadAsync(replay)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void OpenApi_ListsEachCommandAndQueryWithItsRequestAndResponseSchemas()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        var swaggerDocument = factory.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        using var textWriter = new StringWriter();
+        swaggerDocument.SerializeAs(OpenApiSpecVersion.OpenApi3_0, new OpenApiJsonWriter(textWriter));
+        using var document = JsonDocument.Parse(textWriter.ToString());
+        var root = document.RootElement;
+
+        var start = root.GetProperty("x-job-events").GetProperty("UnmatchedScan").GetProperty("commands").GetProperty("start");
+        var schemas = root.GetProperty("components").GetProperty("schemas");
+
+        Assert.Equal(typeof(UnmatchedScanStartCommand).FullName, start.GetProperty("request").GetString());
+        Assert.True(schemas.TryGetProperty(start.GetProperty("request").GetString()!, out var request));
+        Assert.True(request.GetProperty("properties").TryGetProperty("jobExternalId", out _));
+        Assert.True(schemas.TryGetProperty(start.GetProperty("response").GetString()!, out var response));
+        Assert.True(response.GetProperty("properties").TryGetProperty("acknowledgedBy", out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty(CommandsPath, out _));
+        Assert.True(root.GetProperty("paths").TryGetProperty(QueriesPath, out _));
+        Assert.True(root.GetProperty("x-job-events").GetProperty("UnmatchedScan").GetProperty("queries").TryGetProperty("replay", out _));
+    }
+
+    private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string path, string json)
+    {
+        using var tokenResponse = await client.GetAsync("/api/v1/antiforgery/token");
+        tokenResponse.EnsureSuccessStatusCode();
+        using var token = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("X-XSRF-TOKEN", token.RootElement.GetProperty("token").GetString());
+        return await client.SendAsync(request);
+    }
+
+    private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
+    {
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.Clone();
+    }
+}

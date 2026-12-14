@@ -17,7 +17,6 @@
  */
 using System.Threading.Channels;
 using Listenarr.Tests.Common;
-using Microsoft.AspNetCore.SignalR;
 
 namespace Listenarr.Tests.Features.Infrastructure.Library.Scanning;
 
@@ -38,8 +37,6 @@ public sealed class UnmatchedScanBackgroundServiceExpiryLoopTests : BaseTests
         var waits = 0;
         var queue = new Mock<IUnmatchedScanQueueService>();
         queue.SetupGet(candidate => candidate.Reader).Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
-        queue.SetupGet(candidate => candidate.Stopped).Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
-        queue.SetupGet(candidate => candidate.Changes).Returns(Channel.CreateUnbounded<UnmatchedScanJobChange>().Reader);
         queue.Setup(candidate => candidate.PurgeWhenDueAsync(It.IsAny<CancellationToken>()))
             .Returns<CancellationToken>(async stoppingToken =>
             {
@@ -53,7 +50,6 @@ public sealed class UnmatchedScanBackgroundServiceExpiryLoopTests : BaseTests
             new Mock<IUnmatchedScanProcessor>().Object,
             TestLibraryFilesystemReadiness.Ready(),
             logger,
-            new Mock<IHubContext<SettingsHub>>().Object,
             new Mock<IAppMetricsService>().Object,
             clock);
 
@@ -80,8 +76,6 @@ public sealed class UnmatchedScanBackgroundServiceExpiryLoopTests : BaseTests
         var tries = 0;
         var queue = new Mock<IUnmatchedScanQueueService>();
         queue.SetupGet(candidate => candidate.Reader).Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
-        queue.SetupGet(candidate => candidate.Stopped).Returns(Channel.CreateUnbounded<UnmatchedScanJob>().Reader);
-        queue.SetupGet(candidate => candidate.Changes).Returns(Channel.CreateUnbounded<UnmatchedScanJobChange>().Reader);
         queue.Setup(candidate => candidate.PurgeWhenDueAsync(It.IsAny<CancellationToken>()))
             .Returns<CancellationToken>(async stoppingToken =>
             {
@@ -94,7 +88,6 @@ public sealed class UnmatchedScanBackgroundServiceExpiryLoopTests : BaseTests
             new Mock<IUnmatchedScanProcessor>().Object,
             TestLibraryFilesystemReadiness.Ready(),
             new CapturingLogger(),
-            new Mock<IHubContext<SettingsHub>>().Object,
             new Mock<IAppMetricsService>().Object,
             clock);
 

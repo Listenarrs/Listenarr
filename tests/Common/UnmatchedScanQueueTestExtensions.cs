@@ -31,9 +31,10 @@ internal static class UnmatchedScanQueueTestExtensions
     public static async Task<Guid> EnqueueJobIdAsync(
         this IUnmatchedScanQueueService unmatchedScanQueue,
         string rootFolderPath,
-        Guid jobExternalId)
+        Guid jobExternalId,
+        Listenarr.Application.Realtime.JobEvents.JobEventOrigin? origin = null)
     {
-        var runsAs = (await unmatchedScanQueue.EnqueueAsync(rootFolderPath, jobExternalId)).JobExternalId;
+        var runsAs = (await unmatchedScanQueue.EnqueueAsync(rootFolderPath, jobExternalId, origin)).JobExternalId;
         Assert.True(unmatchedScanQueue.TryFindJob(runsAs, out var unmatchedScanJob));
         return unmatchedScanJob!.Id;
     }

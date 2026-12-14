@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Realtime.JobEvents;
+
 namespace Listenarr.Application.Audiobooks.Jobs
 {
     public class UnmatchedFileResult
@@ -109,6 +111,31 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // start's own id is recorded nowhere
         public Guid JobExternalId { get; init; }
 
+        // Who started it (the browser id and the tab's session id the start's command carried); null for a
+        // start with no browser behind it. A job has one origin, and it never changes
+        public JobEventOrigin? Origin { get; init; }
+        // Set at its creation: it waits behind another scan. Told with the worker's taking it, so a page can
+        // say it was "settled automatically" when nobody answered "Queue my scan"
+        public bool WaitedBehindAnotherScan { get; init; }
+        // The starts that joined it, each once. Under the job's lock, like the fields below
+        private readonly List<JobEventOrigin> _joinedBy = [];
+        internal JobEventOrigin? AcknowledgedBy { get; set; }
+        // The triggeredBy of the latest event queued for it: null when the server made that change itself
+        internal JobEventOrigin? LastChangeBy { get; set; }
+        // The latest of its events that reached SignalR (one dropped after its retries is not counted)
+        internal JobEventId? LatestEventId { get; set; }
+
+        // True when the origin was not there yet. Called under the job's lock
+        internal bool AddJoinedBy(JobEventOrigin joiningOrigin)
+        {
+            if (_joinedBy.Contains(joiningOrigin)) return false;
+            _joinedBy.Add(joiningOrigin);
+            return true;
+        }
+
+        // Called under the job's lock
+        internal UnmatchedScanActors ActorsLocked() => new(Origin, _joinedBy.ToList(), AcknowledgedBy, LastChangeBy);
+
         // Canceled when the job is stopped from outside, by a cancel or by the page's fail: a queued job is
         // skipped, a running one stops at its next checkpoint
         private readonly CancellationTokenSource _cancellation = new();
@@ -139,7 +166,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     ExpiresAt,
                     Results,
                     Warnings,
-                    JobExternalId);
+                    JobExternalId,
+                    ActorsLocked(),
+                    LatestEventId);
             }
         }
     }
@@ -155,5 +184,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         DateTime? ExpiresAt,
         IReadOnlyList<UnmatchedFileResult>? Results,
         IReadOnlyList<string> Warnings,
-        Guid JobExternalId);
+        Guid JobExternalId,
+        UnmatchedScanActors Actors,
+        JobEventId? LatestEventId);
 }

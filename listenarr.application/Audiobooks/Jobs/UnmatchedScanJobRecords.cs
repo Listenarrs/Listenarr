@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Realtime.JobEvents;
+
 namespace Listenarr.Application.Audiobooks.Jobs
 {
     // What the server remembers of a job external id it no longer holds as a job, or never held
@@ -22,7 +24,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
         string Status,
         Guid? ReplacedBy,
         string? ErrorReason,
-        DateTime RecordedAt);
+        DateTime RecordedAt,
+        // What the job it stands for told about who acted and its latest sent event; none for an id
+        // recorded before its start
+        UnmatchedScanActors? Actors = null,
+        JobEventId? LatestEventId = null);
 
     // The records of the ids the server holds no job for, oldest first. Not thread-safe: the queue
     // guards it with its _enqueueGate (a cancel or a start checks and records in one step with the job)
@@ -47,6 +53,14 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 _byAge.Dequeue();
                 _byJobExternalId.Remove(oldest.JobExternalId);
             }
+        }
+
+        // The id of the latest event sent for a job already recorded (its drop was announced, and sent after)
+        public void SetLatestEventId(Guid jobExternalId, JobEventId eventId)
+        {
+            if (_byJobExternalId.TryGetValue(jobExternalId, out var record)
+                && (record.LatestEventId is not { } known || known.CompareTo(eventId) < 0))
+                _byJobExternalId[jobExternalId] = record with { LatestEventId = eventId };
         }
 
         public bool TryGet(Guid jobExternalId, out UnmatchedScanJobRecord? record) =>

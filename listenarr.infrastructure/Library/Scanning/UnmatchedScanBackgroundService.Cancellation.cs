@@ -63,51 +63,5 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     unmatchedScanJobId);
             }
         }
-
-        // Announces each job stopped from outside (canceled by the user, failed by the page), queued or
-        // running, as soon as it is stopped: the queue hands each over once, and this is the only place
-        // that announces such a stop. Ends with its token
-        private async Task AnnounceStoppedAsync(CancellationToken stoppingToken)
-        {
-            try
-            {
-                await foreach (var stoppedJob in queue.Stopped.ReadAllAsync(stoppingToken))
-                    await PublishStoppedAsync(stoppedJob, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                // Stopped: nothing left to announce
-            }
-        }
-
-        // The page knows a job by its external id: the events name it, never the job's id
-        private async Task PublishStoppedAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken stoppingToken)
-        {
-            try
-            {
-                var stopped = unmatchedScanJob.Snapshot();
-                // A job the page failed is announced as the failure it is, with the reason it gave; any other stop is a cancel
-                object notification = stopped.Status == UnmatchedScanStatus.Failed
-                    ? new
-                    {
-                        jobExternalId = unmatchedScanJob.JobExternalId,
-                        count = 0,
-                        error = UnmatchedScanPublicError.FromInternal(stopped.Error, stopped.ErrorReason),
-                        errorReason = stopped.ErrorReason
-                    }
-                    : new { jobExternalId = unmatchedScanJob.JobExternalId, count = 0, canceled = true };
-                await hubContext.Clients.All.SendAsync("UnmatchedScanComplete", notification, stoppingToken);
-            }
-            catch (Exception notificationException) when (
-                notificationException is OperationCanceledException
-                    ? !stoppingToken.IsCancellationRequested
-                    : WorkerExceptionClassifier.IsNonFatal(notificationException))
-            {
-                logger.LogWarning(
-                    notificationException,
-                    "Unmatched scan job {JobId} was stopped, but its notification could not be published",
-                    unmatchedScanJob.Id);
-            }
-        }
     }
 }

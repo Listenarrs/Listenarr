@@ -23,9 +23,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
     // still show it), Replaced (a new scan of its folder; ReplacedBy names it) and Expired (retention or
     // cap). Not made for a join or a resend (no new job), nor for a Failed or Canceled job the purge
     // drops: its end was announced when it happened, and its record keeps that state. Only the fields
-    // of its kind are set. Three announcers feed the hub (these changes, the stops, and the worker's
-    // Completed and Failed), so events of different channels reach a page in no defined order: each
-    // is a hint the page checks against the job's status, never a step in a sequence
+    // of its kind are set. Queued as a job event at the point where the queue makes the change, so the
+    // events carry consecutive ids in the order of the changes
     public sealed record UnmatchedScanJobChange(
         Guid JobExternalId,
         string Status,

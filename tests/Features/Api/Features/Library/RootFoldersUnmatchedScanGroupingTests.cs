@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Listenarr.Tests.Common;
-using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging.Abstractions;
 using AppRootFoldersController = Listenarr.Api.Features.Library.RootFoldersController;
 
 namespace Listenarr.Tests.Features.Api.Features.Library;
@@ -56,12 +56,6 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => pipeline.Processor.ProcessJobAsync(pipeline.Job, CancellationToken.None));
 
-        pipeline.ClientProxy.Verify(
-            proxy => proxy.SendCoreAsync(
-                "UnmatchedScanComplete",
-                It.IsAny<object?[]>(),
-                It.IsAny<CancellationToken>()),
-            Times.Never);
         var results = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
             pipeline.Controller.GetUnmatchedResults(pipeline.JobId));
         var payload = JsonSerializer.SerializeToElement(results.Value);
@@ -88,8 +82,7 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
         UnmatchedScanQueueService Queue,
         UnmatchedScanProcessor Processor,
         Guid JobId,
-        UnmatchedScanJob Job,
-        Mock<IClientProxy> ClientProxy);
+        UnmatchedScanJob Job);
 
     private async Task<ScanPipeline> BuildScanPipelineAsync(
         string folderName,
@@ -108,27 +101,17 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
         var queue = new UnmatchedScanQueueService(
             _provider.GetRequiredService<ILogger<UnmatchedScanQueueService>>(),
             _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-        var clientProxy = new Mock<IClientProxy>();
-        clientProxy
-            .Setup(proxy => proxy.SendCoreAsync(
-                It.IsAny<string>(),
-                It.IsAny<object?[]>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        var hubClients = new Mock<IHubClients>();
-        hubClients.Setup(clients => clients.All).Returns(clientProxy.Object);
-        var hubContext = new Mock<IHubContext<SettingsHub>>();
-        hubContext.Setup(hub => hub.Clients).Returns(hubClients.Object);
         var processor = new UnmatchedScanProcessor(
             queue,
             _provider.GetRequiredService<IServiceScopeFactory>(),
             _provider.GetRequiredService<ILogger<UnmatchedScanProcessor>>(),
-            hubContext.Object,
             _provider.GetRequiredService<IFfmpegService>(),
             _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-        var controller = ActivatorUtilities.CreateInstance<AppRootFoldersController>(
+        var unmatchedScans = ActivatorUtilities.CreateInstance<UnmatchedScanJobEventHandler>(
             _provider,
-            (IUnmatchedScanQueueService)queue);
+            (IUnmatchedScanQueueService)queue,
+            new Listenarr.Infrastructure.Realtime.JobEvents.JobEventQueue(NullLogger<Listenarr.Infrastructure.Realtime.JobEvents.JobEventQueue>.Instance));
+        var controller = ActivatorUtilities.CreateInstance<AppRootFoldersController>(_provider, unmatchedScans);
 
         var enqueued = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
             await controller.ScanUnmatched(rootFolder.Id, new UnmatchedScanStartRequest(Guid.NewGuid())));
@@ -139,6 +122,6 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
         Assert.True(queue.Reader.TryRead(out var job));
         Assert.Equal(jobId, job.Snapshot().JobExternalId);
 
-        return new ScanPipeline(controller, queue, processor, jobId, job, clientProxy);
+        return new ScanPipeline(controller, queue, processor, jobId, job);
     }
 }

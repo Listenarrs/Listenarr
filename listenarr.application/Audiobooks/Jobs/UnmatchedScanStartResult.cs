@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Realtime.JobEvents;
+
 namespace Listenarr.Application.Audiobooks.Jobs
 {
     // How a start went, as the page is told
@@ -33,9 +35,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
     // The active job that keeps a start from running now
     public sealed record UnmatchedScanBlocker(string RootFolderPath, DateTime StartedAt);
 
-    // JobExternalId: the job the start runs as, its own or the one it joined (the page follows that one)
+    // JobExternalId: the job the start runs as, its own or the one it joined (the page follows that one).
+    // Actors and LatestEventId are that job's, read in the same step as the start
     public sealed record UnmatchedScanStartResult(
         Guid JobExternalId,
         string Outcome,
-        UnmatchedScanBlocker? BlockedBy);
+        UnmatchedScanBlocker? BlockedBy,
+        UnmatchedScanActors? Actors = null,
+        JobEventId? LatestEventId = null);
 }

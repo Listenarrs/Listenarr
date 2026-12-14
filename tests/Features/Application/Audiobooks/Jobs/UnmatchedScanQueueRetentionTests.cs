@@ -106,7 +106,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(UnmatchedScanStatus.Expired, queue.Cancel(jobExternalId));
 
             Assert.False(queue.TryFindJob(jobExternalId, out _));
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
         }
 
         [Fact]
@@ -174,7 +174,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         private static UnmatchedScanQueueService CreateQueue() =>
-            new(
+            UnmatchedScanQueueEvents.CreateObserved(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
     }

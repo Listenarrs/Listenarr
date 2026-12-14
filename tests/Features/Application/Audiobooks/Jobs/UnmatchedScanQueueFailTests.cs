@@ -62,10 +62,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             queue.Fail(jobExternalId, Reason);
             queue.Cancel(jobExternalId);
 
-            Assert.True(queue.Stopped.TryRead(out var announced));
+            Assert.True(queue.TryReadStopped(out var announced));
             Assert.Equal(jobExternalId, announced!.JobExternalId);
             Assert.Equal(UnmatchedScanStatus.Failed, announced.Snapshot().Status);
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
         }
 
         [Fact]
@@ -105,14 +105,14 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                     ending == UnmatchedScanStatus.Completed ? new List<UnmatchedFileResult>() : null,
                     error: ending == UnmatchedScanStatus.Failed ? "boom" : null,
                     errorReason: ending == UnmatchedScanStatus.Failed ? UnmatchedScanFailureReason.FolderChanged : null);
-            while (queue.Stopped.TryRead(out _)) { }
+            while (queue.TryReadStopped(out _)) { }
             Assert.True(queue.TryFindJob(jobExternalId, out var job));
             var before = job!.Snapshot();
 
             Assert.Equal(ending, queue.Fail(jobExternalId, Reason));
 
             Assert.Equal(before, job.Snapshot());
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
         }
 
         [Fact]
@@ -130,7 +130,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.True(queue.TryFindRecord(older, out var after));
             Assert.Equal(before, after);
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
         }
 
         [Fact]
@@ -145,7 +145,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.True(queue.TryFindRecord(jobExternalId, out var record));
             Assert.Equal(UnmatchedScanStatus.Failed, record!.Status);
             Assert.Equal(Reason, record.ErrorReason);
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
             var refusal = await Assert.ThrowsAsync<UnmatchedScanJobEndedException>(
                 () => queue.EnqueueAsync(RootFolderPath, jobExternalId));
             Assert.Equal(UnmatchedScanStatus.Failed, refusal.Record.Status);
@@ -204,7 +204,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         private static UnmatchedScanQueueService CreateQueue(TimeProvider? clock = null) =>
-            new(
+            UnmatchedScanQueueEvents.CreateObserved(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object,
                 clock);

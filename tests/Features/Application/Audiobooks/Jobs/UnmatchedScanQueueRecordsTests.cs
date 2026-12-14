@@ -131,7 +131,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.True(queue.TryFindRecord(older, out var after));
             Assert.Equal(before, after);
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
         }
 
         [Fact]
@@ -178,7 +178,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         private static UnmatchedScanQueueService CreateQueue(TimeProvider clock) =>
-            new(
+            UnmatchedScanQueueEvents.CreateObserved(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object,
                 clock);

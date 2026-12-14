@@ -133,7 +133,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             var again = await queue.EnqueueAsync(RootFolderPath, id);
 
-            Assert.Equal(new UnmatchedScanStartResult(id, UnmatchedScanStartOutcome.Started, null), again);
+            Assert.Equal(id, again.JobExternalId);
+            Assert.Equal(UnmatchedScanStartOutcome.Started, again.Outcome);
+            Assert.Null(again.BlockedBy);
         }
 
         [Fact]
@@ -177,7 +179,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             var again = await queue.EnqueueAsync(RootFolderPath, id);
 
-            Assert.Equal(new UnmatchedScanStartResult(id, UnmatchedScanStartOutcome.Started, null), again);
+            Assert.Equal(id, again.JobExternalId);
+            Assert.Equal(UnmatchedScanStartOutcome.Started, again.Outcome);
+            Assert.Null(again.BlockedBy);
         }
 
         // A stress test, not a proof: the window between the sequence number and the worker's channel is

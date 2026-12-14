@@ -69,9 +69,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var answer = StopWith(queue, stop, jobExternalId);
 
             Assert.Equal(status, answer);
-            Assert.True(queue.Stopped.TryRead(out var announced));
+            Assert.True(queue.TryReadStopped(out var announced));
             Assert.Equal(jobId, announced!.Id);
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
             var logged = await logger.FirstError.WaitAsync(WaitLimit);
             Assert.Contains(failure, logged.Exception!.Flatten().InnerExceptions);
             Assert.Contains(jobId.ToString(), logged.Message);
@@ -83,7 +83,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
                 : queue.Fail(jobExternalId, UnmatchedScanFailureReason.StartUnanswered);
 
         private static UnmatchedScanQueueService CreateQueue(ILogger<UnmatchedScanQueueService> logger) =>
-            new(logger, new Mock<IFileSystemSemanticsResolver>().Object);
+            UnmatchedScanQueueEvents.CreateObserved(logger, new Mock<IFileSystemSemanticsResolver>().Object);
 
         private sealed record LoggedError(AggregateException Exception, string Message);
 

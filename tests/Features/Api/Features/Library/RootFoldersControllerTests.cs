@@ -18,6 +18,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Listenarr.Application.Realtime.JobEvents;
+using Listenarr.Infrastructure.Realtime.JobEvents;
 using Listenarr.Tests.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
@@ -38,12 +40,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
 
             public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Reader =>
                 System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
-            public System.Threading.Channels.ChannelReader<UnmatchedScanJob> Stopped =>
-                System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJob>().Reader;
-            public System.Threading.Channels.ChannelReader<UnmatchedScanJobChange> Changes =>
-                System.Threading.Channels.Channel.CreateUnbounded<UnmatchedScanJobChange>().Reader;
             public Task PurgeWhenDueAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-            public Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId) =>
+            public Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId, JobEventOrigin? origin = null) =>
                 Task.FromResult(new UnmatchedScanStartResult(jobExternalId, UnmatchedScanStartOutcome.Started, null));
             public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record)
             {
@@ -51,7 +49,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 return false;
             }
             public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job, string status) => null;
-            public string Fail(Guid jobExternalId, string reason) => UnmatchedScanStatus.Failed;
+            public string Fail(Guid jobExternalId, string reason, JobEventOrigin? origin = null) => UnmatchedScanStatus.Failed;
+            public UnmatchedScanAcknowledgement Acknowledge(Guid jobExternalId, JobEventOrigin origin) => UnmatchedScanAcknowledgement.UnknownJob;
             public void UpdateJob(
                 Guid id,
                 string status,
@@ -78,7 +77,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 return job != null && job.JobExternalId == jobExternalId;
             }
             // Like the queue: the job's status, Canceled for an id with no job
-            public string Cancel(Guid jobExternalId) =>
+            public string Cancel(Guid jobExternalId, JobEventOrigin? origin = null) =>
                 TryFindJob(jobExternalId, out var job) && job != null
                     ? job.Snapshot().Status
                     : UnmatchedScanStatus.Canceled;
@@ -2907,17 +2906,22 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             IRootFolderWeakStoragePolicyService? weakStoragePolicyService = null)
             : base(
                 service,
-                unmatchedQueue,
-                fileRepository,
-                audiobookRepository,
-                fileSystem,
-                semanticsResolver ?? RootFoldersControllerTests.BuildSemanticsResolver(),
                 relocationService ?? Mock.Of<IRootFolderRelocationService>(),
                 storageHealthResolver ?? new HealthyStorageResolver(),
                 storageConfirmationService ?? Mock.Of<IRootFolderStorageConfirmationService>(),
                 filesystemReadiness ?? TestLibraryFilesystemReadiness.Ready(),
                 filesystemMutationGate ?? TestLibraryFilesystemReadiness.Ready(),
-                weakStoragePolicyService ?? Mock.Of<IRootFolderWeakStoragePolicyService>())
+                weakStoragePolicyService ?? Mock.Of<IRootFolderWeakStoragePolicyService>(),
+                new UnmatchedScanJobEventHandler(
+                    unmatchedQueue,
+                    service,
+                    storageHealthResolver ?? new HealthyStorageResolver(),
+                    filesystemMutationGate ?? TestLibraryFilesystemReadiness.Ready(),
+                    fileRepository,
+                    audiobookRepository,
+                    fileSystem,
+                    semanticsResolver ?? RootFoldersControllerTests.BuildSemanticsResolver(),
+                    new JobEventQueue(Microsoft.Extensions.Logging.Abstractions.NullLogger<JobEventQueue>.Instance)))
         {
         }
 

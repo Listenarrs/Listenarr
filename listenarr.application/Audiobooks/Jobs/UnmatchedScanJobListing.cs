@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Realtime.JobEvents;
+
 namespace Listenarr.Application.Audiobooks.Jobs
 {
     // A job the server holds, as the list of held jobs tells it (no results, no server Id)
@@ -27,5 +29,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         DateTime? ExpiresAt,
         int? ItemCount,
         string? ErrorReason,
-        UnmatchedScanBlocker? BlockedBy);
+        UnmatchedScanBlocker? BlockedBy,
+        UnmatchedScanActors Actors,
+        JobEventId? LatestEventId);
 }

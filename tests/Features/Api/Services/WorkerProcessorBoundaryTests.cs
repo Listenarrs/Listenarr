@@ -258,13 +258,11 @@ namespace Listenarr.Tests.Features.Api.Services
             var queue = new UnmatchedScanQueueService(
                 _provider.GetRequiredService<ILogger<UnmatchedScanQueueService>>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-            CreateHubProxy<SettingsHub>(out var hubContext);
 
             var processor = new UnmatchedScanProcessor(
                 queue,
                 _provider.GetRequiredService<IServiceScopeFactory>(),
                 _provider.GetRequiredService<ILogger<UnmatchedScanProcessor>>(),
-                hubContext.Object,
                 _provider.GetRequiredService<IFfmpegService>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
             await queue.EnqueueAsync(root);
@@ -303,12 +301,10 @@ namespace Listenarr.Tests.Features.Api.Services
             var queue = new UnmatchedScanQueueService(
                 _provider.GetRequiredService<ILogger<UnmatchedScanQueueService>>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-            CreateHubProxy<SettingsHub>(out var hubContext);
             var processor = new UnmatchedScanProcessor(
                 queue,
                 _provider.GetRequiredService<IServiceScopeFactory>(),
                 _provider.GetRequiredService<ILogger<UnmatchedScanProcessor>>(),
-                hubContext.Object,
                 _provider.GetRequiredService<IFfmpegService>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
             await queue.EnqueueAsync(root);
@@ -378,7 +374,6 @@ namespace Listenarr.Tests.Features.Api.Services
             var queue = new UnmatchedScanQueueService(
                 _provider.GetRequiredService<ILogger<UnmatchedScanQueueService>>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-            CreateHubProxy<SettingsHub>(out var hubContext);
             var ffmpeg = new Mock<IFfmpegService>(MockBehavior.Strict);
             ffmpeg.Setup(service => service.GetFfprobePathAsync())
                 .ReturnsAsync((string?)null);
@@ -386,7 +381,6 @@ namespace Listenarr.Tests.Features.Api.Services
                 queue,
                 _provider.GetRequiredService<IServiceScopeFactory>(),
                 _provider.GetRequiredService<ILogger<UnmatchedScanProcessor>>(),
-                hubContext.Object,
                 ffmpeg.Object,
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
             await queue.EnqueueAsync(root);
@@ -717,12 +711,10 @@ namespace Listenarr.Tests.Features.Api.Services
             var queue = new UnmatchedScanQueueService(
                 _provider.GetRequiredService<ILogger<UnmatchedScanQueueService>>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-            CreateHubProxy<SettingsHub>(out var hubContext);
             var processor = new UnmatchedScanProcessor(
                 queue,
                 _provider.GetRequiredService<IServiceScopeFactory>(),
                 _provider.GetRequiredService<ILogger<UnmatchedScanProcessor>>(),
-                hubContext.Object,
                 _provider.GetRequiredService<IFfmpegService>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
             await queue.EnqueueAsync(foreignRoot);
@@ -745,13 +737,11 @@ namespace Listenarr.Tests.Features.Api.Services
             var queue = new UnmatchedScanQueueService(
                 _provider.GetRequiredService<ILogger<UnmatchedScanQueueService>>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-            var clientProxy = CreateHubProxy<SettingsHub>(out var hubContext);
 
             var processor = new UnmatchedScanProcessor(
                 queue,
                 _provider.GetRequiredService<IServiceScopeFactory>(),
                 _provider.GetRequiredService<ILogger<UnmatchedScanProcessor>>(),
-                hubContext.Object,
                 _provider.GetRequiredService<IFfmpegService>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
             await queue.EnqueueAsync(missingRoot);
@@ -765,9 +755,6 @@ namespace Listenarr.Tests.Features.Api.Services
             Assert.Equal(UnmatchedScanFailureReason.FolderInaccessible, failure.Reason);
             Assert.True(queue.TryGetJob(job.Id, out var updatedJob));
             Assert.Equal(UnmatchedScanStatus.Processing, updatedJob!.Status);
-            clientProxy.Verify(
-                p => p.SendCoreAsync("UnmatchedScanComplete", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()),
-                Times.Never);
         }
 
         [Fact]
@@ -782,12 +769,10 @@ namespace Listenarr.Tests.Features.Api.Services
             var queue = new UnmatchedScanQueueService(
                 _provider.GetRequiredService<ILogger<UnmatchedScanQueueService>>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-            CreateHubProxy<SettingsHub>(out var hubContext);
             var processor = new UnmatchedScanProcessor(
                 queue,
                 _provider.GetRequiredService<IServiceScopeFactory>(),
                 _provider.GetRequiredService<ILogger<UnmatchedScanProcessor>>(),
-                hubContext.Object,
                 _provider.GetRequiredService<IFfmpegService>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>());
             await queue.EnqueueAsync(root);

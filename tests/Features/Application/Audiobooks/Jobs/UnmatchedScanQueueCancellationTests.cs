@@ -72,7 +72,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(status, queue.Cancel(jobExternalId));
             Assert.True(queue.TryGetJob(jobId, out var job));
             Assert.False(job!.CancellationToken.IsCancellationRequested);
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
             // A completed scan stays its folder's results
             if (status == UnmatchedScanStatus.Completed)
                 Assert.True(queue.TryGetLastJobForPath(RootFolderPath, out _));
@@ -89,7 +89,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             await queue.EnqueueAsync(RootFolderPath, jobExternalId);
 
             Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(jobExternalId));
-            Assert.True(queue.Stopped.TryRead(out _));
+            Assert.True(queue.TryReadStopped(out _));
         }
 
         [Fact]
@@ -117,7 +117,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         }
 
         private static UnmatchedScanQueueService CreateQueue() =>
-            new(
+            UnmatchedScanQueueEvents.CreateObserved(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
 
@@ -131,20 +131,20 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [InlineData(UnmatchedScanStatus.Canceled, false)]
         public async Task Cancel_IsHandedOverToBeAnnouncedOnlyForAJobItCancels(string status, bool handedOver)
         {
-            var queue = new UnmatchedScanQueueService(
+            var queue = UnmatchedScanQueueEvents.CreateObserved(
                 NullLogger<UnmatchedScanQueueService>.Instance,
                 new Mock<IFileSystemSemanticsResolver>().Object);
             var jobId = await queue.EnqueueAsync(RootFolderPath);
             if (status == UnmatchedScanStatus.Canceled) queue.TryCancelById(jobId, out _);
             else if (status != UnmatchedScanStatus.Queued) queue.UpdateJob(jobId, status);
             // What canceling it first handed over is not under test
-            while (queue.Stopped.TryRead(out _)) { }
+            while (queue.TryReadStopped(out _)) { }
 
             Assert.True(queue.TryCancelById(jobId, out var canceledJob));
 
-            Assert.Equal(handedOver, queue.Stopped.TryRead(out var announced));
+            Assert.Equal(handedOver, queue.TryReadStopped(out var announced));
             if (handedOver) Assert.Same(canceledJob, announced);
-            Assert.False(queue.Stopped.TryRead(out _));
+            Assert.False(queue.TryReadStopped(out _));
         }
     }
 }

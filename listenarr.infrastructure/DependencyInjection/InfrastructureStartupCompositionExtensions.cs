@@ -16,11 +16,13 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Realtime.JobEvents;
 using Listenarr.Domain.Common;
 using Listenarr.Infrastructure.Downloads.Blocklist;
 using Listenarr.Infrastructure.DependencyInjection.Workers;
 using Listenarr.Infrastructure.Persistence;
 using Listenarr.Infrastructure.Persistence.Repositories;
+using Listenarr.Infrastructure.Realtime.DependencyInjection;
 using Listenarr.Infrastructure.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
@@ -113,7 +115,11 @@ public static class InfrastructureStartupCompositionExtensions
             Log.Logger.Information("[Startup] Hosted/background services are enabled");
         }
 
-        services.AddSingleton<IUnmatchedScanQueueService, UnmatchedScanQueueService>();
+        services.AddJobEvents();
+        // The queue also records each of its scans' sent events (IJobEventSentObserver): one instance for all three
+        services.AddSingleton<UnmatchedScanQueueService>();
+        services.AddSingleton<IUnmatchedScanQueueService>(provider => provider.GetRequiredService<UnmatchedScanQueueService>());
+        services.AddSingleton<IJobEventSentObserver>(provider => provider.GetRequiredService<UnmatchedScanQueueService>());
         services.AddHostedService<LibraryFilesystemStartupReconciliationService>();
 
         if (!disableHostedServices)

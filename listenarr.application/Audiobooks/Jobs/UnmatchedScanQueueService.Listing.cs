@@ -48,7 +48,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
                             ? snapshot.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
                             : null,
                         // Only while it waits behind another active job
-                        snapshot.Status == UnmatchedScanStatus.Queued ? FindBlockerAhead(unmatchedScanJob) : null)));
+                        snapshot.Status == UnmatchedScanStatus.Queued ? FindBlockerAhead(unmatchedScanJob) : null,
+                        snapshot.Actors,
+                        snapshot.LatestEventId)));
                 }
             }
 

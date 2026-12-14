@@ -46,6 +46,7 @@ public sealed class SwaggerTagOrderDocumentFilter : IDocumentFilter
         ("System",                   "System info, health checks, logs, FFmpeg, and admin tools"),
         ("Images",                   "Cover image retrieval and cache management"),
         ("Account",                  "Authentication, user management, and CSRF tokens"),
+        ("Job Events",               "Commands and queries of the jobs the server runs (unmatched scans), and replay of their realtime events"),
         ("Discord",                  "Discord bot management and diagnostics"),
         ("Prowlarr Compatibility",   "Prowlarr-compatible indexer endpoints for external integration"),
     ];
