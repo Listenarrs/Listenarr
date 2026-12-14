@@ -582,3 +582,73 @@ describe('AudiobooksView selection while the library loads', () => {
     expect(bulkButtons(wrapper)).toEqual(bulkButtonsFor(1))
   })
 })
+
+describe('AudiobooksView bulk actions while the library is not on screen', () => {
+  const actions = ['Edit Selected', 'Organize Selected', 'Repair Selected', 'Delete Selected']
+  const disabled = (wrapper: ReturnType<typeof mount>, label: string) =>
+    toolbarButton(wrapper, label).attributes('disabled') !== undefined
+
+  it('disables Select All after a failed refresh', async () => {
+    const wrapper = await mountView()
+    libraryReplies.push(failure)
+    await refresh(wrapper)
+
+    expect(disabled(wrapper, 'Select All')).toBe(true)
+    await toolbarButton(wrapper, 'Select All').trigger('click')
+    expect(selected()).toEqual([])
+  })
+
+  it('disables the bulk actions after a failed refresh and keeps the selection', async () => {
+    const wrapper = await mountView()
+    await toolbarButton(wrapper, 'Select All').trigger('click')
+    libraryReplies.push(failure)
+    await refresh(wrapper)
+
+    expect(actions.map((label) => disabled(wrapper, label))).toEqual([true, true, true, true])
+    await toolbarButton(wrapper, 'Delete Selected').trigger('click')
+    await flushPromises()
+    expect(confirmService.visible.value).toBe(false)
+    expect(selected()).toEqual([1, 2, 3])
+  })
+
+  it('disables the bulk actions while a refresh is loading', async () => {
+    const wrapper = await mountView()
+    await toolbarButton(wrapper, 'Select All').trigger('click')
+    const answer = holdLibraryReply()
+    await refresh(wrapper)
+
+    expect(actions.map((label) => disabled(wrapper, label))).toEqual([true, true, true, true])
+    await answer(ok())
+    expect(actions.map((label) => disabled(wrapper, label))).toEqual([false, false, false, false])
+  })
+
+  it('deletes nothing when a refresh fails while the confirmation is open', async () => {
+    const wrapper = await mountView()
+    await toolbarButton(wrapper, 'Select All').trigger('click')
+    await toolbarButton(wrapper, 'Delete Selected').trigger('click')
+    await flushPromises()
+    libraryReplies.push(failure)
+    await useLibraryStore().fetchLibrary()
+    await flushPromises()
+    confirmService.confirm()
+    await flushPromises()
+
+    expect(deletedIds()).toEqual([])
+    expect(selected()).toEqual([1, 2, 3])
+  })
+
+  it('reconciles the kept selection after a successful retry', async () => {
+    const wrapper = await mountView()
+    await chooseFilter(wrapper, 'Unmonitored Only')
+    await toolbarButton(wrapper, 'Select All').trigger('click')
+    libraryReplies.push(failure)
+    await refresh(wrapper)
+    expect(selected()).toEqual([2, 3])
+
+    libraryReplies.push(ok(withBook(3, { monitored: true })))
+    await refresh(wrapper)
+
+    expect(selected()).toEqual([2])
+    expect(disabled(wrapper, 'Delete Selected')).toBe(false)
+  })
+})
