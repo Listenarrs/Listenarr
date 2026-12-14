@@ -1131,6 +1131,97 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
         }
 
         [Fact]
+        public async Task ReleaseUpgrade_WriteFailureRestoresOriginalAndRetryCommitsOnce()
+        {
+            await InitWithSqliteDatabaseAsync(builder => builder.WithSingleton<IMetadataService>(metadataServiceMock));
+            await AddAuthorizedRootAsync(FileService.GetTempPath());
+            var root = FileService.GetTempDirectory("replacement");
+            var source = FileService.GetTempDirectory("replacement-source");
+            var existing = await FileService.GetFileAsync(source, "original.mp3", "prior release");
+            var upgrade = await FileService.GetFileAsync(source, "better.mp3", "complete better release");
+            var book = await _audiobookRepository.AddAsync(new AudiobookBuilder()
+                .WithTitle("Original").WithBasePath(root).Build());
+            metadataServiceMock.AddMetadata("better", Chapter(320));
+            metadataServiceMock.AddMetadata("original", Chapter(128));
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettings
+            {
+                OutputPath = FileService.GetTempPath(), EnableMetadataProcessing = true, CompletedFileAction = FileAction.Copy
+            });
+            var importer = _provider.GetRequiredService<IDownloadImportService>();
+            var first = Assert.Single(await importer.ImportDownloadFilesAsync(book, [existing]));
+            Assert.True(first.Success, first.Message);
+            var download = await _downloadRepository.AddAsync(new DownloadBuilder().WithId("swap")
+                .WithAudiobookId(book.Id).WithStatus(DownloadStatus.ImportPending).Build());
+            var job = await _downloadProcessingJobRepository.AddAsync(new DownloadProcessingJobBuilder()
+                .WithDownload(download).WithProcessing(DateTime.UtcNow).Build());
+            var options = new DownloadImportOptions(ProcessingJob: job);
+            await using var db = await _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>().CreateDbContextAsync();
+            await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER reject_swap BEFORE INSERT ON AudiobookFiles BEGIN SELECT RAISE(ABORT,'injected'); END;");
+            var error = await Assert.ThrowsAsync<ApplicationConflictException>(() =>
+                importer.ImportDownloadFilesAsync(book, [upgrade], options: options));
+            Assert.Equal("replacement_retry", error.Code);
+            Assert.Equal("prior release", await File.ReadAllTextAsync(first.FinalPath!));
+            Assert.Equal(first.FinalPath, (await db.AudiobookFiles.AsNoTracking().SingleAsync()).Path);
+            Assert.False(job.HasCheckpoint("FilesImported"));
+            Assert.Empty(Directory.GetFiles(root, "*.bak"));
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_swap");
+            var next = Assert.Single(await importer.ImportDownloadFilesAsync(book, [upgrade], options: options));
+            Assert.True(next.Success, next.Message);
+            Assert.Equal("complete better release", await File.ReadAllTextAsync(next.FinalPath!));
+            Assert.True(File.Exists(upgrade));
+            Assert.Equal("prior release", await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(root, "*.bak"))));
+            Assert.Equal(next.FinalPath, (await db.AudiobookFiles.AsNoTracking().SingleAsync()).Path);
+            Assert.True(job.HasCheckpoint("ReleaseUpgraded"));
+            Assert.Equal(1, await db.History.CountAsync(h => h.EventType == "ReleaseUpgraded"));
+        }
+
+        private static AudioMetadata Chapter(int kbps, int track = 1, int total = 1) => new()
+        {
+            HasAudioStream = true, Codec = "mp3", Format = "mp3", BitRate = kbps * 1000,
+            TrackNumber = track, TrackTotal = total, Duration = TimeSpan.FromSeconds(1200d / total)
+        };
+
+        [Theory]
+        [InlineData(128, 192, 320, 320, true)]
+        [InlineData(128, 192, 320, 192, false)]
+        [InlineData(192, 128, 128, 320, false)]
+        [InlineData(192, 192, 192, 192, false)]
+        public void ReleaseUpgrade_RequiresEveryChapterToBeatTheBestOriginal(
+            int first, int last, int a, int b, bool expected)
+        {
+            var old = new[] { Chapter(first, 1, 2), Chapter(last, 2, 2) };
+            var incoming = new[] { Chapter(a, 1, 2), Chapter(b, 2, 2) };
+            Assert.Equal(expected, Listenarr.Application.Downloads.Import.DownloadImportService
+                .IsCompleteUpgrade(old, incoming, null));
+        }
+
+        [Theory]
+        [InlineData("duration")]
+        [InlineData("duplicate")]
+        [InlineData("missing")]
+        [InlineData("codec")]
+        [InlineData("edition")]
+        [InlineData("stream")]
+        [InlineData("unknown")]
+        public void ReleaseUpgrade_UncertainEvidenceRequiresReview(string fault)
+        {
+            var old = Chapter(128);
+            var incoming = new[] { Chapter(320, 1, 2), Chapter(320, 2, 2) };
+            switch (fault)
+            {
+                case "duration": incoming[1].Duration = TimeSpan.FromSeconds(2); break;
+                case "duplicate": incoming[1].TrackNumber = 1; break;
+                case "missing": incoming[0].TrackTotal = 3; break;
+                case "codec": incoming[0].Codec = null; break;
+                case "edition": old.Edition = "A"; incoming[0].Edition = "B"; break;
+                case "stream": incoming[0].HasAudioStream = false; break;
+                case "unknown": old.BitRate = null; break;
+            }
+            Assert.Throws<ApplicationConflictException>(() => Listenarr.Application.Downloads.Import.DownloadImportService
+                .IsCompleteUpgrade([old], incoming, null));
+        }
+
+        [Fact]
         public async Task QualityGating_SkipsLowerQualityImport()
         {
             var library = FileService.GetTempDirectory("library");
