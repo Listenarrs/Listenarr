@@ -271,6 +271,10 @@ class SignalRService {
   > = new Set()
   // The job event service's listeners: every job event as the server sent it, by its event name
   private jobEventCallbacks: Set<(eventName: string, event: unknown) => void> = new Set()
+  // The job events come over the settings hub: its connection coming and going is what the job event
+  // service has to know (the downloads hub's is not the same connection)
+  private jobEventsConnectedListeners: Set<() => void> = new Set()
+  private jobEventsDisconnectedListeners: Set<() => void> = new Set()
   private pingInterval: number | null = null
   private visibilityListener: (() => void) | null = null
   // Connection state listeners (for UI to subscribe to connect/disconnect events)
@@ -692,6 +696,7 @@ class SignalRService {
         // Send handshake on the settings connection as well
         const handshake = { protocol: 'json', version: 1 }
         this.sendOn(this.settingsConnection, JSON.stringify(handshake) + '\x1e')
+        this.jobEventsConnectedListeners.forEach((listener) => listener())
       }
 
       this.settingsConnection.onmessage = (ev) => {
@@ -702,6 +707,7 @@ class SignalRService {
       this.settingsConnection.onclose = () => {
         if (import.meta.env.DEV) console.log('[SignalR] settings connection closed')
         this.isSettingsConnecting = false
+        this.jobEventsDisconnectedListeners.forEach((listener) => listener())
         // Try to reconnect with exponential backoff
         this.settingsReconnectAttempts++
         const rawDelay = this.reconnectDelay * Math.pow(1.5, this.settingsReconnectAttempts - 1)
@@ -879,6 +885,21 @@ class SignalRService {
     this.indexersUpdatedCallbacks.add(callback)
     return () => {
       this.indexersUpdatedCallbacks.delete(callback)
+    }
+  }
+
+  // The settings hub, where the job events come, connected (events may have been missed before) or lost
+  onJobEventsConnected(callback: () => void): () => void {
+    this.jobEventsConnectedListeners.add(callback)
+    return () => {
+      this.jobEventsConnectedListeners.delete(callback)
+    }
+  }
+
+  onJobEventsDisconnected(callback: () => void): () => void {
+    this.jobEventsDisconnectedListeners.add(callback)
+    return () => {
+      this.jobEventsDisconnectedListeners.delete(callback)
     }
   }
 

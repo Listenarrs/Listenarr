@@ -49,6 +49,9 @@
       <span>{{ filesystemInitializationMessage }}</span>
     </div>
 
+    <!-- The jobs could not be synced with the server (a red message, with Sync now) -->
+    <JobEventsSyncMessage v-if="!hideLayout" />
+
     <!-- Top Navigation Bar -->
     <header
       v-if="!hideLayout"
@@ -566,6 +569,8 @@ import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useScanWaitingNotice } from '@/composables/useScanWaitingNotice'
 import { useJobsStore } from '@/stores/jobs'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
+import JobEventsSyncMessage from '@/components/ui/JobEventsSyncMessage.vue'
+import { getJobEventService } from '@/services/jobEvents'
 import { useAuthStore } from '@/stores/auth'
 import { apiService } from '@/services/api'
 import { getStartupConfigCached } from '@/services/startupConfigCache'
@@ -605,6 +610,8 @@ const libraryImportStore = useLibraryImportStore()
 useScanWaitingNotice()
 const jobsStore = useJobsStore()
 const filesystemReadinessStore = useFilesystemReadinessStore()
+// The tab's job event service: its sync state moves the page down while the red message shows
+const jobEventService = getJobEventService()
 const auth = useAuthStore()
 const authEnabled = ref(false)
 const startupConfigLoaded = ref(false)
@@ -1618,13 +1625,15 @@ const appShellCssVars = computed(() => {
   const topNavHeightPx = 60
   const securityBannerHeightPx = showSecurityWarningBanner.value ? 44 : 0
   const filesystemBannerHeightPx = showFilesystemInitializationBanner.value ? 38 : 0
-  const bannerHeightPx = securityBannerHeightPx + filesystemBannerHeightPx
+  const syncBannerHeightPx = !hideLayout.value && jobEventService.status.outOfSync ? 38 : 0
+  const bannerHeightPx = securityBannerHeightPx + filesystemBannerHeightPx + syncBannerHeightPx
   const topOffsetPx = hideLayout.value ? 0 : topNavHeightPx + bannerHeightPx
 
   return {
     '--top-nav-height': `${topNavHeightPx}px`,
     '--security-banner-height': `${securityBannerHeightPx}px`,
     '--filesystem-banner-height': `${filesystemBannerHeightPx}px`,
+    '--sync-banner-height': `${syncBannerHeightPx}px`,
     '--app-banner-height': `${bannerHeightPx}px`,
     '--app-top-offset': `${topOffsetPx}px`,
   } as Record<string, string>
@@ -1652,6 +1661,7 @@ these are not present, the Google Fonts import in `fe/index.html` will be used a
   --top-nav-height: 60px;
   --security-banner-height: 0px;
   --filesystem-banner-height: 0px;
+  --sync-banner-height: 0px;
   --app-banner-height: 0px;
   --app-top-offset: var(--top-nav-height);
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;

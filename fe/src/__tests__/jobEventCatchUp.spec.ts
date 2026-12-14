@@ -20,6 +20,8 @@ import { JobEventRequestError } from '@/services/jobEvents/jobEventTypes'
 import { REQUEST_RESEND_DELAYS_MS } from '@/services/jobEvents/jobEventConstants'
 import { BOOT, TYPE, envelope, eventId, setUpService } from './support/jobEventHarness'
 
+// The time every resend of a request takes
+const ALL_RESEND_DELAYS_MS = REQUEST_RESEND_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)
 const replays = (t: ReturnType<typeof setUpService>) =>
   t.sentQueries.filter((query) => query.query === 'replay')
 const countsApplied = (t: ReturnType<typeof setUpService>) =>
@@ -145,6 +147,8 @@ describe('job events: catching up on missed events', () => {
     })
 
     t.push(envelope(5))
+    // Long enough for every resend: a refusal is final and the replay is not asked again
+    await vi.advanceTimersByTimeAsync(ALL_RESEND_DELAYS_MS)
     await t.settle()
 
     expect(replays(t)).toHaveLength(1)

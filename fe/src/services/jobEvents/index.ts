@@ -19,16 +19,7 @@ import { createHttpJobEventTransport } from '@/services/jobEvents/jobEventTransp
 import { getBrowserId, getSessionId } from '@/services/jobEvents/jobEventIdentity'
 import { createJobEventService, type JobEventService } from '@/services/jobEvents/jobEventService'
 import { createSignalRJobEventSource } from '@/services/jobEvents/signalrJobEventSource'
-import type { JobEventSource } from '@/services/jobEvents/jobEventTypes'
 import { logger } from '@/utils/logger'
-
-// The test seam: the frontend-integration tests have no SignalR, so they put a stub source here
-// (createStubJobEventSource) before the app starts, and push the events through it
-declare global {
-  interface Window {
-    __listenarrJobEventSource?: JobEventSource
-  }
-}
 
 let tabService: JobEventService | null = null
 
@@ -36,7 +27,7 @@ let tabService: JobEventService | null = null
 export function getJobEventService(): JobEventService {
   if (tabService) return tabService
   tabService = createJobEventService({
-    source: window.__listenarrJobEventSource ?? createSignalRJobEventSource(),
+    source: createSignalRJobEventSource(),
     transport: createHttpJobEventTransport(),
     browserId: () => getBrowserId(),
     sessionId: () => getSessionId(),

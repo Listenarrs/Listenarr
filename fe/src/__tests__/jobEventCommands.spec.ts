@@ -20,6 +20,8 @@ import { REQUEST_RESEND_DELAYS_MS } from '@/services/jobEvents/jobEventConstants
 import { JobEventRequestError } from '@/services/jobEvents/jobEventTypes'
 import { OWN_BROWSER, OWN_SESSION, TYPE, setUpService } from './support/jobEventHarness'
 
+// The time every resend of a request takes
+const ALL_RESEND_DELAYS_MS = REQUEST_RESEND_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)
 const START = { rootFolderId: 7, jobExternalId: 'scan-a' }
 
 describe('job events: commands and queries', () => {
@@ -77,9 +79,11 @@ describe('job events: commands and queries', () => {
       throw new JobEventRequestError('conflict', 409, { code: 'job_id_conflict' })
     })
 
-    const refused = t.service.command(TYPE, 'start', START)
+    const refused = t.service.command(TYPE, 'start', START).catch((error: unknown) => error)
+    // Long enough for every resend: a refusal is answered at once and never waits for one
+    await vi.advanceTimersByTimeAsync(ALL_RESEND_DELAYS_MS)
 
-    await expect(refused).rejects.toMatchObject({ status: 409, code: 'job_id_conflict' })
+    expect(await refused).toMatchObject({ status: 409, code: 'job_id_conflict' })
     expect(t.sentCommands).toHaveLength(1)
   })
 

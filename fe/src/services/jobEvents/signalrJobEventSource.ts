@@ -18,13 +18,13 @@
 import { signalRService } from '@/services/signalr'
 import type { JobEventSource } from '@/services/jobEvents/jobEventTypes'
 
-// The app's event source: the job events the SignalR connection receives, and its connection state
+// The app's event source: the job events the settings hub sends, and the state of that connection
 export function createSignalRJobEventSource(
   service: typeof signalRService = signalRService,
 ): JobEventSource {
   return {
     onEvent: (listener) => service.onJobEvent(listener),
-    onConnected: (listener) => service.onConnected(listener),
-    onDisconnected: (listener) => service.onDisconnected(listener),
+    onConnected: (listener) => service.onJobEventsConnected(listener),
+    onDisconnected: (listener) => service.onJobEventsDisconnected(listener),
   }
 }
