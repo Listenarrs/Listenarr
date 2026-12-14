@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { expect, type Locator } from '@playwright/test'
 import type { ApiStubs } from '../../support/api-stubs.js'
 import { incoming } from './library-import-scan-helpers.js'
 
@@ -31,4 +32,20 @@ export async function serverJobs(api: ApiStubs, finished: number, running: numbe
     })
     if (index < finished) scan.finish([])
   }
+}
+
+// An element's box once the page has stopped moving it: a banner or a font arriving after the load
+// shifts the layout, so a box read right after the load may be one the page leaves a moment later.
+// Read until two reads in a row agree.
+export async function settledBox(locator: Locator) {
+  let last = ''
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await locator.boundingBox())
+      const settled = now === last
+      last = now
+      return settled
+    })
+    .toBe(true)
+  return (await locator.boundingBox())!
 }

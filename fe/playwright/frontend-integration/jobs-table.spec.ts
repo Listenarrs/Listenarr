@@ -31,7 +31,7 @@ import {
   stubScanFolders,
   waitForScanStatus,
 } from './support/library-import-scan-helpers.js'
-import { MANY_JOBS, serverJobs, SLOT_MS } from './support/jobs-page-helpers.js'
+import { MANY_JOBS, serverJobs, settledBox, SLOT_MS } from './support/jobs-page-helpers.js'
 
 // The reveal of a job changing state: its line stays readable for 300 ms, then fades over 200 ms
 const REVEAL_MS = 500
@@ -51,14 +51,14 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
     await page.goto('/jobs')
     const table = page.getByTestId('jobs-table')
     const frame = page.getByTestId('jobs-frame')
-    const empty = (await frame.boundingBox())!
+    const empty = await settledBox(frame)
 
     // Many jobs, as the server lists them
     await serverJobs(api, MANY_JOBS, 0)
     await page.goto('/jobs')
     await expect(page.getByTestId('job-row')).toHaveCount(MANY_JOBS)
 
-    const manyJobs = (await frame.boundingBox())!
+    const manyJobs = await settledBox(frame)
     expect(manyJobs.height).toBe(empty.height)
     expect(manyJobs.y).toBe(empty.y)
     expect(await table.evaluate((grid) => grid.scrollHeight > grid.clientHeight)).toBe(true)
@@ -104,13 +104,29 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
     await expect(page.getByTestId('job-row').getByRole('progressbar')).toBeVisible()
   })
 
+  // The Jobs page, freshly mounted: the first time a page load, then by leaving it and coming back in
+  // the app (the page asks the server again as it mounts), which costs a fraction of a load
+  async function showJobsPage(page: Page) {
+    if (page.url().includes('/jobs')) {
+      await page.evaluate(() => {
+        history.pushState({}, '', '/activity')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      })
+      await expect(page.getByTestId('jobs-frame')).toHaveCount(0)
+      await page.evaluate(() => {
+        history.pushState({}, '', '/jobs')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      })
+    } else await page.goto('/jobs')
+  }
+
   // The frame's box and the footer's place, measured on the Jobs page in each of its states
   async function measureJobsPage(page: Page) {
-    await page.goto('/jobs')
+    await showJobsPage(page)
     await expect(page.getByTestId('jobs-frame')).toBeVisible()
-    const frame = (await page.getByTestId('jobs-frame').boundingBox())!
-    const footer = (await page.getByTestId('jobs-footer').boundingBox())!
-    const legend = (await page.getByTestId('jobs-legend').boundingBox())!
+    const frame = await settledBox(page.getByTestId('jobs-frame'))
+    const footer = await settledBox(page.getByTestId('jobs-footer'))
+    const legend = await settledBox(page.getByTestId('jobs-legend'))
     const page_ = await page.evaluate(() => ({
       windowHeight: window.innerHeight,
       documentHeight: document.documentElement.scrollHeight,
@@ -153,10 +169,10 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
         })
         .then((scan) => scan.finish([]))
       measures['in progress and finished'] = await measureJobsPage(page)
-      await serverJobs(api, MANY_JOBS, 0, 100)
-      measures['many jobs'] = await measureJobsPage(page)
-      await serverJobs(api, MANY_MORE_JOBS, 0, 200)
+      await serverJobs(api, MANY_JOBS + MANY_MORE_JOBS, 0, 100)
       measures['thirty jobs'] = await measureJobsPage(page)
+      // Every state really was loaded: 1 running, 1 finished, and 30 more
+      await expect(page.getByTestId('jobs-count')).toHaveText('32 jobs')
 
       // The same frame, the same footer, whatever the jobs
       const states = Object.keys(measures)

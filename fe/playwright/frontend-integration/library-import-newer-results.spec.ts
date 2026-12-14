@@ -17,7 +17,7 @@
  */
 import { libraryImportUnmatchedFixture } from '../support/api-stubs.js'
 import { expect, test } from '../support/test.js'
-import type { Page, Response } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import type { ApiStubs } from '../support/api-stubs.js'
 import {
   incoming,
@@ -70,21 +70,37 @@ const askServerAgain = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
 // The page, away from Library Import, is asked to look again: it asks the server for the folder,
-// finds a newer scan, and loads the folder's new results (two answers). Returning before they have
-// been handled would play the change in front of the user (the short reveal), not as a return
+// finds a newer scan, and loads the folder's new results. How many questions that takes depends on
+// the timing (a question asked while another is open is asked again once it is answered), so what is
+// waited for is the end of them: at least the two, none still open, and none new asked since.
+// Returning before they have been handled would play the change in front of the user (the short
+// reveal), not as a return
 async function askAwayAndWaitForTheAnswers(page: Page) {
-  const ANSWERS = 2
-  let answers = 0
-  const count = (response: Response) => {
-    if (new URL(response.url()).pathname.endsWith('/unmatched')) answers++
+  const MIN_QUESTIONS = 2
+  const isFolderResults = (url: string) => new URL(url).pathname.endsWith('/unmatched')
+  let asked = 0
+  let open = 0
+  const onRequest = (request: Request) => {
+    if (!isFolderResults(request.url())) return
+    asked++
+    open++
   }
-  page.on('response', count)
+  const onEnd = (request: Request) => {
+    if (isFolderResults(request.url())) open--
+  }
+  page.on('request', onRequest)
+  page.on('requestfinished', onEnd)
+  page.on('requestfailed', onEnd)
   await askServerAgain(page)
-  await expect.poll(() => answers, SLOW_SERVER).toBe(ANSWERS)
-  page.off('response', count)
-  // Their handling, in the page, comes before the next thing the test asks of it
+  await expect.poll(() => asked >= MIN_QUESTIONS && open === 0, SLOW_SERVER).toBe(true)
+  // Their handling, in the page, may ask once more: it is seen here before going on
+  const askedBefore = asked
   await page.evaluate(() => undefined)
   await page.evaluate(() => undefined)
+  await expect.poll(() => open === 0 && asked === askedBefore, SLOW_SERVER).toBe(true)
+  page.off('request', onRequest)
+  page.off('requestfinished', onEnd)
+  page.off('requestfailed', onEnd)
 }
 
 test.describe('Library Import results of a scan another browser ran (API-stubbed)', () => {
