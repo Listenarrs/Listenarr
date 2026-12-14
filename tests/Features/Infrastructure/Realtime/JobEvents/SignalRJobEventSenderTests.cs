@@ -58,7 +58,8 @@ public sealed class SignalRJobEventSenderTests : BaseTests
 
         Assert.Equal("UnmatchedScanJobChanged", sentMethod);
         var message = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(Assert.Single(sentArguments!));
-        Assert.Equal("Queued", message["status"]);
+        var payload = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(message["payload"]);
+        Assert.Equal("Queued", payload["status"]);
         Assert.Equal("UnmatchedScan", message["jobType"]);
         Assert.Equal("1700000000000-4", message["eventId"]);
         Assert.Equal(jobExternalId, message["jobExternalId"]);
@@ -66,7 +67,7 @@ public sealed class SignalRJobEventSenderTests : BaseTests
     }
 
     [Fact]
-    public void ToWireMessage_AChangeTheServerMadeItself_HasANullTriggeredBy_AndAPayloadNeverReplacesAReservedKey()
+    public void ToWireMessage_IsTheEnvelope_WithEveryEmptyFieldAsAnExplicitNull_AndTheTypesOwnFieldsInThePayload()
     {
         var jobEvent = new JobEvent(
             JobEventTypes.UnmatchedScan,
@@ -74,13 +75,45 @@ public sealed class SignalRJobEventSenderTests : BaseTests
             new JobEventId(1, 0),
             null,
             null,
-            new Dictionary<string, object?> { ["eventId"] = "forged", ["triggeredBy"] = "forged" });
+            new Dictionary<string, object?> { ["eventId"] = "inside", ["status"] = "Queued" });
 
         var message = jobEvent.ToWireMessage();
 
-        Assert.True(message.ContainsKey("triggeredBy"));
-        Assert.Null(message["triggeredBy"]);
+        Assert.Equal(
+            ["eventId", "jobExternalId", "jobType", "lastChangeBy", "origin", "payload", "triggeredBy"],
+            message.Keys.Order());
         Assert.Equal("1-0", message["eventId"]);
-        Assert.False(message.ContainsKey("jobExternalId"));
+        Assert.Equal(JobEventTypes.UnmatchedScan, message["jobType"]);
+        Assert.Null(message["jobExternalId"]);
+        Assert.Null(message["triggeredBy"]);
+        Assert.Null(message["origin"]);
+        Assert.Null(message["lastChangeBy"]);
+        // What the payload holds stays in it, whatever its names
+        var payload = Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(message["payload"]);
+        Assert.Equal("inside", payload["eventId"]);
+        Assert.Equal("Queued", payload["status"]);
+    }
+
+    [Fact]
+    public void ToWireMessage_NamesWhoStartedTheJob_AndWhoTriggeredThisEvent_AsItsLastChange()
+    {
+        var origin = new JobEventOrigin("browser-1", "session-1");
+        var triggeredBy = new JobEventOrigin("browser-2", "session-9");
+        var jobExternalId = Guid.NewGuid();
+        var jobEvent = new JobEvent(
+            JobEventTypes.UnmatchedScan,
+            "UnmatchedScanJobChanged",
+            new JobEventId(1, 7),
+            jobExternalId,
+            triggeredBy,
+            new Dictionary<string, object?>(),
+            origin);
+
+        var message = jobEvent.ToWireMessage();
+
+        Assert.Equal(jobExternalId, message["jobExternalId"]);
+        Assert.Equal(origin, message["origin"]);
+        Assert.Equal(triggeredBy, message["triggeredBy"]);
+        Assert.Equal(triggeredBy, message["lastChangeBy"]);
     }
 }

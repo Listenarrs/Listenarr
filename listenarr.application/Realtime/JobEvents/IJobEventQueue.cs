@@ -34,7 +34,8 @@ namespace Listenarr.Application.Realtime.JobEvents
             string eventName,
             Guid? jobExternalId,
             JobEventOrigin? triggeredBy,
-            IReadOnlyDictionary<string, object?> payload);
+            IReadOnlyDictionary<string, object?> payload,
+            JobEventOrigin? origin = null);
 
         // The last event queued for the type, whatever job it was about; null while it has none since the boot
         JobEventId? LatestEventId(string jobType);

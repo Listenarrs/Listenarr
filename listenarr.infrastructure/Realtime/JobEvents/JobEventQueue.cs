@@ -61,12 +61,13 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
             string eventName,
             Guid? jobExternalId,
             JobEventOrigin? triggeredBy,
-            IReadOnlyDictionary<string, object?> payload)
+            IReadOnlyDictionary<string, object?> payload,
+            JobEventOrigin? origin = null)
         {
             lock (_gate)
             {
                 var state = StateOf(jobType);
-                var jobEvent = Create(state, jobType, eventName, jobExternalId, triggeredBy, payload);
+                var jobEvent = Create(state, jobType, eventName, jobExternalId, triggeredBy, payload, origin);
                 if (state.Pending < _limits.PendingPerType)
                 {
                     Append(state, jobEvent);
@@ -160,8 +161,9 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
             string eventName,
             Guid? jobExternalId,
             JobEventOrigin? triggeredBy,
-            IReadOnlyDictionary<string, object?> payload) =>
-            new(jobType, eventName, new JobEventId(BootTimestamp, state.NextCount++), jobExternalId, triggeredBy, payload);
+            IReadOnlyDictionary<string, object?> payload,
+            JobEventOrigin? origin = null) =>
+            new(jobType, eventName, new JobEventId(BootTimestamp, state.NextCount++), jobExternalId, triggeredBy, payload, origin);
 
         private void Append(TypeState state, JobEvent jobEvent)
         {

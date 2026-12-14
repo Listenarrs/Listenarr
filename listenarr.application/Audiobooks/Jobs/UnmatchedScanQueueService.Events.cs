@@ -132,7 +132,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
             {
                 unmatchedScanJob.LastChangeBy = triggeredBy;
                 unmatchedScanJob.ActorsLocked().AddTo(payload);
-                _jobEvents.Enqueue(JobEventTypes.UnmatchedScan, eventName, unmatchedScanJob.JobExternalId, triggeredBy, payload);
+                _jobEvents.Enqueue(JobEventTypes.UnmatchedScan, eventName, unmatchedScanJob.JobExternalId, triggeredBy, payload, unmatchedScanJob.Origin);
             }
             catch (Exception queueException) when (WorkerExceptionClassifier.IsNonFatal(queueException))
             {
@@ -172,8 +172,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 string eventName,
                 Guid? jobExternalId,
                 JobEventOrigin? triggeredBy,
-                IReadOnlyDictionary<string, object?> payload) =>
-                new(jobType, eventName, new JobEventId(0, 0), jobExternalId, triggeredBy, payload);
+                IReadOnlyDictionary<string, object?> payload,
+                JobEventOrigin? origin = null) =>
+                new(jobType, eventName, new JobEventId(0, 0), jobExternalId, triggeredBy, payload, origin);
 
             public JobEventId? LatestEventId(string jobType) => null;
         }

@@ -18,26 +18,32 @@
 namespace Listenarr.Application.Realtime.JobEvents
 {
     // One event about a job, as queued: it has its id from that moment and keeps it through every retry
-    // of its send. Payload holds what the event tells (status, counts...), never the job's results
+    // of its send. It travels as an envelope (see ToWireMessage): the fields every job type has, then the
+    // type's own fields in Payload (status, counts... never the job's results). Origin is who started the job;
+    // the event's last change is the one it makes itself, so LastChangeBy is its TriggeredBy
     public sealed record JobEvent(
         string JobType,
         string EventName,
         JobEventId EventId,
         Guid? JobExternalId,
         JobEventOrigin? TriggeredBy,
-        IReadOnlyDictionary<string, object?> Payload)
+        IReadOnlyDictionary<string, object?> Payload,
+        JobEventOrigin? Origin = null)
     {
-        // The reserved keys are set last, so a payload can never replace one
-        public IReadOnlyDictionary<string, object?> ToWireMessage()
-        {
-            var message = new Dictionary<string, object?>(Payload)
+        public JobEventOrigin? LastChangeBy => TriggeredBy;
+
+        // { jobType, jobExternalId, eventId, triggeredBy, origin, lastChangeBy, payload }: every key is there,
+        // an empty one as an explicit null. Live and replayed events are this same shape
+        public IReadOnlyDictionary<string, object?> ToWireMessage() =>
+            new Dictionary<string, object?>
             {
                 ["jobType"] = JobType,
+                ["jobExternalId"] = JobExternalId,
                 ["eventId"] = EventId.ToString(),
                 ["triggeredBy"] = TriggeredBy,
+                ["origin"] = Origin,
+                ["lastChangeBy"] = LastChangeBy,
+                ["payload"] = Payload,
             };
-            if (JobExternalId is { } jobExternalId) message["jobExternalId"] = jobExternalId;
-            return message;
-        }
     }
 }

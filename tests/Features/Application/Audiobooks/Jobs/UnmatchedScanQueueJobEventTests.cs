@@ -138,7 +138,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var complete = Assert.Single(queue.TakeEvents());
             Assert.Equal(true, complete.Payload["canceled"]);
             Assert.Equal(FirstTab, complete.TriggeredBy);
-            Assert.Equal(FirstTab, complete.Payload["lastChangeBy"]);
+            Assert.Equal(FirstTab, complete.LastChangeBy);
         }
 
         [Fact]
@@ -171,26 +171,55 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Null(actors.AcknowledgedBy);
             var queued = Assert.Single(queue.TakeEvents());
             Assert.Equal(FirstTab, queued.TriggeredBy);
-            Assert.Equal(FirstTab, queued.Payload["origin"]);
-            Assert.Equal(FirstTab, queued.Payload["lastChangeBy"]);
+            Assert.Equal(FirstTab, queued.Origin);
+            Assert.Equal(FirstTab, queued.LastChangeBy);
         }
 
         [Fact]
-        public async Task EnqueueAsync_AStartThatJoinsTheScan_AddsItsOriginToJoinedByOnce_WithoutAnEvent()
+        public async Task EnqueueAsync_AStartThatJoinsTheScan_AddsItsOriginToJoinedByOnce_AndQueuesOneChangedEventNamingTheJoiner()
         {
             var queue = CreateQueue();
             var scan = (await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid(), FirstTab)).JobExternalId;
             queue.TakeEvents();
 
             var joined = await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid(), OtherBrowser);
+            // The same joiner again is no new join: nothing changes, no event
             await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid(), OtherBrowser);
+            var firstJoin = Assert.Single(queue.TakeEvents());
             await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid(), SecondTab);
+            var secondJoin = Assert.Single(queue.TakeEvents());
 
             Assert.Equal(UnmatchedScanStartOutcome.Joined, joined.Outcome);
             Assert.True(queue.TryFindJob(scan, out var job));
             Assert.Equal([OtherBrowser, SecondTab], job!.Snapshot().Actors.JoinedBy);
             Assert.Equal(FirstTab, job.Snapshot().Actors.Origin);
-            Assert.Empty(queue.TakeEvents());
+            Assert.Equal(UnmatchedScanEventNames.JobChanged, firstJoin.EventName);
+            Assert.Equal(scan, firstJoin.JobExternalId);
+            Assert.Equal(OtherBrowser, firstJoin.TriggeredBy);
+            Assert.Equal(OtherBrowser, firstJoin.LastChangeBy);
+            Assert.Equal(FirstTab, firstJoin.Origin);
+            Assert.Equal(UnmatchedScanStatus.Queued, firstJoin.Payload["status"]);
+            Assert.Equal(new[] { OtherBrowser }, Assert.IsAssignableFrom<IEnumerable<JobEventOrigin>>(firstJoin.Payload["joinedBy"]));
+            Assert.Equal(new[] { OtherBrowser, SecondTab }, Assert.IsAssignableFrom<IEnumerable<JobEventOrigin>>(secondJoin.Payload["joinedBy"]));
+            Assert.Equal(firstJoin.EventId.Count + 1, secondJoin.EventId.Count);
+        }
+
+        // The joining start's id is recorded nowhere: sent again once the joined scan ended, it starts a new scan
+        [Fact]
+        public async Task EnqueueAsync_AJoiningStartSentAgainAfterTheJoinedScanEnded_StartsANewScan()
+        {
+            var queue = CreateQueue();
+            var scan = (await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid(), FirstTab)).JobExternalId;
+            var joiningId = Guid.NewGuid();
+            var joined = await queue.EnqueueAsync(RootFolderPath, joiningId, OtherBrowser);
+            queue.Cancel(scan, FirstTab);
+
+            var again = await queue.EnqueueAsync(RootFolderPath, joiningId, OtherBrowser);
+
+            Assert.Equal(scan, joined.JobExternalId);
+            Assert.Equal(joiningId, again.JobExternalId);
+            Assert.NotEqual(scan, again.JobExternalId);
+            Assert.Equal(UnmatchedScanStartOutcome.Started, again.Outcome);
         }
 
         [Fact]
@@ -222,10 +251,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             queue.Cancel(waiting, OtherBrowser);
 
             var complete = Assert.Single(queue.TakeEvents());
-            Assert.Equal(FirstTab, complete.Payload["origin"]);
+            Assert.Equal(FirstTab, complete.Origin);
             Assert.Equal(new[] { OtherBrowser }, Assert.IsAssignableFrom<IEnumerable<JobEventOrigin>>(complete.Payload["joinedBy"]));
             Assert.Equal(SecondTab, complete.Payload["acknowledgedBy"]);
-            Assert.Equal(OtherBrowser, complete.Payload["lastChangeBy"]);
+            Assert.Equal(OtherBrowser, complete.LastChangeBy);
         }
 
         [Fact]
@@ -282,7 +311,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(settledAutomatically, processing.Payload["settledAutomatically"]);
             // The server settled it itself: no browser's command caused this change
             Assert.Null(processing.TriggeredBy);
-            Assert.Null(processing.Payload["lastChangeBy"]);
+            Assert.Null(processing.LastChangeBy);
         }
 
         [Fact]

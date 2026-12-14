@@ -40,13 +40,11 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         public override int GetHashCode() => HashCode.Combine(Origin, AcknowledgedBy, LastChangeBy, JoinedBy.Count);
 
-        // The keys the events carry them under (the same names the answers use)
+        // What an event's payload holds of them: the origin and the last change are in the envelope
         public void AddTo(IDictionary<string, object?> payload)
         {
-            payload["origin"] = Origin;
             payload["joinedBy"] = JoinedBy;
             payload["acknowledgedBy"] = AcknowledgedBy;
-            payload["lastChangeBy"] = LastChangeBy;
         }
     }
 

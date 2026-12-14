@@ -249,6 +249,14 @@ public sealed class JobEventDispatcherTests : BaseTests
         Assert.Equal(
             events.Skip(1).Select(queued => queued.EventId.ToString()),
             answer.Events.Select(replayed => (string)replayed["eventId"]!));
+        // The same envelopes as the live events: the type's own fields stay in the payload
+        Assert.All(answer.Events, replayed =>
+        {
+            Assert.Equal(EchoJobType, replayed["jobType"]);
+            Assert.Equal(ScanId, replayed["jobExternalId"]);
+            Assert.Equal("Queued", Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(replayed["payload"])["status"]);
+            Assert.False(replayed.ContainsKey("status"));
+        });
     }
 
     [Theory]

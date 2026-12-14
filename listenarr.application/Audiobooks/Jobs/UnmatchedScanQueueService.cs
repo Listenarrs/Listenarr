@@ -98,9 +98,18 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     lock (candidateJob)
                     {
                         if (!UnmatchedScanStatus.IsActive(candidateJob.Status)) continue;
-                        // The joining start is told apart from the origin by its own browser and tab; a start
-                        // sent again by the same tab is no new join. No event: the scan itself did not change
-                        if (origin != null) candidateJob.AddJoinedBy(origin);
+                        // The joining start is told apart from the origin by its own browser and tab,
+                        // and the joiner is told to the tabs with an event of its own, naming it. Only a new joiner:
+                        // the same tab sending again changes nothing
+                        if (origin != null && candidateJob.AddJoinedBy(origin))
+                            AnnounceChange(
+                                candidateJob,
+                                new UnmatchedScanJobChange(
+                                    candidateJob.JobExternalId,
+                                    candidateJob.Status,
+                                    RootFolderPath: candidateJob.RootFolderPath,
+                                    StartedAt: candidateJob.EnqueuedAt),
+                                origin);
                         _logger.LogInformation(
                             "A new unmatched scan of {Path} joins job {JobId}, which already scans it",
                             rootFolderPath,
