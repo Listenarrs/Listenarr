@@ -2379,6 +2379,8 @@ function cancelDelete() {
 
 async function executeDelete() {
   if (deleting.value || !deleteTarget.value) return
+  // A refresh may have started or failed while the confirmation was open
+  if (!libraryReady.value) return cancelDelete()
 
   deleting.value = true
   try {
