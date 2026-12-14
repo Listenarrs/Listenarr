@@ -50,12 +50,12 @@ describe('job events: internal events between the tabs of a browser', () => {
     const heardByB = vi.fn()
     tabB.onEvent(heardByB)
 
-    tabA.send({ kind: 'NotificationsRead', keys: ['job-1|done'] })
-    tabA.send({ kind: 'NotificationsDismissed', keys: ['job-2|failed'] })
+    tabA.send({ kind: 'NotificationsRead', menu: 'jobs', keys: ['job-1|done'] })
+    tabA.send({ kind: 'NotificationsDismissed', menu: 'jobs', keys: ['job-2|failed'] })
 
     expect(heardByB.mock.calls.map(([event]) => event)).toEqual([
-      { kind: 'NotificationsRead', keys: ['job-1|done'] },
-      { kind: 'NotificationsDismissed', keys: ['job-2|failed'] },
+      { kind: 'NotificationsRead', menu: 'jobs', keys: ['job-1|done'] },
+      { kind: 'NotificationsDismissed', menu: 'jobs', keys: ['job-2|failed'] },
     ])
   })
 
@@ -64,7 +64,7 @@ describe('job events: internal events between the tabs of a browser', () => {
     const heardByA = vi.fn()
     tabA.onEvent(heardByA)
 
-    tabA.send({ kind: 'NotificationsRead', keys: ['job-1|done'] })
+    tabA.send({ kind: 'NotificationsRead', menu: 'jobs', keys: ['job-1|done'] })
 
     expect(heardByA).not.toHaveBeenCalled()
   })
@@ -77,7 +77,8 @@ describe('job events: internal events between the tabs of a browser', () => {
 
     stranger.postMessage({ kind: 'Other' })
     stranger.postMessage('text')
-    stranger.postMessage({ kind: 'NotificationsRead', keys: 'no' })
+    stranger.postMessage({ kind: 'NotificationsRead', menu: 'jobs', keys: 'no' })
+    stranger.postMessage({ kind: 'NotificationsRead', keys: ['a'] })
 
     expect(heardByB).not.toHaveBeenCalled()
   })
@@ -88,7 +89,7 @@ describe('job events: internal events between the tabs of a browser', () => {
     const stop = tabB.onEvent(heard)
 
     stop()
-    tabA.send({ kind: 'NotificationsRead', keys: ['a'] })
+    tabA.send({ kind: 'NotificationsRead', menu: 'jobs', keys: ['a'] })
 
     expect(heard).not.toHaveBeenCalled()
   })
@@ -96,7 +97,9 @@ describe('job events: internal events between the tabs of a browser', () => {
   it('does nothing, and does not fail, where there is no BroadcastChannel', () => {
     const channel = createInternalChannel(null)
 
-    expect(() => channel.send({ kind: 'NotificationsRead', keys: ['a'] })).not.toThrow()
+    expect(() =>
+      channel.send({ kind: 'NotificationsRead', menu: 'jobs', keys: ['a'] }),
+    ).not.toThrow()
     expect(channel.onEvent(() => undefined)).toBeTypeOf('function')
   })
 })

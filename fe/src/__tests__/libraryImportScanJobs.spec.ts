@@ -264,6 +264,45 @@ describe('the scans of a tab, from the server events', () => {
     expect(t.jobs.jobOf('scan-a')).toMatchObject({ status: 'done', rootFolderId: 1 })
   })
 
+  it('remembers the job it waited behind once the worker takes it', () => {
+    const t = setUp()
+    t.jobs.applyEvent(
+      queued(0, { blockedBy: { rootFolderPath: '/archive', startedAt: '2026-12-14T09:59:00Z' } }),
+    )
+
+    t.jobs.applyEvent(event(1, { status: 'Processing' }))
+
+    expect(t.jobs.jobOf('scan-a')).toMatchObject({ blockedBy: null, waitedBehind: '/archive' })
+  })
+
+  it('knows a scan the list showed when the tab opened until an event changes it', async () => {
+    const t = setUp()
+    t.answers.query.set('list', () => ({
+      jobs: [
+        {
+          jobExternalId: 'scan-a',
+          rootFolderPath: '/incoming',
+          status: 'Processing',
+          enqueuedAt: '2026-12-14T09:00:00Z',
+          eventId: `${BOOT}-4`,
+          origin: other,
+          joinedBy: [],
+          acknowledgedBy: null,
+          lastChangeBy: null,
+        },
+      ],
+      latestEventId: `${BOOT}-4`,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    }))
+    await t.jobs.resync()
+    expect(t.jobs.jobOf('scan-a')!.foundAtOpen).toBe(true)
+
+    t.jobs.applyEvent(event(5, { status: 'Completed', count: 1 }))
+
+    expect(t.jobs.jobOf('scan-a')!.foundAtOpen).toBe(false)
+  })
+
   it('leaves out a scan of a folder it does not know', () => {
     const t = setUp()
 

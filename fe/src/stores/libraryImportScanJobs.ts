@@ -51,6 +51,10 @@ export interface ScanJob {
   replacedBy: string | null
   // The job ahead of it, while it is queued behind another
   blockedBy: { rootFolderPath: string; startedAt: string } | null
+  // The folder of the job it waited behind, once it no longer waits
+  waitedBehind: string | null
+  // The list showed it when the tab opened and no event changed it since: not news
+  foundAtOpen: boolean
   // Started by itself once the job ahead ended, with nobody having answered "Queue my scan"
   settledAutomatically: boolean
   origin: JobEventOrigin | null
@@ -192,6 +196,8 @@ export function createScanJobs(deps: ScanJobsDeps) {
       errorReason: textOf(listed.errorReason),
       replacedBy: null,
       blockedBy: blockerOf(listed.blockedBy),
+      waitedBehind: null,
+      foundAtOpen: true,
       settledAutomatically: false,
       origin: (listed.origin as JobEventOrigin | null) ?? null,
       joinedBy: originsOf(listed.joinedBy),
@@ -224,6 +230,8 @@ export function createScanJobs(deps: ScanJobsDeps) {
       errorReason: null,
       replacedBy: null,
       blockedBy: null,
+      waitedBehind: null,
+      foundAtOpen: false,
       settledAutomatically: false,
       origin: event.origin,
       joinedBy: [],
@@ -241,7 +249,9 @@ export function createScanJobs(deps: ScanJobsDeps) {
     if (status) job.status = status
     const ended = job.status !== 'queued' && job.status !== 'running'
     job.finishedAt = ended ? new Date(deps.now()).toISOString() : null
+    if (job.status !== 'queued' && job.blockedBy) job.waitedBehind = job.blockedBy.rootFolderPath
     job.blockedBy = job.status === 'queued' ? (blockerOf(payload.blockedBy) ?? job.blockedBy) : null
+    job.foundAtOpen = false
     if (job.status === 'done') {
       job.itemCount = numberOf(payload.count)
       job.warningCount = numberOf(payload.warningCount)
@@ -386,6 +396,8 @@ export function createScanJobs(deps: ScanJobsDeps) {
         errorReason: null,
         replacedBy: null,
         blockedBy,
+        waitedBehind: null,
+        foundAtOpen: false,
         settledAutomatically: false,
         origin: null,
         joinedBy: [],

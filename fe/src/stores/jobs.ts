@@ -16,16 +16,21 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
+import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useRootFoldersStore } from '@/stores/rootFolders'
+import { useScanJobsStore } from '@/stores/scanJobs'
+import type { ScanJob } from '@/stores/libraryImportScanJobs'
+import { getBrowserId, getSessionId } from '@/services/jobEvents/jobEventIdentity'
 import { JOBS_MENU_READ_STORAGE_KEY, formatClockTime, toMenuItem } from '@/utils/jobDisplay'
+import { useHiddenKeys } from '@/composables/useHiddenKeys'
 import { useMenuReadState } from '@/composables/useMenuReadState'
 import { describeScanFailure } from '@/utils/libraryImportScanFailure'
-import { clearableScan, staleScanIds } from '@/utils/libraryImportScanStaleness'
-import { isActiveScanStatus, sessionScansNewestFirst } from '@/utils/libraryImportScanTask'
-import { SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
+import { canceledFrom, scanTag } from '@/utils/libraryImportScanJobActors'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
+import { staleScanIds } from '@/utils/libraryImportScanStaleness'
+import type { ScanTaskStatus } from '@/utils/libraryImportScanTask'
 
 // For now the job log holds Library Import scans; folder scans, deletes and library moves stay under
 // the bell and the Activity list, as on canary (they will come back as jobs later)
@@ -103,8 +108,11 @@ export interface JobAction {
   disabledReason?: string
 }
 
-// The jobs dismissed from the job notifications (the header's cog): they stay in the job log
-const HIDDEN_NOTIFICATIONS_SESSION_KEY = 'listenarr.jobs.notifications.hidden'
+// What the user hid in this tab, kept for its session and told to the browser's other tabs: the jobs
+// dismissed from the job notifications (the header's cog; they stay in the job log), and the stale jobs
+// erased from the log (the Jobs page's Dismiss and Clear stale; the server knows nothing of it)
+export const HIDDEN_NOTIFICATIONS_STORAGE_KEY = 'listenarr.jobs.notifications.hidden'
+export const ERASED_JOBS_STORAGE_KEY = 'listenarr.jobs.erased'
 
 const STALE_SCAN_REASON =
   'Stale result: this scan was replaced by a more recent scan of the same folder'
@@ -120,148 +128,152 @@ const ORIGIN_DETAILS: Record<Exclude<ScanOrigin, 'here'>, string> = {
   joined: 'Started by another browser; your Scan joined it',
   elsewhere: 'Started by another browser',
 }
-const CANCELED_ELSEWHERE_DETAILS = 'canceled from another browser'
 
-function scanOrigin(scanTask: LibraryImportScanTask): ScanOrigin {
-  if (scanTask.joined) return 'joined'
-  return scanTask.startedElsewhere ? 'elsewhere' : 'here'
-}
-
-// The background jobs of the session: Library Import scans, for now.
-// The jobs stay in their own stores; this one only lists them and routes dismiss, clear and cancel.
+// The background jobs of the session: Library Import scans, for now. The scans are the server's, told to
+// this tab by its job event service; this store lists them as jobs and routes dismiss, clear and cancel.
 export const useJobsStore = defineStore('jobs', () => {
   const libraryImportStore = useLibraryImportStore()
-  // One job per scan kept in this browser, newest first. A scan is stale when the server says its
-  // results are gone (replaced, expired, unknown), or when it failed or was canceled and its folder
-  // has a newer scan (utils/libraryImportScanStaleness).
+  const scanJobs = useScanJobsStore()
+  const rootFolders = useRootFoldersStore()
+  const hiddenNotifications = useHiddenKeys(HIDDEN_NOTIFICATIONS_STORAGE_KEY)
+  const erasedJobs = useHiddenKeys(ERASED_JOBS_STORAGE_KEY)
+  const own = () => ({ browserId: getBrowserId(), sessionId: getSessionId() })
+
+  // One job per scan the tab knows, newest first (the model keeps them so). A scan is stale when the
+  // server says its results are gone (replaced, expired), or when it failed or was canceled and its
+  // folder has a newer scan (utils/libraryImportScanStaleness)
   const libraryImportJobs = computed<JobEntry[]>(() => {
-    const sessionScanTasks = sessionScansNewestFirst(
-      libraryImportStore.scanTask,
-      libraryImportStore.scanHistory,
+    const scans = scanJobs.jobs
+    const staleIds = staleScanIds(
+      scans.map((scan) => ({
+        jobExternalId: scan.jobExternalId,
+        rootFolderId: scan.rootFolderId,
+        status: scan.status as ScanTaskStatus,
+      })),
     )
-    const staleIds = staleScanIds(sessionScanTasks)
-    const scansById = new Map(sessionScanTasks.map((task) => [task.jobExternalId, task]))
-    return sessionScanTasks.map((sessionScanTask) =>
-      libraryImportJob(
-        sessionScanTask,
-        staleIds.has(sessionScanTask.jobExternalId),
-        // The replacing scan not being this browser's own is told with the reason it is stale
-        !!sessionScanTask.replacedBy &&
-          !!scansById.get(sessionScanTask.replacedBy)?.startedElsewhere,
-      ),
-    )
+    const scansById = new Map(scans.map((scan) => [scan.jobExternalId, scan]))
+    return scans
+      .filter((scan) => !erasedJobs.keys.value.includes(scan.jobExternalId))
+      .map((scan) => {
+        const replacer = scan.replacedBy ? scansById.get(scan.replacedBy) : undefined
+        return libraryImportJob(
+          scan,
+          staleIds.has(scan.jobExternalId),
+          // The replacing scan not being this browser's own is told with the reason it is stale
+          !!replacer && scanTag(replacer, own()) !== 'This browser',
+        )
+      })
   })
 
+  function scanOrigin(scan: ScanJob): ScanOrigin {
+    const tag = scanTag(scan, own())
+    return tag === 'This browser' ? 'here' : tag === 'Joined' ? 'joined' : 'elsewhere'
+  }
+
   function libraryImportJob(
-    scanTask: LibraryImportScanTask,
+    scan: ScanJob,
     stale: boolean,
     replacedFromElsewhere: boolean,
   ): JobEntry {
-    const folder = scanTask.folderName || 'root folder'
-    const active = isActiveScanStatus(scanTask.status)
-    const startedAt = formatClockTime(scanTask.startedAt)
+    const folder = rootFolders.folders.find((rootFolder) => rootFolder.id === scan.rootFolderId)
+    const folderName = folder?.name || 'root folder'
+    const active = scan.status === 'queued' || scan.status === 'running'
+    const startedAt = formatClockTime(scan.startedAt)
     const unmatchedBooks =
-      scanTask.itemCount === 1 ? '1 unmatched book' : `${scanTask.itemCount ?? 0} unmatched books`
-    // What the job says it is: the page's own requests and the server's states
-    const shown =
-      scanTask.status === 'canceling'
+      scan.itemCount === 1 ? '1 unmatched book' : `${scan.itemCount ?? 0} unmatched books`
+    const origin = scanOrigin(scan)
+    // Waits for the user: it queued behind another job, nobody answered, and this browser started it
+    // (a scan another browser started waits for nobody here)
+    const waiting =
+      scan.status === 'queued' && !!scan.blockedBy && !scan.acknowledgedBy && origin === 'here'
+    // What the job says it is: this tab's own requests and the server's states
+    const shown = scan.canceling
+      ? {
+          status: 'running' as const,
+          title: `Canceling the scan of ${folderName}`,
+          message: `Library Import · canceling since ${startedAt}`,
+          icon: 'ph ph-folder-open',
+        }
+      : waiting
         ? {
-            status: 'running' as const,
-            title: `Canceling the scan of ${folder}`,
-            message: `Library Import · canceling since ${startedAt}`,
+            status: 'waiting' as const,
+            title: `Scanning ${folderName} for unmatched files`,
+            message: `Library Import · Waiting for you: the other scan of ${scan.blockedBy!.rootFolderPath} started at ${formatClockTime(scan.blockedBy!.startedAt)}`,
             icon: 'ph ph-folder-open',
           }
-        : scanTask.waitingForUser
+        : active
           ? {
-              status: 'waiting' as const,
-              title: `Scanning ${folder} for unmatched files`,
-              message: `Library Import · Waiting for you: the other scan of ${scanTask.waitingForUser.blockedBy.rootFolderPath} started at ${formatClockTime(scanTask.waitingForUser.blockedBy.startedAt)}`,
+              status: scan.status === 'queued' ? ('queued' as const) : ('running' as const),
+              title: `Scanning ${folderName} for unmatched files`,
+              message: `Library Import · started at ${startedAt}`,
               icon: 'ph ph-folder-open',
             }
-          : active
+          : scan.status === 'failed'
             ? {
-                status: scanTask.status === 'queued' ? ('queued' as const) : ('running' as const),
-                title: `Scanning ${folder} for unmatched files`,
-                message: `Library Import · started at ${startedAt}`,
-                icon: 'ph ph-folder-open',
+                status: 'failed' as const,
+                title: `Scan of ${folderName} failed`,
+                message: scan.error || describeScanFailure(scan).description,
+                icon: 'ph ph-warning',
               }
-            : scanTask.status === 'failed'
+            : scan.status === 'canceled'
               ? {
-                  status: 'failed' as const,
-                  title: `Scan of ${folder} failed`,
-                  message: scanTask.error || describeScanFailure(scanTask).description,
-                  icon: 'ph ph-warning',
+                  status: 'canceled' as const,
+                  title: `Scan of ${folderName} canceled`,
+                  message: 'Library Import',
+                  icon: 'ph ph-prohibit',
                 }
-              : scanTask.status === 'canceled'
-                ? {
-                    status: 'canceled' as const,
-                    title: `Scan of ${folder} canceled`,
-                    message: 'Library Import',
-                    icon: 'ph ph-prohibit',
-                  }
-                : scanTask.status === 'invalid'
-                  ? {
-                      // Queued, running or done when the server forgot it (a restart): the page
-                      // can't say it finished, nor how many books it found
-                      status: 'done' as const,
-                      title: `Scan of ${folder} is no longer known to the server`,
-                      message: 'Library Import · the server has no trace of it',
-                      icon: 'ph ph-question',
-                    }
-                  : {
-                      // Done, replaced or expired: they did finish
-                      status: 'done' as const,
-                      title: `Scan of ${folder} finished`,
-                      message: unmatchedBooks,
-                      icon: 'ph ph-check-circle',
-                    }
-    const origin = scanOrigin(scanTask)
+              : {
+                  // Done, replaced or expired: they did finish
+                  status: 'done' as const,
+                  title: `Scan of ${folderName} finished`,
+                  message: unmatchedBooks,
+                  icon: 'ph ph-check-circle',
+                }
     const folderPage: RouteLocationRaw = {
       name: 'library-import',
-      query: { rootFolder: String(scanTask.rootFolderId) },
+      query: { rootFolder: String(scan.rootFolderId) },
     }
-    const resultsLost = scanTask.status === 'expired' || scanTask.status === 'invalid'
+    const resultsLost = scan.status === 'expired'
     // A failed or canceled scan had no results to lose: it says why it has none
     const disabledReason =
-      scanTask.status === 'failed'
+      scan.status === 'failed'
         ? 'This scan has no results: it failed'
-        : scanTask.status === 'canceled'
+        : scan.status === 'canceled'
           ? 'This scan has no results: it was canceled'
-          : scanTask.status === 'replaced'
+          : scan.status === 'replaced'
             ? replacedFromElsewhere
               ? STALE_SCAN_FROM_ELSEWHERE_REASON
               : STALE_SCAN_REASON
             : resultsLost
               ? RESULTS_GONE_REASON
               : undefined
+    const canceledBy = scan.status === 'canceled' ? canceledFrom(scan.lastChangeBy, own()) : null
     return {
-      id: libraryImportScanJobEntryId(scanTask.jobExternalId),
+      id: libraryImportScanJobEntryId(scan.jobExternalId),
       kind: 'library-import-scan',
-      rootFolderId: scanTask.rootFolderId,
+      rootFolderId: scan.rootFolderId,
       ...shown,
       origin,
       message: [
         shown.message,
         origin === 'here' ? undefined : ORIGIN_DETAILS[origin],
-        scanTask.waitedBehind ? `Waited behind the scan of ${scanTask.waitedBehind}` : undefined,
-        scanTask.errorReason === SCAN_CANCELED_ELSEWHERE && scanTask.status === 'canceled'
-          ? CANCELED_ELSEWHERE_DETAILS
-          : undefined,
-        scanTask.resolvedAutomatically ? settledDetails(scanTask.resolvedAutomatically) : undefined,
+        scan.waitedBehind ? `Waited behind the scan of ${scan.waitedBehind}` : undefined,
+        canceledBy ? `canceled from ${canceledBy}` : undefined,
+        scan.settledAutomatically ? settledDetails('started-after-wait') : undefined,
       ]
         .filter(Boolean)
         .join(' · '),
-      description: `Scan root dir: ${scanTask.folderPath || scanTask.folderName || 'unknown'}`,
+      description: `Scan root dir: ${folder?.path || scan.rootFolderPath || 'unknown'}`,
       active,
-      startedAt: scanTask.startedAt,
-      finishedAt: scanTask.finishedAt ?? undefined,
+      startedAt: scan.startedAt,
+      finishedAt: scan.finishedAt ?? undefined,
       cancelable: active,
       // The cancel is on its way: asking again would send nothing
-      cancelBlockedReason: scanTask.status === 'canceling' ? CANCEL_ON_ITS_WAY_REASON : undefined,
-      startedElsewhere: !!scanTask.joined || !!scanTask.startedElsewhere,
-      foundAtOpen: scanTask.foundAtOpenActive === active,
+      cancelBlockedReason: scan.canceling ? CANCEL_ON_ITS_WAY_REASON : undefined,
+      startedElsewhere: origin !== 'here',
+      foundAtOpen: scan.foundAtOpen,
       stale,
-      clearBlockedReason: clearableScan(scanTask) ? undefined : CANCEL_UNANSWERED_REASON,
+      clearBlockedReason: scan.canceling ? CANCEL_UNANSWERED_REASON : undefined,
       resultsLost,
       to: stale ? undefined : folderPage,
       action: {
@@ -283,10 +295,10 @@ export const useJobsStore = defineStore('jobs', () => {
       () => libraryImportStore.resultsSeen,
       () => libraryImportStore.rootFolderId,
     ],
-    ([scanJobs, looking, shownFolderId]) => {
+    ([scanJobEntries, looking, shownFolderId]) => {
       if (!looking || shownFolderId === null) return
       cogReadState.markRead(
-        scanJobs.filter((scanJob) => scanJob.rootFolderId === shownFolderId).map(toMenuItem),
+        scanJobEntries.filter((scanJob) => scanJob.rootFolderId === shownFolderId).map(toMenuItem),
       )
     },
     { immediate: true },
@@ -305,10 +317,8 @@ export const useJobsStore = defineStore('jobs', () => {
     return `${jobEntry.id}:${jobEntry.active ? 'active' : jobEntry.status}`
   }
 
-  const hiddenNotificationKeys = ref<string[]>(loadHiddenNotificationKeys())
-
   const notificationJobs = computed(() => {
-    const hidden = new Set(hiddenNotificationKeys.value)
+    const hidden = new Set(hiddenNotifications.keys.value)
     return jobs.value.filter((jobEntry) => !hidden.has(notificationKey(jobEntry)))
   })
 
@@ -324,28 +334,9 @@ export const useJobsStore = defineStore('jobs', () => {
   function hideNotifications(keys: string[]) {
     // Only the keys of the jobs still in the log are kept: the others can't come back
     const inLog = new Set(jobs.value.map((jobEntry) => `${jobEntry.id}:`))
-    const keptHiddenKeys = [...new Set([...hiddenNotificationKeys.value, ...keys])].filter(
-      (hiddenKey) => inLog.has(hiddenKey.slice(0, hiddenKey.lastIndexOf(':') + 1)),
+    hiddenNotifications.hide(keys, (hiddenKey) =>
+      inLog.has(hiddenKey.slice(0, hiddenKey.lastIndexOf(':') + 1)),
     )
-    hiddenNotificationKeys.value = keptHiddenKeys
-    try {
-      sessionStorage.setItem(HIDDEN_NOTIFICATIONS_SESSION_KEY, JSON.stringify(keptHiddenKeys))
-    } catch {
-      /* non-fatal */
-    }
-  }
-
-  function loadHiddenNotificationKeys(): string[] {
-    try {
-      const savedHiddenKeys = JSON.parse(
-        sessionStorage.getItem(HIDDEN_NOTIFICATIONS_SESSION_KEY) ?? '[]',
-      )
-      return Array.isArray(savedHiddenKeys)
-        ? savedHiddenKeys.filter((hiddenKey) => typeof hiddenKey === 'string')
-        : []
-    } catch {
-      return []
-    }
   }
 
   // ─── Job log (the Jobs page) ──────────────────────────────────────────────
@@ -355,34 +346,34 @@ export const useJobsStore = defineStore('jobs', () => {
   const clearable = (jobEntry: JobEntry) => jobEntry.stale && !jobEntry.clearBlockedReason
   const staleJobIds = computed(() => jobs.value.filter(clearable).map((jobEntry) => jobEntry.id))
 
-  // A stale scan is erased, from its scan history too; any other job stays
+  // Only the scans the tab still knows are kept as erased: the others can't come back
+  function erase(jobExternalIds: string[]) {
+    const known = new Set(scanJobs.jobs.map((scan) => scan.jobExternalId))
+    erasedJobs.hide(jobExternalIds, (jobExternalId) => known.has(jobExternalId))
+  }
+
+  // A stale scan is erased; any other job stays
   function dismiss(jobId: string) {
     const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
     if (jobEntry?.kind === 'library-import-scan' && clearable(jobEntry))
-      libraryImportStore.dismissScan(jobExternalIdOfEntry(jobId))
+      erase([jobExternalIdOfEntry(jobId)])
   }
 
-  // Every stale scan is erased, from its scan history too
+  // Every stale scan is erased
   function clearStaleJobs() {
     const staleJobScanIds = jobs.value
       .filter((jobEntry) => clearable(jobEntry) && jobEntry.kind === 'library-import-scan')
       .map((jobEntry) => jobExternalIdOfEntry(jobEntry.id))
-    if (staleJobScanIds.length > 0) libraryImportStore.deleteScans(staleJobScanIds)
+    if (staleJobScanIds.length > 0) erase(staleJobScanIds)
   }
 
   async function cancel(jobId: string) {
     const jobEntry = jobs.value.find((candidate) => candidate.id === jobId)
     if (jobEntry?.kind === 'library-import-scan' && jobEntry.cancelable)
-      await libraryImportStore.cancelScan(jobExternalIdOfEntry(jobEntry.id))
-  }
-
-  // Asks the server which Library Import scans still have their results (see the Library Import store)
-  function checkScanResults() {
-    libraryImportStore.checkScanResults()
+      await scanJobs.cancel(jobExternalIdOfEntry(jobEntry.id))
   }
 
   return {
-    checkScanResults,
     jobs,
     libraryImportJobs,
     notificationJobs,

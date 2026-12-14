@@ -136,6 +136,40 @@ vi.mock('@/stores/libraryImport', async () => {
   return { useLibraryImportStore: () => store }
 })
 
+// The scans of this tab, as the cog and the Jobs page list them: the scan model the job event service
+// feeds, kept reactive so the cog follows it as it changes
+const scanJobsMock = vi.hoisted(() => ({
+  store: null as null | {
+    jobs: Array<Record<string, unknown>>
+    startSyncing: ReturnType<typeof vi.fn>
+    cancel: ReturnType<typeof vi.fn>
+  },
+}))
+
+vi.mock('@/stores/scanJobs', async () => {
+  const { reactive } = await import('vue')
+  const store = reactive({
+    jobs: [] as Array<Record<string, unknown>>,
+    startSyncing: vi.fn(),
+    cancel: vi.fn(async () => undefined),
+  })
+  scanJobsMock.store = store
+  return { useScanJobsStore: () => store }
+})
+
+vi.mock('@/stores/rootFolders', async () => {
+  const { reactive } = await import('vue')
+  return {
+    useRootFoldersStore: () =>
+      reactive({ folders: [{ id: 7, name: 'Audiobooks A', path: '/media/audiobooks' }] }),
+  }
+})
+
+vi.mock('@/services/jobEvents/jobEventIdentity', () => ({
+  getBrowserId: () => 'browser-own',
+  getSessionId: () => 'tab-own',
+}))
+
 vi.mock('@/stores/moveJobs', () => ({
   useMoveJobsStore: () => moveJobsMock,
 }))
@@ -228,9 +262,9 @@ describe('App.vue activity badge', () => {
       enqueuedAt: '2026-08-08T12:00:00Z',
       canRequeue: true,
     }))
-    if (libraryImportMock.store) {
-      libraryImportMock.store.scanTask = null
-      libraryImportMock.store.scanHistory = []
+    if (scanJobsMock.store) {
+      scanJobsMock.store.jobs = []
+      scanJobsMock.store.startSyncing.mockClear()
     }
     setActivePinia(createPinia())
   })
@@ -1018,25 +1052,43 @@ describe('App.vue activity badge', () => {
   })
 
   describe('Library Import scan', () => {
-    function scanTask(overrides: Partial<ScanTaskMock> = {}): ScanTaskMock {
+    const own = { browserId: 'browser-own', sessionId: 'tab-own' }
+
+    // A scan as the model holds it
+    function scan(overrides: Record<string, unknown> = {}) {
       return {
         jobExternalId: 'scan-a',
         rootFolderId: 7,
-        folderName: 'Audiobooks A',
+        rootFolderPath: '/media/audiobooks',
         status: 'running',
         startedAt: '2026-08-08T10:40:00Z',
         finishedAt: null,
-        error: null,
         itemCount: null,
+        warningCount: null,
+        error: null,
+        errorReason: null,
+        replacedBy: null,
+        blockedBy: null,
+        waitedBehind: null,
+        foundAtOpen: false,
+        settledAutomatically: false,
+        origin: own,
+        joinedBy: [],
+        acknowledgedBy: null,
+        lastChangeBy: null,
+        eventId: '1-1',
+        lastChangeOwn: false,
+        canceling: false,
         ...overrides,
       }
     }
 
-    async function mountApp(task: ScanTaskMock | null = null, { open = true } = {}) {
+    async function mountApp(first: Record<string, unknown> | null = null, { open = true } = {}) {
       // The jobs dismissed from the notifications are kept for the session
       sessionStorage.removeItem('listenarr.jobs.notifications.hidden')
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      useLibraryImportStore().scanTask = task
+      sessionStorage.removeItem('listenarr.jobs.erased')
+      await import('@/stores/scanJobs')
+      scanJobsMock.store!.jobs = first ? [first] : []
       const { default: AppComponent } = await import('@/App.vue')
       const router = createRouter({
         history: createMemoryHistory(),
@@ -1061,7 +1113,7 @@ describe('App.vue activity badge', () => {
     }
 
     it('shows a running scan with a spinner, and lets its notification be dismissed', async () => {
-      const { wrapper: w } = await mountApp(scanTask({ status: 'starting' }))
+      const { wrapper: w } = await mountApp(scan())
 
       const item = scanItem(w)
       expect(item.exists()).toBe(true)
@@ -1072,14 +1124,10 @@ describe('App.vue activity badge', () => {
     })
 
     it('updates the same notification as the scan ends, and stops the spinner', async () => {
-      const { wrapper: w } = await mountApp(scanTask())
-      const store = libraryImportMock.store!
+      const { wrapper: w } = await mountApp(scan())
+      const store = scanJobsMock.store!
 
-      store.scanTask = scanTask({
-        status: 'done',
-        finishedAt: '2026-08-08T10:42:00Z',
-        itemCount: 14,
-      })
+      store.jobs = [scan({ status: 'done', finishedAt: '2026-08-08T10:42:00Z', itemCount: 14 })]
       await w.vm.$nextTick()
       expect(w.findAll('[data-testid="notification-library-import-scan"]')).toHaveLength(1)
       expect(scanItem(w).text()).toContain('Scan of Audiobooks A finished')
@@ -1087,25 +1135,25 @@ describe('App.vue activity badge', () => {
       expect(scanItem(w).find('.ph-spin').exists()).toBe(false)
       expect(scanItem(w).find('.dismiss-btn').exists()).toBe(true)
 
-      store.scanTask = scanTask({ status: 'failed', error: 'The root folder is unavailable' })
+      store.jobs = [scan({ status: 'failed', error: 'The root folder is unavailable' })]
       await w.vm.$nextTick()
       expect(scanItem(w).text()).toContain('Scan of Audiobooks A failed')
       expect(scanItem(w).text()).toContain('The root folder is unavailable')
 
-      store.scanTask = scanTask({ status: 'canceled', finishedAt: '2026-08-08T10:41:00Z' })
+      store.jobs = [scan({ status: 'canceled', finishedAt: '2026-08-08T10:41:00Z' })]
       await w.vm.$nextTick()
       expect(scanItem(w).text()).toContain('Scan of Audiobooks A canceled')
     })
 
     it('says "1 unmatched book" for a single result', async () => {
-      const { wrapper: w } = await mountApp(scanTask({ status: 'done', itemCount: 1 }))
+      const { wrapper: w } = await mountApp(scan({ status: 'done', itemCount: 1 }))
 
       expect(scanItem(w).text()).toContain('1 unmatched book')
       expect(scanItem(w).text()).not.toContain('1 unmatched books')
     })
 
     it('brings the user back to the folder in Library Import when its name is clicked', async () => {
-      const { wrapper: w, router } = await mountApp(scanTask())
+      const { wrapper: w, router } = await mountApp(scan())
 
       await scanItem(w).find('a.notif-title').trigger('click')
       await flushPromises()
@@ -1116,32 +1164,31 @@ describe('App.vue activity badge', () => {
     })
 
     it('dismisses a notification without touching the job log', async () => {
-      const { wrapper: w } = await mountApp(scanTask({ status: 'done', itemCount: 3 }))
+      const { wrapper: w } = await mountApp(scan({ status: 'done', itemCount: 3 }))
 
       await scanItem(w).find('.dismiss-btn').trigger('click')
 
       expect(scanItem(w).exists()).toBe(false)
-      expect(libraryImportMock.store!.dismissScan).not.toHaveBeenCalled()
-      expect(libraryImportMock.store!.scanTask).not.toBeNull()
+      expect(scanJobsMock.store!.jobs).toHaveLength(1)
     })
 
     it('clears the notifications, and notifies again when a running scan ends', async () => {
-      const { wrapper: w } = await mountApp(scanTask({ status: 'running' }))
+      const { wrapper: w } = await mountApp(scan({ status: 'running' }))
 
       await w.find(`${JOBS_LIST} .clear-btn`).trigger('click')
       expect(scanItem(w).exists()).toBe(false)
       // Only hidden: nothing is erased
-      expect(libraryImportMock.store!.dismissScan).not.toHaveBeenCalled()
+      expect(scanJobsMock.store!.jobs).toHaveLength(1)
 
-      libraryImportMock.store!.scanTask = scanTask({ status: 'done', itemCount: 2 })
+      scanJobsMock.store!.jobs = [scan({ status: 'done', itemCount: 2 })]
       await w.vm.$nextTick()
       expect(scanItem(w).text()).toContain('Scan of Audiobooks A finished')
     })
 
-    it("brings back the session's scan when the app starts, whatever the page", async () => {
+    it("starts the tab's job events when the app starts, whatever the page", async () => {
       await mountApp()
 
-      expect(libraryImportMock.store!.checkScanResults).toHaveBeenCalled()
+      expect(scanJobsMock.store!.startSyncing).toHaveBeenCalledOnce()
     })
 
     it('keeps messages under the bell, and jobs out of it', async () => {
@@ -1162,7 +1209,7 @@ describe('App.vue activity badge', () => {
           }),
         },
       }))
-      const { wrapper: w } = await mountApp(scanTask(), { open: false })
+      const { wrapper: w } = await mountApp(scan(), { open: false })
       notificationSignalRMock.callback?.({
         id: 'n1',
         title: 'Import finished',
@@ -1206,7 +1253,7 @@ describe('App.vue activity badge', () => {
 
     it('counts unread jobs on the cog, apart from the bell', async () => {
       sessionStorage.clear()
-      const { wrapper: w } = await mountApp(scanTask(), { open: false })
+      const { wrapper: w } = await mountApp(scan(), { open: false })
 
       expect(w.find('[data-testid="jobs-menu"] .notification-badge').text()).toBe('1')
       expect(w.find('[data-testid="notifications-menu"] .notification-badge').exists()).toBe(false)
@@ -1217,44 +1264,43 @@ describe('App.vue activity badge', () => {
 
     it('does not count a scan whose results the server lost, counts a replaced one, and lists the jobs by phase', async () => {
       sessionStorage.clear()
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      useLibraryImportStore().scanHistory = [
+      const { wrapper: w } = await mountApp(null, { open: false })
+      scanJobsMock.store!.jobs = [
+        scan(),
         // Replaced by a newer scan of the same folder, the server says
-        scanTask({
+        scan({
           jobExternalId: 'scan-old',
           status: 'replaced',
           itemCount: 2,
           finishedAt: '2026-08-08T10:42:00Z',
+          startedAt: '2026-08-08T10:00:00Z',
         }),
         // Another folder: the server lost its results (a restart)
-        scanTask({
+        scan({
           jobExternalId: 'scan-lost',
           rootFolderId: 8,
           status: 'expired',
           itemCount: 1,
           finishedAt: '2026-08-08T10:41:00Z',
+          startedAt: '2026-08-08T09:00:00Z',
         }),
       ]
-      try {
-        const { wrapper: w } = await mountApp(scanTask(), { open: false })
+      await w.vm.$nextTick()
 
-        // The running scan and the replaced one; not the one whose results were lost
-        expect(w.find('[data-testid="jobs-menu"] .notification-badge').text()).toBe('2')
+      // The running scan and the replaced one; not the one whose results were lost
+      expect(w.find('[data-testid="jobs-menu"] .notification-badge').text()).toBe('2')
 
-        await w.find(JOBS_BUTTON).trigger('click')
-        expect(
-          w.findAll('[data-testid="jobs-menu"] .notification-section-header').map((h) => h.text()),
-        ).toEqual(['In progress', 'Stale'])
-      } finally {
-        useLibraryImportStore().scanHistory = []
-      }
+      await w.find(JOBS_BUTTON).trigger('click')
+      expect(
+        w.findAll('[data-testid="jobs-menu"] .notification-section-header').map((h) => h.text()),
+      ).toEqual(['In progress', 'Stale'])
     })
 
     it('spins the cog while a job runs', async () => {
-      const { wrapper: w } = await mountApp(scanTask(), { open: false })
+      const { wrapper: w } = await mountApp(scan(), { open: false })
       expect(w.find('[data-testid="jobs-menu"] .header-menu-icon').classes()).toContain('ph-spin')
 
-      libraryImportMock.store!.scanTask = scanTask({ status: 'done', itemCount: 2 })
+      scanJobsMock.store!.jobs = [scan({ status: 'done', itemCount: 2 })]
       await w.vm.$nextTick()
       expect(w.find('[data-testid="jobs-menu"] .header-menu-icon').classes()).not.toContain(
         'ph-spin',
@@ -1262,7 +1308,7 @@ describe('App.vue activity badge', () => {
     })
 
     it('names a folder it does not know as "root folder"', async () => {
-      const { wrapper: w } = await mountApp(scanTask({ folderName: null }))
+      const { wrapper: w } = await mountApp(scan({ rootFolderId: 99 }))
 
       expect(scanItem(w).text()).toContain('Scanning root folder for unmatched files')
     })

@@ -837,36 +837,6 @@ describe('LibraryImportView opened from "Scan for unmatched files"', () => {
     expect(lines[1]!.text()).toContain('Folder 3')
   })
 
-  it("leads from a history line to its folder, and labels it with its job's phase as it changes", async () => {
-    routeQuery.value = {}
-    const { wrapper, store } = mountView()
-    await flushPromises()
-    store.scanTask = { ...task(3), jobExternalId: 'scan-a' }
-    await wrapper.get('[data-testid="scan-history-toggle"]').trigger('click')
-    const line = () => wrapper.findAll('[data-testid="scan-history-item"]')
-    const phase = (n: number) => line()[n]!.get('[data-testid="job-phase"]').text()
-    expect(phase(0)).toBe('In progress')
-
-    await line()[0]!.get('[data-testid="scan-history-link"]').trigger('click')
-    expect(routerPush).toHaveBeenLastCalledWith({
-      name: 'library-import',
-      query: { rootFolder: '3' },
-    })
-
-    store.scanTask = { ...task(3, 'done'), jobExternalId: 'scan-a' }
-    await flushPromises()
-    expect(phase(0)).toBe('Finished')
-
-    // A newer scan of the same folder, and the server says the older one was replaced: it goes
-    // stale and loses its link
-    store.scanHistory = [{ ...store.scanTask, status: 'replaced' }]
-    store.scanTask = { ...task(3), jobExternalId: 'scan-b' }
-    await flushPromises()
-    expect(phase(0)).toBe('In progress')
-    expect(phase(1)).toBe('Stale')
-    expect(line()[1]!.find('[data-testid="scan-history-link"]').exists()).toBe(false)
-  })
-
   // A folder's latest scan is what it shows: the Jobs page can't clear it, so its reason stays
   it("keeps showing the reason of its folder's latest failed scan, which the job log can't clear", async () => {
     routeQuery.value = {}

@@ -565,7 +565,7 @@ import { useLibraryStore } from '@/stores/library'
 import { useMoveJobsStore } from '@/stores/moveJobs'
 import { useScanNotificationsStore } from '@/stores/scanNotifications'
 import { useLibraryDeleteOperationsStore } from '@/stores/libraryDeleteOperations'
-import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useScanJobsStore } from '@/stores/scanJobs'
 import { useScanWaitingNotice } from '@/composables/useScanWaitingNotice'
 import { useJobsStore } from '@/stores/jobs'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
@@ -605,7 +605,7 @@ const libraryStore = useLibraryStore()
 const moveJobsStore = useMoveJobsStore()
 const scanNotificationsStore = useScanNotificationsStore()
 const deleteOperationsStore = useLibraryDeleteOperationsStore()
-const libraryImportStore = useLibraryImportStore()
+const scanJobsStore = useScanJobsStore()
 // A Library Import scan waiting for the user's choice, away from Library Import: a toast
 useScanWaitingNotice()
 const jobsStore = useJobsStore()
@@ -1358,8 +1358,8 @@ onMounted(async () => {
     // Keep durable move jobs globally visible so the notification dropdown can
     // show progress even when the Activity page is not mounted.
     moveJobsStore.start()
-    // The session's Library Import scan, followed again from any page for the notification list
-    libraryImportStore.checkScanResults()
+    // The scans of the session reach the cog and the Jobs page from the server's job events, from any page
+    scanJobsStore.startSyncing()
 
     // Hydrate the app once, then keep it current from SignalR updates.
     await Promise.all([downloadsStore.loadDownloads(), syncLibrarySnapshot()])

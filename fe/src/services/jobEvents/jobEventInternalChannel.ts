@@ -20,15 +20,17 @@ import { INTERNAL_EVENTS_CHANNEL } from '@/services/jobEvents/jobEventConstants'
 // What the tabs of a browser tell each other, apart from the server's events: what the user read and
 // dismissed in the cog and on the Jobs page. Nothing else is shared between tabs; the backend knows
 // nothing of this
+// menu names which read or hidden state the keys belong to (the cog's, the Jobs page's)
 export type InternalEvent =
-  | { kind: 'NotificationsRead'; keys: string[] }
-  | { kind: 'NotificationsDismissed'; keys: string[] }
+  | { kind: 'NotificationsRead'; menu: string; keys: string[] }
+  | { kind: 'NotificationsDismissed'; menu: string; keys: string[] }
 
 function isInternalEvent(data: unknown): data is InternalEvent {
   if (typeof data !== 'object' || data === null) return false
-  const { kind, keys } = data as { kind?: unknown; keys?: unknown }
+  const { kind, menu, keys } = data as { kind?: unknown; menu?: unknown; keys?: unknown }
   return (
     (kind === 'NotificationsRead' || kind === 'NotificationsDismissed') &&
+    typeof menu === 'string' &&
     Array.isArray(keys) &&
     keys.every((key) => typeof key === 'string')
   )

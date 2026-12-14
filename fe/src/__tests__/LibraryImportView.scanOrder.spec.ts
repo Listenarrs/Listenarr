@@ -30,7 +30,6 @@ vi.mock('vue-router', async () => {
 import LibraryImportView from '@/views/library/LibraryImportView.vue'
 import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
 import { useLibraryImportStore } from '@/stores/libraryImport'
-import { libraryImportScanJobEntryId, useJobsStore } from '@/stores/jobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
@@ -110,7 +109,7 @@ describe('the scans of a folder, newest started first, whichever browser ran the
     expect(wrapper.find('[data-testid="results-gone"]').exists()).toBe(false)
   })
 
-  it('lists the scans newest first in the history and on the Jobs page', async () => {
+  it('lists the scans newest first in the history', async () => {
     const { wrapper } = await ownOlderThanForeign()
 
     expect(
@@ -119,10 +118,6 @@ describe('the scans of a folder, newest started first, whichever browser ran the
         .props('scans')
         .map((s: LibraryImportScanTask) => s.jobExternalId),
     ).toEqual(['foreign', 'own'])
-    expect(useJobsStore().libraryImportJobs.map((job) => job.id)).toEqual([
-      libraryImportScanJobEntryId('foreign'),
-      libraryImportScanJobEntryId('own'),
-    ])
   })
 
   it('keeps this browser’s newer scan first, and the current scan first when they started together', async () => {
@@ -141,18 +136,5 @@ describe('the scans of a folder, newest started first, whichever browser ran the
         .props('scans')
         .map((s: LibraryImportScanTask) => s.jobExternalId),
     ).toEqual(['own', 'same-time', 'older'])
-  })
-
-  it('supersedes an older failed scan of this browser by the newer scan of another one', async () => {
-    const { store } = mountView()
-    await flushPromises()
-    store.scanTask = scan('own', '2026-12-11T23:06:00Z', { status: 'failed', itemCount: null })
-    store.scanHistory = [foreignDone()]
-    await flushPromises()
-
-    const job = useJobsStore().libraryImportJobs.find(
-      (entry) => entry.id === libraryImportScanJobEntryId('own'),
-    )
-    expect(job?.stale).toBe(true)
   })
 })

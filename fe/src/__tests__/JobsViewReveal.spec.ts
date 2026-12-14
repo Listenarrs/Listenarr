@@ -30,7 +30,6 @@ const jobsStore = reactive({
   dismiss: vi.fn(),
   cancel: vi.fn(async () => undefined),
   clearStaleJobs: vi.fn(),
-  checkScanResults: vi.fn(),
 })
 
 vi.mock('@/stores/jobs', () => ({ useJobsStore: () => jobsStore }))

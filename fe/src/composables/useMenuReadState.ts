@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { ref, type Ref } from 'vue'
+import { getInternalChannel } from '@/services/jobEvents'
 import type { HeaderMenuItem } from '@/types/headerMenu'
 
 // What a header menu counts as read: an item is read under its title, so a new title (a job that
@@ -44,13 +45,30 @@ function loadReadKeys(storageKey: string): string[] {
   }
 }
 
-// The items read, kept for the browser session under storageKey, shared by every user of the key
+function saveReadKeys(storageKey: string, keys: string[]) {
+  try {
+    sessionStorage.setItem(storageKey, JSON.stringify(keys))
+  } catch {
+    /* non-fatal */
+  }
+}
+
+// The items read, kept for the browser session under storageKey, shared by every user of the key, and
+// told to the browser's other tabs (what they read comes back the same way, as a union)
 export function useMenuReadState(storageKey: string) {
   let readKeys = readStates.get(storageKey)
   if (!readKeys) {
     // Loaded once per key: a later user shares what earlier ones marked, even unsaved (storage full)
-    readKeys = ref<string[]>(loadReadKeys(storageKey))
-    readStates.set(storageKey, readKeys)
+    const created = ref<string[]>(loadReadKeys(storageKey))
+    readKeys = created
+    readStates.set(storageKey, created)
+    getInternalChannel().onEvent((event) => {
+      if (event.kind !== 'NotificationsRead' || event.menu !== storageKey) return
+      const missing = event.keys.filter((key) => !created.value.includes(key))
+      if (missing.length === 0) return
+      created.value = [...created.value, ...missing].slice(-READ_KEYS_KEPT)
+      saveReadKeys(storageKey, created.value)
+    })
   }
   const sharedReadKeys = readKeys
 
@@ -67,11 +85,8 @@ export function useMenuReadState(storageKey: string) {
     if (keys.every((key) => sharedReadKeys.value.includes(key))) return
     const others = sharedReadKeys.value.filter((key) => !keys.includes(key))
     sharedReadKeys.value = [...others, ...keys].slice(-READ_KEYS_KEPT)
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(sharedReadKeys.value))
-    } catch {
-      /* non-fatal */
-    }
+    saveReadKeys(storageKey, sharedReadKeys.value)
+    getInternalChannel().send({ kind: 'NotificationsRead', menu: storageKey, keys })
   }
 
   // What would be marked read: a list that changes only when this does needs no new marking

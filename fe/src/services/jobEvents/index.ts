@@ -18,6 +18,10 @@
 import { createHttpJobEventTransport } from '@/services/jobEvents/jobEventTransport'
 import { getBrowserId, getSessionId } from '@/services/jobEvents/jobEventIdentity'
 import { createJobEventService, type JobEventService } from '@/services/jobEvents/jobEventService'
+import {
+  createInternalChannel,
+  type InternalChannel,
+} from '@/services/jobEvents/jobEventInternalChannel'
 import { createSignalRJobEventSource } from '@/services/jobEvents/signalrJobEventSource'
 import { logger } from '@/utils/logger'
 
@@ -36,6 +40,14 @@ export function getJobEventService(): JobEventService {
     log: logger,
   })
   return tabService
+}
+
+let internalChannel: InternalChannel | null = null
+
+// The channel to the browser's other tabs, made the first time it is asked for
+export function getInternalChannel(): InternalChannel {
+  internalChannel ??= createInternalChannel()
+  return internalChannel
 }
 
 // For the tests that need a new service

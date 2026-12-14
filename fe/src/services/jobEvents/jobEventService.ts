@@ -300,8 +300,12 @@ export function createJobEventService(deps: JobEventServiceDeps) {
     })
   }
 
-  // Listens to the source and starts the periodic check; the types are synced for the first time
+  // Listens to the source and starts the periodic check; the types are synced for the first time. Starting
+  // a started service does nothing
+  let started = false
   function start() {
+    if (started) return
+    started = true
     unsubscribers.push(
       deps.source.onEvent(receive),
       deps.source.onConnected(() => {
@@ -315,8 +319,14 @@ export function createJobEventService(deps: JobEventServiceDeps) {
     catchUpAll()
   }
 
+  // Stopped (the user signed out): what happened meanwhile is not known, so a start syncs from scratch
   function stop() {
     unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe())
+    started = false
+    for (const state of types.values()) {
+      state.last = null
+      state.held = []
+    }
   }
 
   // The tab shown again: events may have been missed

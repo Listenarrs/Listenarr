@@ -184,7 +184,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { PhArrowSquareOut, PhBroom, PhEye, PhGear, PhStop, PhX } from '@phosphor-icons/vue'
 import { EmptyState } from '@/components/base'
@@ -382,9 +382,6 @@ watch(
   () => cogReadState.markRead(cogItems.value),
   { immediate: true },
 )
-
-// The server may have lost a scan's results since (a restart): its job goes stale
-onMounted(() => jobsStore.checkScanResults())
 </script>
 
 <style scoped>

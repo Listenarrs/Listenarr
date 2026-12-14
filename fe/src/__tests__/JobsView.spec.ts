@@ -30,7 +30,6 @@ const jobsStore = reactive({
   dismiss: vi.fn(),
   cancel: vi.fn(async () => undefined),
   clearStaleJobs: vi.fn(),
-  checkScanResults: vi.fn(),
 })
 
 vi.mock('@/stores/jobs', () => ({ useJobsStore: () => jobsStore }))
@@ -99,14 +98,6 @@ describe('JobsView', () => {
   }
 
   const rows = (w: VueWrapper) => w.findAll('[data-testid="job-row"]')
-
-  it('asks the server which scans still have their results when it opens', async () => {
-    jobsStore.checkScanResults.mockReset()
-
-    await mountView()
-
-    expect(jobsStore.checkScanResults).toHaveBeenCalledTimes(1)
-  })
 
   describe('sections', () => {
     const sectionHeadings = (w: VueWrapper) =>

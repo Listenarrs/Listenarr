@@ -15,150 +15,172 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { reactive } from 'vue'
 import { flushPromises } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getActivePinia } from 'pinia'
+import type { ScanJob } from '@/stores/libraryImportScanJobs'
+
+const own = { browserId: 'browser-own', sessionId: 'tab-own' }
+const other = { browserId: 'browser-other', sessionId: 'tab-x' }
+
+const scanJobs = reactive({ jobs: [] as ScanJob[], cancel: vi.fn() })
+vi.mock('@/stores/scanJobs', () => ({ useScanJobsStore: () => scanJobs }))
+vi.mock('@/services/jobEvents/jobEventIdentity', () => ({
+  getBrowserId: () => own.browserId,
+  getSessionId: () => own.sessionId,
+}))
+vi.mock('@/services/jobEvents', () => ({
+  getInternalChannel: () => ({ send: vi.fn(), onEvent: () => () => undefined, close: vi.fn() }),
+}))
+vi.mock('@/stores/rootFolders', () => ({
+  useRootFoldersStore: () => ({
+    folders: [
+      { id: 1, name: 'Folder 1', path: '/srv/1' },
+      { id: 2, name: 'Folder 2', path: '/srv/2' },
+    ],
+  }),
+}))
+const libraryImport = reactive({ resultsSeen: true, rootFolderId: 1 as number | null })
+vi.mock('@/stores/libraryImport', () => ({ useLibraryImportStore: () => libraryImport }))
+
 import { useJobsStore } from '@/stores/jobs'
 import { JOBS_MENU_READ_STORAGE_KEY, toMenuSections } from '@/utils/jobDisplay'
 import { useMenuReadState } from '@/composables/useMenuReadState'
-import {
-  completed,
-  disposeStores,
-  jobStarts,
-  nextJobExternalIds,
-  resetHarness,
-  scanEnds,
-  serverSays,
-  getUnmatchedJobs,
-  running,
-} from './support/libraryImportScanHarness'
-import {
-  hideTab,
-  listedJob,
-  pageShowingFolder1,
-  showTab,
-} from './support/libraryImportNewerResultsHelpers'
 
-vi.mock(
-  '@/services/api',
-  async () => (await import('./support/libraryImportScanHarness')).apiModule,
-)
-vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
-)
-vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
-vi.mock(
-  '@/utils/logger',
-  async () => (await import('./support/libraryImportScanHarness')).loggerModule,
-)
-
-// What the cog's badge counts in this tab
-const cogUnread = () => {
-  const items = toMenuSections(useJobsStore().notificationJobs).flatMap((section) => section.items)
-  return useMenuReadState(JOBS_MENU_READ_STORAGE_KEY).unreadCount(items)
+// A scan per test: what the cog read is kept for the life of the tab, so the tests share it
+let scanCount = 0
+function scan(overrides: Partial<ScanJob> = {}): ScanJob {
+  return {
+    jobExternalId: `scan-${scanCount}`,
+    rootFolderId: 1,
+    rootFolderPath: '/srv/1',
+    status: 'queued',
+    startedAt: '2026-12-14T10:00:00Z',
+    finishedAt: null,
+    itemCount: null,
+    warningCount: null,
+    error: null,
+    errorReason: null,
+    replacedBy: null,
+    blockedBy: null,
+    waitedBehind: null,
+    foundAtOpen: false,
+    settledAutomatically: false,
+    origin: own,
+    joinedBy: [],
+    acknowledgedBy: null,
+    lastChangeBy: null,
+    eventId: '1-1',
+    lastChangeOwn: false,
+    canceling: false,
+    ...overrides,
+  }
 }
 
-const FOLDER_2_PATH = '/srv/2'
-
-// The browser tells the page when its tab is hidden
-function tabGoesToBackground() {
-  hideTab()
-  document.dispatchEvent(new Event('visibilitychange'))
+// What the cog's badge counts in this tab
+// The cog reads what is shown as the watchers ran: after the model changed
+const cogUnread = async () => {
+  await flushPromises()
+  const items = toMenuSections(useJobsStore().notificationJobs).flatMap((section) => section.items)
+  return useMenuReadState(JOBS_MENU_READ_STORAGE_KEY).unreadCount(items)
 }
 
 // A scan watched on the results area is not news in the cog: the user sees it there (the wheel, the
 // reveal). A scan nobody sees, or of another folder than the one shown, is news as ever
 describe('a scan of the folder shown on Library Import, in a visible tab, is not unread in the cog', () => {
   beforeEach(() => {
-    resetHarness()
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-  })
-  afterEach(() => {
-    showTab()
-    disposeStores(getActivePinia())
+    setActivePinia(createPinia())
+    sessionStorage.clear()
+    scanCount += 1
+    scanJobs.jobs = []
+    libraryImport.resultsSeen = true
+    libraryImport.rootFolderId = 1
   })
 
   it("counts none of this browser's own scan of the folder shown, queued, running or done", async () => {
-    const store = await pageShowingFolder1()
     useJobsStore()
-    nextJobExternalIds('own-seen-1')
-    serverSays(running)
 
-    await store.triggerScan(1)
-    jobStarts('own-seen-1', 'Queued')
-    await flushPromises()
-    expect(cogUnread()).toBe(0)
-    jobStarts('own-seen-1', 'Processing')
-    await flushPromises()
-    expect(cogUnread()).toBe(0)
+    scanJobs.jobs = [scan({ status: 'queued' })]
+    expect(await cogUnread()).toBe(0)
+    scanJobs.jobs = [scan({ status: 'running' })]
+    expect(await cogUnread()).toBe(0)
+    scanJobs.jobs = [scan({ status: 'done', itemCount: 2 })]
 
-    serverSays((id) => completed(id, '/srv/1/B.mp3'))
-    getUnmatchedJobs.mockResolvedValue([listedJob({ jobExternalId: 'own-seen-1' })])
-    scanEnds('own-seen-1')
-    await vi.advanceTimersByTimeAsync(5_000)
-    await flushPromises()
     expect(useJobsStore().jobs[0]?.status).toBe('done')
-    expect(cogUnread()).toBe(0)
+    expect(await cogUnread()).toBe(0)
   })
 
   it('counts none of the changes of a scan another browser ran on the folder shown', async () => {
-    await pageShowingFolder1()
     useJobsStore()
-    jobStarts('theirs-seen-1', 'Queued')
-    jobStarts('theirs-seen-1', 'Processing')
-    await flushPromises()
-    expect(useJobsStore().jobs).toHaveLength(1)
-    expect(cogUnread()).toBe(0)
 
-    serverSays((id) => completed(id, '/srv/1/B.mp3'))
-    getUnmatchedJobs.mockResolvedValue([listedJob({ jobExternalId: 'theirs-seen-1' })])
-    scanEnds('theirs-seen-1')
-    await vi.advanceTimersByTimeAsync(5_000)
-    await flushPromises()
-    expect(useJobsStore().jobs[0]?.status).toBe('done')
-    expect(cogUnread()).toBe(0)
+    scanJobs.jobs = [scan({ origin: other, status: 'running' })]
+    expect(useJobsStore().jobs).toHaveLength(1)
+    expect(await cogUnread()).toBe(0)
+
+    scanJobs.jobs = [scan({ origin: other, status: 'done', itemCount: 2 })]
+    expect(await cogUnread()).toBe(0)
   })
 
   it('counts the scan of a tab nobody sees, and reads it when the tab is seen again', async () => {
-    await pageShowingFolder1()
     useJobsStore()
-    tabGoesToBackground()
-    jobStarts('theirs-hidden-1', 'Queued')
-    jobStarts('theirs-hidden-1', 'Processing')
-    await flushPromises()
-    expect(cogUnread()).toBe(1)
+    libraryImport.resultsSeen = false
 
-    showTab()
-    await flushPromises()
-    expect(cogUnread()).toBe(0)
+    scanJobs.jobs = [scan({ origin: other, status: 'running' })]
+    expect(await cogUnread()).toBe(1)
+
+    libraryImport.resultsSeen = true
+    expect(await cogUnread()).toBe(0)
   })
 
   it('counts the scan while Library Import is not the page open, and reads it when it is again', async () => {
-    const store = await pageShowingFolder1()
     useJobsStore()
-    store.setPageShown(false)
-    jobStarts('theirs-away-1', 'Queued')
-    jobStarts('theirs-away-1', 'Processing')
-    await flushPromises()
-    expect(cogUnread()).toBe(1)
+    libraryImport.resultsSeen = false
+    libraryImport.rootFolderId = null
 
-    store.setPageShown(true)
-    await flushPromises()
-    expect(cogUnread()).toBe(0)
+    scanJobs.jobs = [scan({ origin: other, status: 'running' })]
+    expect(await cogUnread()).toBe(1)
+
+    libraryImport.rootFolderId = 1
+    libraryImport.resultsSeen = true
+    expect(await cogUnread()).toBe(0)
   })
 
   it('counts the scan of another folder than the one shown, and reads it when that folder is shown', async () => {
-    const store = await pageShowingFolder1()
     useJobsStore()
-    jobStarts('theirs-folder2-1', 'Queued', { rootFolderPath: FOLDER_2_PATH })
-    jobStarts('theirs-folder2-1', 'Processing', { rootFolderPath: FOLDER_2_PATH })
-    await flushPromises()
-    expect(useJobsStore().jobs).toHaveLength(1)
-    expect(cogUnread()).toBe(1)
 
-    await store.initFromRootFolder(2)
-    await flushPromises()
-    expect(cogUnread()).toBe(0)
+    scanJobs.jobs = [
+      scan({ origin: other, status: 'running', rootFolderId: 2, rootFolderPath: '/srv/2' }),
+    ]
+    expect(useJobsStore().jobs).toHaveLength(1)
+    expect(await cogUnread()).toBe(1)
+
+    libraryImport.rootFolderId = 2
+    expect(await cogUnread()).toBe(0)
+  })
+
+  it("counts a new scan once in the cog, though it makes the folder's earlier scan stale", async () => {
+    useJobsStore()
+    libraryImport.resultsSeen = false
+
+    scanJobs.jobs = [
+      scan({
+        jobExternalId: 'new',
+        origin: other,
+        status: 'running',
+        startedAt: '2026-12-14T11:00:00Z',
+      }),
+      scan({
+        jobExternalId: 'old',
+        origin: other,
+        status: 'replaced',
+        replacedBy: 'new',
+        startedAt: '2026-12-14T10:00:00Z',
+        foundAtOpen: true,
+      }),
+    ]
+
+    // The older scan was found when the page opened and is replaced since: only the new one is news
+    expect(await cogUnread()).toBe(1)
   })
 })
