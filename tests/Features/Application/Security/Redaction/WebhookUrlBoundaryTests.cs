@@ -44,4 +44,17 @@ public sealed class WebhookUrlBoundaryTests : BaseTests
     [InlineData("", "[empty-url]")]
     public void RemovesCredentialsAndKeepsUsefulContext(string url, string expected)
         => Assert.Equal(expected, LogRedaction.SanitizeWebhookUrl(url));
+    [Theory]
+    [InlineData("https://discord.com\u3002/api/webhooks/id/private")]
+    [InlineData("https://discord.com\uff0e/api/webhooks/id/private")]
+    [InlineData("https://discord.com\uff61/api/webhooks/id/private")]
+    [InlineData("https://\uff44\uff49\uff53\uff43\uff4f\uff52\uff44.com/api/webhooks/id/private")]
+    [InlineData("https://hooks.slack.com\u3002/services/team/private")]
+    [InlineData("https://api.telegram.org\u3002/botprivate/sendMessage")]
+    public void DnsEquivalentProviderHost_MasksCredential(string url)
+    {
+        var sanitized = LogRedaction.SanitizeWebhookUrl(url);
+        Assert.DoesNotContain("private", sanitized);
+        Assert.Contains("<redacted>", sanitized);
+    }
 }
