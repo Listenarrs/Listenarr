@@ -47,8 +47,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
         {
             ArgumentNullException.ThrowIfNull(searchResult);
 
-            _logger.LogInformation("TryPrepareMyAnonamouseTorrentAsync called for '{Title}', IndexerId: {IndexerId}, TorrentUrl: '{TorrentUrl}'",
-                LogRedaction.SanitizeText(searchResult.Title), searchResult.IndexerId, LogRedaction.SanitizeUrl(searchResult.TorrentUrl));
+            _logger.LogInformation("Preparing MyAnonamouse torrent: IndexerId={IndexerId} TorrentUrlPresent={TorrentUrlPresent}", searchResult.IndexerId, !string.IsNullOrEmpty(searchResult.TorrentUrl));
 
             if (searchResult.IndexerId == null)
             {
@@ -87,13 +86,13 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 if (!Uri.TryCreate(searchResult.TorrentUrl, UriKind.Absolute, out var torrentUri) ||
                     !Uri.TryCreate(indexer.Url, UriKind.Absolute, out var indexerUri))
                 {
-                    _logger.LogWarning("Unable to cache MyAnonamouse torrent for '{Title}': invalid URL(s). Torrent={Url}, Indexer={IndexerUrl}", searchResult.Title, LogRedaction.SanitizeUrl(searchResult.TorrentUrl), LogRedaction.SanitizeUrl(indexer.Url));
+                    _logger.LogWarning("Unable to cache MyAnonamouse torrent: invalid torrent or indexer URL. IndexerId={IndexerId}", indexer.Id);
                     return;
                 }
 
                 if (!string.Equals(torrentUri.Host, indexerUri.Host, StringComparison.OrdinalIgnoreCase))
                 {
-                    _logger.LogDebug("MyAnonamouse torrent host {TorrentHost} differs from indexer host {IndexerHost}. Proceeding with explicit cookie header.", torrentUri.Host, indexerUri.Host);
+                    _logger.LogDebug("MyAnonamouse torrent host differs from indexer host. Proceeding with explicit cookie header.");
                 }
 
                 var mamId = MyAnonamouseHelper.TryGetMamId(indexer.AdditionalSettings);
@@ -105,7 +104,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
 
                 var httpClientToUse = _httpClientFactory.CreateClient();
 
-                _logger.LogDebug("Downloading MyAnonamouse torrent for '{Title}' from {Url}", searchResult.Title, LogRedaction.SanitizeUrl(searchResult.TorrentUrl));
+                _logger.LogDebug("Downloading MyAnonamouse torrent: IndexerId={IndexerId} SessionCookiePresent={SessionCookiePresent}", indexer.Id, true);
 
                 var currentUri = torrentUri;
                 HttpResponseMessage? response = null;
@@ -113,9 +112,11 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 {
                     using var req = BuildTorrentRequest(currentUri, indexerUri, mamId);
 
-                    _logger.LogDebug("Downloading MyAnonamouse torrent for '{Title}' from {Url} (attempt {Attempt})", searchResult.Title, LogRedaction.SanitizeUrl(currentUri.ToString()), redirectAttempt + 1);
+                    HttpDiagnosticContext.Create(HttpDiagnosticOperation.MamTorrentDownload, null).Apply(req);
+                    _logger.LogDebug("Downloading MyAnonamouse torrent: Attempt={Attempt}", redirectAttempt + 1);
 
                     response = await httpClientToUse.SendAsync(req, cancellationToken);
+                    _logger.LogDebug("MyAnonamouse torrent response: Status={StatusCode} Attempt={Attempt}", (int)response.StatusCode, redirectAttempt + 1);
                     mamId = await PersistUpdatedMamIdAsync(response, indexer, mamId);
 
                     if (IsRedirect(response))
@@ -128,7 +129,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                         }
 
                         var next = response.Headers.Location.IsAbsoluteUri ? response.Headers.Location : new Uri(currentUri, response.Headers.Location);
-                        _logger.LogDebug("Following MyAnonamouse redirect to {Next}", LogRedaction.SanitizeUrl(next.ToString()));
+                        _logger.LogDebug("Following MyAnonamouse redirect: Attempt={Attempt}", redirectAttempt + 1);
                         response.Dispose();
                         currentUri = next;
                         continue;
@@ -172,7 +173,10 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                         for (int retryHop = 0; retryHop < 6; retryHop++)
                         {
                             using var retryReq = BuildTorrentRequest(retryUri, indexerUri, mamId);
+                            HttpDiagnosticContext.Create(HttpDiagnosticOperation.MamTorrentDownload, null).Apply(retryReq);
+                            var started = System.Diagnostics.Stopwatch.GetTimestamp();
                             response = await authClient.SendAsync(retryReq, cancellationToken);
+                            _logger.LogDebug("MyAnonamouse authenticated retry: Status={StatusCode} Attempt={Attempt} DurationMs={DurationMs}", (int)response.StatusCode, retryHop + 1, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 
                             if (IsRedirect(response) && response.Headers.Location != null)
                             {
@@ -199,7 +203,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     }
                     catch (Exception retryEx) when (retryEx is not OperationCanceledException && retryEx is not OutOfMemoryException && retryEx is not StackOverflowException)
                     {
-                        _logger.LogDebug(retryEx, "Retry with authenticated MAM client also failed (non-fatal)");
+                        _logger.LogDebug("Retry with authenticated MAM client also failed (non-fatal) ({ExceptionType})", retryEx.GetType().Name);
                     }
                 }
 
@@ -418,7 +422,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogDebug("Non-fatal failure while attempting to append mam_id to announce {Ann} for '{Title}' ({ExceptionType})", LogRedaction.SanitizeUrl(announce), title, ex.GetType().Name);
+                        _logger.LogDebug("Non-fatal failure while attempting to append mam_id to announce ({ExceptionType})", ex.GetType().Name);
                         updatedAnnounces.Add(announce);
                     }
                 }

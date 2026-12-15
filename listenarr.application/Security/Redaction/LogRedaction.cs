@@ -37,7 +37,9 @@ namespace Listenarr.Application.Security.Redaction
         DelugeRpc,
         NzbgetRpc,
         ProwlarrIndexers,
-        ProwlarrTags
+        ProwlarrTags,
+        MamSearch,
+        MamDetails
     }
 
     public static class LogRedaction
@@ -225,6 +227,8 @@ namespace Listenarr.Application.Security.Redaction
                 DiagnosticHttpRoute.NzbgetRpc => "/xmlrpc",
                 DiagnosticHttpRoute.ProwlarrIndexers => "/api/v1/indexer",
                 DiagnosticHttpRoute.ProwlarrTags => "/api/v1/tag",
+                DiagnosticHttpRoute.MamSearch => "/tor/js/loadSearchJSONbasic.php",
+                DiagnosticHttpRoute.MamDetails => "/tor/js/loadTorrentJSONBasic.php",
                 _ => null
             };
             if (knownPath != null && uri.AbsolutePath.Equals(knownPath, StringComparison.OrdinalIgnoreCase))

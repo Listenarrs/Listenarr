@@ -74,7 +74,15 @@ internal enum HttpDiagnosticOperation
     TransmissionTorrentGet,
     TransmissionTorrentRemove,
     TransmissionSessionGet,
-    TransmissionOther
+    TransmissionOther,
+    MamSearch,
+    MamDetails,
+    MamConnectionTest,
+    MamTorrentDownload,
+    DirectDownload,
+    NzbDownload,
+    ImageDownload,
+    CoverProbe
 }
 
 // Instances cannot be constructed from arbitrary preformatted strings. The URL is
@@ -105,15 +113,25 @@ internal sealed class HttpDiagnosticContext
             HttpDiagnosticOperation.TransmissionTorrentRemove => ("Transmission.torrent-remove", DiagnosticHttpRoute.TransmissionRpc),
             HttpDiagnosticOperation.TransmissionSessionGet => ("Transmission.session-get", DiagnosticHttpRoute.TransmissionRpc),
             HttpDiagnosticOperation.TransmissionOther => ("Transmission.unclassified", DiagnosticHttpRoute.TransmissionRpc),
+            HttpDiagnosticOperation.MamSearch => ("MyAnonamouse.Search", DiagnosticHttpRoute.MamSearch),
+            HttpDiagnosticOperation.MamDetails => ("MyAnonamouse.Details", DiagnosticHttpRoute.MamDetails),
+            HttpDiagnosticOperation.MamConnectionTest => ("MyAnonamouse.ConnectionTest", DiagnosticHttpRoute.MamSearch),
+            HttpDiagnosticOperation.MamTorrentDownload => ("MyAnonamouse.TorrentDownload", null),
+            HttpDiagnosticOperation.DirectDownload => ("Direct.Download", null),
+            HttpDiagnosticOperation.NzbDownload => ("NZB.Download", null),
+            HttpDiagnosticOperation.ImageDownload => ("Image.Download", null),
+            HttpDiagnosticOperation.CoverProbe => ("Image.Probe", null),
             _ => ("Unclassified", (DiagnosticHttpRoute?)null)
         };
 
         if (operation == HttpDiagnosticOperation.NotificationDelivery)
             return new("Notification.Deliver", LogRedaction.SanitizeWebhookUrl(url, secrets));
 
+        // Capability URLs (signed images, direct files, torrent downloads) can also
+        // carry unknown credentials in the authority. Report the operation, not the URL.
         return new(name, route.HasValue
             ? LogRedaction.SanitizeEndpointUrl(url, route.Value, secrets)
-            : LogRedaction.SanitizeUrl(url, secrets));
+            : "[destination omitted]");
     }
 
     internal static HttpDiagnosticContext ForDeluge(string method, string url, IEnumerable<string?> secrets)
