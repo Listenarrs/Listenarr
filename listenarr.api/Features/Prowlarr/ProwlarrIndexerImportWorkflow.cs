@@ -73,19 +73,19 @@ namespace Listenarr.Api.Features.Prowlarr
             }
             catch (HttpRequestException ex)
             {
-                return BuildProwlarrApiFailure(baseUrl, ex);
+                return BuildProwlarrApiFailure(baseUrl, effectiveApiKey, ex);
             }
             catch (TaskCanceledException ex)
             {
-                return BuildProwlarrApiFailure(baseUrl, ex);
+                return BuildProwlarrApiFailure(baseUrl, effectiveApiKey, ex);
             }
             catch (UriFormatException ex)
             {
-                return BuildProwlarrApiFailure(baseUrl, ex);
+                return BuildProwlarrApiFailure(baseUrl, effectiveApiKey, ex);
             }
             catch (InvalidOperationException ex)
             {
-                return BuildProwlarrApiFailure(baseUrl, ex);
+                return BuildProwlarrApiFailure(baseUrl, effectiveApiKey, ex);
             }
 
             using (response)
@@ -123,7 +123,7 @@ namespace Listenarr.Api.Features.Prowlarr
                 {
                     _logger.LogWarning(
                         "Prowlarr tag-filtered import for {Url} requires tag label lookup, but tags could not be loaded",
-                        LogRedaction.SanitizeUrl(baseUrl));
+                        LogRedaction.SanitizeUrl(baseUrl, [effectiveApiKey]));
                     return ProwlarrIndexerImportWorkflowResult.UpstreamError("Failed to load Prowlarr tags required for tag-filtered import", StatusCodes.Status502BadGateway);
                 }
             }
@@ -211,9 +211,9 @@ namespace Listenarr.Api.Features.Prowlarr
             return ProwlarrIndexerImportWorkflowResult.Success(createdIndexers, skipped);
         }
 
-        private ProwlarrIndexerImportWorkflowResult BuildProwlarrApiFailure(string baseUrl, Exception ex)
+        private ProwlarrIndexerImportWorkflowResult BuildProwlarrApiFailure(string baseUrl, string apiKey, Exception ex)
         {
-            _logger.LogWarning("Failed to reach Prowlarr at {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(baseUrl), ex.GetType().Name);
+            _logger.LogWarning("Failed to reach Prowlarr at {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(baseUrl, [apiKey]), ex.GetType().Name);
             return ProwlarrIndexerImportWorkflowResult.UpstreamError("Failed to reach Prowlarr API", StatusCodes.Status502BadGateway);
         }
 
@@ -233,6 +233,7 @@ namespace Listenarr.Api.Features.Prowlarr
 
             foreach (var endpoint in endpoints)
             {
+                _logger.LogDebug("Prowlarr indexer request: {Destination} AuthMode={AuthMode}", LogRedaction.SanitizeEndpointUrl(endpoint, DiagnosticHttpRoute.ProwlarrIndexers, [apiKey]), endpoint.Contains('?') ? "HeaderAndQuery" : "Header");
                 var response = await SendValidatedAsync(currentUri =>
                 {
                     var retryRequest = new HttpRequestMessage(HttpMethod.Get, currentUri);
@@ -240,6 +241,7 @@ namespace Listenarr.Api.Features.Prowlarr
                     return retryRequest;
                 }, endpoint);
                 var body = await response.Content.ReadAsStringAsync();
+                _logger.LogDebug("Prowlarr indexer response: Status={StatusCode} Length={Length}", (int)response.StatusCode, body.Length);
 
                 if (response.IsSuccessStatusCode)
                 {
@@ -274,6 +276,7 @@ namespace Listenarr.Api.Features.Prowlarr
 
                 foreach (var endpoint in endpoints)
                 {
+                    _logger.LogDebug("Prowlarr tag request: {Destination} AuthMode={AuthMode}", LogRedaction.SanitizeEndpointUrl(endpoint, DiagnosticHttpRoute.ProwlarrTags, [apiKey]), endpoint.Contains('?') ? "HeaderAndQuery" : "Header");
                     using var response = await SendValidatedAsync(currentUri =>
                     {
                         var retryRequest = new HttpRequestMessage(HttpMethod.Get, currentUri);
@@ -282,6 +285,7 @@ namespace Listenarr.Api.Features.Prowlarr
                     }, endpoint);
 
                     var body = await response.Content.ReadAsStringAsync();
+                    _logger.LogDebug("Prowlarr tag response: Status={StatusCode} Length={Length}", (int)response.StatusCode, body.Length);
                     if (!response.IsSuccessStatusCode)
                     {
                         if (response.StatusCode != HttpStatusCode.MethodNotAllowed &&
@@ -327,7 +331,7 @@ namespace Listenarr.Api.Features.Prowlarr
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning("Failed to load Prowlarr tags from {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(baseUrl), ex.GetType().Name);
+                _logger.LogWarning("Failed to load Prowlarr tags from {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(baseUrl, [apiKey]), ex.GetType().Name);
             }
 
             return null;

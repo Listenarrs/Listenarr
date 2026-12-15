@@ -71,7 +71,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     ? $"&hashes={Uri.EscapeDataString(string.Join('|', ids.Select(id => id.ToLowerInvariant())))}"
                     : string.Empty;
 
-                using var torrentsResp = await httpClient.GetAsync($"{baseUrl}/api/v2/torrents/info?fields={Uri.EscapeDataString(fields)}{categoryFilter}{hashesFilter}", ct);
+                using var torrentsResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/torrents/info?fields={Uri.EscapeDataString(fields)}{categoryFilter}{hashesFilter}", DiagnosticHttpRoute.QbittorrentInfo, client, ct);
                 if (!torrentsResp.IsSuccessStatusCode)
                 {
                     var message = $"qBittorrent queue request failed with status {torrentsResp.StatusCode} for client {LogRedaction.SanitizeText(client.Id)}.";
@@ -138,7 +138,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     try
                     {
                         List<Dictionary<string, JsonElement>> files = [];
-                        using var filesResp = await httpClient.GetAsync($"{baseUrl}/api/v2/torrents/files?hash={Uri.EscapeDataString(hash)}", ct);
+                        using var filesResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/torrents/files?hash={Uri.EscapeDataString(hash)}", DiagnosticHttpRoute.QbittorrentFiles, client, ct);
                         if (filesResp.IsSuccessStatusCode)
                         {
                             var filesJson = await filesResp.Content.ReadAsStringAsync(ct);

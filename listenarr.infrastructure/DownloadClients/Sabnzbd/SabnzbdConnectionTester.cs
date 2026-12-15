@@ -36,7 +36,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["output"] = "json"
                 });
                 var http = httpFactory.CreateClient(clientType);
-                var resp = await http.GetAsync(url, ct);
+                var resp = await HttpDiagnosticContext.GetSabnzbdAsync(http, url, "version", requestContext.ApiKey, ct);
                 if (!resp.IsSuccessStatusCode)
                 {
                     if (resp.StatusCode == HttpStatusCode.Unauthorized || resp.StatusCode == HttpStatusCode.Forbidden)
@@ -97,7 +97,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["mode"] = "get_cats",
                     ["output"] = "json"
                 });
-                var resp = await http.GetAsync(url, ct);
+                var resp = await HttpDiagnosticContext.GetSabnzbdAsync(http, url, "get_cats", requestContext.ApiKey, ct);
                 if (!resp.IsSuccessStatusCode)
                 {
                     // Best effort: an unavailable category list must not fail an

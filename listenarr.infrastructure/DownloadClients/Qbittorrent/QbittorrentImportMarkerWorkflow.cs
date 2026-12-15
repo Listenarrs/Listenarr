@@ -42,7 +42,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 // It performs a best-effort login and category update, returning false
                 // instead of throwing so deferred cleanup can retry later.
                 using var loginData = QbittorrentCookieSession.CreateLoginContent(client);
-                using (await httpClient.PostAsync($"{baseUrl}/api/v2/auth/login", loginData, ct)) { }
+                using (await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/auth/login", DiagnosticHttpRoute.QbittorrentLogin, client, ct, loginData)) { }
 
                 using var setCategoryData = new FormUrlEncodedContent(new[]
                 {
@@ -50,7 +50,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     new KeyValuePair<string, string>("category", postImportCategory)
                 });
 
-                using var resp = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/setCategory", setCategoryData, ct);
+                using var resp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/setCategory", DiagnosticHttpRoute.QbittorrentSetCategory, client, ct, setCategoryData);
                 if (resp.IsSuccessStatusCode)
                 {
                     logger.LogInformation("Marked torrent {Hash} as imported (category: {Category}) in qBittorrent", downloadId, postImportCategory);

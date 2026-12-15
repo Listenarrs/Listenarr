@@ -51,7 +51,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 var seedPolicyKnown = false;
                 try
                 {
-                    using var prefsResp = await httpClient.GetAsync($"{baseUrl}/api/v2/app/preferences", ct);
+                    using var prefsResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/app/preferences", DiagnosticHttpRoute.QbittorrentPreferences, client, ct);
                     if (prefsResp.IsSuccessStatusCode)
                     {
                         var prefsJson = await prefsResp.Content.ReadAsStringAsync(ct);
@@ -82,7 +82,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     client.RemoveCompletedDownloads != "none";
 
                 var fields = "name,progress,size,downloaded,dlspeed,eta,state,hash,added_on,num_seeds,num_leechs,ratio,save_path,category,content_path,ratio_limit,seeding_time_limit,seeding_time";
-                using var torrentsResp = await httpClient.GetAsync($"{baseUrl}/api/v2/torrents/info?fields={Uri.EscapeDataString(fields)}{categoryFilter}", ct);
+                using var torrentsResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/torrents/info?fields={Uri.EscapeDataString(fields)}{categoryFilter}", DiagnosticHttpRoute.QbittorrentInfo, client, ct);
                 if (!torrentsResp.IsSuccessStatusCode) return items;
 
                 var json = await torrentsResp.Content.ReadAsStringAsync(ct);

@@ -117,7 +117,7 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
             var exception = new HttpRequestException(secret, inner, System.Net.HttpStatusCode.ServiceUnavailable);
             exception.Data["remote"] = secret;
 
-            var details = ExceptionLogDiagnostics.Describe(exception, includeFrames: true);
+            var details = ExceptionLogDiagnostics.Describe(exception, [typeof(ExceptionLogDiagnostics).Assembly]);
 
             Assert.Equal(nameof(HttpRequestException), details.Type);
             Assert.Equal(503, details.HttpStatus);

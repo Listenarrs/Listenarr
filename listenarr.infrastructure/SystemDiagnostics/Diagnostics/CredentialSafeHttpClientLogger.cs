@@ -53,7 +53,8 @@ internal sealed class CredentialSafeHttpClientLogger(
     public void LogRequestFailed(object? context, HttpRequestMessage request, HttpResponseMessage? response, Exception exception, TimeSpan elapsed)
     {
         if (context is not RequestContext details) return;
-        var failure = ExceptionLogDiagnostics.Describe(exception, includeFrames: !transportAttempt);
+        var failure = ExceptionLogDiagnostics.Describe(exception, transportAttempt ? null :
+            [typeof(CredentialSafeHttpClientLogger).Assembly, typeof(ExceptionLogDiagnostics).Assembly]);
         logger.Log(Level, "HTTP {Stage} failed: {Method} Operation={Operation} Destination={Destination} ExceptionType={ExceptionType} Cancelled={Cancelled} Status={StatusCode} HttpError={HttpError} SocketError={SocketError} DurationMs={DurationMs}",
             Stage, details.Method, details.Operation, details.Destination, failure.Type, failure.Cancelled,
             (int?)response?.StatusCode ?? failure.HttpStatus, failure.HttpError, failure.SocketError, elapsed.TotalMilliseconds);
@@ -114,6 +115,89 @@ internal sealed class HttpDiagnosticContext
             ? LogRedaction.SanitizeEndpointUrl(url, route.Value, secrets)
             : LogRedaction.SanitizeUrl(url, secrets));
     }
+
+    internal static HttpDiagnosticContext ForDeluge(string method, string url, IEnumerable<string?> secrets)
+    {
+        var operation = method switch
+        {
+            "auth.login" or "web.connected" or "web.get_hosts" or "web.connect" or
+            "web.update_ui" or "core.get_enabled_plugins" or "core.add_torrent_file" or
+            "core.add_torrent_magnet" or "core.remove_torrent" or
+            "label.add" or "label.get_labels" or "label.set_torrent" => method,
+            _ => "unclassified"
+        };
+        return new("Deluge." + operation, LogRedaction.SanitizeEndpointUrl(url, DiagnosticHttpRoute.DelugeRpc, secrets));
+    }
+
+    internal static HttpDiagnosticContext ForNzbget(string method, string url, IEnumerable<string?> secrets)
+    {
+        var operation = method switch
+        {
+            "append" or "version" or "config" or "history" or "listgroups" or "status" or "editqueue" => method,
+            _ => "unclassified"
+        };
+        return new("NZBGet." + operation, LogRedaction.SanitizeEndpointUrl(url, DiagnosticHttpRoute.NzbgetRpc, secrets));
+    }
+
+    internal static HttpDiagnosticContext ForQbittorrent(DiagnosticHttpRoute route, string url, IEnumerable<string?> secrets)
+    {
+        var operation = route switch
+        {
+            DiagnosticHttpRoute.QbittorrentLogin => "Login",
+            DiagnosticHttpRoute.QbittorrentAdd => "Add",
+            DiagnosticHttpRoute.QbittorrentVersion => "Version",
+            DiagnosticHttpRoute.QbittorrentInfo => "Info",
+            DiagnosticHttpRoute.QbittorrentFiles => "Files",
+            DiagnosticHttpRoute.QbittorrentProperties => "Properties",
+            DiagnosticHttpRoute.QbittorrentPreferences => "Preferences",
+            DiagnosticHttpRoute.QbittorrentDelete => "Delete",
+            DiagnosticHttpRoute.QbittorrentSetCategory => "SetCategory",
+            DiagnosticHttpRoute.QbittorrentForceStart => "ForceStart",
+            DiagnosticHttpRoute.QbittorrentAddTrackers => "AddTrackers",
+            _ => "Unclassified"
+        };
+        return new("qBittorrent." + operation, LogRedaction.SanitizeEndpointUrl(url, route, secrets));
+    }
+
+    internal static HttpDiagnosticContext ForSabnzbd(string mode, string url, IEnumerable<string?> secrets)
+    {
+        var operation = mode switch
+        {
+            "version" or "get_cats" or "queue" or "history" or "queue.delete" or "history.delete" => mode,
+            _ => "unclassified"
+        };
+        return new("SABnzbd." + operation, LogRedaction.SanitizeEndpointUrl(url, DiagnosticHttpRoute.SabnzbdApi, secrets));
+    }
+
+    // The original GET/POST calls used the default buffered completion option.
+    // This helper keeps that behavior, does not inspect content, and leaves ownership
+    // of caller-provided content with its caller.
+    internal async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method,
+        string url, CancellationToken cancellationToken, HttpContent? content = null)
+    {
+        var request = new HttpRequestMessage(method, url) { Content = content };
+        Apply(request);
+        try
+        {
+            return await client.SendAsync(request, cancellationToken);
+        }
+        catch
+        {
+            request.Content = null;
+            request.Dispose();
+            throw;
+        }
+    }
+
+    internal static Task<HttpResponseMessage> SendQbittorrentAsync(HttpClient http, HttpMethod method,
+        string url, DiagnosticHttpRoute route, DownloadClientConfiguration client,
+        CancellationToken cancellationToken, HttpContent? content = null) =>
+        ForQbittorrent(route, url, [client.Username, client.Password])
+            .SendAsync(http, method, url, cancellationToken, content);
+
+    internal static Task<HttpResponseMessage> GetSabnzbdAsync(HttpClient http, string url,
+        string mode, string? apiKey, CancellationToken cancellationToken) =>
+        ForSabnzbd(mode, url, [apiKey]).SendAsync(http, HttpMethod.Get, url, cancellationToken);
 
     internal void Apply(HttpRequestMessage request) => request.Options.Set(Key, this);
 }
