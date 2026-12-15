@@ -43,51 +43,11 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                 }
 
                 logger.LogDebug("Found {Count} MyAnonamouse results", dataArrayElement.GetArrayLength());
-                try
-                {
-                    if (dataArrayElement.GetArrayLength() > 0)
-                    {
-                        var firstRaw = dataArrayElement[0].ToString();
-                        var preview = firstRaw.Length > 400 ? firstRaw.Substring(0, 400) + "..." : firstRaw;
-                        logger.LogDebug("First MyAnonamouse item preview: {Preview}", LogRedaction.RedactText(preview, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { indexer.ApiKey ?? string.Empty })));
-
-                        // Log full property list for the first item to aid debugging field names
-                        try
-                        {
-                            var firstItem = dataArrayElement[0];
-                            var fields = string.Join(", ", firstItem.EnumerateObject().Select(p => $"{p.Name}={p.Value}"));
-                            logger.LogInformation("First MyAnonamouse result fields: {Fields}", LogRedaction.RedactText(fields, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { indexer.ApiKey ?? string.Empty })));
-                        }
-                        catch (Exception exFields) when (exFields is not OperationCanceledException && exFields is not OutOfMemoryException && exFields is not StackOverflowException)
-                        {
-                            logger.LogDebug(exFields, "Failed to enumerate fields of first MyAnonamouse item");
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-                {
-                    logger.LogDebug(ex, "Failed to produce preview of first MyAnonamouse item");
-                }
-
                 int _mamDebugIndex = 0;
                 foreach (var item in dataArrayElement.EnumerateArray())
                 {
                     try
                     {
-                        // Log property names for first few items to aid debugging
-                        if (_mamDebugIndex < 3)
-                        {
-                            try
-                            {
-                                var propertyNames = item.EnumerateObject().Select(p => p.Name).ToList();
-                                logger.LogInformation("MyAnonamouse result #{Index} has properties: {Properties}", _mamDebugIndex, string.Join(", ", propertyNames));
-                            }
-                            catch (Exception exNames) when (exNames is not OperationCanceledException && exNames is not OutOfMemoryException && exNames is not StackOverflowException)
-                            {
-                                logger.LogDebug(exNames, "Failed to enumerate property names for MyAnonamouse result #{Index}", _mamDebugIndex);
-                            }
-                        }
-
                         var id = item.TryGetProperty("id", out var idElem)
                             ? idElem.ValueKind == JsonValueKind.String ? idElem.GetString() ?? string.Empty : idElem.ToString()
                             : Guid.NewGuid().ToString();
@@ -243,7 +203,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             }
                             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                             {
-                                logger.LogWarning(ex, "Failed to parse author JSON for search result");
+                                logger.LogWarning("Failed to parse author JSON for search result ({ExceptionType})", ex.GetType().Name);
                             }
                         }
 
@@ -257,7 +217,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             }
                             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                             {
-                                logger.LogWarning(ex, "Failed to parse narrator JSON for search result");
+                                logger.LogWarning("Failed to parse narrator JSON for search result ({ExceptionType})", ex.GetType().Name);
                             }
                         }
 
@@ -430,13 +390,12 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         {
                             if (_mamDebugIndex < 5)
                             {
-                                logger.LogDebug("ParseMyAnonamouse: constructed SearchResult #{Index} -> Id='{Id}', Title='{Title}', Size={Size}, Seeders={Seeders}, TorrentUrl='{TorrentUrl}', Artist='{Artist}', Album='{Album}', Category='{Category}', Source='{Source}', Grabs={Grabs}, Files={Files}, PublishedDate={PublishedDate}'",
-                                    _mamDebugIndex, result.Id, result.Title, result.Size, result.Seeders, result.TorrentUrl ?? "", result.Artist ?? "", result.Album ?? "", result.Category ?? "", result.Source ?? "", result.Grabs, result.Files, result.PublishedDate);
+                                logger.LogDebug("Parsed MyAnonamouse result #{Index}: size={Size}, seeders={Seeders}", _mamDebugIndex, result.Size, result.Seeders);
                             }
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                         {
-                            logger.LogDebug(ex, "Failed to write debug log for constructed MyAnonamouse SearchResult");
+                            logger.LogDebug("Failed to write debug log for constructed MyAnonamouse SearchResult ({ExceptionType})", ex.GetType().Name);
                         }
 
                         _mamDebugIndex++;
@@ -460,7 +419,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             }
                             catch (Exception ex2) when (ex2 is not OperationCanceledException && ex2 is not OutOfMemoryException && ex2 is not StackOverflowException)
                             {
-                                logger.LogDebug(ex2, "Failed to append filename flags to title for MyAnonamouse item {Id}", id);
+                                logger.LogDebug("Failed to append filename flags to title for MyAnonamouse item {Id} ({ExceptionType})", id, ex2.GetType().Name);
                             }
                         }
 
@@ -469,13 +428,13 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        logger.LogWarning(ex, "Failed to parse MyAnonamouse result item");
+                        logger.LogWarning("Failed to parse MyAnonamouse result item ({ExceptionType})", ex.GetType().Name);
                     }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Failed to parse MyAnonamouse response");
+                logger.LogError("Failed to parse MyAnonamouse response ({ExceptionType})", ex.GetType().Name);
             }
 
             return results;

@@ -71,8 +71,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 using var deleteResp = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/delete", deleteData, ct);
                 if (!deleteResp.IsSuccessStatusCode)
                 {
-                    var body = await deleteResp.Content.ReadAsStringAsync(ct);
-                    _logger.LogWarning("qBittorrent delete returned {Status}: {Body}", deleteResp.StatusCode, LogRedaction.RedactText(body, LogRedaction.GetSensitiveValuesFromEnvironment()));
+                    _logger.LogWarning("qBittorrent delete returned {Status}", deleteResp.StatusCode);
                     return false;
                 }
 
@@ -81,7 +80,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error removing torrent from qBittorrent: {Id}", LogRedaction.SanitizeText(id));
+                _logger.LogError("Error removing torrent from qBittorrent: {Id} ({ExceptionType})", LogRedaction.SanitizeText(id), ex.GetType().Name);
                 return false;
             }
         }

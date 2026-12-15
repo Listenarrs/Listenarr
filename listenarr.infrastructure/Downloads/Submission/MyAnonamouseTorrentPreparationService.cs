@@ -87,7 +87,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 if (!Uri.TryCreate(searchResult.TorrentUrl, UriKind.Absolute, out var torrentUri) ||
                     !Uri.TryCreate(indexer.Url, UriKind.Absolute, out var indexerUri))
                 {
-                    _logger.LogWarning("Unable to cache MyAnonamouse torrent for '{Title}': invalid URL(s). Torrent={Url}, Indexer={IndexerUrl}", searchResult.Title, LogRedaction.SanitizeUrl(searchResult.TorrentUrl), indexer.Url);
+                    _logger.LogWarning("Unable to cache MyAnonamouse torrent for '{Title}': invalid URL(s). Torrent={Url}, Indexer={IndexerUrl}", searchResult.Title, LogRedaction.SanitizeUrl(searchResult.TorrentUrl), LogRedaction.SanitizeUrl(indexer.Url));
                     return;
                 }
 
@@ -208,11 +208,11 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     var snippet = System.Text.Encoding.UTF8.GetString((torrentBytes ?? Array.Empty<byte>()).Take(Math.Min(512, torrentBytes?.Length ?? 0)).ToArray());
                     if (Regex.IsMatch(snippet, "Unrecognized host|PassKey|Pass Key|Unrecognized", RegexOptions.IgnoreCase))
                     {
-                        _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned an authorization error page from tracker: {Snippet}", searchResult.Title, LogRedaction.RedactText(snippet, LogRedaction.GetSensitiveValuesFromEnvironment()));
+                        _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned an authorization error page from tracker: {Snippet}", searchResult.Title, "<omitted>");
                     }
                     else
                     {
-                        _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned unexpected non-torrent payload (first 200 chars): {Snippet}", searchResult.Title, LogRedaction.RedactText(snippet, LogRedaction.GetSensitiveValuesFromEnvironment()));
+                        _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned unexpected non-torrent payload (content omitted): {Snippet}", searchResult.Title, "<omitted>");
                     }
 
                     response?.Dispose();
@@ -237,7 +237,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Failed to cache MyAnonamouse torrent for '{Title}'", searchResult.Title);
+                _logger.LogWarning("Failed to cache MyAnonamouse torrent for '{Title}' ({ExceptionType})", searchResult.Title, ex.GetType().Name);
             }
         }
 
@@ -272,7 +272,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
             }
             catch (Exception exMam) when (exMam is not OperationCanceledException && exMam is not OutOfMemoryException && exMam is not StackOverflowException)
             {
-                _logger.LogDebug(exMam, "Failed to persist updated mam_id from MyAnonamouse redirect response");
+                _logger.LogDebug("Failed to persist updated mam_id from MyAnonamouse redirect response ({ExceptionType})", exMam.GetType().Name);
             }
 
             return mamId;
@@ -297,10 +297,9 @@ namespace Listenarr.Infrastructure.Downloads.Submission
 
         private void LogTorrentPayloadDebug(string title, HttpResponseMessage? response, byte[] torrentBytes)
         {
-            var contentType = response?.Content.Headers.ContentType?.ToString() ?? "(none)";
-            var firstBytesHex = BitConverter.ToString(torrentBytes.Take(Math.Min(16, torrentBytes.Length)).ToArray()).Replace("-", " ");
+            var contentType = response?.Content.Headers.ContentType?.MediaType ?? "(none)";
             var containsAnnounce = System.Text.Encoding.ASCII.GetString(torrentBytes.Take(Math.Min(512, torrentBytes.Length)).ToArray()).IndexOf("announce", StringComparison.OrdinalIgnoreCase) >= 0;
-            _logger.LogDebug("MyAnonamouse torrent payload debug: ContentType={ContentType}, FirstBytes={FirstBytesHex}, ContainsAnnounce={ContainsAnnounce}", contentType, firstBytesHex, containsAnnounce);
+            _logger.LogDebug("MyAnonamouse torrent payload debug: ContentType={ContentType}, ContainsAnnounce={ContainsAnnounce}", contentType, containsAnnounce);
         }
 
         private byte[] RewriteTrackerHosts(string title, byte[] torrentBytes, Uri torrentUri, Uri indexerUri)
@@ -347,7 +346,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug(ex, "Failed to rewrite numeric IPs inside torrent (non-fatal)");
+                    _logger.LogDebug("Failed to rewrite numeric IPs inside torrent (non-fatal) ({ExceptionType})", ex.GetType().Name);
                 }
 
                 try
@@ -355,17 +354,17 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     var announces = MyAnonamouseHelper.ExtractAnnounceUrls(torrentBytes);
                     if (announces != null && announces.Count > 0)
                     {
-                        _logger.LogDebug("Torrent announce URLs for '{Title}': {Announces}", title, string.Join(", ", announces.Distinct()));
+                        _logger.LogDebug("Torrent contains {Count} announce URLs", announces.Count);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug(ex, "Failed to extract announce URLs from torrent (non-fatal)");
+                    _logger.LogDebug("Failed to extract announce URLs from torrent (non-fatal) ({ExceptionType})", ex.GetType().Name);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to rewrite torrent tracker hosts (non-fatal)");
+                _logger.LogDebug("Failed to rewrite torrent tracker hosts (non-fatal) ({ExceptionType})", ex.GetType().Name);
             }
 
             return torrentBytes;
@@ -381,7 +380,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 }
 
                 var normalizedMamId = MyAnonamouseHelper.NormalizeMamId(mamId);
-                _logger.LogInformation("MyAnonamouse: normalizing mam_id from '{Raw}' to '{Normalized}' for '{Title}'", LogRedaction.RedactText(mamId, LogRedaction.GetSensitiveValuesFromEnvironment()), LogRedaction.RedactText(normalizedMamId, LogRedaction.GetSensitiveValuesFromEnvironment()), title);
+                _logger.LogDebug("Normalizing MyAnonamouse session credential for torrent preparation");
 
                 var currentAnnounces = MyAnonamouseHelper.ExtractAnnounceUrls(torrentBytes);
                 var updatedAnnounces = new List<string>();
@@ -393,7 +392,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 {
                     if (!announce.Contains("/announce", StringComparison.OrdinalIgnoreCase) && !announce.Contains("/tracker", StringComparison.OrdinalIgnoreCase))
                     {
-                        _logger.LogDebug("Skipping non-tracker URL for mam_id append: {Url}", announce);
+                        _logger.LogDebug("Skipping a non-tracker announce URL");
                         continue;
                     }
 
@@ -419,7 +418,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogDebug(ex, "Non-fatal failure while attempting to append mam_id to announce {Ann} for '{Title}'", announce, title);
+                        _logger.LogDebug("Non-fatal failure while attempting to append mam_id to announce {Ann} for '{Title}' ({ExceptionType})", LogRedaction.SanitizeUrl(announce), title, ex.GetType().Name);
                         updatedAnnounces.Add(announce);
                     }
                 }
@@ -431,7 +430,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to append mam_id to MyAnonamouse announces (non-fatal)");
+                _logger.LogDebug("Failed to append mam_id to MyAnonamouse announces (non-fatal) ({ExceptionType})", ex.GetType().Name);
             }
 
             return torrentBytes;
@@ -448,7 +447,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug(ex, "Failed to place cached MyAnonamouse torrent into memory cache (non-fatal)");
+                    _logger.LogDebug("Failed to place cached MyAnonamouse torrent into memory cache (non-fatal) ({ExceptionType})", ex.GetType().Name);
                 }
             }
 
@@ -466,13 +465,13 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogDebug(ex, "Failed to place cached MyAnonamouse announces into memory cache (non-fatal)");
+                        _logger.LogDebug("Failed to place cached MyAnonamouse announces into memory cache (non-fatal) ({ExceptionType})", ex.GetType().Name);
                     }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to extract announce URLs from cached torrent (non-fatal)");
+                _logger.LogDebug("Failed to extract announce URLs from cached torrent (non-fatal) ({ExceptionType})", ex.GetType().Name);
             }
         }
     }

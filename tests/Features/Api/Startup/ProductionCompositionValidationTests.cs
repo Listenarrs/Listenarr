@@ -215,7 +215,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
     }
 
     [Fact]
-    public async Task NotificationHttpClient_OmitsFrameworkUrlLogsWithoutDisablingOtherClients()
+    public async Task HttpClients_OmitFrameworkCredentialUrls()
     {
         var contentRoot = CreateContentRoot();
         try
@@ -249,8 +249,9 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             using var notifications = factory.CreateClient(nameof(NotificationService));
             using var control = factory.CreateClient("LoggingControl");
             using var response = await notifications.GetAsync("https://discord.com/api/webhooks/private-id/private-credential");
-            using var controlResponse = await control.GetAsync("https://example.com/logging-control");
-            Assert.Contains(logs, line => line.Contains("logging-control", StringComparison.Ordinal));
+            using var controlResponse = await control.GetAsync("https://example.com/private-tracker-passkey?apikey=settings-key");
+            Assert.DoesNotContain(logs, line => line.Contains("private-tracker-passkey", StringComparison.Ordinal)
+                || line.Contains("settings-key", StringComparison.Ordinal));
             Assert.DoesNotContain(logs, line => line.Contains("private-id", StringComparison.Ordinal)
                 || line.Contains("private-credential", StringComparison.Ordinal));
         }

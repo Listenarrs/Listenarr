@@ -23,16 +23,6 @@ namespace Listenarr.Api.Features.Prowlarr
 
             try
             {
-                try
-                {
-                    var raw = payload.GetRawText();
-                    var redacted = LogRedaction.RedactText(raw, LogRedaction.GetSensitiveValuesFromEnvironment());
-                    _logger?.LogInformation("Prowlarr indexer update payload body: {Payload}", redacted);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-                {
-                    System.Diagnostics.Debug.WriteLine($"ProwlarrCompatController payload logging failed (PUT indexer): {ex.Message}");
-                }
 
                 if (payload.ValueKind != System.Text.Json.JsonValueKind.Object)
                 {
@@ -61,7 +51,7 @@ namespace Listenarr.Api.Features.Prowlarr
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger?.LogError(ex, "Failed to update indexer {Id}", id);
+                _logger?.LogError("Failed to update indexer {Id} ({ExceptionType})", id, ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to update indexer" });
             }
         }
@@ -77,17 +67,6 @@ namespace Listenarr.Api.Features.Prowlarr
         public async Task<IActionResult> PostIndexers([FromBody] System.Text.Json.JsonElement payload)
         {
             _logger?.LogInformation("Prowlarr indexers payload received: {Kind}", payload.ValueKind.ToString());
-            // Log raw request body (redacted) to aid debugging; truncate/sanitize sensitive values
-            try
-            {
-                var raw = payload.GetRawText();
-                var redacted = LogRedaction.RedactText(raw, LogRedaction.GetSensitiveValuesFromEnvironment());
-                _logger?.LogInformation("Prowlarr indexers payload body: {Payload}", redacted);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                System.Diagnostics.Debug.WriteLine($"ProwlarrCompatController payload logging failed (POST indexers): {ex.Message}");
-            }
 
             if (HttpContext?.Response != null) HttpContext.Response.ContentType = "application/json";
 
@@ -112,7 +91,7 @@ namespace Listenarr.Api.Features.Prowlarr
             var createdIndexers = importResult.CreatedIndexers;
             foreach (var createdIndexer in createdIndexers)
             {
-                _logger?.LogInformation("Prowlarr: Created indexer (name={Name}, url={Url}, apiKeyPresent={HasApiKey})", createdIndexer.Name, createdIndexer.Url, !string.IsNullOrEmpty(createdIndexer.ApiKey));
+                _logger?.LogInformation("Prowlarr: Created indexer {Id} (destination={Url}, apiKeyPresent={HasApiKey})", createdIndexer.Id, LogRedaction.SanitizeUrl(createdIndexer.Url), !string.IsNullOrEmpty(createdIndexer.ApiKey));
             }
 
             await _indexerNotificationWorkflow.NotifyImportedAsync(created, skipped, createdIndexers);
@@ -162,7 +141,7 @@ namespace Listenarr.Api.Features.Prowlarr
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger?.LogDebug(ex, "Failed parsing debug indexers publish payload");
+                    _logger?.LogDebug("Failed parsing debug indexers publish payload ({ExceptionType})", ex.GetType().Name);
                 }
             }
 
@@ -194,7 +173,7 @@ namespace Listenarr.Api.Features.Prowlarr
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger?.LogWarning(ex, "Failed to retrieve settings realtime clients");
+                _logger?.LogWarning("Failed to retrieve settings realtime clients ({ExceptionType})", ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to retrieve clients" });
             }
         }
@@ -211,16 +190,6 @@ namespace Listenarr.Api.Features.Prowlarr
         public async Task<IActionResult> PostIndexer([FromBody] System.Text.Json.JsonElement payload)
         {
             _logger?.LogInformation("Prowlarr indexer payload (single) received: {Kind}", payload.ValueKind.ToString());
-            try
-            {
-                var raw = payload.GetRawText();
-                var redacted = LogRedaction.RedactText(raw, LogRedaction.GetSensitiveValuesFromEnvironment());
-                _logger?.LogInformation("Prowlarr indexer payload body: {Payload}", redacted);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                System.Diagnostics.Debug.WriteLine($"ProwlarrCompatController payload logging failed (single indexer POST): {ex.Message}");
-            }
 
             if (HttpContext?.Response != null) HttpContext.Response.ContentType = "application/json";
 

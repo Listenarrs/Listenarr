@@ -152,8 +152,8 @@ namespace Listenarr.Infrastructure.Torrents
                             prefix.StartsWith("{", StringComparison.Ordinal) ||
                             prefix.StartsWith("error", StringComparison.OrdinalIgnoreCase))
                         {
-                            _logger.LogWarning("Pre-download returned non-torrent content ({Bytes} bytes, prefix='{Prefix}') from {Url}",
-                                bytes.Length, prefix.Substring(0, Math.Min(prefix.Length, 30)), LogRedaction.SanitizeUrl(currentUrl));
+                            _logger.LogWarning("Pre-download returned non-torrent content ({Bytes} bytes) from {Url}",
+                                bytes.Length, LogRedaction.SanitizeUrl(currentUrl));
                             return TorrentDownloadResult.Failed("The torrent URL returned non-torrent content.");
                         }
 
@@ -175,7 +175,7 @@ namespace Listenarr.Infrastructure.Torrents
             }
             catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
             {
-                _logger.LogWarning(exception, "Failed to pre-download torrent file from {Url}", LogRedaction.SanitizeUrl(torrentUrl));
+                _logger.LogWarning("Failed to pre-download torrent file from {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(torrentUrl), exception.GetType().Name);
                 return TorrentDownloadResult.Failed("Torrent metadata download failed.");
             }
         }

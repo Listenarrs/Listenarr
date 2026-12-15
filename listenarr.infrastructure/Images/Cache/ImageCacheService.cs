@@ -113,7 +113,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                     return GetRelativePath(tempExisting);
                 }
 
-                _logger.LogInformation("Downloading image from {Url} for {Identifier}", LogRedaction.SanitizeText(imageUrl), LogRedaction.SanitizeText(identifier));
+                _logger.LogInformation("Downloading image from {Url} for {Identifier}", LogRedaction.SanitizeUrl(imageUrl), LogRedaction.SanitizeText(identifier));
 
                 // Skip known Amazon placeholder URL to avoid caching tiny grey-pixel images
                 if (imageUrl.Contains("grey-pixel.gif", StringComparison.OrdinalIgnoreCase))
@@ -188,7 +188,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 var imageBytes = await ImageCacheContentReader.ReadWithLimitAsync(response.Content, MaxDownloadedImageBytes);
                 if (ImageCacheContentValidator.IsPlaceholderImage(imageBytes, mediaType, _logger))
                 {
-                    _logger.LogInformation("Skipping placeholder/tiny image for {Identifier} from {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(imageUrl));
+                    _logger.LogInformation("Skipping placeholder/tiny image for {Identifier} from {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(imageUrl));
                     return null;
                 }
 
@@ -210,7 +210,7 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Failed to download and cache image from {Url}", LogRedaction.SanitizeText(imageUrl));
+                _logger.LogError("Failed to download and cache image from {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(imageUrl), ex.GetType().Name);
                 return null;
             }
         }

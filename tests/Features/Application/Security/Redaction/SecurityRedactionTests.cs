@@ -98,8 +98,7 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
         public async Task DiscordController_LogsAreRedacted_WhenTokenValidationFails()
         {
             // Arrange
-            var secret = "BOT_TOKEN_123";
-            Environment.SetEnvironmentVariable("DISCORD_TOKEN", secret);
+            var secret = "BOT_TOKEN_123+/=";
 
             var mockConfig = new Mock<IConfigurationService>();
             var appSettings = new ApplicationSettings
@@ -132,7 +131,7 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
 
                         return new HttpResponseMessage(HttpStatusCode.InternalServerError)
                         {
-                            Content = new StringContent($"Invalid token: {secret}")
+                            Content = new StringContent($"Invalid token: {Uri.EscapeDataString(secret)}")
                         };
                     }
 
@@ -173,11 +172,39 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
             var controller = new DiscordController(mockConfig.Object, mockFactory.Object, mockLogger.Object, Mock.Of<IDiscordBotService>(), Mock.Of<IProcessRunner>(), Mock.Of<IApplicationPathService>(), new LocalFileSystem());
 
             // Act
-            await controller.GetStatus();
+            var response = await controller.GetStatus();
+            var responseJson = System.Text.Json.JsonSerializer.Serialize(((Microsoft.AspNetCore.Mvc.ObjectResult)response).Value);
+            Assert.DoesNotContain(secret, responseJson);
+            Assert.DoesNotContain(Uri.EscapeDataString(secret), responseJson);
+            Assert.DoesNotContain("\"body\"", responseJson);
 
             // Assert
             Assert.NotNull(capturedLog);
-            Assert.Contains("<redacted>", capturedLog);
+            Assert.Contains("response body omitted", capturedLog);
+            Assert.DoesNotContain(secret, capturedLog);
+            Assert.DoesNotContain(Uri.EscapeDataString(secret), capturedLog);
+        }
+
+        [Theory]
+        [InlineData(0, "v26.12.1", "", false, "v26.12.1", null)]
+        [InlineData(1, "synthetic-output-secret", "synthetic-error-secret", false, null, "Node.js returned an error")]
+        [InlineData(-1, "synthetic-output-secret", "synthetic-error-secret", true, null, "Node.js version check timed out")]
+        public async Task DiscordDiagnostics_DoesNotExposeProcessOutput(int exitCode, string stdout, string stderr, bool timedOut, string? expectedVersion, string? expectedError)
+        {
+            var runner = new Mock<IProcessRunner>();
+            runner.Setup(r => r.RunAsync(It.IsAny<System.Diagnostics.ProcessStartInfo>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProcessResult(exitCode, stdout, stderr, timedOut));
+            var paths = new Mock<IApplicationPathService>();
+            paths.SetupGet(p => p.ContentRootPath).Returns(Path.GetTempPath());
+            paths.SetupGet(p => p.DiscordBotRootPath).Returns(Path.GetTempPath());
+            var controller = new DiscordController(Mock.Of<IConfigurationService>(), Mock.Of<IHttpClientFactory>(),
+                Mock.Of<ILogger<DiscordController>>(), Mock.Of<IDiscordBotService>(), runner.Object, paths.Object, new LocalFileSystem());
+            var response = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await controller.Diagnostics());
+            var json = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(response.Value))!;
+            Assert.Equal(expectedVersion, json["nodeVersion"]?.GetValue<string>());
+            Assert.Equal(expectedError, json["nodeError"]?.GetValue<string>());
+            Assert.DoesNotContain("synthetic-output-secret", json.ToJsonString());
+            Assert.DoesNotContain("synthetic-error-secret", json.ToJsonString());
         }
 
         private static Mock<ILogger<NotificationService>> CreateCapturingLogger(List<string> capturedLogs)
@@ -272,7 +299,7 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
 
             var sendLog = Assert.Single(capturedLogs, l => l.Contains("Sending Telegram POST", StringComparison.Ordinal));
             Assert.DoesNotContain(token, sendLog);
-            Assert.Contains("api.telegram.org/bot<redacted>/sendMessage", sendLog);
+            Assert.Contains("https://api.telegram.org", sendLog);
         }
 
         [Fact]
@@ -310,7 +337,7 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
             var errorLog = Assert.Single(capturedLogs, l => l.Contains("HTTP error sending Discord notification", StringComparison.Ordinal));
             Assert.DoesNotContain(id, errorLog);
             Assert.DoesNotContain(token, errorLog);
-            Assert.Contains("api/webhooks", errorLog);
+            Assert.Contains("https://discord.com", errorLog);
         }
 
         [Fact]
@@ -348,8 +375,8 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
 
                 var sendLog = Assert.Single(capturedLogs, l => l.Contains("Sending Generic POST", StringComparison.Ordinal));
                 Assert.DoesNotContain(token, sendLog);
-                // The generic path is still kept; only the known secret is masked.
-                Assert.Contains("https://example.com/hooks/<redacted>", sendLog);
+                // The destination origin remains useful without exposing the path credential.
+                Assert.Contains("https://example.com", sendLog);
             }
             finally
             {
