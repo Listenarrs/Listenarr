@@ -558,4 +558,34 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         Assert.DoesNotContain(Capability, result.Message);
         logs.AssertNoCredentials(Capability);
     }
+
+    [Fact]
+    public async Task MamTorrentPreparation_DoesNotEchoUntrustedMediaType()
+    {
+        const string marker = "synthetic-mam-media-token";
+        var indexer = new IndexerBuilder().WithId(1).WithUrl("https://example.com")
+            .WithImplementation("MyAnonamouse").WithSetting("mam_id", Key).Build();
+        var repository = new Mock<IIndexerRepository>();
+        repository.Setup(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(indexer);
+        var announce = "https://example.com/tracker.php/" + Capability + "/announce";
+        var bytes = Encoding.ASCII.GetBytes($"d8:announce{announce.Length}:{announce}4:infod6:lengthi123e4:name6:testee");
+        using var http = CreateClient(request =>
+        {
+            Assert.Contains("mam_id=", request.Headers.GetValues("Cookie").Single());
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/" + marker);
+            return Task.FromResult(response);
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var store = new DownloadCachedTorrentStore(cache, Mock.Of<ILogger<DownloadCachedTorrentStore>>());
+        var logs = new CredentialLogRecorder<MyAnonamouseTorrentPreparationService>();
+        var service = new MyAnonamouseTorrentPreparationService(repository.Object, factory.Object, store, logs);
+        var result = new SearchResult { Title = "Fixture", IndexerId = 1, TorrentUrl = "https://example.com/tor/download.php/" + Capability };
+        await service.PrepareAsync(result, "fixture");
+        Assert.NotEmpty(result.TorrentFileContent!);
+        Assert.Contains(logs.Lines, line => line.Contains("MediaCategory=other", StringComparison.Ordinal));
+        logs.AssertNoCredentials(Key, Capability, marker);
+    }
 }
