@@ -70,6 +70,8 @@ public sealed class ProductionCompositionValidationTests : BaseTests
 
             Type[] affectedScopedServiceTypes =
             [
+                typeof(NotificationService),
+                typeof(INotificationService),
                 typeof(IAuthorMonitoringService),
                 typeof(ISeriesMonitoringService),
                 typeof(ILibraryAddService),
@@ -205,6 +207,52 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             Assert.StartsWith(
                 Path.GetFullPath(AppContext.BaseDirectory),
                 Path.GetFullPath(path));
+        }
+        finally
+        {
+            Directory.Delete(contentRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task NotificationHttpClient_OmitsFrameworkUrlLogsWithoutDisablingOtherClients()
+    {
+        var contentRoot = CreateContentRoot();
+        try
+        {
+            var builder = CreateDevelopmentBuilder(contentRoot);
+            var logs = new List<string>();
+            var logger = new Mock<ILogger>();
+            logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+            logger.Setup(l => l.Log(It.IsAny<LogLevel>(), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+                    It.IsAny<Exception?>(), (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()))
+                .Callback(new InvocationAction(call => logs.Add(call.Arguments[2]?.ToString() ?? "")));
+            var loggingProvider = new Mock<ILoggerProvider>();
+            loggingProvider.Setup(p => p.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
+            builder.Logging.ClearProviders().AddProvider(loggingProvider.Object).SetMinimumLevel(LogLevel.Trace);
+            var handler = new Mock<HttpMessageHandler>();
+            handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync",
+                    ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+                .ReturnsAsync(() => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+            // Replace only the network transport; keep production HTTP logging configuration.
+            builder.Services.AddHttpClient(nameof(NotificationService)).ConfigurePrimaryHttpMessageHandler(() => handler.Object);
+            builder.Services.AddHttpClient("LoggingControl").ConfigurePrimaryHttpMessageHandler(() => handler.Object);
+            using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions
+            {
+                ValidateScopes = true,
+                ValidateOnBuild = true
+            });
+            using var scope = provider.CreateScope();
+            Assert.Same(scope.ServiceProvider.GetRequiredService<NotificationService>(),
+                scope.ServiceProvider.GetRequiredService<INotificationService>());
+            var factory = provider.GetRequiredService<IHttpClientFactory>();
+            using var notifications = factory.CreateClient(nameof(NotificationService));
+            using var control = factory.CreateClient("LoggingControl");
+            using var response = await notifications.GetAsync("https://discord.com/api/webhooks/private-id/private-credential");
+            using var controlResponse = await control.GetAsync("https://example.com/logging-control");
+            Assert.Contains(logs, line => line.Contains("logging-control", StringComparison.Ordinal));
+            Assert.DoesNotContain(logs, line => line.Contains("private-id", StringComparison.Ordinal)
+                || line.Contains("private-credential", StringComparison.Ordinal));
         }
         finally
         {
