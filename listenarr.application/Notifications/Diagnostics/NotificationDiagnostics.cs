@@ -60,22 +60,12 @@ namespace Listenarr.Application.Notifications.Diagnostics
             }
         }
 
-        public static async Task LogFailedResponseAsync(HttpResponseMessage response, string webhookUrl, ILogger logger)
+        public static Task LogFailedResponseAsync(HttpResponseMessage response, string webhookUrl, ILogger logger)
         {
-            string body = string.Empty;
-            try { body = await response.Content.ReadAsStringAsync(); }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                logger.LogDebug(ex, "Failed to read notification response body for diagnostic logging");
-            }
-
-            var redactedUrl = LogRedaction.SanitizeWebhookUrl(webhookUrl);
-            var redactedBody = LogRedaction.RedactText(body, LogRedaction.GetSensitiveValuesFromEnvironment());
-            redactedBody = AggressiveRedact(redactedBody);
-            if (string.IsNullOrEmpty(redactedBody)) redactedBody = "<redacted>";
-
-            logger.LogWarning("Failed to send notification to {WebhookUrl}: {Status} - {Body}", redactedUrl, response.StatusCode, redactedBody);
-            logger.LogWarning("BodyRedacted: {Body}", "<redacted>");
+            // Remote bodies can echo URL credentials in arbitrary encodings. Do not log them.
+            logger.LogWarning("Failed to send notification to {WebhookUrl}: {Status} - {Body}",
+                LogRedaction.SanitizeWebhookUrl(webhookUrl), response.StatusCode, "<redacted>");
+            return Task.CompletedTask;
         }
 
         public static bool TryValidateWebhookTarget(string webhookUrl, out string reason, bool allowPrivateTargets = false)
