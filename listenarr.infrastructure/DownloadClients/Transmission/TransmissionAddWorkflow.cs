@@ -38,7 +38,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             try
             {
-                var response = await rpcClient.InvokeAsync(client, payload, ct);
+                var response = await rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "torrent-add");
                 logger.LogDebug("Transmission add torrent response received");
 
                 if (!response.TryGetProperty("result", out var resultProp) ||

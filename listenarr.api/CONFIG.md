@@ -104,3 +104,9 @@ Set `LISTENARR_LOG_LEVEL` for runtime overrides, or edit `config/appsettings/app
 
 Accepted log levels are: `Verbose` (or `Trace`), `Debug`, `Information`, `Warning`, `Error`, `Fatal` (or `Critical`).
 Log level parsing is case-insensitive. If an unrecognized log level is specified, a startup warning is logged to the console and the level falls back to the underlying configuration or `Information`.
+
+### Credential-safe integration diagnostics
+
+Debug logging records HTTP pipeline method, outcome, status and elapsed time. Trace (Verbose) also records transport attempts inside the retry pipeline and approved integration-specific fields. For integrations with a source-aware diagnostic policy, destinations include the recognized route template; unknown path segments, URL userinfo, query contents and fragments are omitted. For requests without that policy, the generic HTTP logger does not guess whether the destination contains credentials.
+
+The existing `Listenarr:EnableRequestBodyLogging` setting enables request-body metadata such as content length, not a raw payload dump. Selected operations emit structured diagnostics after their input has already been interpreted. Debug and Trace do not enable raw passwords, API keys, tokens, cookies or arbitrary request/response bodies. Failure diagnostics use safe error metadata instead of remote exception messages. Historical log files are not rewritten; review old logs before sharing them and rotate credentials that may have been exposed in earlier versions.

@@ -22,8 +22,30 @@ public sealed class WebhookUrlBoundaryTests : BaseTests
     [InlineData("", "[empty-url]")]
     public void UrlDiagnostics_OmitUnregisteredCredentials(string url, string expected)
     {
-        Assert.Equal(expected, LogRedaction.SanitizeWebhookUrl(url));
         Assert.Equal(expected, LogRedaction.SanitizeUrl(url));
         Assert.DoesNotContain("unregistered-secret", LogRedaction.SanitizeWebhookUrl(url));
+    }
+
+    [Theory]
+    [InlineData("https://discord.com/api/webhooks/private-id/private-token", "https://discord.com/api/webhooks/<redacted>/<redacted>")]
+    [InlineData("https://discordapp.com./api/webhooks/private-id/private-token", "https://discordapp.com./api/webhooks/<redacted>/<redacted>")]
+    [InlineData("https://hooks.slack.com/services/private-team/private-bot/private-token", "https://hooks.slack.com/services/<redacted>/<redacted>/<redacted>")]
+    [InlineData("https://api.telegram.org/botprivate-token/sendMessage?chat_id=private-chat", "https://api.telegram.org/bot<redacted>/sendMessage")]
+    [InlineData("https://api.pushover.net/1/messages.json?token=private-token", "https://api.pushover.net/1/messages.json")]
+    [InlineData("https://api.pushbullet.com/v2/pushes?token=private-token", "https://api.pushbullet.com/v2/pushes")]
+    [InlineData("https://discord.com.evil.example/api/webhooks/private-id/private-token", "https://discord.com.evil.example")]
+    [InlineData("https://discord.com/custom/private-token", "https://discord.com")]
+    public void WebhookDiagnostics_UseFixedProviderRoutes(string url, string expected)
+    {
+        Assert.Equal(expected, LogRedaction.SanitizeWebhookUrl(url));
+    }
+
+    [Theory]
+    [InlineData("https://private-host-key.example/api", "private-host-key")]
+    [InlineData("https://example.com/private-path", "example.com/private-path")]
+    [InlineData("https://PRIVATE-HOST-KEY.example/", "private-host-key")]
+    public void UrlDiagnostics_OmitOriginContainingConfiguredSecret(string url, string secret)
+    {
+        Assert.Equal("[redacted-url]", LogRedaction.SanitizeUrl(url, [secret]));
     }
 }

@@ -61,10 +61,15 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["mode"] = "queue",
                     ["output"] = "json"
                 });
-                logger.LogDebug("SABnzbd queue request (redacted): {Url}", LogRedaction.SanitizeUrl(requestUrl));
+                var diagnostic = HttpDiagnosticContext.Create(HttpDiagnosticOperation.SabnzbdQueue, requestUrl, [requestContext.ApiKey]);
+                var destination = diagnostic.Destination;
+                logger.LogDebug("SABnzbd queue request: {Url} Mode=queue ApiKeyConfigured={ApiKeyConfigured} MonitorPoll={MonitorPoll}",
+                    destination, requestContext.HasApiKey, isMonitorPoll);
 
                 using var http = httpFactory.CreateClient(clientType);
-                using var response = await http.GetAsync(requestUrl, ct);
+                using var request = new HttpRequestMessage(HttpMethod.Get, requestUrl);
+                diagnostic.Apply(request);
+                using var response = await http.SendAsync(request, ct);
                 if (!response.IsSuccessStatusCode)
                 {
                     var message = $"SABnzbd queue request failed with status {response.StatusCode} for client {LogRedaction.SanitizeText(client.Name ?? client.Id)}.";

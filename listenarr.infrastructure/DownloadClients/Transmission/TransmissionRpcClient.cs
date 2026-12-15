@@ -39,14 +39,25 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             DownloadClientConfiguration client,
             object payload,
             CancellationToken ct,
-            bool allowDuplicateProperties = true)
+            bool allowDuplicateProperties = true, string? diagnosticMethod = null)
         {
             var httpClient = _httpClientFactory.CreateClient(_clientType);
             var baseUrl = BuildBaseUrl(client);
             var serializedPayload = JsonSerializer.Serialize(payload, s_rpcJsonOptions);
             string? sessionId = null;
 
-            _logger.LogDebug("Transmission RPC request to {Url} (payload omitted)", LogRedaction.SanitizeUrl(baseUrl));
+            var operation = diagnosticMethod switch
+            {
+                "torrent-add" => HttpDiagnosticOperation.TransmissionTorrentAdd,
+                "torrent-get" => HttpDiagnosticOperation.TransmissionTorrentGet,
+                "torrent-remove" => HttpDiagnosticOperation.TransmissionTorrentRemove,
+                "session-get" => HttpDiagnosticOperation.TransmissionSessionGet,
+                _ => HttpDiagnosticOperation.TransmissionOther
+            };
+            var diagnostic = HttpDiagnosticContext.Create(operation, baseUrl, [client.Username, client.Password]);
+            var destination = diagnostic.Destination;
+            _logger.LogDebug("Transmission RPC request to {Url} Method={RpcMethod} AuthenticationConfigured={AuthenticationConfigured}",
+                destination, diagnostic.Operation, !string.IsNullOrEmpty(client.Username));
 
             for (var attempt = 0; attempt < 2; attempt++)
             {
@@ -54,6 +65,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                 {
                     Content = new StringContent(serializedPayload, Encoding.UTF8, "application/json")
                 };
+
+                diagnostic.Apply(request);
+                _logger.LogTrace("Transmission RPC attempt {Attempt} SessionIdentifierPresent={SessionIdentifierPresent}",
+                    attempt + 1, !string.IsNullOrEmpty(sessionId));
 
                 if (!string.IsNullOrEmpty(sessionId))
                 {
@@ -104,8 +119,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                     using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = allowDuplicateProperties });
                     return doc.RootElement.Clone();
                 }
-                catch (JsonException)
+                catch (JsonException ex)
                 {
+                    _logger.LogWarning("Transmission RPC JSON invalid: Line={Line} Position={Position}", ex.LineNumber, ex.BytePositionInLine);
                     // Parser paths may contain credential-bearing property names from the response.
                     throw new HttpRequestException("Transmission RPC endpoint returned invalid JSON.");
                 }
