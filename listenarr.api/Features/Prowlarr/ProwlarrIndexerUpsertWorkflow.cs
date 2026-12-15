@@ -38,7 +38,7 @@ namespace Listenarr.Api.Features.Prowlarr
                     indexer = await _indexerRepository.AddAsync(indexer);
                     created = true;
 
-                    _logger.LogInformation("Prowlarr: Created indexer {Id} from PUT (destination={Url}, apiKeyPresent={HasApiKey})", indexer.Id, LogRedaction.SanitizeUrl(indexer.Url), !string.IsNullOrEmpty(indexer.ApiKey));
+                    _logger.LogInformation("Prowlarr: Created indexer {Id} from PUT (destination={Url}, apiKeyPresent={HasApiKey})", indexer.Id, LogRedaction.SanitizeUrl(indexer.Url, [indexer.ApiKey]), !string.IsNullOrEmpty(indexer.ApiKey));
                 }
             }
 
@@ -64,7 +64,7 @@ namespace Listenarr.Api.Features.Prowlarr
                 if (exists != null)
                 {
                     skipped++;
-                    _logger.LogInformation("Prowlarr: Skipping existing indexer {Id} (destination={Url})", exists.Id, LogRedaction.SanitizeUrl(exists.Url));
+                    _logger.LogInformation("Prowlarr: Skipping existing indexer {Id} (destination={Url})", exists.Id, LogRedaction.SanitizeUrl(exists.Url, [exists.ApiKey]));
                     continue;
                 }
 
@@ -74,7 +74,7 @@ namespace Listenarr.Api.Features.Prowlarr
                 created++;
                 createdIndexers.Add(indexer);
 
-                _logger.LogInformation("Prowlarr: Created indexer {Id} (destination={Url}, apiKeyPresent={HasApiKey})", indexer.Id, LogRedaction.SanitizeUrl(indexer.Url), !string.IsNullOrEmpty(indexer.ApiKey));
+                _logger.LogInformation("Prowlarr: Created indexer {Id} (destination={Url}, apiKeyPresent={HasApiKey})", indexer.Id, LogRedaction.SanitizeUrl(indexer.Url, [indexer.ApiKey]), !string.IsNullOrEmpty(indexer.ApiKey));
             }
 
             foreach (var createdIndexer in createdIndexers.ToList())
@@ -141,7 +141,7 @@ namespace Listenarr.Api.Features.Prowlarr
                 if (duplicates.Count <= 1) return;
 
                 var remove = duplicates.Skip(1).ToList();
-                _logger.LogInformation("Dedupe: Removing {Count} duplicate indexer(s) for url={Url}", remove.Count, LogRedaction.SanitizeUrl(normalizedUrl));
+                _logger.LogInformation("Dedupe: Removing {Count} duplicate indexer(s) for url={Url}", remove.Count, LogRedaction.SanitizeUrl(normalizedUrl, [apiKey]));
 
                 foreach (var duplicate in remove)
                 {
@@ -150,7 +150,7 @@ namespace Listenarr.Api.Features.Prowlarr
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning("Failed to cleanup duplicate indexers for {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(normalizedUrl), ex.GetType().Name);
+                _logger.LogWarning("Failed to cleanup duplicate indexers for {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(normalizedUrl, [apiKey]), ex.GetType().Name);
             }
         }
 

@@ -125,14 +125,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 using var httpClient = QbittorrentCookieSession.CreateClient();
                 using var loginData = QbittorrentCookieSession.CreateLoginContent(client);
 
-                using var loginResp = await httpClient.PostAsync($"{baseUrl}/api/v2/auth/login", loginData, ct);
+                using var loginResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/auth/login", DiagnosticHttpRoute.QbittorrentLogin, client, ct, loginData);
                 if (!loginResp.IsSuccessStatusCode && loginResp.StatusCode != HttpStatusCode.Forbidden)
                 {
                     logger.LogWarning("qBittorrent login failed for import resolution");
                     return null;
                 }
 
-                using var filesResp = await httpClient.GetAsync($"{baseUrl}/api/v2/torrents/files?hash={hash}", ct);
+                using var filesResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/torrents/files?hash={hash}", DiagnosticHttpRoute.QbittorrentFiles, client, ct);
                 if (!filesResp.IsSuccessStatusCode)
                 {
                     logger.LogWarning("Failed to query torrent files for hash {Hash}", hash);
@@ -148,7 +148,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     return null;
                 }
 
-                using var propsResp = await httpClient.GetAsync($"{baseUrl}/api/v2/torrents/properties?hash={hash}", ct);
+                using var propsResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/torrents/properties?hash={hash}", DiagnosticHttpRoute.QbittorrentProperties, client, ct);
                 if (!propsResp.IsSuccessStatusCode)
                 {
                     logger.LogWarning("Failed to query torrent properties for hash {Hash}", hash);

@@ -107,7 +107,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["output"] = "json"
                 });
                 var http = httpFactory.CreateClient(clientType);
-                var historyResp = await http.GetAsync(historyUrl, ct);
+                var historyResp = await HttpDiagnosticContext.GetSabnzbdAsync(http, historyUrl, "history", requestContext.ApiKey, ct);
 
                 if (!historyResp.IsSuccessStatusCode)
                 {

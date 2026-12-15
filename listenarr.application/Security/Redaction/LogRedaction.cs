@@ -24,7 +24,20 @@ namespace Listenarr.Application.Security.Redaction
         SabnzbdApi,
         TransmissionRpc,
         QbittorrentLogin,
-        QbittorrentAdd
+        QbittorrentAdd,
+        QbittorrentVersion,
+        QbittorrentInfo,
+        QbittorrentFiles,
+        QbittorrentProperties,
+        QbittorrentPreferences,
+        QbittorrentDelete,
+        QbittorrentSetCategory,
+        QbittorrentForceStart,
+        QbittorrentAddTrackers,
+        DelugeRpc,
+        NzbgetRpc,
+        ProwlarrIndexers,
+        ProwlarrTags
     }
 
     public static class LogRedaction
@@ -199,6 +212,19 @@ namespace Listenarr.Application.Security.Redaction
                 DiagnosticHttpRoute.TransmissionRpc => "/transmission/rpc",
                 DiagnosticHttpRoute.QbittorrentLogin => "/api/v2/auth/login",
                 DiagnosticHttpRoute.QbittorrentAdd => "/api/v2/torrents/add",
+                DiagnosticHttpRoute.QbittorrentVersion => "/api/v2/app/version",
+                DiagnosticHttpRoute.QbittorrentInfo => "/api/v2/torrents/info",
+                DiagnosticHttpRoute.QbittorrentFiles => "/api/v2/torrents/files",
+                DiagnosticHttpRoute.QbittorrentProperties => "/api/v2/torrents/properties",
+                DiagnosticHttpRoute.QbittorrentPreferences => "/api/v2/app/preferences",
+                DiagnosticHttpRoute.QbittorrentDelete => "/api/v2/torrents/delete",
+                DiagnosticHttpRoute.QbittorrentSetCategory => "/api/v2/torrents/setCategory",
+                DiagnosticHttpRoute.QbittorrentForceStart => "/api/v2/torrents/setForceStart",
+                DiagnosticHttpRoute.QbittorrentAddTrackers => "/api/v2/torrents/addTrackers",
+                DiagnosticHttpRoute.DelugeRpc => "/json",
+                DiagnosticHttpRoute.NzbgetRpc => "/xmlrpc",
+                DiagnosticHttpRoute.ProwlarrIndexers => "/api/v1/indexer",
+                DiagnosticHttpRoute.ProwlarrTags => "/api/v1/tag",
                 _ => null
             };
             if (knownPath != null && uri.AbsolutePath.Equals(knownPath, StringComparison.OrdinalIgnoreCase))

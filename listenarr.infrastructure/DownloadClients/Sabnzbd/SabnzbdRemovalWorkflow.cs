@@ -63,7 +63,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 try
                 {
-                    var queueResponse = await http.GetAsync(queueRemoveUrl, ct);
+                    var queueResponse = await HttpDiagnosticContext.GetSabnzbdAsync(http, queueRemoveUrl, "queue.delete", requestContext.ApiKey, ct);
                     if (queueResponse.IsSuccessStatusCode)
                     {
                         var queueContent = await queueResponse.Content.ReadAsStringAsync(ct);
@@ -92,7 +92,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 try
                 {
-                    var historyResponse = await http.GetAsync(historyRemoveUrl, ct);
+                    var historyResponse = await HttpDiagnosticContext.GetSabnzbdAsync(http, historyRemoveUrl, "history.delete", requestContext.ApiKey, ct);
                     if (historyResponse.IsSuccessStatusCode)
                     {
                         var historyContent = await historyResponse.Content.ReadAsStringAsync(ct);

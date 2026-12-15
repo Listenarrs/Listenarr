@@ -20,7 +20,7 @@ public sealed record SafeExceptionDetails(
 
 public static class ExceptionLogDiagnostics
 {
-    public static SafeExceptionDetails Describe(Exception exception, bool includeFrames = false)
+    public static SafeExceptionDetails Describe(Exception exception, IReadOnlyCollection<System.Reflection.Assembly>? frameAssemblies = null)
     {
         int? httpStatus = null;
         string? httpError = null;
@@ -57,10 +57,10 @@ public static class ExceptionLogDiagnostics
         }
 
         return new(exception.GetType().Name, httpStatus, httpError, socketError, line,
-            position, cancelled, includeFrames ? GetApplicationFrames(exception) : null);
+            position, cancelled, frameAssemblies is { Count: > 0 } ? GetApplicationFrames(exception, frameAssemblies) : null);
     }
 
-    private static string? GetApplicationFrames(Exception exception)
+    private static string? GetApplicationFrames(Exception exception, IReadOnlyCollection<System.Reflection.Assembly> frameAssemblies)
     {
         try
         {
@@ -68,8 +68,7 @@ public static class ExceptionLogDiagnostics
             // Only source-code-owned type and method identifiers are retained.
             var frames = new System.Diagnostics.StackTrace(exception, false).GetFrames();
             var names = frames.Select(frame => frame.GetMethod())
-                .Where(method => method?.DeclaringType?.Assembly.GetName().Name is
-                    "Listenarr.Api" or "Listenarr.Application" or "Listenarr.Infrastructure" or "Listenarr.Domain")
+                .Where(method => method?.DeclaringType is { } declaringType && frameAssemblies.Contains(declaringType.Assembly))
                 .Take(8)
                 .Select(method => method!.DeclaringType!.FullName + "." + method.Name);
             var result = string.Join(" > ", names);

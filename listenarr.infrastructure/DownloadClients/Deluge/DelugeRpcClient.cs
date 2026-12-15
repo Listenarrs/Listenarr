@@ -146,6 +146,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
 
             var url = BuildBaseUrl(client);
             using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+            var diagnostic = HttpDiagnosticContext.ForDeluge(method, url, [client.Username, client.Password]);
+            diagnostic.Apply(request);
+            _logger.LogTrace("Deluge RPC: Operation={Operation} Destination={Destination} ParameterCount={ParameterCount}", diagnostic.Operation, diagnostic.Destination, parameters.Length);
             var cookie = cookies.GetCookieHeader(new Uri(url));
             if (cookie.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", cookie);
             using var response = await http.SendAsync(request, ct);
@@ -162,11 +165,24 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             response.EnsureSuccessStatusCode();
 
             var responseBody = await response.Content.ReadAsStringAsync(ct);
-            using var doc = JsonDocument.Parse(responseBody);
+            JsonDocument parsed;
+            try
+            {
+                parsed = JsonDocument.Parse(responseBody);
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning("Deluge RPC JSON invalid: Line={Line} Position={Position}", ex.LineNumber, ex.BytePositionInLine);
+                throw new JsonException("Deluge returned invalid RPC JSON.", null, ex.LineNumber, ex.BytePositionInLine);
+            }
+            using var doc = parsed;
 
             if (doc.RootElement.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null)
             {
-                throw new InvalidOperationException($"Deluge JSON-RPC error calling {method}: {error}");
+                int? code = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var codeElement)
+                    && codeElement.ValueKind == JsonValueKind.Number && codeElement.TryGetInt32(out var numericCode) ? numericCode : null;
+                _logger.LogWarning("Deluge RPC rejected: Operation={Operation} ErrorCode={ErrorCode}", diagnostic.Operation, code);
+                throw new InvalidOperationException($"Deluge JSON-RPC error calling {diagnostic.Operation} (code={code?.ToString() ?? "unknown"}).");
             }
 
             if (doc.RootElement.TryGetProperty("result", out var result))

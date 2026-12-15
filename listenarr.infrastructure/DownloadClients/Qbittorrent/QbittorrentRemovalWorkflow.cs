@@ -41,13 +41,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 using var httpClient = _httpClientFactory.CreateClient(_clientType);
                 using var loginData = QbittorrentCookieSession.CreateLoginContent(client);
 
-                using var loginResp = await httpClient.PostAsync($"{baseUrl}/api/v2/auth/login", loginData, ct);
+                using var loginResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/auth/login", DiagnosticHttpRoute.QbittorrentLogin, client, ct, loginData);
                 if (!loginResp.IsSuccessStatusCode)
                 {
                     if (loginResp.StatusCode == HttpStatusCode.Forbidden)
                     {
                         // 403 may mean auth is disabled — probe a version endpoint to confirm
-                        using var testResp = await httpClient.GetAsync($"{baseUrl}/api/v2/app/version", ct);
+                        using var testResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/app/version", DiagnosticHttpRoute.QbittorrentVersion, client, ct);
                         if (!testResp.IsSuccessStatusCode)
                         {
                             _logger.LogWarning("qBittorrent auth appears enabled and credentials are invalid for client {ClientId}", client.Id);
@@ -68,7 +68,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     new KeyValuePair<string, string>("deleteFiles", deleteFiles ? "true" : "false")
                 });
 
-                using var deleteResp = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/delete", deleteData, ct);
+                using var deleteResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/delete", DiagnosticHttpRoute.QbittorrentDelete, client, ct, deleteData);
                 if (!deleteResp.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("qBittorrent delete returned {Status}", deleteResp.StatusCode);

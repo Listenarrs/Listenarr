@@ -209,7 +209,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 ["nzo_ids"] = string.Join(',', missingIds)
             };
 
-            using var response = await http.GetAsync(requestBuilder.BuildUrl(requestContext, parameters), ct);
+            using var response = await HttpDiagnosticContext.GetSabnzbdAsync(http, requestBuilder.BuildUrl(requestContext, parameters), "history", requestContext.ApiKey, ct);
             if (!response.IsSuccessStatusCode)
             {
                 throw new DownloadClientAdapterPollingException($"SABnzbd tracked history request failed with status {response.StatusCode}.");
@@ -300,7 +300,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["output"] = "json",
                     ["limit"] = historyLimit.ToString(CultureInfo.InvariantCulture)
                 });
-                using var historyResp = await http.GetAsync(historyUrl, ct);
+                using var historyResp = await HttpDiagnosticContext.GetSabnzbdAsync(http, historyUrl, "history", requestContext.ApiKey, ct);
                 if (!historyResp.IsSuccessStatusCode)
                 {
                     var message = $"SABnzbd history request failed with status {historyResp.StatusCode} for client {LogRedaction.SanitizeText(client.Name ?? client.Id)}.";

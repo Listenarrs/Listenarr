@@ -91,7 +91,7 @@ namespace Listenarr.Api.Features.Prowlarr
             var createdIndexers = importResult.CreatedIndexers;
             foreach (var createdIndexer in createdIndexers)
             {
-                _logger?.LogInformation("Prowlarr: Created indexer {Id} (destination={Url}, apiKeyPresent={HasApiKey})", createdIndexer.Id, LogRedaction.SanitizeUrl(createdIndexer.Url), !string.IsNullOrEmpty(createdIndexer.ApiKey));
+                _logger?.LogInformation("Prowlarr: Created indexer {Id} (destination={Url}, apiKeyPresent={HasApiKey})", createdIndexer.Id, LogRedaction.SanitizeUrl(createdIndexer.Url, [createdIndexer.ApiKey]), !string.IsNullOrEmpty(createdIndexer.ApiKey));
             }
 
             await _indexerNotificationWorkflow.NotifyImportedAsync(created, skipped, createdIndexers);

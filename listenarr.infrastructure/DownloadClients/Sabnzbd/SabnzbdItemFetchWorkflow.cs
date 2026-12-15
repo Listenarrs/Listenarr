@@ -40,7 +40,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["output"] = "json"
                 });
                 var http = httpFactory.CreateClient(clientType);
-                var response = await http.GetAsync(requestUrl, ct);
+                var response = await HttpDiagnosticContext.GetSabnzbdAsync(http, requestUrl, "queue", requestContext.ApiKey, ct);
                 if (!response.IsSuccessStatusCode)
                 {
                     logger.LogWarning("SABnzbd queue request failed with status {Status}", response.StatusCode);
