@@ -51,6 +51,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                     }
                     var total = GetLong(t, "total_size");
                     var done = GetLong(t, "total_done");
+                    var status = DelugeQueueFetchWorkflow.MapStatus(GetString(t, "state"), total, done);
                     list.Add(new DownloadClientItem
                     {
                         DownloadId = torrent.Name,
@@ -59,8 +60,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                         TotalSize = total,
                         RemainingSize = Math.Max(0, total - done),
                         OutputPath = BuildOutputPath(t),
-                        Status = DelugeQueueFetchWorkflow.MapStatus(GetString(t, "state"), total, done),
-                        Message = GetString(t, "message"),
+                        Status = status,
+                        Message = status == DownloadItemStatus.Failed
+                            ? DelugeQueueFetchWorkflow.FailureMessage : string.Empty,
                         Progress = GetDouble(t, "progress"),
                         DownloadSpeed = GetDouble(t, "download_payload_rate"),
                         SeedRatio = GetDouble(t, "ratio"),

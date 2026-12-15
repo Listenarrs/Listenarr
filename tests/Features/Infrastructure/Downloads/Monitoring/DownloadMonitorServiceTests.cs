@@ -570,6 +570,31 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Monitoring
             Assert.Equal("The Failing Listing", entry.Title);
         }
 
+
+        [Fact]
+        public async Task OnDownloadFailed_RemoteErrorIsNotPersistedInHistoryOrBlocklist()
+        {
+            const string marker = "synthetic-monitor-history-capability";
+            var logs = new CredentialLogRecorder<DownloadHistoryService>();
+            Init(builder => builder.WithScoped<IDownloadHistoryService, DownloadHistoryService>()
+                .WithSingleton<ILogger<DownloadHistoryService>>(logs));
+            await InitializeAsync();
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettingsBuilder()
+                .WithFailedDownloadHandling().Build());
+            var download = await AddFailedDownloadAsync("credential-failure");
+            await InvokeOnDownloadFailedAsync(download, "Remote failure at https://fixture.invalid/" + marker);
+
+            var history = _provider.GetRequiredService<IHistoryRepository>();
+            var entry = Assert.Single(await history.GetByCorrelationIdAsync(download.Id.ToUpperInvariant()),
+                item => item.EventType == HistoryEvents.DownloadFailed);
+            var blocklist = _provider.GetRequiredService<IBlocklistService>();
+            var blocked = Assert.Single(await blocklist.GetForAudiobookAsync(download.AudiobookId!.Value));
+            Assert.DoesNotContain(marker, entry.Error ?? string.Empty, StringComparison.Ordinal);
+            Assert.Equal("Download failed in client. Check the download client for details.", entry.Error);
+            Assert.Equal(entry.Error, blocked.Reason);
+            logs.AssertNoCredentials(marker);
+        }
+
         private async Task<Download> AddFailedDownloadAsync(string id)
         {
             var audiobook = await CreateAudiobook();
@@ -587,7 +612,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Monitoring
             return await _downloadRepository.AddAsync(download);
         }
 
-        private async Task InvokeOnDownloadFailedAsync(Download download)
+        private async Task InvokeOnDownloadFailedAsync(Download download, string error = "simulated client failure")
         {
             // The failure handling lives on the processor rather than on the hosted service, and
             // the only public route to it is a whole poll cycle against a mock client that would
@@ -600,7 +625,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Monitoring
             Assert.NotNull(method);
             await (Task)method.Invoke(
                 processor,
-                [download, client, "simulated client failure", CancellationToken.None])!;
+                [download, client, error, CancellationToken.None])!;
         }
 
         private sealed class MutableTimeProvider(DateTimeOffset currentTime) : TimeProvider
