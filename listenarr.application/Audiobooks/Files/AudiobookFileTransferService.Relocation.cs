@@ -20,6 +20,8 @@ public sealed partial class AudiobookFileTransferService
         string? plannedFolder,
         CancellationToken cancellationToken)
     {
+        await SaveDestinationFolderAsync(target, plannedFolder);
+
         RenamePreview? preview;
         try
         {
@@ -189,6 +191,27 @@ public sealed partial class AudiobookFileTransferService
         }
 
         return (completed, result.Success ? null : result.Error);
+    }
+
+    // A destination without a saved folder gets the folder the preflight resolved from
+    // its own files saved before organize runs. Organize keeps a saved folder; without
+    // one it derives the folder from every owned file, which now includes the incoming
+    // files at their old location and would save their common parent instead.
+    private async Task SaveDestinationFolderAsync(Audiobook target, string? plannedFolder)
+    {
+        if (string.IsNullOrWhiteSpace(plannedFolder) || !string.IsNullOrWhiteSpace(target.BasePath))
+        {
+            return;
+        }
+
+        var tracked = await audiobookRepository.GetByIdAsync(target.Id);
+        if (tracked == null || !string.IsNullOrWhiteSpace(tracked.BasePath))
+        {
+            return;
+        }
+
+        tracked.BasePath = plannedFolder;
+        await audiobookRepository.UpdateAsync(tracked);
     }
 
     // The destination's own folder when it has one; otherwise the canonical folder

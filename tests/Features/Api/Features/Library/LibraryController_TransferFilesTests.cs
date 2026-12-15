@@ -616,8 +616,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.All(owned, f => Assert.True(File.Exists(f.Path!)));
             Assert.False(File.Exists(Path.Join(root, "incoming.m4b")));
             Assert.False(File.Exists(Path.Join(Path.GetDirectoryName(folder)!, "incoming.m4b")));
-            var basePath = (await _audiobookRepository.GetByIdAsync(target.Id))!.BasePath;
-            Assert.True(basePath == null || basePath == folder, $"Unexpected BasePath {basePath}");
+            Assert.Equal(folder, (await _audiobookRepository.GetByIdAsync(target.Id))!.BasePath);
         }
 
         [Fact]
