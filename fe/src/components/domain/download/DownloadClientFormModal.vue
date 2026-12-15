@@ -454,8 +454,8 @@ const remotePathMappings = ref<RemotePathMapping[]>([])
 const loadRemotePathMappings = async () => {
   try {
     remotePathMappings.value = await getRemotePathMappings()
-  } catch (e) {
-    logger.debug('Failed to load remote path mappings', e)
+  } catch {
+    logger.debug('Failed to load remote path mappings')
     remotePathMappings.value = []
   }
 }
@@ -671,8 +671,8 @@ const testConnection = async () => {
     } else {
       toast.error('Connection failed', result.message || 'Failed to connect to download client')
     }
-  } catch (error) {
-    logger.error('Failed to test download client connection:', error)
+  } catch {
+    logger.error('Failed to test download client connection')
     toast.error('Test failed', 'An error occurred while testing the download client connection')
   } finally {
     testing.value = false
@@ -732,7 +732,7 @@ const handleSubmit = async () => {
     emit('saved')
     closeModal()
   } catch (error) {
-    logger.error('Failed to save download client:', error)
+    logger.error('Failed to save download client')
     toast.error(
       'Save failed',
       `Failed to save download client: ${error instanceof Error ? error.message : 'Unknown error'}`,

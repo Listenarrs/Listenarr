@@ -122,7 +122,7 @@ namespace Listenarr.Infrastructure.Realtime.Logging
 
                     // Don't log errors from the log sink to avoid infinite loops.
                     // Use Trace so output is still available for diagnostics without feeding back into Serilog.
-                    Trace.TraceError($"[SignalRLogSink] Error broadcasting log: {ex.Message}");
+                    Trace.TraceError($"[SignalRLogSink] Error broadcasting log ({ex.GetType().Name})");
                 }
             });
         }

@@ -188,7 +188,11 @@
             <button class="icon-button" @click="viewFullLogs" title="View Full Logs">
               <PhEye />
             </button>
-            <button class="icon-button" @click="downloadLogs" title="Download Logs">
+            <button
+              class="icon-button"
+              @click="downloadLogs"
+              title="Download Logs (review before sharing; older entries may contain credentials)"
+            >
               <PhDownloadSimple />
             </button>
           </div>

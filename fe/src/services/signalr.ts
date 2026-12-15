@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { diagnosticTarget } from './diagnosticContext'
 import type {
   Download,
   QueueSnapshot,
@@ -367,7 +368,7 @@ class SignalRService {
     const { target, arguments: args } = message
 
     if (import.meta.env.DEV) {
-      console.log('[SignalR] Invocation received')
+      console.log('[SignalR] Invocation received', { target: diagnosticTarget(target) })
     }
 
     switch (target) {
@@ -641,6 +642,11 @@ class SignalRService {
         const cappedDelay = Math.min(this.maxReconnectDelay, rawDelay)
         const jitter = Math.round(cappedDelay * 0.2 * Math.random())
         const delay = cappedDelay + jitter
+        if (import.meta.env.DEV)
+          console.log('[SignalR] Settings reconnect scheduled', {
+            attempt: this.settingsReconnectAttempts,
+            delayMs: delay,
+          })
         setTimeout(() => this.connectSettings(), delay)
       }
 

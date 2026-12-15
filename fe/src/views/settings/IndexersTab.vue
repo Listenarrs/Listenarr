@@ -422,7 +422,7 @@ const testIndexerFunc = async (id: number) => {
       }
       // mark success (persist until next test)
       lastTestResults[id] = 'success'
-      console.debug('IndexersTab: lastTestResults set', id, lastTestResults[id])
+      console.debug('Indexer test outcome', lastTestResults[id])
       await nextTick()
     } else {
       const errorMessage = formatApiError({ response: { data: result.error || result.message } })
@@ -433,7 +433,7 @@ const testIndexerFunc = async (id: number) => {
       }
       // mark failure (persist until next test)
       lastTestResults[id] = 'fail'
-      console.debug('IndexersTab: lastTestResults set', id, lastTestResults[id])
+      console.debug('Indexer test outcome', lastTestResults[id])
       await nextTick()
     }
   } catch (error) {
@@ -444,7 +444,7 @@ const testIndexerFunc = async (id: number) => {
     const errorMessage = formatApiError(error)
     toast.error('Indexer test failed', errorMessage)
     lastTestResults[id] = 'fail'
-    console.debug('IndexersTab: lastTestResults set', id, lastTestResults[id])
+    console.debug('Indexer test outcome', lastTestResults[id])
     await nextTick()
   } finally {
     testingIndexer.value = null

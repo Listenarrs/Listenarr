@@ -33,45 +33,27 @@ declare global {
   }
 }
 
-export const logSessionState = (context: string = 'Unknown') => {
+export const logSessionState = (_context: string = 'Unknown') => {
+  void _context
+  console.group('[Session Debug] Authentication state')
   try {
-    console.group(`[Session Debug] ${context}`)
-
-    // Check localStorage/sessionStorage for the cross-tab auth marker.
-    const storedToken = localStorage.getItem('listenarr_session_token')
-    console.log('Stored auth marker:', storedToken ? `${storedToken.substring(0, 10)}...` : 'None')
-
-    // Check sessionTokenManager
-    const managerToken = sessionTokenManager.getToken()
-    console.log(
-      'Session manager marker:',
-      managerToken ? `${managerToken.substring(0, 10)}...` : 'None',
-    )
+    console.log('Stored auth marker present:', !!localStorage.getItem('listenarr_session_token'))
+    console.log('Session manager marker present:', !!sessionTokenManager.getToken())
     console.log('Has authenticated marker:', sessionTokenManager.hasToken())
 
-    // Note: Authentication uses an HttpOnly session cookie, so JavaScript
-    // cannot inspect the real credential directly.
-
-    // Check sessionStorage
-    const sessionItems: string[] = []
-    try {
-      for (let i = 0; i < sessionStorage.length; i++) {
-        const key = sessionStorage.key(i)
-        if (key && (key.includes('auth') || key.includes('session') || key.includes('listenarr'))) {
-          sessionItems.push(key)
-        }
+    let sessionItemCount = 0
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i)
+      if (key && (key.includes('auth') || key.includes('session') || key.includes('listenarr'))) {
+        sessionItemCount++
       }
-    } catch {}
-    console.log('Session storage items:', sessionItems.length > 0 ? sessionItems : 'None')
-
-    // Browser info
-    console.log('User Agent:', navigator.userAgent)
-    console.log('Current URL:', window.location.href)
+    }
+    console.log('Session storage item count:', sessionItemCount)
     console.log('Cookies enabled:', navigator.cookieEnabled)
-
+  } catch {
+    console.error('[Session Debug] Error logging session state')
+  } finally {
     console.groupEnd()
-  } catch (error) {
-    console.error('[Session Debug] Error logging session state:', error)
   }
 }
 
@@ -89,8 +71,8 @@ export const clearAllAuthData = () => {
       localStorage.removeItem('listenarr_session_token_persistence')
       localStorage.removeItem('auth_token')
       console.log('[Session Debug] LocalStorage cleared')
-    } catch (error) {
-      console.warn('[Session Debug] Could not clear localStorage:', error)
+    } catch {
+      console.warn('[Session Debug] Could not clear localStorage:')
     }
 
     // Clear sessionStorage
@@ -99,16 +81,16 @@ export const clearAllAuthData = () => {
       sessionStorage.removeItem('auth_token')
       sessionStorage.removeItem('listenarr_pending_redirect')
       console.log('[Session Debug] SessionStorage cleared')
-    } catch (error) {
-      console.warn('[Session Debug] Could not clear sessionStorage:', error)
+    } catch {
+      console.warn('[Session Debug] Could not clear sessionStorage:')
     }
 
     // The real HttpOnly auth cookie is cleared by the logout endpoint; the
     // antiforgery cookie will be rotated by the backend as needed.
 
     console.log('[Session Debug] All authentication data cleared')
-  } catch (error) {
-    console.error('[Session Debug] Error clearing auth data:', error)
+  } catch {
+    console.error('[Session Debug] Error clearing auth data:')
   }
 }
 

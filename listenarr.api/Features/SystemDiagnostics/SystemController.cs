@@ -121,12 +121,12 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             try
             {
                 var logs = _systemService.GetRecentLogs(limit);
-                // Optionally redact sensitive log entries here if needed
+                // Return the stored log entries unchanged. Historical logs may predate credential-safe logging.
                 return Ok(logs);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error retrieving logs");
+                _logger.LogError("Error retrieving logs ({ExceptionType})", ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to retrieve logs" });
             }
         }
@@ -146,7 +146,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error generating test logs");
+                _logger.LogError("Error generating test logs ({ExceptionType})", ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to generate test logs" });
             }
         }
@@ -199,7 +199,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error downloading logs");
+                _logger.LogError("Error downloading logs ({ExceptionType})", ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to download logs" });
             }
         }
