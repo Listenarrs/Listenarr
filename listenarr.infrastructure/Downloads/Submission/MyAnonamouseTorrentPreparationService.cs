@@ -228,7 +228,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     return;
                 }
 
-                LogTorrentPayloadDebug(searchResult.Title, response, torrentBytes);
+                LogTorrentPayloadDebug(response, torrentBytes);
                 torrentBytes = RewriteTrackerHosts(searchResult.Title, torrentBytes, torrentUri, indexerUri);
                 torrentBytes = AppendMamIdToAnnounces(searchResult.Title, torrentBytes, mamId);
 
@@ -299,11 +299,17 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     .IndexOf("announce", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private void LogTorrentPayloadDebug(string title, HttpResponseMessage? response, byte[] torrentBytes)
+        private void LogTorrentPayloadDebug(HttpResponseMessage? response, byte[] torrentBytes)
         {
-            var contentType = response?.Content.Headers.ContentType?.MediaType ?? "(none)";
-            var containsAnnounce = System.Text.Encoding.ASCII.GetString(torrentBytes.Take(Math.Min(512, torrentBytes.Length)).ToArray()).IndexOf("announce", StringComparison.OrdinalIgnoreCase) >= 0;
-            _logger.LogDebug("MyAnonamouse torrent payload debug: ContentType={ContentType}, ContainsAnnounce={ContainsAnnounce}", contentType, containsAnnounce);
+            if (!_logger.IsEnabled(LogLevel.Debug)) return;
+
+            var contentType = response?.Content.Headers.ContentType?.MediaType;
+            var mediaCategory = contentType == null ? "missing"
+                : contentType.Equals("application/x-bittorrent", StringComparison.OrdinalIgnoreCase) ? "torrent"
+                : contentType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase) ? "binary"
+                : "other";
+            var containsAnnounce = System.Text.Encoding.ASCII.GetString(torrentBytes.AsSpan(0, Math.Min(512, torrentBytes.Length))).Contains("announce", StringComparison.OrdinalIgnoreCase);
+            _logger.LogDebug("MyAnonamouse torrent payload debug: MediaCategory={MediaCategory}, Bytes={Bytes}, ContainsAnnounce={ContainsAnnounce}", mediaCategory, torrentBytes.Length, containsAnnounce);
         }
 
         private byte[] RewriteTrackerHosts(string title, byte[] torrentBytes, Uri torrentUri, Uri indexerUri)
