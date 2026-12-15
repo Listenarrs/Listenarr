@@ -62,7 +62,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error marking torrent {Hash} as imported in qBittorrent", downloadId);
+                logger.LogWarning("Error marking torrent {Hash} as imported in qBittorrent Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

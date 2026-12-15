@@ -59,7 +59,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             }
             catch (Exception histEx) when (histEx is not OperationCanceledException && histEx is not OutOfMemoryException && histEx is not StackOverflowException)
             {
-                _logger.LogDebug(histEx, "Could not remove {Id} from NZBGet history (may not be in history)", LogRedaction.SanitizeText(id));
+                _logger.LogDebug("Could not remove {Id} from NZBGet history (may not be in history) Failure={Failure}", LogRedaction.SanitizeText(id), ExceptionLogDiagnostics.Describe(histEx));
             }
 
             try
@@ -76,7 +76,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Could not remove {Id} from NZBGet queue (may not be active)", LogRedaction.SanitizeText(id));
+                _logger.LogDebug("Could not remove {Id} from NZBGet queue (may not be active) Failure={Failure}", LogRedaction.SanitizeText(id), ExceptionLogDiagnostics.Describe(ex));
             }
 
             var absent = await IsAbsentFromHistoryAndQueueAsync(client, numericId.Value, id, ct);

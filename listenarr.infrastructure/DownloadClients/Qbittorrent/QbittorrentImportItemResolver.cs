@@ -171,7 +171,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Error resolving import item for torrent {Hash}", hash);
+                logger.LogError("Error resolving import item for torrent {Hash} Failure={Failure}", hash, ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }

@@ -35,8 +35,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
             catch (UnauthorizedAccessException ex)
             {
-                logger.LogDebug(ex, "Deluge authentication failed for client {ClientId}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type));
+                logger.LogDebug("Deluge authentication failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type), ExceptionLogDiagnostics.Describe(ex));
                 return (false, "Deluge: authentication failed (check Web UI password)");
+            }
+            catch (DownloadClientSubmissionException ex) when (ex.Message is DelugeRpcClient.InvalidLabelMessage or DelugeRpcClient.MissingLabelPluginMessage)
+            {
+                // Only these exact, code-owned configuration errors may be shown to the caller.
+                return (false, ex.Message);
             }
             catch (TaskCanceledException)
             {
@@ -44,8 +49,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogDebug(ex, "Deluge test failed for client {ClientId}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type));
-                return (false, $"Deluge: connection failed ({ex.Message})");
+                logger.LogDebug("Deluge test failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type), ExceptionLogDiagnostics.Describe(ex));
+                return (false, "Deluge: connection failed");
             }
         }
     }
