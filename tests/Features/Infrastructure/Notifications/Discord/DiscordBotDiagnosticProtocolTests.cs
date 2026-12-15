@@ -51,4 +51,33 @@ public sealed class DiscordBotDiagnosticProtocolTests : BaseTests
         Assert.False(DiscordBotDiagnosticProtocol.TryLog("{" + new string('x', 2048), logger.Object));
         Assert.Empty(logger.Invocations);
     }
+
+    [Fact]
+    public async Task OutputReader_DrainsOversizedLinesAndResumesAtNextLine()
+    {
+        const string valid = """{"version":1,"event":"discord.commands.registration_failed","fields":{"statusCode":403}}""";
+        // CR at the end of a read buffer, LF in the next read; the suffix of
+        // an oversized line must not become a trusted event.
+        var prefix = new string('x', 4095 - valid.Length) + valid;
+        using var reader = new StringReader(prefix + "\r\n" + valid + "\n" + new string('y', 1024) + "\r" + new string('z', 1025));
+        var lines = new List<string?>();
+        await DiscordBotOutputReader.ReadAsync(reader, lines.Add);
+        Assert.Equal(new string?[] { null, valid, new string('y', 1024), null }, lines);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("first\n\nlast\r\n")]
+    [InlineData("first\rlast")]
+    [InlineData("\r\n")]
+    public async Task OutputReader_MatchesReadLineSemanticsForBoundedInput(string input)
+    {
+        using var reference = new StringReader(input);
+        var expected = new List<string?>();
+        while (reference.ReadLine() is { } line) expected.Add(line);
+        using var reader = new StringReader(input);
+        var actual = new List<string?>();
+        await DiscordBotOutputReader.ReadAsync(reader, actual.Add);
+        Assert.Equal(expected, actual);
+    }
 }

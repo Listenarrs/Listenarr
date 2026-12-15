@@ -436,15 +436,32 @@ namespace Listenarr.Infrastructure.Notifications.Discord
         {
             try
             {
-                while (await reader.ReadLineAsync() is { } line)
+                long? lastOmittedLog = null;
+                var omittedCount = 0;
+                var omittedLevel = level == LogLevel.Information ? LogLevel.Debug : level;
+
+                void ReportOmitted()
                 {
-                    if (DiscordBotDiagnosticProtocol.TryLog(line, _logger)) continue;
-                    if (SafeBotEvents.Contains(line))
-                        _logger.Log(level, "Discord bot: {Event}", line);
-                    else
-                        _logger.Log(level == LogLevel.Information ? LogLevel.Debug : level,
-                            "Discord bot emitted {Stream} (content omitted)", streamName);
+                    _logger.Log(omittedLevel, "Discord bot emitted {Stream} (content omitted): Count={Count}", streamName, omittedCount);
+                    omittedCount = 0;
+                    lastOmittedLog = Stopwatch.GetTimestamp();
                 }
+
+                await DiscordBotOutputReader.ReadAsync(reader, line =>
+                {
+                    if (line != null && DiscordBotDiagnosticProtocol.TryLog(line, _logger)) return;
+                    if (line != null && SafeBotEvents.Contains(line))
+                    {
+                        _logger.Log(level, "Discord bot: {Event}", line);
+                        return;
+                    }
+
+                    if (omittedCount < int.MaxValue) omittedCount++;
+                    if (!lastOmittedLog.HasValue || Stopwatch.GetElapsedTime(lastOmittedLog.Value) >= TimeSpan.FromSeconds(30))
+                        ReportOmitted();
+                });
+
+                if (omittedCount > 0) ReportOmitted();
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
