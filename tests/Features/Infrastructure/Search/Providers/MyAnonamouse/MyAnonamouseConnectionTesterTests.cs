@@ -134,6 +134,28 @@ public sealed class MyAnonamouseConnectionTesterTests : BaseTests
         Assert.DoesNotContain("secret", result.Message);
     }
 
+    [Fact]
+    public async Task TestAsync_ProjectsDiagnosticContextAndOmitsTransportSecrets()
+    {
+        const string secret = "mam-settings-only-cookie";
+        var logs = new CredentialLogRecorder<MyAnonamouseConnectionTester>();
+        using var client = CreateClient((request, _) =>
+        {
+            Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
+            Assert.Equal("MyAnonamouse.ConnectionTest", diagnostic!.Operation);
+            Assert.EndsWith("/tor/js/loadSearchJSONbasic.php", diagnostic.Destination);
+            Assert.Contains(secret, request.Headers.GetValues("Cookie").Single());
+            throw new HttpRequestException(secret, new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused));
+        });
+
+        var result = await new MyAnonamouseConnectionTester(client, logs).TestAsync(CreateIndexer(), secret);
+
+        Assert.False(result.Succeeded);
+        Assert.DoesNotContain(secret, result.Message);
+        logs.AssertNoCredentials(secret);
+        Assert.Contains(logs.Lines, line => line.Contains("SocketError=", StringComparison.Ordinal));
+    }
+
     private static MyAnonamouseConnectionTester CreateTester(HttpClient client)
         => new(client, NullLogger<MyAnonamouseConnectionTester>.Instance);
 

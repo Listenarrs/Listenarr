@@ -43,6 +43,7 @@ public sealed class NzbFileDownloader(
 
         using var request = new HttpRequestMessage(HttpMethod.Get, resolvedUrl);
         request.Headers.UserAgent.ParseAdd("Listenarr/1.0");
+        HttpDiagnosticContext.Create(HttpDiagnosticOperation.NzbDownload, null).Apply(request);
         using var response = await httpClientFactory.CreateClient("DownloadClient")
             .SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)

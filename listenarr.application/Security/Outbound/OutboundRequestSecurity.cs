@@ -48,7 +48,7 @@ public static class OutboundRequestSecurity
         if (!string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
         {
-            reason = $"Unsupported URL scheme '{uri.Scheme}'";
+            reason = "Unsupported URL scheme";
             return false;
         }
 
@@ -102,7 +102,7 @@ public static class OutboundRequestSecurity
             var addresses = await Dns.GetHostAddressesAsync(host);
             if (addresses == null || addresses.Length == 0)
             {
-                logger.LogWarning("Blocked outbound request because DNS resolution returned no addresses: {Host}", host);
+                logger.LogWarning("Blocked outbound request because DNS resolution returned no addresses");
                 return false;
             }
 
@@ -110,9 +110,7 @@ public static class OutboundRequestSecurity
             if (privateOrLoopback != null)
             {
                 logger.LogWarning(
-                    "Blocked outbound request because DNS resolved to private/loopback address. Host={Host}, Address={Address}",
-                    host,
-                    privateOrLoopback);
+                    "Blocked outbound request because DNS resolved to a private/loopback address");
                 return false;
             }
 
@@ -120,12 +118,12 @@ public static class OutboundRequestSecurity
         }
         catch (SocketException ex)
         {
-            logger.LogWarning(ex, "Blocked outbound request because DNS resolution failed for host {Host}", uri.Host);
+            logger.LogWarning("Blocked outbound request because DNS resolution failed: SocketError={SocketError}", ex.SocketErrorCode);
             return false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            logger.LogWarning(ex, "Blocked outbound request due to unexpected DNS validation error for host {Host}", uri.Host);
+            logger.LogWarning("Blocked outbound request due to unexpected DNS validation error ({ExceptionType})", ex.GetType().Name);
             return false;
         }
     }
