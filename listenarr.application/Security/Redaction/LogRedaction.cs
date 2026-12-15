@@ -183,7 +183,7 @@ namespace Listenarr.Application.Security.Redaction
             try
             {
                 var uri = new Uri(url);
-                var host = uri.Host.TrimEnd('.');
+                var host = uri.IdnHost.TrimEnd('.');
                 return host.Equals("api.telegram.org", StringComparison.OrdinalIgnoreCase)
                     || host.Equals("discord.com", StringComparison.OrdinalIgnoreCase)
                     || host.EndsWith(".discord.com", StringComparison.OrdinalIgnoreCase)
@@ -208,8 +208,8 @@ namespace Listenarr.Application.Security.Redaction
                 var uri = new Uri(url);
                 var portSuffix = uri.IsDefaultPort ? string.Empty : $":{uri.Port}";
                 var authority = $"{uri.Scheme}://{uri.Host}{portSuffix}";
-                // A final DNS root dot names the same provider and must not bypass masking.
-                var host = uri.Host.TrimEnd('.');
+                // Match the DNS wire hostname: IDN equivalents and a final root dot must not bypass masking.
+                var host = uri.IdnHost.TrimEnd('.');
                 var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
                 // Telegram: /bot<token>/<method> - mask the token segment, keep the method.
