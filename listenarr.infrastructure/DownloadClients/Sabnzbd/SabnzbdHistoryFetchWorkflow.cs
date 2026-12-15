@@ -36,7 +36,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["limit"] = limit.ToString(CultureInfo.InvariantCulture)
                 });
                 var http = httpFactory.CreateClient(clientType);
-                var historyResp = await http.GetAsync(historyUrl, ct);
+                var historyResp = await HttpDiagnosticContext.GetSabnzbdAsync(http, historyUrl, "history", requestContext.ApiKey, ct);
                 if (!historyResp.IsSuccessStatusCode) return result;
 
                 var historyText = await historyResp.Content.ReadAsStringAsync(ct);

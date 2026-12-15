@@ -373,4 +373,94 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         Assert.False(result.Success);
         logs.AssertNoCredentials(Key, Capability);
     }
+
+    [Fact]
+    public async Task DelugeRpc_ReportsOperationAndErrorCodeWithoutRemoteText()
+    {
+        var logs = new CredentialLogRecorder<DelugeAdapter>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(async request =>
+        {
+            Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
+            Assert.Contains("/<redacted>/json", diagnostic!.Destination);
+            Assert.DoesNotContain(Capability, diagnostic.Destination);
+            using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            var method = doc.RootElement.GetProperty("method").GetString();
+            Assert.Equal("Deluge." + method, diagnostic.Operation);
+            if (method == "auth.login")
+            {
+                Assert.Equal(Key, doc.RootElement.GetProperty("params")[0].GetString());
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(method is "auth.login" or "web.connected"
+                    ? "{\"result\":true,\"error\":null}"
+                    : JsonSerializer.Serialize(new { error = new { code = 42, message = Capability + Key } }))
+            };
+        });
+        using var http = new HttpClient(api, disposeHandler: false);
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var client = new DownloadClientConfigurationBuilder().WithUrlBase(Capability).Build();
+        client.Password = Key;
+        var rpc = new Listenarr.Infrastructure.DownloadClients.Deluge.DelugeRpcClient(factory.Object, "deluge", logs);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => rpc.InvokeAsync(client, "web.update_ui", [], CancellationToken.None));
+        Assert.Contains("code=42", failure.Message);
+        Assert.DoesNotContain(Capability, failure.ToString());
+        Assert.Contains(logs.Lines, line => line.Contains("ErrorCode=42", StringComparison.Ordinal));
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("fault")]
+    [InlineData("xml")]
+    public async Task NzbgetRpc_ProjectsOperationAndDoesNotEchoRemoteError(string mode)
+    {
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+        {
+            Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
+            Assert.Equal("NZBGet.version", diagnostic!.Operation);
+            Assert.EndsWith("/xmlrpc", diagnostic.Destination);
+            var body = mode switch
+            {
+                "fault" => "<methodResponse><fault><value><struct><member><name>faultCode</name><value><int>42</int></value></member><member><name>faultString</name><value><string>" + Capability + "</string></value></member></struct></value></fault></methodResponse>",
+                "xml" => "<" + Capability + ">",
+                _ => Capability
+            };
+            return Task.FromResult(new HttpResponseMessage(mode == "http" ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
+            {
+                Content = new StringContent(body)
+            });
+        });
+        using var http = new HttpClient(api);
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var rpc = new Listenarr.Infrastructure.DownloadClients.Nzbget.NzbgetXmlRpcClient(factory.Object, "nzbget");
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => rpc.CallAsync(new DownloadClientConfigurationBuilder().Build(), "version"));
+        Assert.DoesNotContain(Capability, failure.ToString());
+        Assert.Contains(mode switch { "fault" => "code=42", "xml" => "invalid XML", _ => "BadRequest" }, failure.Message);
+        Assert.Equal(1, api.GetCallCount());
+    }
+
+    [Fact]
+    public async Task QbittorrentLogin_ProjectsRouteButPreservesAuthenticationPayload()
+    {
+        var logs = new CredentialLogRecorder<QbittorrentAdapter>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+        {
+            Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
+            Assert.Equal("qBittorrent.Login", diagnostic!.Operation);
+            Assert.EndsWith("/api/v2/auth/login", diagnostic.Destination);
+            Assert.DoesNotContain(Key, diagnostic.Destination);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") });
+        });
+        using var http = new HttpClient(api);
+        var client = new DownloadClientConfigurationBuilder().Build();
+        client.Username = "diagnostic-user";
+        client.Password = Key;
+        var auth = new Listenarr.Infrastructure.DownloadClients.Qbittorrent.QbittorrentAuthSession(logs);
+        Assert.True(await auth.LoginAsync(http, client));
+        Assert.Contains(Uri.EscapeDataString(Key), api.GetLastContent());
+        logs.AssertNoCredentials(Key);
+    }
 }

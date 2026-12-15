@@ -45,7 +45,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             var addPlan = QbittorrentTorrentAddPlanner.Create(client, torrent);
 
             using var addContent = QbittorrentAddRequestContentBuilder.Build(addPlan);
-            using var addResponse = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/add", addContent, ct);
+            using var addResponse = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/add", DiagnosticHttpRoute.QbittorrentAdd, client, ct, addContent);
 
             if (!addResponse.IsSuccessStatusCode)
             {
@@ -83,7 +83,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                         new KeyValuePair<string, string>("hashes", addPlan.Hash),
                         new KeyValuePair<string, string>("value", "true")
                     ]);
-                    using var forceResponse = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/setForceStart", forceContent, ct);
+                    using var forceResponse = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/setForceStart", DiagnosticHttpRoute.QbittorrentForceStart, client, ct, forceContent);
                     if (!forceResponse.IsSuccessStatusCode)
                     {
                         logger.LogWarning(
@@ -126,7 +126,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                             new KeyValuePair<string, string>("hash", addPlan.Hash),
                             new KeyValuePair<string, string>("urls", trackerUrls)
                         });
-                        using var trackersResp = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/addTrackers", addTrackersData, ct);
+                        using var trackersResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/addTrackers", DiagnosticHttpRoute.QbittorrentAddTrackers, client, ct, addTrackersData);
                         if (trackersResp.IsSuccessStatusCode)
                             logger.LogInformation($"Injected {trackerAnnounces.Count} tracker(s) for torrent {addPlan.Hash} via addTrackers API");
                         else

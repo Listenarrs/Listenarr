@@ -40,7 +40,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
 
                 using var http = _httpClientFactory.CreateClient(_clientType);
-                using var resp = await http.GetAsync($"{baseUrl}/api/v2/app/version", ct);
+                using var resp = await HttpDiagnosticContext.SendQbittorrentAsync(http, HttpMethod.Get, $"{baseUrl}/api/v2/app/version", DiagnosticHttpRoute.QbittorrentVersion, client, ct);
                 if (resp.IsSuccessStatusCode)
                     return (true, "Successfully connected to qBittorrent.");
 
@@ -97,6 +97,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v2/auth/login") { Content = content };
                     if (!string.IsNullOrEmpty(userAgent)) req.Headers.UserAgent.ParseAdd(userAgent);
                     req.Headers.Referrer = new Uri(baseUrl + "/");
+                    HttpDiagnosticContext.ForQbittorrent(DiagnosticHttpRoute.QbittorrentLogin, req.RequestUri!.OriginalString, [client.Username, client.Password]).Apply(req);
                     return await http.SendAsync(req, ct);
                 }
 
@@ -150,7 +151,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 _logger.LogDebug("qBittorrent TestConnection: unable to inspect login response headers for client {ClientId} ({ExceptionType})", LogRedaction.SanitizeText(client.Id), ex.GetType().Name);
             }
 
-            using var retry = await http.GetAsync($"{baseUrl}/api/v2/app/version", ct);
+            using var retry = await HttpDiagnosticContext.SendQbittorrentAsync(http, HttpMethod.Get, $"{baseUrl}/api/v2/app/version", DiagnosticHttpRoute.QbittorrentVersion, client, ct);
             if (retry.IsSuccessStatusCode)
                 return (true, "Successfully connected to qBittorrent.");
 
@@ -168,10 +169,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 using var local = QbittorrentCookieSession.CreateClient();
                 using var localLoginContent = QbittorrentCookieSession.CreateLoginContent(client);
 
-                using var localLogin = await local.PostAsync($"{baseUrl}/api/v2/auth/login", localLoginContent, ct);
+                using var localLogin = await HttpDiagnosticContext.SendQbittorrentAsync(local, HttpMethod.Post, $"{baseUrl}/api/v2/auth/login", DiagnosticHttpRoute.QbittorrentLogin, client, ct, localLoginContent);
                 if (localLogin.IsSuccessStatusCode)
                 {
-                    using var final = await local.GetAsync($"{baseUrl}/api/v2/app/version", ct);
+                    using var final = await HttpDiagnosticContext.SendQbittorrentAsync(local, HttpMethod.Get, $"{baseUrl}/api/v2/app/version", DiagnosticHttpRoute.QbittorrentVersion, client, ct);
                     if (final.IsSuccessStatusCode)
                         return (true, "Successfully connected to qBittorrent.");
                 }
