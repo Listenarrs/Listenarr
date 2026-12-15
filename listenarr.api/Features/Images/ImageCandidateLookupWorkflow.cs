@@ -67,7 +67,7 @@ namespace Listenarr.Api.Features.Images
                     if (candidateUrlSet.Add(normalized))
                     {
                         candidateUrls.Add(normalized);
-                        _logger.LogDebug("Queued image candidate for {Identifier} from {Source}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(source), LogRedaction.SanitizeUrl(normalized));
+                        _logger.LogDebug("Queued image candidate for {Identifier} from {Source}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(source));
                     }
                     if (string.IsNullOrWhiteSpace(candidateUrl))
                     {
@@ -341,7 +341,7 @@ namespace Listenarr.Api.Features.Images
 
                                 if (!string.IsNullOrWhiteSpace(candidateUrl))
                                 {
-                                    _logger.LogInformation("Found image URL in fallback metadata source for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(candidateUrl));
+                                    _logger.LogInformation("Found image URL in fallback metadata source for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                                 }
                                 else
                                 {
