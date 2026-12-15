@@ -1110,7 +1110,7 @@ watch(
   ],
   () => {
     console.debug('Discord test button state check:', {
-      appId: settings.value?.discordApplicationId,
+      applicationIdPresent: !!settings.value?.discordApplicationId,
       tokenSet: !!settings.value?.discordBotToken,
       botStatus: discordBotStatus.value,
       tokenValid: discordTokenValid.value,
@@ -1302,8 +1302,8 @@ async function loadTabContents(tab: string) {
               const firstAdmin = adminUsers.value[0]
               if (firstAdmin) settings.value.adminUsername = firstAdmin.username
             }
-          } catch (e) {
-            logger.debug('Failed to load admin users', e)
+          } catch {
+            logger.debug('Failed to load admin users')
           }
 
           loaded.general = true

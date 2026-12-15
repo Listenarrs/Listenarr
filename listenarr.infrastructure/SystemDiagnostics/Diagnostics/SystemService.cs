@@ -364,12 +364,12 @@ namespace Listenarr.Infrastructure.SystemDiagnostics.Diagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error reading log file");
+                _logger.LogError("Error reading log file ({ExceptionType})", ex.GetType().Name);
                 logs.Add(new LogEntry
                 {
                     Timestamp = DateTime.UtcNow,
                     Level = "Error",
-                    Message = $"Failed to read log file: {ex.Message}",
+                    Message = $"Failed to read log file ({ex.GetType().Name})",
                     Source = "System"
                 });
             }
