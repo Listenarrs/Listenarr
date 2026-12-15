@@ -27,9 +27,6 @@ internal sealed class DirectDownloadProcessor(
     private const long ProgressPersistBytes = 5 * 1024 * 1024;
     private const int MaxArtifactCount = 500;
 
-    // Only code-owned, fixed failure reasons are safe to persist or share in logs.
-    private sealed class DirectDownloadFailure(string message) : IOException(message);
-
     public async Task RunCycleAsync(CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
@@ -211,10 +208,7 @@ internal sealed class DirectDownloadProcessor(
                 TryDeleteStagingDirectory(stagingRoot);
             }
 
-            var failure = ExceptionLogDiagnostics.Describe(exception);
-            var reason = exception is DirectDownloadFailure
-                ? exception.Message
-                : failure.HttpStatus is int status ? $"HTTP {status}" : failure.Type;
+            var (reason, failure) = DirectDownloadFailure.Describe(exception);
             await MarkFailedAsync(scope.ServiceProvider, download, $"Direct download failed: {reason}", cancellationToken);
             logger.LogWarning("Direct-download item {DownloadId} failed: Reason={Reason} HttpError={HttpError} SocketError={SocketError}", download.Id, reason, failure.HttpError, failure.SocketError);
         }

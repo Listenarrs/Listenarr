@@ -64,10 +64,25 @@ namespace Listenarr.Tests.Features.Infrastructure.Notifications.Discord
             {
                 LastStartedProcessStartInfo = startInfo;
 
-                // Start a short-lived sleeper process so the service sees a running Process
-                var psi = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                    ? new ProcessStartInfo { FileName = "cmd.exe", Arguments = "/c echo Commands registered& echo Commands registered credential-marker& 1>&2 echo Failed to register commands& 1>&2 echo stderr-credential-marker& ping -n 30 127.0.0.1 > nul", CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }
-                    : new ProcessStartInfo { FileName = "sh", Arguments = "-c \"echo Commands registered; echo Commands registered credential-marker; echo Failed to register commands >&2; echo stderr-credential-marker >&2; exec sleep 30\"", CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                // Exercise real stdout/stderr pipes, including legacy and structured events.
+                const string valid = """{"version":1,"event":"discord.session.cleanup_completed","fields":{"count":3,"remaining":2}}""";
+                const string invalid = """{"version":1,"event":"discord.commands.registration_failed","fields":{"statusCode":"credential-marker"}}""";
+                var windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+                var psi = new ProcessStartInfo
+                {
+                    FileName = windows ? "cmd.exe" : "sh",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                if (windows)
+                    psi.Arguments = $"/c echo Commands registered& echo {valid}& echo {invalid}& 1>&2 echo Failed to register commands& 1>&2 echo stderr-credential-marker& ping -n 30 127.0.0.1 > nul";
+                else
+                {
+                    psi.ArgumentList.Add("-c");
+                    psi.ArgumentList.Add($"echo Commands registered; printf '%s\\n' '{valid}' '{invalid}'; echo Failed to register commands >&2; echo stderr-credential-marker >&2; exec sleep 30");
+                }
 
                 var proc = new Process { StartInfo = psi };
                 proc.Start();
@@ -118,11 +133,14 @@ namespace Listenarr.Tests.Features.Infrastructure.Notifications.Discord
                 // Assert start was successful and bot is running
                 Assert.True(started, "StartBotAsync should return true");
                 var deadline = DateTime.UtcNow.AddSeconds(5);
-                while (DateTime.UtcNow < deadline && !mockLogger.Invocations.Any(i => i.Arguments.Any(a => a?.ToString()?.Contains("emitted stderr", StringComparison.Ordinal) == true)))
+                bool Saw(string text) => mockLogger.Invocations.Any(i => i.Arguments.Any(a => a?.ToString()?.Contains(text, StringComparison.Ordinal) == true));
+                while (DateTime.UtcNow < deadline && !(Saw("emitted stderr") && Saw("emitted stdout") && Saw("count=3 remaining=2")))
                     await Task.Delay(50);
                 var logs = string.Join("\n", mockLogger.Invocations.SelectMany(i => i.Arguments).Select(a => a?.ToString()));
                 Assert.Contains("Discord bot: Commands registered", logs);
                 Assert.Contains("Discord bot: Failed to register commands", logs);
+                Assert.Contains("discord.session.cleanup_completed", logs);
+                Assert.Contains("count=3 remaining=2", logs);
                 Assert.Contains("emitted stdout", logs);
                 Assert.Contains("emitted stderr", logs);
                 Assert.DoesNotContain("credential-marker", logs);
