@@ -463,4 +463,45 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         Assert.Contains(Uri.EscapeDataString(Key), api.GetLastContent());
         logs.AssertNoCredentials(Key);
     }
+
+    [Fact]
+    public async Task NzbgetDownload_DoesNotLogUntrustedAuthorityOrContentType()
+    {
+        var marker = "synthetic-nzb-capability";
+        var url = "https://" + marker + ".example/download?token=" + marker;
+        var logs = new CredentialLogRecorder<NzbgetAdapter>();
+        using var http = CreateClient(request =>
+        {
+            Assert.Equal(url, request.RequestUri!.OriginalString);
+            Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var context));
+            Assert.Equal("NZB.Download", context!.Operation);
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/" + marker);
+            return Task.FromResult(response);
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var downloader = new Listenarr.Infrastructure.DownloadClients.Nzbget.NzbgetNzbDownloader(factory.Object, "nzbget", logs);
+        Assert.Equal(new byte[] { 1, 2, 3 }, await downloader.DownloadAsync(url, null, CancellationToken.None));
+        logs.AssertNoCredentials(marker);
+        Assert.Contains(logs.Lines, line => line.Contains("ContentTypePresent=True", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AudnexusBook_DoesNotLogRawProviderPayload(bool invalid)
+    {
+        const string marker = "synthetic-signed-metadata-value";
+        var logs = new CredentialLogRecorder<Listenarr.Infrastructure.Metadata.Providers.Audnexus.AudnexusService>();
+        var body = invalid ? "{\"" + marker + "\":" : "{\"title\":\"Example\",\"image\":\"https://example.com/" + marker + "\"}";
+        using var http = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }));
+        var service = new Listenarr.Infrastructure.Metadata.Providers.Audnexus.AudnexusService(http, logs);
+        var result = await service.GetBookMetadataAsync("B000000001");
+        if (invalid) Assert.Null(result);
+        else Assert.NotNull(result);
+        logs.AssertNoCredentials(marker);
+        Assert.Contains(logs.Lines, line => line.Contains("Length=" + body.Length, StringComparison.Ordinal));
+        if (invalid) Assert.Contains(logs.Lines, line => line.Contains("Position=", StringComparison.Ordinal));
+    }
 }

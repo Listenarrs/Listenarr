@@ -53,7 +53,7 @@ namespace Listenarr.Api.Features.Images
                         if (authorLookup != null && !string.IsNullOrWhiteSpace(authorLookup.Image) && (authorLookup.Image.StartsWith("http://") || authorLookup.Image.StartsWith("https://")))
                         {
                             addCandidateUrl(authorLookup.Image, "AudibleAuthor");
-                            _logger.LogInformation("Found author image from Audible for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(getCandidateUrl()));
+                            _logger.LogInformation("Found author image from Audible for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                         }
                     }
                 }
@@ -80,7 +80,7 @@ namespace Listenarr.Api.Features.Images
                                 if (authorResp != null && !string.IsNullOrWhiteSpace(authorResp.Image) && (authorResp.Image.StartsWith("http://") || authorResp.Image.StartsWith("https://")))
                                 {
                                     addCandidateUrl(authorResp.Image, "AudnexusAuthorByAsin");
-                                    _logger.LogInformation("Found author image from Audnexus (by ASIN) for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(getCandidateUrl()));
+                                    _logger.LogInformation("Found author image from Audnexus (by ASIN) for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                                 }
                             }
                             catch (OperationCanceledException)
@@ -110,7 +110,7 @@ namespace Listenarr.Api.Features.Images
                                             if (authorResp != null && !string.IsNullOrWhiteSpace(authorResp.Image) && (authorResp.Image.StartsWith("http://") || authorResp.Image.StartsWith("https://")))
                                             {
                                                 addCandidateUrl(authorResp.Image, "AudnexusAuthorByStoredAsin");
-                                                _logger.LogInformation("Found author image from Audnexus by stored ASIN {Asin} for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(authorAsin), LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(getCandidateUrl()));
+                                                _logger.LogInformation("Found author image from Audnexus by stored ASIN {Asin} for identifier {Identifier}", LogRedaction.SanitizeText(authorAsin), LogRedaction.SanitizeText(identifier));
                                             }
                                         }
                                         catch (OperationCanceledException)
@@ -141,7 +141,7 @@ namespace Listenarr.Api.Features.Images
                                 if (first != null && !string.IsNullOrWhiteSpace(first.Image) && (first.Image.StartsWith("http://") || first.Image.StartsWith("https://")))
                                 {
                                     addCandidateUrl(first.Image, "AudnexusAuthorSearch");
-                                    _logger.LogInformation("Found author image from Audnexus (search) for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(getCandidateUrl()));
+                                    _logger.LogInformation("Found author image from Audnexus (search) for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                                 }
                             }
                         }
