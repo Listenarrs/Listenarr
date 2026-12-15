@@ -438,6 +438,7 @@ namespace Listenarr.Infrastructure.Notifications.Discord
             {
                 while (await reader.ReadLineAsync() is { } line)
                 {
+                    if (DiscordBotDiagnosticProtocol.TryLog(line, _logger)) continue;
                     if (SafeBotEvents.Contains(line))
                         _logger.Log(level, "Discord bot: {Event}", line);
                     else
