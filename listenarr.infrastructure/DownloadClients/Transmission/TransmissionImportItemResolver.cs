@@ -145,7 +145,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             try
             {
-                var response = await rpcClient.InvokeAsync(client, payload, ct);
+                var response = await rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "torrent-get");
                 if (!response.TryGetProperty("arguments", out var args) ||
                     !args.TryGetProperty("torrents", out var torrents) ||
                     torrents.ValueKind != JsonValueKind.Array)

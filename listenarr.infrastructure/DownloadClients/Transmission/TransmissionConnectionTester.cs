@@ -27,7 +27,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                     arguments = new { },
                     tag = 1
                 };
-                var response = await rpcClient.InvokeAsync(client, payload, ct);
+                var response = await rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "session-get");
 
                 if (!response.TryGetProperty("result", out var resultProp) ||
                     !string.Equals(resultProp.GetString(), "success", StringComparison.OrdinalIgnoreCase))

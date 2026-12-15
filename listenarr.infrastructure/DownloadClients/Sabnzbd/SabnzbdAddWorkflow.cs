@@ -38,14 +38,19 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 var queryParams = SabnzbdAddRequestPlanner.BuildFileQueryParams(client, usenet.Title);
                 var requestUrl = requestBuilder.BuildUrl(requestContext, queryParams);
 
-                logger.LogDebug("SABnzbd request URL: {Url}", LogRedaction.SanitizeUrl(requestUrl));
+                var diagnostic = HttpDiagnosticContext.Create(HttpDiagnosticOperation.SabnzbdAddFile, requestUrl, [requestContext.ApiKey]);
+                var destination = diagnostic.Destination;
+                logger.LogDebug("SABnzbd submission: {Url} Mode=addfile ApiKeyConfigured={ApiKeyConfigured} FileSize={FileSize}",
+                    destination, requestContext.HasApiKey, usenet.NzbBytes.Length);
 
                 var http = httpFactory.CreateClient(clientType);
                 using var multipart = new MultipartFormDataContent();
                 var fileContent = new ByteArrayContent(usenet.NzbBytes);
                 fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-nzb");
                 multipart.Add(fileContent, "name", usenet.FileName);
-                var response = await http.PostAsync(requestUrl, multipart, ct);
+                using var request = new HttpRequestMessage(HttpMethod.Post, requestUrl) { Content = multipart };
+                diagnostic.Apply(request);
+                var response = await http.SendAsync(request, ct);
                 var responseContent = await response.Content.ReadAsStringAsync(ct);
 
                 if (!response.IsSuccessStatusCode)
@@ -56,7 +61,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 if (string.IsNullOrWhiteSpace(responseContent))
                 {
-                    logger.LogWarning("SABnzbd returned empty response body when adding NZB: {Url}", LogRedaction.SanitizeUrl(requestUrl));
+                    logger.LogWarning("SABnzbd returned empty response body when adding NZB: {Url}", destination);
                     throw new DownloadClientSubmissionException("SABnzbd returned an empty submission response.");
                 }
 
@@ -80,8 +85,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 throw new DownloadClientSubmissionException("SABnzbd did not return a verified queue identifier.");
             }
-            catch (JsonException)
+            catch (JsonException ex)
             {
+                logger.LogWarning("SABnzbd submission JSON invalid: Line={Line} Position={Position}", ex.LineNumber, ex.BytePositionInLine);
                 throw new DownloadClientSubmissionException("SABnzbd returned invalid submission JSON.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)

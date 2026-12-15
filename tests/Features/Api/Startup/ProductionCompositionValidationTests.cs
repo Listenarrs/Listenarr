@@ -215,7 +215,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
     }
 
     [Fact]
-    public async Task HttpClients_OmitFrameworkCredentialUrls()
+    public async Task HttpClients_KeepSafePipelineAndAttemptDiagnosticsWithoutCredentials()
     {
         var contentRoot = CreateContentRoot();
         try
@@ -226,7 +226,11 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             logger.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
             logger.Setup(l => l.Log(It.IsAny<LogLevel>(), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
                     It.IsAny<Exception?>(), (Func<It.IsAnyType, Exception?, string>)It.IsAny<object>()))
-                .Callback(new InvocationAction(call => logs.Add(call.Arguments[2]?.ToString() ?? "")));
+                .Callback(new InvocationAction(call =>
+                {
+                    logs.Add(call.Arguments[2]?.ToString() ?? "");
+                    if (call.Arguments[3] is Exception exception) logs.Add(exception.ToString());
+                }));
             var loggingProvider = new Mock<ILoggerProvider>();
             loggingProvider.Setup(p => p.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
             builder.Logging.ClearProviders().AddProvider(loggingProvider.Object).SetMinimumLevel(LogLevel.Trace);
@@ -248,8 +252,22 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             var factory = provider.GetRequiredService<IHttpClientFactory>();
             using var notifications = factory.CreateClient(nameof(NotificationService));
             using var control = factory.CreateClient("LoggingControl");
-            using var response = await notifications.GetAsync("https://discord.com/api/webhooks/private-id/private-credential");
-            using var controlResponse = await control.GetAsync("https://example.com/private-tracker-passkey?apikey=settings-key");
+            const string webhookUrl = "https://discord.com/api/webhooks/private-id/private-credential";
+            using var request = new HttpRequestMessage(HttpMethod.Post, webhookUrl);
+            HttpDiagnosticContext.Create(HttpDiagnosticOperation.NotificationDelivery, webhookUrl).Apply(request);
+            using var response = await notifications.SendAsync(request);
+            using var controlResponse = await control.GetAsync("https://private-host-marker.example/private-tracker-passkey?apikey=settings-key");
+            Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(System.Net.HttpStatusCode.OK, controlResponse.StatusCode);
+            handler.Protected().Verify("SendAsync", Times.Once(), ItExpr.Is<HttpRequestMessage>(message =>
+                message.RequestUri!.OriginalString == webhookUrl && message.Method == HttpMethod.Post), ItExpr.IsAny<CancellationToken>());
+            Assert.Contains(logs, line => line.Contains("HTTP Pipeline completed", StringComparison.Ordinal)
+                && line.Contains("Operation=Notification.Deliver", StringComparison.Ordinal)
+                && line.Contains("https://discord.com/api/webhooks/<redacted>/<redacted>", StringComparison.Ordinal)
+                && line.Contains("Status=200", StringComparison.Ordinal) && line.Contains("DurationMs=", StringComparison.Ordinal));
+            Assert.Contains(logs, line => line.Contains("HTTP Transport completed", StringComparison.Ordinal));
+            Assert.Contains(logs, line => line.Contains("Operation=Unclassified Destination=[destination omitted]", StringComparison.Ordinal));
+            Assert.DoesNotContain(logs, line => line.Contains("private-host-marker", StringComparison.Ordinal));
             Assert.DoesNotContain(logs, line => line.Contains("private-tracker-passkey", StringComparison.Ordinal)
                 || line.Contains("settings-key", StringComparison.Ordinal));
             Assert.DoesNotContain(logs, line => line.Contains("private-id", StringComparison.Ordinal)
