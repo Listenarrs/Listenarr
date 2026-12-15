@@ -45,7 +45,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             try
             {
-                var response = await rpcClient.InvokeAsync(client, payload, ct, allowDuplicateProperties: ids.Count > 0 && !ignoreCategory);
+                var response = await rpcClient.InvokeAsync(client, payload, ct, allowDuplicateProperties: ids.Count > 0 && !ignoreCategory, diagnosticMethod: "torrent-get");
 
                 // HTTP 200 only means the RPC call was answered. An RPC error can still
                 // carry an empty torrents array, which must not read as an empty queue.

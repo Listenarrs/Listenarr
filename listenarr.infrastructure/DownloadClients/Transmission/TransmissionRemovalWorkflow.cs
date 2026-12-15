@@ -46,7 +46,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             try
             {
-                var response = await _rpcClient.InvokeAsync(client, payload, ct);
+                var response = await _rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "torrent-remove");
                 if (response.TryGetProperty("result", out var resultProp) && string.Equals(resultProp.GetString(), "success", StringComparison.OrdinalIgnoreCase))
                 {
                     _logger.LogInformation("Removed torrent {Id} from Transmission (deleteFiles={DeleteFiles})", LogRedaction.SanitizeText(id), deleteFiles);

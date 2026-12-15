@@ -23,8 +23,7 @@ internal static class NotificationRegistrationExtensions
             .ConfigureHttpClient((provider, client) =>
                 client.Timeout = TimeSpan.FromSeconds(
                     provider.GetRequiredService<IOptions<ExternalRequestOptions>>().Value.TimeoutSeconds))
-            .ConfigurePrimaryHttpMessageHandler(PlatformRegistrationExtensions.CreateExternalHandler)
-            .RemoveAllLoggers();
+            .ConfigurePrimaryHttpMessageHandler(PlatformRegistrationExtensions.CreateExternalHandler);
         services.AddScoped<NotificationService>(provider =>
             ActivatorUtilities.CreateInstance<NotificationService>(provider,
                 provider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(NotificationService))));
