@@ -48,14 +48,14 @@ namespace Listenarr.Infrastructure.Search.Providers.MyAnonamouse
         {
             try
             {
-                _logger.LogInformation("Searching MyAnonamouse for: {Query}", query);
+                _logger.LogInformation("Searching MyAnonamouse indexer {IndexerId} QueryPresent={QueryPresent}", indexer.Id, !string.IsNullOrWhiteSpace(query));
 
                 // Parse mam_id from AdditionalSettings (robust: case-insensitive and nested)
                 var mamId = MyAnonamouseHelper.TryGetMamId(indexer.AdditionalSettings);
 
                 if (string.IsNullOrEmpty(mamId))
                 {
-                    _logger.LogWarning("MyAnonamouse indexer {Name} missing mam_id", indexer.Name);
+                    _logger.LogWarning("MyAnonamouse indexer {IndexerId} missing mam_id", indexer.Id);
                     return new List<IndexerSearchResult>();
                 }
 
@@ -66,17 +66,23 @@ namespace Listenarr.Infrastructure.Search.Providers.MyAnonamouse
                 HttpClient httpClientToUse = disposableClient ?? _httpClient;
                 var addCookieHeader = _httpClient.BaseAddress != null;
 
-                _logger.LogDebug(
-                    "MyAnonamouse API URL: {Url}",
-                    LogRedaction.SanitizeUrl(searchUri.ToString()));
+                var diagnostic = HttpDiagnosticContext.Create(HttpDiagnosticOperation.MamSearch, searchUri.OriginalString, [mamId, indexer.ApiKey]);
+                _logger.LogDebug("MyAnonamouse search: {Destination} SessionCookiePresent={SessionCookiePresent}", diagnostic.Destination, true);
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
 
                 var (searchResponse, _) = await OutboundRequestSecurity.SendWithValidatedRedirectsAsync(
-                    uri => MyAnonamouseRequestFactory.CreateSearchRequest(uri, mamId, addCookieHeader),
+                    uri =>
+                    {
+                        var outgoing = MyAnonamouseRequestFactory.CreateSearchRequest(uri, mamId, addCookieHeader);
+                        HttpDiagnosticContext.Create(HttpDiagnosticOperation.MamSearch, uri.OriginalString, [mamId, indexer.ApiKey]).Apply(outgoing);
+                        return outgoing;
+                    },
                     searchUri,
                     httpClientToUse,
                     _logger,
                     allowPrivateTargets: true);
                 using var response = searchResponse;
+                _logger.LogDebug("MyAnonamouse search completed: Status={StatusCode} DurationMs={DurationMs}", (int)response.StatusCode, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 if (!response.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("MyAnonamouse returned status {Status}", response.StatusCode);
@@ -90,7 +96,7 @@ namespace Listenarr.Infrastructure.Search.Providers.MyAnonamouse
                     var newMam = MyAnonamouseHelper.TryExtractMamIdFromResponse(response);
                     if (!string.IsNullOrEmpty(newMam) && !string.Equals(newMam, mamId, StringComparison.Ordinal))
                     {
-                        _logger.LogInformation("MyAnonamouse: received updated mam_id from response for indexer {Name}", indexer.Name);
+                        _logger.LogInformation("MyAnonamouse: received updated mam_id from response for indexer {IndexerId}", indexer.Id);
                         var idx = await _indexerRepository.GetByIdAsync(indexer.Id);
                         if (idx != null)
                         {
@@ -131,7 +137,8 @@ namespace Listenarr.Infrastructure.Search.Providers.MyAnonamouse
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError("Error searching MyAnonamouse indexer {Name} ({ExceptionType})", indexer.Name, ex.GetType().Name);
+                var failure = ExceptionLogDiagnostics.Describe(ex);
+                _logger.LogError("Error searching MyAnonamouse indexer {IndexerId} ({ExceptionType}) Status={StatusCode} Line={Line} Position={Position}", indexer.Id, failure.Type, failure.HttpStatus, failure.Line, failure.Position);
                 return new List<IndexerSearchResult>();
             }
         }
@@ -166,7 +173,10 @@ namespace Listenarr.Infrastructure.Search.Providers.MyAnonamouse
                     req.Headers.Accept.ParseAdd("application/json");
                     if (!string.IsNullOrEmpty(mamId)) req.Headers.Add("Cookie", $"mam_id={mamId}");
 
+                    HttpDiagnosticContext.Create(HttpDiagnosticOperation.MamDetails, detailUrl, [mamId, indexer.ApiKey]).Apply(req);
+                    var started = System.Diagnostics.Stopwatch.GetTimestamp();
                     using var resp = await httpClient.SendAsync(req);
+                    _logger.LogTrace("MyAnonamouse detail response: Status={StatusCode} DurationMs={DurationMs}", (int)resp.StatusCode, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                     if (!resp.IsSuccessStatusCode) return;
                     var json = await resp.Content.ReadAsStringAsync();
 
@@ -233,16 +243,16 @@ namespace Listenarr.Infrastructure.Search.Providers.MyAnonamouse
                             }
                         }
 
-                        _logger.LogDebug("Enriched MyAnonamouse result {Id}: grabs={Grabs}, files={Files}, format={Format}, language={Language}", r.Id, r.Grabs, r.Files, r.Format, r.Language);
+                        _logger.LogDebug("Enriched MyAnonamouse result: Grabs={Grabs} Files={Files} FormatPresent={FormatPresent} LanguagePresent={LanguagePresent}", r.Grabs, r.Files, !string.IsNullOrEmpty(r.Format), !string.IsNullOrEmpty(r.Language));
                     }
                     catch (Exception exParse) when (exParse is not OperationCanceledException && exParse is not OutOfMemoryException && exParse is not StackOverflowException)
                     {
-                        _logger.LogDebug("Failed to parse MyAnonamouse detail JSON for {Id} ({ExceptionType})", r.Id, exParse.GetType().Name);
+                        _logger.LogDebug("Failed to parse MyAnonamouse detail JSON ({ExceptionType})", exParse.GetType().Name);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug("Failed to enrich MyAnonamouse result {Id} ({ExceptionType})", r.Id, ex.GetType().Name);
+                    _logger.LogDebug("Failed to enrich MyAnonamouse result ({ExceptionType})", ex.GetType().Name);
                 }
             }).ToArray();
 

@@ -260,7 +260,8 @@ namespace Listenarr.Application.Metadata.Extraction
         {
             try
             {
-                var response = await _httpClient.GetAsync(coverArtUrl);
+                using var response = await _httpClient.GetAsync(coverArtUrl);
+                _logger.LogDebug("Cover art download response: Status={StatusCode}", (int)response.StatusCode);
                 if (response.IsSuccessStatusCode)
                 {
                     return await response.Content.ReadAsByteArrayAsync();
@@ -269,7 +270,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError("Error downloading cover art from: {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(coverArtUrl), ex.GetType().Name);
+                _logger.LogError("Error downloading cover art ({ExceptionType}) Status={StatusCode}", ex.GetType().Name, (ex as HttpRequestException)?.StatusCode);
                 return null;
             }
         }
