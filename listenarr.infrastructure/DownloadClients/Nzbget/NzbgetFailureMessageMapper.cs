@@ -16,7 +16,12 @@ internal static class NzbgetFailureMessageMapper
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        var status = entry.RawStatus.Trim();
+        return MapStatus(entry.RawStatus);
+    }
+
+    internal static string MapStatus(string? rawStatus)
+    {
+        var status = (rawStatus ?? string.Empty).Trim();
 
         if (status.StartsWith("FAILURE/MOVE", StringComparison.OrdinalIgnoreCase) ||
             status.StartsWith("FAILURE/POSTPROCESS", StringComparison.OrdinalIgnoreCase))
@@ -40,10 +45,38 @@ internal static class NzbgetFailureMessageMapper
             return "NZBGet marked the download failed because its health dropped below the required threshold.";
         }
 
-        return string.IsNullOrWhiteSpace(status)
-            ? "NZBGet reported a failed download."
-            : $"NZBGet reported a failed download: {status}";
+        return string.Equals(status, "FAILURE/OTHER", StringComparison.OrdinalIgnoreCase)
+            ? "NZBGet reported a failed download: FAILURE/OTHER"
+            : "NZBGet reported a failed download. Check NZBGet for details.";
     }
+
+    // Persist/display only code-owned categories, never the arbitrary suffix of
+    // a server status. Prefix classification matches existing failure policy.
+    internal static string DiagnosticStatus(string? rawStatus)
+    {
+        var status = (rawStatus ?? string.Empty).Trim();
+        foreach (var known in FailureStatuses)
+        {
+            if (status.StartsWith(known, StringComparison.OrdinalIgnoreCase)) return known;
+        }
+
+        return status.ToUpperInvariant() switch
+        {
+            "QUEUED" or "PAUSED" or "DOWNLOADING" or "FETCHING" or "SCANNING" or "PP_QUEUED" or "PP_PROCESSING" or
+            "SUCCESS" or "SUCCESS/ALL" or "SUCCESS/UNPACK" or "SUCCESS/VERIFY" or "WARNING/REPAIRABLE" or "DELETED/MANUAL" => status.ToUpperInvariant(),
+            _ when status.StartsWith("FAILURE", StringComparison.OrdinalIgnoreCase) => "FAILURE/OTHER",
+            _ when status.StartsWith("SUCCESS/", StringComparison.OrdinalIgnoreCase) => "SUCCESS/OTHER",
+            _ when status.StartsWith("WARNING/", StringComparison.OrdinalIgnoreCase) => "WARNING/OTHER",
+            _ when status.StartsWith("DELETED/", StringComparison.OrdinalIgnoreCase) => "DELETED/OTHER",
+            _ => "UNKNOWN"
+        };
+    }
+
+    private static readonly string[] FailureStatuses =
+    [
+        "FAILURE/MOVE", "FAILURE/POSTPROCESS", "FAILURE/UNPACK",
+        "FAILURE/PAR", "FAILURE/REPAIR", "FAILURE/HEALTH"
+    ];
 
     public static bool IsMoveOrPostProcessingFailure(string? rawStatus)
     {
