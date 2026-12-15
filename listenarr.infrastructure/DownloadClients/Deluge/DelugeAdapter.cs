@@ -144,7 +144,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Error marking torrent {Hash} as imported in Deluge", downloadId);
+                _logger.LogWarning("Error marking torrent {Hash} as imported in Deluge Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

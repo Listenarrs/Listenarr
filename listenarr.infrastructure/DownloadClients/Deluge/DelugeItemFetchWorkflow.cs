@@ -81,7 +81,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Failed to retrieve Deluge items for client {ClientName}", LogRedaction.SanitizeText(client.Name ?? client.Id));
+                logger.LogWarning("Failed to retrieve Deluge items for client {ClientName} Failure={Failure}", LogRedaction.SanitizeText(client.Name ?? client.Id), ExceptionLogDiagnostics.Describe(ex));
             }
 
             return list;

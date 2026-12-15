@@ -38,7 +38,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (QbittorrentException exception)
             {
-                logger.LogError(exception, "qBittorrent authentication failed for client {ClientId}", LogRedaction.SanitizeText(client.Id));
+                logger.LogError("qBittorrent authentication failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id), ExceptionLogDiagnostics.Describe(exception));
                 throw new DownloadClientSubmissionException("qBittorrent authentication failed.", exception);
             }
 
@@ -98,13 +98,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     // DownloadMonitorService already does. Letting it out would fail a submission
                     // the client has already accepted, and the caller answers that by deleting
                     // the provisional download row while the torrent downloads on unnoticed.
-                    logger.LogWarning(exception, "qBittorrent force start request timed out; the torrent was added and will download at normal priority");
+                    logger.LogWarning("qBittorrent force start request timed out; the torrent was added and will download at normal priority Failure={Failure}", ExceptionLogDiagnostics.Describe(exception));
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
                     // The torrent is already added. Failing the whole submission because an
                     // optional priority tweak did not apply would lose a download that is fine.
-                    logger.LogWarning(exception, "qBittorrent force start request failed; the torrent was added and will download at normal priority");
+                    logger.LogWarning("qBittorrent force start request failed; the torrent was added and will download at normal priority Failure={Failure}", ExceptionLogDiagnostics.Describe(exception));
                 }
             }
 
@@ -135,7 +135,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
-                    logger.LogDebug(exception, "Non-fatal failure injecting trackers via addTrackers API");
+                    logger.LogDebug("Non-fatal failure injecting trackers via addTrackers API Failure={Failure}", ExceptionLogDiagnostics.Describe(exception));
                 }
             }
 

@@ -38,7 +38,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 }
                 catch (QbittorrentException exception)
                 {
-                    logger.LogWarning(exception, "qBittorrent authentication failed for client {ClientId}", LogRedaction.SanitizeText(client.Id));
+                    logger.LogWarning("qBittorrent authentication failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id), ExceptionLogDiagnostics.Describe(exception));
                     return items;
                 }
 
@@ -75,7 +75,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogDebug(ex, "Failed to fetch qBittorrent preferences for seed limit evaluation, will use conservative defaults");
+                    logger.LogDebug("Failed to fetch qBittorrent preferences for seed limit evaluation, will use conservative defaults Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
 
                 var removeCompletedDownloads = !string.IsNullOrEmpty(client.RemoveCompletedDownloads) &&
@@ -130,7 +130,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error getting qBittorrent items - client may be unreachable");
+                logger.LogWarning("Error getting qBittorrent items - client may be unreachable Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             return items;

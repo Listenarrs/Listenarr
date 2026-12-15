@@ -150,7 +150,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error resolving import item for SABnzbd download {NzoId}", nzoId);
+                logger.LogWarning("Error resolving import item for SABnzbd download {NzoId} Failure={Failure}", nzoId, ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }

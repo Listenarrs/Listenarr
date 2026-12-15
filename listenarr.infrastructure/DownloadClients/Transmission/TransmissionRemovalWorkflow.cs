@@ -59,7 +59,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error removing torrent {Id} from Transmission", LogRedaction.SanitizeText(id));
+                _logger.LogError("Error removing torrent {Id} from Transmission Failure={Failure}", LogRedaction.SanitizeText(id), ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }
