@@ -179,7 +179,7 @@ namespace Listenarr.Application.Downloads.Common
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
-                    logger.LogWarning(exception, "Client movement permission is unavailable for download {DownloadId}; sources will be retained", download.Id);
+                    logger.LogWarning("Client movement permission is unavailable for download {DownloadId}; sources will be retained. Failure={Failure}", download.Id, ExceptionLogDiagnostics.Describe(exception));
                 }
             }
 
