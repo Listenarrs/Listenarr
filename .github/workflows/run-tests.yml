@@ -61,6 +61,7 @@ jobs:
           npm ci --engine-strict
           npm ci --prefix tools/discord-bot --engine-strict
           node --check tools/discord-bot/index.js
+          node --test tools/discord-bot/diagnostics.test.js
 
       - name: Restore
         run: dotnet restore listenarr.slnx
