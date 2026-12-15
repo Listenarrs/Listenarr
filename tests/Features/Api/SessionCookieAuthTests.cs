@@ -18,6 +18,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Listenarr.Application.Security.Outbound;
 using Listenarr.Tests.Common;
 using Listenarr.Tests.Mocks.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -34,6 +35,30 @@ namespace Listenarr.Tests.Features.Api
         public SessionCookieAuthTests(ListenarrWebApplicationFactory factory)
         {
             _factory = factory;
+        }
+
+        [Fact]
+        public async Task Logout_UsesSessionCookieWithoutLoggingPrincipalOrCredential()
+        {
+            const string marker = "synthetic-logout-credential";
+            var logs = new CredentialLogRecorder<AccountController>();
+            var sessions = new Mock<ISessionService>();
+            var context = new DefaultHttpContext();
+            context.Request.Headers.Cookie = "listenarr_session=" + marker;
+            context.User = new System.Security.Claims.ClaimsPrincipal(
+                new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, marker)], "Session"));
+            var controller = new AccountController(
+                new StartupConfigServiceMock(new StartupConfig { AuthenticationRequired = "Enabled" }),
+                logs, Mock.Of<IUserService>(), Mock.Of<ILoginRateLimiter>(), sessions.Object)
+            {
+                ControllerContext = new ControllerContext { HttpContext = context }
+            };
+
+            Assert.IsType<OkObjectResult>(await controller.Logout());
+            sessions.Verify(service => service.InvalidateSessionAsync(marker), Times.Once);
+            logs.AssertNoCredentials(marker, SecurityRequestUtils.HashSecretForLog(marker));
+            Assert.Contains(logs.Lines, line => line.Contains("Session invalidated", StringComparison.Ordinal));
         }
 
         [Fact]

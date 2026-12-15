@@ -29,14 +29,16 @@ public sealed class RequestTelemetryMiddleware(
         var correlationId = GetCorrelationId(context);
         context.TraceIdentifier = correlationId;
         context.Response.Headers[CorrelationHeader] = correlationId;
-        Activity.Current?.SetTag("listenarr.correlation_id", correlationId);
+        // Preserve the caller-facing correlation header, but do not export arbitrary caller text as telemetry.
+        var serverTraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
+        Activity.Current?.SetTag("listenarr.correlation_id", serverTraceId);
 
         var started = Stopwatch.GetTimestamp();
         using var scope = logger.BeginScope(new Dictionary<string, object?>
         {
-            ["CorrelationId"] = correlationId,
-            ["RequestMethod"] = context.Request.Method,
-            ["RequestPath"] = context.Request.Path.Value
+            ["ServerTraceId"] = serverTraceId,
+            ["RequestMethod"] = RequestLogDiagnostics.Method(context),
+            ["RequestRoute"] = RequestLogDiagnostics.Route(context)
         });
         try
         {
@@ -46,7 +48,7 @@ public sealed class RequestTelemetryMiddleware(
         {
             var tags = new TagList
             {
-                { "http.request.method", context.Request.Method },
+                { "http.request.method", RequestLogDiagnostics.Method(context) },
                 { "http.response.status_code", context.Response.StatusCode }
             };
             Duration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds, tags);

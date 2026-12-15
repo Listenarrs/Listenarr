@@ -134,6 +134,56 @@ namespace Listenarr.Tests.Features.Api.Middleware
             Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task LogEndpoints_RequireAuthenticationRegardlessOfPathCase(bool uppercase)
+        {
+            using var factory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    services.AddSingleton<IStartupConfigService>(new StartupConfigServiceMock(
+                        new StartupConfig { AuthenticationRequired = "Enabled" }));
+                });
+            });
+            var apiBase = ResolveApiBasePath(factory.Services);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            string Path(string path) => uppercase ? path.ToUpperInvariant() : path;
+
+            using var recent = await client.GetAsync(Path(apiBase + "/system/logs"));
+            using var export = await client.GetAsync(Path(apiBase + "/system/logs/download"));
+            using var negotiate = await client.PostAsync(Path("/hubs/logs/negotiate") + "?negotiateVersion=1", new StringContent(""));
+            Assert.Equal(HttpStatusCode.Unauthorized, recent.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, export.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, negotiate.StatusCode);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task LogEndpoints_AllowConfiguredAccess(bool requireAuth)
+        {
+            const string key = "synthetic-log-access-test-key";
+            using var factory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    services.AddSingleton<IStartupConfigService>(new StartupConfigServiceMock(
+                        new StartupConfig { AuthenticationRequired = requireAuth ? "Enabled" : "Disabled", ApiKey = key }));
+                });
+            });
+            var apiBase = ResolveApiBasePath(factory.Services);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            if (requireAuth) client.DefaultRequestHeaders.Add("X-Api-Key", key);
+            using var recent = await client.GetAsync((apiBase + "/system/logs").ToUpperInvariant());
+            using var export = await client.GetAsync((apiBase + "/system/logs/download").ToUpperInvariant());
+            using var negotiate = await client.PostAsync("/HUBS/LOGS/NEGOTIATE?negotiateVersion=1", new StringContent(""));
+            Assert.Equal(HttpStatusCode.OK, recent.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, negotiate.StatusCode);
+        }
+
         private static string ResolveApiBasePath(IServiceProvider services)
         {
             using var scope = services.CreateScope();
