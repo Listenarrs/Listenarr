@@ -227,13 +227,13 @@ namespace Listenarr.Infrastructure.Downloads.Monitoring
                 }
                 catch (DownloadClientAdapterPollingException exception)
                 {
-                    logger.LogWarning(exception.Message);
+                    logger.LogWarning("Download client {ClientId} polling failed; will retry on next schedule. Failure={Failure}", client.Id, ExceptionLogDiagnostics.Describe(exception));
                     ScheduleNextClientPollOnFailure(client);
                     continue;
                 }
                 catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
                 {
-                    logger.LogWarning(exception, $"Timeout polling download client {client.Id}; will retry on next schedule");
+                    logger.LogWarning("Timeout polling download client {ClientId}; will retry on next schedule. Failure={Failure}", client.Id, ExceptionLogDiagnostics.Describe(exception));
                     ScheduleNextClientPollOnFailure(client);
                     continue;
                 }
@@ -312,7 +312,7 @@ namespace Listenarr.Infrastructure.Downloads.Monitoring
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Error cleaning up orphaned downloads for client {ClientName}", client.Name);
+                logger.LogError("Error cleaning up orphaned downloads for client {ClientId}. Failure={Failure}", client.Id, ExceptionLogDiagnostics.Describe(ex));
             }
         }
 
@@ -378,7 +378,7 @@ namespace Listenarr.Infrastructure.Downloads.Monitoring
             }
             catch (InvalidOperationException exception)
             {
-                logger.LogError($"Unexpected error after a download was detected completed: {exception.Message}, download will not be queued for importing");
+                logger.LogError("Unexpected error after a download was detected completed; download will not be queued for importing. Failure={Failure}", ExceptionLogDiagnostics.Describe(exception));
             }
         }
 
@@ -470,7 +470,7 @@ namespace Listenarr.Infrastructure.Downloads.Monitoring
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogDebug(ex, "Failed to auto-search after failed download {DownloadId}", download.Id);
+                    logger.LogDebug("Failed to auto-search after failed download {DownloadId}. Failure={Failure}", download.Id, ExceptionLogDiagnostics.Describe(ex));
                 }
             }
         }
