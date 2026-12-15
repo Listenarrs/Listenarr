@@ -115,18 +115,16 @@ describe('credential-safe browser diagnostics', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { logSessionState } =
       await vi.importActual<typeof import('@/utils/sessionDebug')>('@/utils/sessionDebug')
-    localStorage.setItem('listenarr_session_token', secret)
-    sessionStorage.setItem('listenarr-' + secret, secret)
-    try {
-      logSessionState(secret)
-      expect(log.mock.calls).toContainEqual(['Stored auth marker present:', true])
-      expect(log.mock.calls.some((c) => c[0] === 'Session storage item count:')).toBe(true)
-      expect(JSON.stringify([log.mock.calls, group.mock.calls, error.mock.calls])).not.toContain(
-        secret,
-      )
-    } finally {
-      localStorage.removeItem('listenarr_session_token')
-      sessionStorage.removeItem('listenarr-' + secret)
-    }
+    // Simulate a legacy installation without writing a credential to real browser storage.
+    vi.spyOn(localStorage, 'getItem').mockImplementation((key) =>
+      key === 'listenarr_session_token' ? secret : null,
+    )
+    vi.stubGlobal('sessionStorage', { length: 1, key: () => 'listenarr-' + secret })
+    logSessionState(secret)
+    expect(log.mock.calls).toContainEqual(['Stored auth marker present:', true])
+    expect(log.mock.calls).toContainEqual(['Session storage item count:', 1])
+    expect(JSON.stringify([log.mock.calls, group.mock.calls, error.mock.calls])).not.toContain(
+      secret,
+    )
   })
 })
