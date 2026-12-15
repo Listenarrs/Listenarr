@@ -23,7 +23,9 @@ public sealed class NotificationServiceLoggingTests : BaseTests
             "https://discord.com./api/webhooks/private-user/private-credential",
             "https://discordapp.com./api/webhooks/private-user/private-credential",
             "https://hooks.slack.com./services/private-user/private-bot/private-credential",
-            "https://api.telegram.org./botprivate-credential/sendMessage?chat_id=private-user"
+            "https://api.telegram.org./botprivate-credential/sendMessage?chat_id=private-user",
+            "https://discord.com\u3002/api/webhooks/private-user/private-credential",
+            "https://\uff44\uff49\uff53\uff43\uff4f\uff52\uff44.com/api/webhooks/private-user/private-credential"
         ];
         foreach (var url in urls)
             foreach (var outcome in new[] { "success", "response", "http-error", "error" })
