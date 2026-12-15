@@ -147,7 +147,21 @@ namespace Listenarr.Application.Security.Redaction
             // is only needed for the generic branch, where the path is kept.
             if (!string.IsNullOrWhiteSpace(url) && !HasProviderSpecificMasking(url))
             {
-                foreach (var secret in secrets)
+                // Strip original delimiters before masking can turn a query into path text.
+                // Omit a URL when a secret straddles the boundary to avoid exposing its prefix.
+                var boundary = url.IndexOfAny(['?', '#']);
+                if (boundary >= 0)
+                {
+                    if (secrets.Any(secret => Regex.Matches(url, Regex.Escape(secret), RegexOptions.IgnoreCase)
+                        .Any(match => match.Index < boundary && match.Index + match.Length > boundary)))
+                    {
+                        return "[redacted-url]";
+                    }
+
+                    url = url[..boundary];
+                }
+
+                foreach (var secret in secrets.OrderByDescending(secret => secret.Length))
                 {
                     url = Regex.Replace(url, Regex.Escape(secret), SecretPlaceholder, RegexOptions.IgnoreCase);
                 }
@@ -198,9 +212,13 @@ namespace Listenarr.Application.Security.Redaction
                 // Telegram: /bot<token>/<method> - mask the token segment, keep the method.
                 if (uri.Host.Equals("api.telegram.org", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (segments.Length > 0 && segments[0].StartsWith("bot", StringComparison.OrdinalIgnoreCase))
+                    if (segments.Length > 0 && Uri.UnescapeDataString(segments[0]).StartsWith("bot", StringComparison.OrdinalIgnoreCase))
                     {
                         segments[0] = "bot<redacted>";
+                    }
+                    else
+                    {
+                        return $"{authority}/<redacted>";
                     }
 
                     return $"{authority}/{string.Join('/', segments)}";
@@ -214,13 +232,17 @@ namespace Listenarr.Application.Security.Redaction
                     || uri.Host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase)
                     || uri.Host.EndsWith(".discordapp.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    var webhooksIndex = Array.FindIndex(segments, s => s.Equals("webhooks", StringComparison.OrdinalIgnoreCase));
+                    var webhooksIndex = Array.FindIndex(segments, s => Uri.UnescapeDataString(s).Equals("webhooks", StringComparison.OrdinalIgnoreCase));
                     if (webhooksIndex >= 0)
                     {
                         for (var i = webhooksIndex + 1; i < segments.Length; i++)
                         {
                             segments[i] = "<redacted>";
                         }
+                    }
+                    else
+                    {
+                        return $"{authority}/<redacted>";
                     }
 
                     return $"{authority}/{string.Join('/', segments)}";
@@ -229,13 +251,17 @@ namespace Listenarr.Application.Security.Redaction
                 // Slack: /services/<team>/<bot>/<token> - mask everything after "services".
                 if (uri.Host.Equals("hooks.slack.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    var servicesIndex = Array.FindIndex(segments, s => s.Equals("services", StringComparison.OrdinalIgnoreCase));
+                    var servicesIndex = Array.FindIndex(segments, s => Uri.UnescapeDataString(s).Equals("services", StringComparison.OrdinalIgnoreCase));
                     if (servicesIndex >= 0)
                     {
                         for (var i = servicesIndex + 1; i < segments.Length; i++)
                         {
                             segments[i] = "<redacted>";
                         }
+                    }
+                    else
+                    {
+                        return $"{authority}/<redacted>";
                     }
 
                     return $"{authority}/{string.Join('/', segments)}";

@@ -9,6 +9,8 @@
  */
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Listenarr.Infrastructure.DependencyInjection.Platform;
 
 namespace Listenarr.Infrastructure.DependencyInjection.Notifications;
 
@@ -16,9 +18,16 @@ internal static class NotificationRegistrationExtensions
 {
     public static IServiceCollection AddNotificationAndRealtimeServices(this IServiceCollection services)
     {
-        services.AddHttpClient<NotificationService>();
+        // Framework HTTP logs include the path, which is a bearer credential for some providers.
+        services.AddHttpClient(nameof(NotificationService))
+            .ConfigureHttpClient((provider, client) =>
+                client.Timeout = TimeSpan.FromSeconds(
+                    provider.GetRequiredService<IOptions<ExternalRequestOptions>>().Value.TimeoutSeconds))
+            .ConfigurePrimaryHttpMessageHandler(PlatformRegistrationExtensions.CreateExternalHandler)
+            .RemoveAllLoggers();
         services.AddScoped<NotificationService>(provider =>
-            ActivatorUtilities.CreateInstance<NotificationService>(provider));
+            ActivatorUtilities.CreateInstance<NotificationService>(provider,
+                provider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(NotificationService))));
         services.AddScoped<INotificationService>(provider =>
             provider.GetRequiredService<NotificationService>());
         services.AddSingleton<INotificationPayloadBuilder, NotificationPayloadBuilderAdapter>();

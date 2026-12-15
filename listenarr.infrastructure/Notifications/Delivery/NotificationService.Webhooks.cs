@@ -66,7 +66,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                 }
                 catch (HttpRequestException ex)
                 {
-                    _logger.LogError(ex, "HTTP error sending Discord notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("HTTP error sending Discord notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                 }
                 catch (OperationCanceledException)
                 {
@@ -77,7 +77,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 #pragma warning disable CA1031
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogError(ex, "Error sending Discord notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("Error sending Discord notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                 }
 #pragma warning restore CA1031
 
@@ -109,25 +109,20 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                     request.Headers.TryAddWithoutValidation("Tags", trigger);
 
                     var redactedUrl = LogRedaction.SanitizeWebhookUrl(webhookUrl);
-                    var headers = string.Join(", ", request.Headers.Select(h => $"{h.Key}={string.Join(';', h.Value)}"));
-                    var requestBody = request.Content != null ? await request.Content.ReadAsStringAsync() : string.Empty;
-                    var redactedRequestBody = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(requestBody, LogRedaction.GetSensitiveValuesFromEnvironment()));
 
-                    _logger.LogInformation("Sending NTFY POST to {WebhookUrl} with headers {Headers} and body: {Body}", redactedUrl, headers, redactedRequestBody);
+                    _logger.LogInformation("Sending NTFY POST to {WebhookUrl}", redactedUrl);
 
                     var response = await SendValidatedAsync(request);
 
                     if (!response.IsSuccessStatusCode)
                     {
-                        var respText = await NotificationDiagnostics.TryReadContentAsync(response.Content, _logger);
-                        var redactedResp = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(respText, LogRedaction.GetSensitiveValuesFromEnvironment()));
-                        _logger.LogWarning("NTFY response from {WebhookUrl}: {Status} - {Body}", redactedUrl, response.StatusCode, redactedResp);
+
                         await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);
                     }
                 }
                 catch (HttpRequestException ex)
                 {
-                    _logger.LogError(ex, "HTTP error sending NTFY notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("HTTP error sending NTFY notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                 }
                 catch (OperationCanceledException)
                 {
@@ -136,11 +131,11 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                 // OperationCanceledException is handled above (re-thrown). No TaskCanceledException handler here.
                 catch (JsonException ex)
                 {
-                    _logger.LogError(ex, "JSON error while building NTFY notification payload for {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("JSON error while building NTFY notification payload for {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                 }
                 catch (InvalidOperationException ex)
                 {
-                    _logger.LogError(ex, "Invalid operation while sending NTFY notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("Invalid operation while sending NTFY notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                 }
 
                 // NTFY handled; do not fall through to the generic sender (would double-post).
@@ -190,9 +185,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                         var response = await PostValidatedAsync(postUrl, content);
                         if (!response.IsSuccessStatusCode)
                         {
-                            var respText = await NotificationDiagnostics.TryReadContentAsync(response.Content, _logger);
-                            var redactedResp = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(respText, LogRedaction.GetSensitiveValuesFromEnvironment()));
-                            _logger.LogWarning("Pushover response from {WebhookUrl}: {Status} - {Body}", redactedUrl, response.StatusCode, redactedResp);
+
                             await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);
                         }
                         return;
@@ -200,7 +193,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                 }
                 catch (HttpRequestException ex)
                 {
-                    _logger.LogError(ex, "HTTP error sending Pushover notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("HTTP error sending Pushover notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                     return;
                 }
                 catch (OperationCanceledException)
@@ -211,7 +204,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                                             && ex is not StackOverflowException
                                             && ex is not ThreadAbortException)
                 {
-                    _logger.LogError(ex, "Error sending Pushover notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("Error sending Pushover notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                     return;
                 }
             }
@@ -242,14 +235,12 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                         using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
                         var redactedUrl = LogRedaction.SanitizeWebhookUrl(webhookUrl);
-                        _logger.LogInformation("Sending Telegram POST to {WebhookUrl} with body: {Body}", redactedUrl, NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(json, LogRedaction.GetSensitiveValuesFromEnvironment())));
+                        _logger.LogInformation("Sending Telegram POST to {WebhookUrl}", redactedUrl);
 
                         var response = await PostValidatedAsync(webhookUrl, content);
                         if (!response.IsSuccessStatusCode)
                         {
-                            var respText = await NotificationDiagnostics.TryReadContentAsync(response.Content, _logger);
-                            var redactedResp = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(respText, LogRedaction.GetSensitiveValuesFromEnvironment()));
-                            _logger.LogWarning("Telegram response from {WebhookUrl}: {Status} - {Body}", redactedUrl, response.StatusCode, redactedResp);
+
                             await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);
                         }
                         return;
@@ -257,7 +248,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                 }
                 catch (HttpRequestException ex)
                 {
-                    _logger.LogError(ex, "HTTP error sending Telegram notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("HTTP error sending Telegram notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                     return;
                 }
                 catch (OperationCanceledException)
@@ -269,7 +260,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 #pragma warning disable CA1031
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogError(ex, "Error sending Telegram notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("Error sending Telegram notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                     return;
                 }
 #pragma warning restore CA1031
@@ -329,15 +320,13 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
                         var redactedUrl = LogRedaction.SanitizeWebhookUrl(webhookUrl);
-                        var redactedBody = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(json, LogRedaction.GetSensitiveValuesFromEnvironment()));
-                        _logger.LogInformation("Sending Pushbullet POST to {WebhookUrl} with body: {Body}", redactedUrl, redactedBody);
+
+                        _logger.LogInformation("Sending Pushbullet POST to {WebhookUrl}", redactedUrl);
 
                         var response = await SendValidatedAsync(request);
                         if (!response.IsSuccessStatusCode)
                         {
-                            var respText = await NotificationDiagnostics.TryReadContentAsync(response.Content, _logger);
-                            var redactedResp = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(respText, LogRedaction.GetSensitiveValuesFromEnvironment()));
-                            _logger.LogWarning("Pushbullet response from {WebhookUrl}: {Status} - {Body}", redactedUrl, response.StatusCode, redactedResp);
+
                             await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);
                         }
                         return;
@@ -345,7 +334,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                 }
                 catch (HttpRequestException ex)
                 {
-                    _logger.LogError(ex, "HTTP error sending Pushbullet notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("HTTP error sending Pushbullet notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                     return;
                 }
                 catch (OperationCanceledException)
@@ -357,7 +346,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 #pragma warning disable CA1031
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogError(ex, "Error sending Pushbullet notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("Error sending Pushbullet notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                     return;
                 }
 #pragma warning restore CA1031
@@ -382,22 +371,20 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                     using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
                     var redactedUrl = LogRedaction.SanitizeWebhookUrl(webhookUrl);
-                    var redactedBody = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(json, LogRedaction.GetSensitiveValuesFromEnvironment()));
-                    _logger.LogInformation("Sending Slack POST to {WebhookUrl} with body: {Body}", redactedUrl, redactedBody);
+
+                    _logger.LogInformation("Sending Slack POST to {WebhookUrl}", redactedUrl);
 
                     var response = await PostValidatedAsync(webhookUrl, content);
                     if (!response.IsSuccessStatusCode)
                     {
-                        var respText = await NotificationDiagnostics.TryReadContentAsync(response.Content, _logger);
-                        var redactedResp = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(respText, LogRedaction.GetSensitiveValuesFromEnvironment()));
-                        _logger.LogWarning("Slack response from {WebhookUrl}: {Status} - {Body}", redactedUrl, response.StatusCode, redactedResp);
+
                         await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);
                     }
                     return;
                 }
                 catch (HttpRequestException ex)
                 {
-                    _logger.LogError(ex, "HTTP error sending Slack notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("HTTP error sending Slack notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                     return;
                 }
                 catch (OperationCanceledException)
@@ -409,7 +396,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 #pragma warning disable CA1031
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogError(ex, "Error sending Slack notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                    _logger.LogError("Error sending Slack notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
                     return;
                 }
 #pragma warning restore CA1031
@@ -426,8 +413,8 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                 using var defaultContent = new StringContent(defaultJson, Encoding.UTF8, "application/json");
 
                 var redactedUrl = LogRedaction.SanitizeWebhookUrl(webhookUrl);
-                var redactedBody = NotificationDiagnostics.AggressiveRedact(LogRedaction.RedactText(defaultJson, LogRedaction.GetSensitiveValuesFromEnvironment()));
-                _logger.LogInformation("Sending Generic POST to {WebhookUrl} with body: {Body}", redactedUrl, redactedBody);
+
+                _logger.LogInformation("Sending Generic POST to {WebhookUrl}", redactedUrl);
 
                 var response = await PostValidatedAsync(webhookUrl, defaultContent);
                 if (!response.IsSuccessStatusCode)
@@ -437,7 +424,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
             }
             catch (HttpRequestException ex)
             {
-                _logger.LogError(ex, "HTTP error sending Generic notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                _logger.LogError("HTTP error sending Generic notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
             }
             catch (OperationCanceledException)
             {
@@ -448,7 +435,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 #pragma warning disable CA1031
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error sending notification to {WebhookUrl}", LogRedaction.SanitizeWebhookUrl(webhookUrl));
+                _logger.LogError("Error sending notification to {WebhookUrl} ({ExceptionType})", LogRedaction.SanitizeWebhookUrl(webhookUrl), ex.GetType().Name);
             }
 #pragma warning restore CA1031
         }
