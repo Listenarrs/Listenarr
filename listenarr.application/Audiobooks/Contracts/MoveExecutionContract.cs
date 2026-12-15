@@ -18,7 +18,8 @@ public static class MoveExecutionContract
         int? targetPolicyRevision = null,
         int? sourceStorageContractRevision = null,
         int? targetStorageContractRevision = null,
-        bool forceCopyAndRetainSource = false)
+        bool forceCopyAndRetainSource = false,
+        MovePlacementCoordinates? placement = null)
     {
         ArgumentNullException.ThrowIfNull(existingJob);
 
@@ -54,6 +55,8 @@ public static class MoveExecutionContract
             && existingJob.TargetStorageContractRevision == targetStorageContractRevision
             && existingJob.ForceCopyAndRetainSource == forceCopyAndRetainSource
             && existingJob.RelocationId == relocationId
+            && OptionalBoundaryMatches(existingJob.PlacementSourcePath, placement?.SourceBasePath, sourceIdentity.Semantics)
+            && OptionalBoundaryMatches(existingJob.PlacementTargetPath, placement?.TargetBasePath, targetIdentity.Semantics)
             && OptionalBoundaryMatches(
                 existingJob.SourceCleanupBoundary,
                 sourceCleanupBoundary,
@@ -99,7 +102,8 @@ public static class MoveExecutionContract
             left.TargetPolicyRevision,
             left.SourceStorageContractRevision,
             left.TargetStorageContractRevision,
-            left.ForceCopyAndRetainSource);
+            left.ForceCopyAndRetainSource,
+            left.GetPlacement());
     }
 
     private static bool IdentityMatches(

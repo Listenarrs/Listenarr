@@ -31,16 +31,8 @@ internal static class WorkerRegistrationExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddSingleton<IWorkerCycleRunner, WorkerCycleRunner>();
-
         services.AddScanQueueService();
-        services.AddSingleton<MoveScanHandoffRecoveryService>();
-        AddProcessor<ScanJobProcessor, IScanJobProcessor>(services);
-        services.AddHostedService<ScanBackgroundService>();
-
-        services.AddSingleton<AudiobookContentMoveService>();
-        AddProcessor<MoveJobProcessor, IMoveJobProcessor>(services);
-        services.AddHostedService<MoveBackgroundService>();
+        services.AddLibraryMoveAndScanWorkers();
 
         AddHostedProcessor<ImageCacheCleanupProcessor, IImageCacheCleanupProcessor, ImageCacheCleanupService>(services);
         AddHostedProcessor<DownloadMonitorProcessor, IDownloadMonitorProcessor, DownloadMonitorService>(services);
@@ -69,6 +61,21 @@ internal static class WorkerRegistrationExtensions
             DownloadProcessingJobCleanupService>(services);
 
         services.AddUnmatchedScanWorker();
+        return services;
+    }
+
+    // Shared by the normal host and isolated library lifecycle tests. The scan
+    // queue is registered by the caller even when hosted services are disabled.
+    public static IServiceCollection AddLibraryMoveAndScanWorkers(this IServiceCollection services)
+    {
+        services.AddSingleton<IWorkerCycleRunner, WorkerCycleRunner>();
+        services.AddSingleton<MoveScanHandoffRecoveryService>();
+        AddProcessor<ScanJobProcessor, IScanJobProcessor>(services);
+        services.AddHostedService<ScanBackgroundService>();
+
+        services.AddSingleton<AudiobookContentMoveService>();
+        AddProcessor<MoveJobProcessor, IMoveJobProcessor>(services);
+        services.AddHostedService<MoveBackgroundService>();
         return services;
     }
 

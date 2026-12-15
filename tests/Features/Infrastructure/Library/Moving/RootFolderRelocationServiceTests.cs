@@ -39,6 +39,59 @@ public sealed partial class RootFolderRelocationServiceTests : BaseTests
     }
 
     [Fact]
+    public async Task StartRelocation_PlanningSnapshotAvoidsPerBookRepositoryReads()
+    {
+        const int count = 100;
+        var source = FileService.GetTempDirectory("relocation-scale-source");
+        var target = FileService.GetTempDirectory("relocation-scale-target");
+        var rootIdentity = await new DirectoryObjectIdentityResolver().ResolveAsync(source, CancellationToken.None);
+        Assert.True(rootIdentity.IsAvailable);
+        var semantics = (await new FileSystemSemanticsResolver().ResolveAsync(source)).Semantics;
+        int rootId;
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var root = new RootFolder
+            {
+                Name = "Scale",
+                Path = source,
+                ResolvedCaseSensitivity = semantics.CaseSensitivity,
+                PathIdentityState = PathIdentityState.Valid,
+                DirectoryObjectIdentityVersion = rootIdentity.Version,
+                DirectoryObjectIdentity = rootIdentity.Value
+            };
+            db.RootFolders.Add(root);
+            await db.SaveChangesAsync();
+            rootId = root.Id;
+            for (var i = 0; i < count; i++)
+            {
+                var folder = Path.Join(source, $"Book {i}");
+                var book = new Audiobook { Title = $"Book {i}", BasePath = folder };
+                db.Audiobooks.Add(book);
+                await db.SaveChangesAsync();
+                await AddTrackedFileAsync(db, book, Path.Join(folder, "book.m4b"), source, semantics);
+                await File.WriteAllTextAsync(Path.Join(folder, "notes.txt"), "companion");
+            }
+        }
+        var books = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+        var files = new Mock<IAudiobookFileRepository>(MockBehavior.Strict);
+        var scopes = new ManifestServiceScopeFactory(() => new MoveSourceManifestService(
+            files.Object, new LibraryDirectoryOwnershipBoundaryAuthorizer(_factory), books.Object));
+        await CreateService(scopes).StartAsync(rootId, BuildRelocationCommand(target));
+        Assert.Equal(count, scopes.BuildCount);
+        books.VerifyNoOtherCalls();
+        files.VerifyNoOtherCalls();
+        await using var verification = await _factory.CreateDbContextAsync();
+        var jobs = await verification.MoveJobs.Include(job => job.Entries).ToListAsync();
+        Assert.Equal(count, jobs.Count);
+        Assert.All(jobs, job =>
+        {
+            Assert.Equal(MoveJobStatus.Queued, job.Status);
+            Assert.Contains(job.Entries, entry => entry.RelativePath == "book.m4b");
+            Assert.Contains(job.Entries, entry => entry.RelativePath == "notes.txt");
+        });
+    }
+
+    [Fact]
     public async Task StartRelocation_ExpectedSourceChanged_RejectsBeforeCreatingSaga()
     {
         var source = Path.Join(TempRoot, $"expected-source-{Guid.NewGuid():N}");
@@ -494,6 +547,8 @@ public sealed partial class RootFolderRelocationServiceTests : BaseTests
         Assert.Equal(audiobookId, job.AudiobookId);
         Assert.Equal(relocation.Id, job.RelocationId);
         Assert.Equal(Path.GetDirectoryName(trackedPath), job.SourcePath);
+        Assert.Null(job.PlacementSourcePath);
+        Assert.Null(job.PlacementTargetPath);
     }
 
     [Fact]
@@ -1908,6 +1963,8 @@ public sealed partial class RootFolderRelocationServiceTests : BaseTests
             .SingleAsync();
         Assert.Equal(bookPath, job.SourcePath);
         Assert.Equal(Path.Join(target, "Shared Author", "Book One"), job.RequestedPath);
+        Assert.Equal(authorPath, job.PlacementSourcePath);
+        Assert.Equal(Path.Join(target, "Shared Author"), job.PlacementTargetPath);
         Assert.Equal(source, job.SourceCleanupBoundary);
         var entry = Assert.Single(job.Entries);
         Assert.Equal("Book One.m4b", entry.RelativePath);
@@ -9307,6 +9364,17 @@ public sealed partial class RootFolderRelocationServiceTests : BaseTests
             {
                 onBuild();
                 return inner.BuildAsync(audiobook, cancellationToken);
+            }
+
+            public Task<MoveSourceManifest> BuildFromPlanningSnapshotAsync(
+                Audiobook audiobook,
+                AudiobookFolderOwnershipIndex ownershipIndex,
+                CancellationToken cancellationToken = default)
+            {
+                onBuild();
+                return inner is MoveSourceManifestService
+                    ? inner.BuildFromPlanningSnapshotAsync(audiobook, ownershipIndex, cancellationToken)
+                    : inner.BuildAsync(audiobook, cancellationToken);
             }
         }
 

@@ -203,7 +203,7 @@ public static class MoveRecoveryPolicy
             job.Id,
             job.Status,
             job.Phase,
-            job.RequestedPath,
+            job.PlacementTargetPath ?? job.RequestedPath,
             job.Error,
             [job.Id]);
     }

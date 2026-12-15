@@ -7,6 +7,7 @@ import {
   startMatchingButton,
   test,
 } from './support/test.js'
+import { folder } from './support/import-folders.js'
 
 const matchTitle = (page: Page, book: string) => importRow(page, book).locator('.match-title')
 const rowCheckbox = (page: Page, book: string) =>
@@ -30,80 +31,81 @@ async function holdSearches(page: Page) {
 }
 
 test.describe('Library Import matching', () => {
-  test('Start Matching finds each book by ASIN or by title and author, and flags the ones it cannot', async ({
+  test('Start Matching trusts tagged ASINs and defers title matches with incompatible audio duration', async ({
     page,
   }) => {
     await openLibraryImport(page)
     await scan(page)
+    const looseSearch = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/v1/search') &&
+        response.request().method() === 'POST' &&
+        response.request().postDataJSON()?.title === 'Pellucidar',
+    )
     await startMatchingButton(page).click()
     await expect(startMatchingButton(page)).toHaveCount(0, { timeout: 60_000 })
     await expect(page.locator('.processing-label')).toHaveCount(0, { timeout: 60_000 })
 
     // By the tagged ASIN.
-    await expect(matchTitle(page, 'A Princess of Mars')).toHaveText('A Princess of Mars')
-    await expect(matchTitle(page, 'A Princess of Mars')).toHaveAttribute(
-      'title',
-      'ASIN: B008DFUGCQ',
-    )
-    await expect(matchTitle(page, 'Twenty Thousand Leagues Under the Sea')).toHaveText(
+    await expect(matchTitle(page, folder.Princess)).toHaveText('A Princess of Mars')
+    await expect(matchTitle(page, folder.Princess)).toHaveAttribute('title', 'ASIN: B008DFUGCQ')
+    await expect(matchTitle(page, folder.Leagues)).toHaveText(
       'Twenty Thousand Leagues Under the Sea',
     )
-    // By title and author: the result by the book's author wins over the first result.
-    await expect(matchTitle(page, 'Tanar of Pellucidar')).toHaveText('Tanar of Pellucidar')
-    await expect(importRow(page, 'Tanar of Pellucidar').locator('.match-author')).toHaveText(
-      'Edgar Rice Burroughs',
+    // These generated files are seconds long, while the catalogue recordings are hours long.
+    for (const book of [folder.Tanar, folder.Allan]) {
+      await expect(importRow(page, book).getByTestId('import-match-confidence')).toHaveText(
+        /Low confidence/,
+      )
+      await expect(rowCheckbox(page, book)).not.toBeChecked()
+    }
+    // The real API returns a related book from the provider fixture. It is still the wrong title:
+    // Start Matching must reject it rather than select the first search result (#1237).
+    const looseBody = await (await looseSearch).json()
+    expect(Array.isArray(looseBody) ? looseBody : looseBody.results).toEqual(
+      expect.arrayContaining([expect.objectContaining({ title: 'Tanar of Pellucidar' })]),
     )
-    await expect(importRow(page, 'Tanar of Pellucidar').locator('.match-author')).not.toHaveClass(
-      /author-mismatch/,
-    )
-    await expect(matchTitle(page, 'Allan Quatermain')).toHaveText('Allan Quatermain')
-    // No tags, and a folder name Audible doesn't know.
-    await expect(importRow(page, 'Pellucidar').locator('.match-status.no-match')).toHaveText(
+    await expect(importRow(page, folder.Pellucidar).locator('.match-status.no-match')).toHaveText(
       /No match found/,
     )
-    await expect(rowCheckbox(page, 'Pellucidar')).toBeDisabled()
+    await expect(rowCheckbox(page, folder.Pellucidar)).toBeDisabled()
 
     // Matched books are selected; the header box selects or clears all of them.
-    for (const book of [
-      'A Princess of Mars',
-      'Tanar of Pellucidar',
-      'Allan Quatermain',
-      'Twenty Thousand Leagues Under the Sea',
-    ]) {
+    for (const book of [folder.Princess, folder.Leagues]) {
       await expect(rowCheckbox(page, book)).toBeChecked()
     }
-    await expect(page.locator('.selected-label')).toHaveText('4 selected')
+    await expect(page.locator('.selected-label')).toHaveText('2 selected')
     const selectAll = page.locator('thead input[type="checkbox"]')
     await expect(selectAll).toBeChecked()
     await selectAll.uncheck()
     await expect(page.locator('.selected-label')).toHaveCount(0)
     await expect(page.locator('.footer-right button')).toBeDisabled()
-    await rowCheckbox(page, 'Tanar of Pellucidar').check()
+    await rowCheckbox(page, folder.Princess).check()
     await expect(selectAll).toHaveJSProperty('indeterminate', true)
     await selectAll.check()
-    await expect(page.locator('.selected-label')).toHaveText('4 selected')
-    await expect(page.locator('.footer-right button')).toHaveText('Import 4 Books')
+    await expect(page.locator('.selected-label')).toHaveText('2 selected')
+    await expect(page.locator('.footer-right button')).toHaveText('Import 2 Books')
 
     // Clearing a match unselects its book.
-    await importRow(page, 'Allan Quatermain').locator('button[title="Clear match"]').click()
-    await expect(
-      importRow(page, 'Allan Quatermain').locator('.match-status.no-match'),
-    ).toBeVisible()
-    await expect(page.locator('.footer-right button')).toHaveText('Import 3 Books')
+    await importRow(page, folder.Princess).locator('button[title="Clear match"]').click()
+    await expect(importRow(page, folder.Princess).locator('.match-status.no-match')).toBeVisible()
+    await expect(page.locator('.footer-right button')).toHaveText('Import 1 Book')
 
     // The matches and selections stay while the app shows another page, and after a reload; nothing is
     // left to match.
     await page.locator('a[href="/wanted"]').first().click()
     await expect(page).toHaveURL(/\/wanted$/)
     await page.locator('a[href="/library-import"]').first().click()
-    await expect(matchTitle(page, 'Tanar of Pellucidar')).toHaveText('Tanar of Pellucidar')
-    await expect(page.locator('.footer-right button')).toHaveText('Import 3 Books')
+    await expect(matchTitle(page, folder.Leagues)).toHaveText(
+      'Twenty Thousand Leagues Under the Sea',
+    )
+    await expect(page.locator('.footer-right button')).toHaveText('Import 1 Book')
     await page.reload()
-    await expect(matchTitle(page, 'Tanar of Pellucidar')).toHaveText('Tanar of Pellucidar')
-    await expect(
-      importRow(page, 'Allan Quatermain').locator('.match-status.no-match'),
-    ).toBeVisible()
-    await expect(page.locator('.footer-right button')).toHaveText('Import 3 Books')
+    await expect(matchTitle(page, folder.Leagues)).toHaveText(
+      'Twenty Thousand Leagues Under the Sea',
+    )
+    await expect(importRow(page, folder.Princess).locator('.match-status.no-match')).toBeVisible()
+    await expect(page.locator('.footer-right button')).toHaveText('Import 1 Book')
     await expect(startMatchingButton(page)).toHaveCount(0)
   })
 
@@ -129,7 +131,7 @@ test.describe('Library Import matching', () => {
     await expect(page.locator('.import-row .match-status.unsearched')).toHaveCount(0, {
       timeout: 60_000,
     })
-    await expect(page.locator('.import-row .match-title')).toHaveCount(4)
+    await expect(page.locator('.import-row .match-title')).toHaveCount(2)
   })
 
   test('a search that fails leaves its book unmatched and Start Matching goes on', async ({
@@ -145,10 +147,10 @@ test.describe('Library Import matching', () => {
     })
     await startMatchingButton(page).click()
     await expect(page.locator('.processing-label')).toHaveCount(0, { timeout: 60_000 })
-    await expect(importRow(page, 'Allan Quatermain').locator('.match-status.no-match')).toHaveText(
+    await expect(importRow(page, folder.Allan).locator('.match-status.no-match')).toHaveText(
       /No match found/,
     )
-    await expect(page.locator('.import-row .match-title')).toHaveCount(3)
+    await expect(page.locator('.import-row .match-title')).toHaveCount(2)
   })
 
   test('back on the page while Start Matching runs, the page shows the folder being matched', async ({
@@ -167,7 +169,7 @@ test.describe('Library Import matching', () => {
     await expect(page.locator('.folder-select option:checked')).toHaveText('E2E Second')
     await expect(page.locator('.processing-label')).toBeVisible()
     release()
-    await expect(matchTitle(page, 'Tarzan of the Apes')).toHaveText('Tarzan of the Apes')
+    await expect(matchTitle(page, folder.Tarzan)).toHaveText('Tarzan of the Apes')
   })
 
   test('Find Match searches what the scan found, and the picked record becomes the match', async ({
@@ -177,9 +179,9 @@ test.describe('Library Import matching', () => {
     await scan(page)
 
     // A book without tags: its folder name, which finds nothing; a search by title and author does.
-    await findMatch(page, 'Pellucidar')
+    await findMatch(page, folder.Pellucidar)
     const dialog = page.getByTestId('find-match-card')
-    await expect(page.getByTestId('match-title')).toHaveValue('Pellucidar')
+    await expect(page.getByTestId('match-title')).toHaveValue(folder.Pellucidar)
     await expect(page.getByTestId('match-asin')).toHaveValue('')
     await expect(page.getByTestId('match-region')).toHaveValue('us')
     await expect(page.getByTestId('find-match-confirm')).toBeDisabled()
@@ -191,40 +193,42 @@ test.describe('Library Import matching', () => {
     await expect(page.getByTestId('find-match-confirm')).toBeEnabled()
     await page.getByTestId('find-match-confirm').click()
     await expect(dialog).toHaveCount(0)
-    await expect(matchTitle(page, 'Pellucidar')).toHaveText('Tanar of Pellucidar (Dramatized)')
-    await expect(importRow(page, 'Pellucidar').locator('.match-author')).toHaveText(
+    await expect(matchTitle(page, folder.Pellucidar)).toHaveText('Tanar of Pellucidar (Dramatized)')
+    await expect(importRow(page, folder.Pellucidar).locator('.match-author')).toHaveText(
       'Edgar Rice Burroughs',
     )
-    await expect(rowCheckbox(page, 'Pellucidar')).toBeChecked()
+    await expect(rowCheckbox(page, folder.Pellucidar)).toBeChecked()
 
     // A tagged book: its ASIN, searched on its own.
-    await findMatch(page, 'A Princess of Mars')
+    await findMatch(page, folder.Princess)
     await expect(page.getByTestId('match-asin')).toHaveValue('B008DFUGCQ')
     await expect(page.getByTestId('match-title')).toHaveValue('Barsoom')
     await expect(page.getByTestId('match-author')).toHaveValue('Edgar Rice Burroughs')
     await findMatchResult(page, 'A Princess of Mars').click()
     await page.getByTestId('find-match-confirm').click()
-    await expect(matchTitle(page, 'A Princess of Mars')).toHaveText('A Princess of Mars')
+    await expect(matchTitle(page, folder.Princess)).toHaveText('A Princess of Mars')
 
     // Its current match is tagged as such and can't be confirmed again; Cancel leaves it.
-    await findMatch(page, 'A Princess of Mars')
+    await findMatch(page, folder.Princess)
     await expect(page.getByTestId('find-match-current')).toBeVisible()
     await findMatchResult(page, 'A Princess of Mars').click()
     await expect(page.getByTestId('find-match-confirm')).toBeDisabled()
     await page.locator('.cancel-button').click()
     await expect(dialog).toHaveCount(0)
-    await expect(matchTitle(page, 'A Princess of Mars')).toHaveText('A Princess of Mars')
+    await expect(matchTitle(page, folder.Princess)).toHaveText('A Princess of Mars')
   })
 
   test('Find Match marks a record another folder already uses', async ({ page }) => {
     await openLibraryImport(page)
     await scan(page)
-    await startMatchingButton(page).click()
-    await expect(matchTitle(page, 'Tanar of Pellucidar')).toHaveText('Tanar of Pellucidar', {
-      timeout: 60_000,
-    })
+    await findMatch(page, folder.Tanar)
+    await findMatchResult(page, 'Tanar of Pellucidar')
+      .filter({ hasNot: page.getByText('Dramatized') })
+      .click()
+    await page.getByTestId('find-match-confirm').click()
+    await expect(matchTitle(page, folder.Tanar)).toHaveText('Tanar of Pellucidar')
 
-    await findMatch(page, 'Pellucidar')
+    await findMatch(page, folder.Pellucidar)
     await page.getByTestId('match-title').fill('Tanar of Pellucidar')
     await page.getByTestId('match-author').fill('Edgar Rice Burroughs')
     await page.getByTestId('match-search').click()
@@ -242,7 +246,7 @@ test.describe('Library Import matching', () => {
   }) => {
     await openLibraryImport(page)
     await scan(page)
-    await findMatch(page, 'Allan Quatermain')
+    await findMatch(page, folder.Allan)
     await expect(page.getByTestId('match-title')).toHaveValue('Allan Quatermain')
     await expect(page.getByTestId('match-author')).toHaveValue('H. Rider Haggard')
     await expect(findMatchResult(page, 'Allan Quatermain')).toBeVisible()
@@ -251,7 +255,7 @@ test.describe('Library Import matching', () => {
     await findMatchResult(page, 'Tanar of Pellucidar').click()
     await page.getByTestId('find-match-confirm').click()
 
-    const author = importRow(page, 'Allan Quatermain').locator('.match-author')
+    const author = importRow(page, folder.Allan).locator('.match-author')
     await expect(author).toHaveText('Edgar Rice Burroughs')
     await expect(author).toHaveClass(/author-mismatch/)
     await expect(author).toHaveAttribute('title', 'Detected: H. Rider Haggard')
@@ -269,15 +273,15 @@ test.describe('Library Import matching', () => {
     await openLibraryImport(page)
     await scan(page)
 
-    await findMatch(page, 'A Princess of Mars')
+    await findMatch(page, folder.Princess)
     await expect(page.getByTestId('match-region')).toHaveValue('fr')
     await expect(page.getByTestId('match-asin')).toHaveValue('B008DFUGCQ')
     await findMatchResult(page, 'A Princess of Mars').click()
     await page.getByTestId('find-match-confirm').click()
-    await expect(matchTitle(page, 'A Princess of Mars')).toHaveText('A Princess of Mars')
+    await expect(matchTitle(page, folder.Princess)).toHaveText('A Princess of Mars')
 
     // An ASIN Audible doesn't know.
-    await findMatch(page, 'Pellucidar')
+    await findMatch(page, folder.Pellucidar)
     await expect(page.getByTestId('match-region')).toHaveValue('fr')
     await page.getByTestId('match-asin').fill('B0NOTFOUND')
     await page.getByTestId('match-search').click()

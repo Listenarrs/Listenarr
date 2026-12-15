@@ -38,6 +38,83 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Import_PreservesBookBasePathAcrossRetries(bool custom)
+        {
+            var root = FileService.GetTempDirectory("placement-download-root");
+            var observed = Path.Join(root, custom ? "Favorites" : "Author", "Book");
+            Directory.CreateDirectory(observed);
+            var source = FileService.GetTempDirectory("placement-download-source");
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettingsBuilder()
+                .WithCopyFileOnCompleted().WithoutMetadataProcessing()
+                .WithOutputPath(root).WithFolderNamingPattern("{Author}/{Title}")
+                .WithFileNamingPattern("{Title}")
+                .WithMultiFileNamingPattern("{Title}-{DiskNumber:00}").Build());
+            var book = new Audiobook { Title = "Book", Subtitle = "Subtitle", Authors = ["Author"], BasePath = observed };
+            book = await _audiobookRepository.AddAsync(book);
+            var files = new List<string>();
+            for (var i = 1; i <= 2; i++) files.Add(await FileService.GetFileAsync(source, $"part{i}.mp3", $"audio-{i}"));
+            var importer = _provider.GetRequiredService<IDownloadImportService>();
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var results = await importer.ImportDownloadFilesAsync(book, files);
+                Assert.True(results.Count(result => result.Success) == 2, System.Text.Json.JsonSerializer.Serialize(new { attempt, results }));
+                foreach (var i in new[] { 1, 2 })
+                    Assert.Contains(results, result => result.FinalPath == Path.Join(observed, $"Book-{i:00}.mp3"));
+            }
+            Assert.Equal(2, (await _audiobookFileRepository.GetByAudiobookIdAsync(book.Id)).Count);
+            var current = await _audiobookRepository.GetByIdAsync(book.Id);
+            Assert.Equal(observed, current!.BasePath);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Import_ReportedEmptyEditionPattern_PreservesTitleAndPlacement(bool multiple)
+        {
+            var root = FileService.GetTempDirectory("reported-edition-library");
+            var source = FileService.GetTempDirectory("reported-edition-source");
+            var destination = Path.Join(root, "Arthur C. Clarke", "2001 - A Space Odyssey");
+            Directory.CreateDirectory(destination);
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettingsBuilder()
+                .WithCopyFileOnCompleted().WithoutMetadataProcessing().WithOutputPath(root)
+                .WithFolderNamingPattern("{Author}/{Title}")
+                .WithFileNamingPattern("{Author} - {Title} {Edition} ({Narrator}) [{Quality}]")
+                .WithMultiFileNamingPattern("Disc {DiskNumber:00}/{Author} - {Title} {Edition} - Part {ChapterNumber:00}")
+                .Build());
+            var book = await _audiobookRepository.AddAsync(new Audiobook
+            {
+                Title = "2001: A Space Odyssey",
+                Authors = ["Arthur C. Clarke"],
+                Narrators = ["Dick Hill"],
+                BasePath = destination
+            });
+            var sources = new List<string>();
+            var expected = new List<string>();
+            for (var part = 1; part <= (multiple ? 2 : 1); part++)
+            {
+                sources.Add(await FileService.GetFileAsync(source, $"Part {part:00}.m4b", $"audio-{part}"));
+                expected.Add(multiple
+                    ? Path.Join(destination, $"Disc {part:00}", $"Arthur C. Clarke - 2001 - A Space Odyssey - Part {part:00}.m4b")
+                    : Path.Join(destination, "Arthur C. Clarke - 2001 - A Space Odyssey (Dick Hill).m4b"));
+            }
+            var importer = _provider.GetRequiredService<IDownloadImportService>();
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var results = await importer.ImportDownloadFilesAsync(book, sources);
+                Assert.Equal(expected.Count, results.Count);
+                Assert.All(results, result => Assert.True(result.Success, result.Message));
+                Assert.Equal(expected.Order(), results.Select(result => result.FinalPath).Order());
+            }
+            var files = await _audiobookFileRepository.GetByAudiobookIdAsync(book.Id);
+            Assert.Equal(expected.Order(), files.Select(file => file.Path).Order());
+            for (var part = 0; part < expected.Count; part++)
+                Assert.Equal(await File.ReadAllBytesAsync(sources[part]), await File.ReadAllBytesAsync(expected[part]));
+            Assert.Equal(destination, (await _audiobookRepository.GetByIdAsync(book.Id))!.BasePath);
+        }
+
+        [Theory]
         [InlineData(1)]
         [InlineData(2)]
         public async Task Import_ClientOwnedMove_RetainsAudioAndCompanionsAcrossRecovery(int audioCount)

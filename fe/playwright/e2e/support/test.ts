@@ -15,12 +15,17 @@ export class ListenarrApi {
     return (await response.json()) as T
   }
 
-  async send(method: 'POST' | 'PUT' | 'DELETE', path: string, data?: unknown) {
+  async send(
+    method: 'POST' | 'PUT' | 'DELETE',
+    path: string,
+    data?: unknown,
+    expectedStatus?: number,
+  ) {
     const headers = await antiforgeryHeaders(this.request)
     const response = await this.request.fetch(path, { method, data, headers })
-    expect(response.ok(), `${method} ${path}: ${response.status()} ${await response.text()}`).toBe(
-      true,
-    )
+    const message = `${method} ${path}: ${response.status()} ${await response.text()}`
+    if (expectedStatus === undefined) expect(response.ok(), message).toBe(true)
+    else expect(response.status(), message).toBe(expectedStatus)
     return response
   }
 
@@ -55,20 +60,23 @@ export type LibraryBook = {
   files?: { path?: string }[]
 }
 
-export const test = base.extend<{ seededStack: void; jsCoverage: void; listenarr: ListenarrApi }>({
+export const test = base.extend<{
+  seededStack: void
+  jsCoverage: void
+  listenarr: ListenarrApi
+  placementWorkers: boolean
+}>({
+  placementWorkers: [false, { option: true }],
   // Every test starts from the seeded database and files.
   seededStack: [
-    async ({}, use) => {
-      await restoreSeed()
+    async ({ placementWorkers }, use) => {
+      await restoreSeed({ placementWorkers })
       await use()
     },
     { auto: true, timeout: 180_000 },
   ],
   // V8 coverage of every page the test loads (LISTENARR_COVERAGE=1).
-  jsCoverage: [
-    async ({ page }, use) => withPageCoverage(page, e2eCoverage, use),
-    { auto: true },
-  ],
+  jsCoverage: [async ({ page }, use) => withPageCoverage(page, e2eCoverage, use), { auto: true }],
   listenarr: async ({ request }, use) => {
     await use(new ListenarrApi(request))
   },
@@ -91,7 +99,7 @@ export async function openLibraryImport(page: Page, query = '') {
   await expect(page.getByRole('heading', { name: 'Library Import' })).toBeVisible()
 }
 
-/** The row of the book in that folder (the folder's name, as generate-library-fixtures.sh writes it). */
+/** The row of the book in that folder (the last part of its folder in tests/Fixtures/Audiobooks/import-folders.json: `folder.Princess`). */
 export const importRow = (page: Page, folder: string) =>
   page
     .locator('.import-row')

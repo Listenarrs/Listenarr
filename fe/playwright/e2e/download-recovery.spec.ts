@@ -3,10 +3,9 @@ import { promisify } from 'node:util'
 import type { APIRequestContext } from '@playwright/test'
 import { antiforgeryHeaders } from '../support/docker-stack.js'
 import { expect, test, type ListenarrApi } from './support/test.js'
+import { qbitImage, ensureClientImage } from '../../../scripts/lib/e2e-client-images.mjs'
 
 const exec = promisify(execFile)
-const qbitImage =
-  'ghcr.io/linuxserver/qbittorrent@sha256:e887804fa9de4c60f5f0fb1f3a7e4febe40a8f69fe736f70c4e8589b1f868dab'
 const clientId = 'e2e-qbittorrent'
 const clientName = 'E2E qBittorrent'
 const downloadPath = '/api/v1/download/send'
@@ -27,8 +26,10 @@ const downloadTest = test.extend<{
       const app = process.env.LISTENARR_E2E_CONTAINER
       if (!app) throw new Error('The download scenarios need the Docker E2E stack.')
       const name = `${app}-qbittorrent`
+      await ensureClientImage(qbitImage)
       await docker(
         'run',
+        '--pull=never',
         '--detach',
         '--name',
         name,

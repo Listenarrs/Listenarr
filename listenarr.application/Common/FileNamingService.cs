@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Text.RegularExpressions;
+using System.Globalization;
 using Listenarr.Domain.Common;
 using Microsoft.Extensions.Logging;
 
@@ -23,6 +24,8 @@ namespace Listenarr.Application.Common
 {
     public partial class FileNamingService : IFileNamingService
     {
+        private const string EmptyNamingMarker = "\u0001";
+        private const char EmptyNamingMarkerChar = '\u0001';
         private static readonly HashSet<char> PortableInvalidFileNameChars = BuildPortableInvalidFileNameChars();
         private static readonly HashSet<string> ReservedWindowsDeviceNames = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -200,14 +203,14 @@ namespace Listenarr.Application.Common
                 return "";
             }
 
-            var result = pattern;
+            // Metadata is sanitized before insertion, so this control character cannot
+            // occur in a rendered value. Discard literal occurrences in the pattern too.
+            var result = pattern.Replace(EmptyNamingMarker, string.Empty);
 
             // Regex to match variables: {VariableName} or {VariableName:Format}
             var variableRegex = new Regex(@"\{(\w+)(?::([^}]+))?\}", RegexOptions.IgnoreCase);
 
-            // Replace variables. If a variable is empty, emit a sentinel so we can clean up surrounding
-            // punctuation and separators (for example: remove "{Series}/" when Series is empty).
-            const string EmptySentinel = "__EMPTY_VAR__";
+            // Mark missing values until cleanup can distinguish them from literal punctuation.
             result = variableRegex.Replace(result, match =>
             {
                 var variableName = match.Groups[1].Value;
@@ -218,7 +221,7 @@ namespace Listenarr.Application.Common
                     // Handle empty values
                     if (value == null || string.IsNullOrWhiteSpace(value.ToString()))
                     {
-                        return EmptySentinel;
+                        return EmptyNamingMarker;
                     }
 
                     string renderedValue;
@@ -229,11 +232,11 @@ namespace Listenarr.Application.Common
                         // For numeric values with format (e.g., {DiskNumber:00})
                         if (value is int intValue)
                         {
-                            renderedValue = intValue.ToString(format);
+                            renderedValue = intValue.ToString(format, CultureInfo.InvariantCulture);
                         }
-                        else if (int.TryParse(value.ToString(), out var parsedInt))
+                        else if (int.TryParse(value.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedInt))
                         {
-                            renderedValue = parsedInt.ToString(format);
+                            renderedValue = parsedInt.ToString(format, CultureInfo.InvariantCulture);
                         }
                         else
                         {
@@ -248,63 +251,99 @@ namespace Listenarr.Application.Common
                     return SanitizePathComponent(renderedValue);
                 }
 
-                // Variable not found, return sentinel so we can optionally remove surrounding chars
+                // Variable not found, return marker so we can optionally remove surrounding chars
                 _logger.LogWarning("Variable {VariableName} not found in naming pattern", variableName);
-                return EmptySentinel;
+                return EmptyNamingMarker;
             });
 
-            // Cleanup: remove empty sentinel inside any brackets (e.g. "(__EMPTY_VAR__)" -> "")
-            result = Regex.Replace(result, @"[\(\[\{]\s*" + EmptySentinel + @"\s*[\)\]\}]", string.Empty);
-
-            // Remove common separators adjacent to the sentinel (e.g. " - __EMPTY_VAR__" or "__EMPTY_VAR__ - ")
-            result = Regex.Replace(result, @"\s*[-–—:_]\s*" + EmptySentinel, string.Empty);
-            result = Regex.Replace(result, EmptySentinel + @"\s*[-–—:_]\s*", string.Empty);
-
-            // Remove sentinel next to slashes
-            result = Regex.Replace(result, @"/?" + EmptySentinel + @"/?", "/");
-
-            // Finally remove any remaining sentinels
-            result = result.Replace(EmptySentinel, string.Empty);
-
-            // Clean up multiple consecutive slashes or spaces
-            result = Regex.Replace(result, @"[\\/]{2,}", "/");
-            result = Regex.Replace(result, @"\s{2,}", " ");
+            // Only explicit pattern separators can establish directory boundaries.
+            // Clean each component independently; an absent token never creates a slash.
+            var parts = result.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(CleanNamingComponent)
+                .Where(part => part.Length > 0)
+                .ToList();
 
             if (treatAsFilename)
             {
-                // If we're generating a filename (not a path), ensure no directory separators remain.
-                // Split on any slashes and take the last segment to avoid creating directories from tokens.
-                var partsForFilename = result.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
-                result = partsForFilename.Length > 0 ? partsForFilename.Last().Trim() : result.Trim();
-
-                // Remove any stray separators and sanitize the filename component
-                result = result.Replace("/", string.Empty).Replace("\\", string.Empty);
-                result = SanitizePathComponent(result);
+                return SanitizePathComponent(parts.Count > 0 ? parts[^1] : string.Empty);
             }
-            else
-            {
-                // Remove leading/trailing slashes and spaces from each path component
-                var parts = result.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(p => p.Trim())
-                    .Where(p => !string.IsNullOrWhiteSpace(p))
-                    .ToList();
 
-                // Collapse adjacent duplicate components (case-insensitive) to avoid
-                // patterns producing repeated folders like "Title/Title (...)/Title"
-                for (int i = parts.Count - 1; i > 0; i--)
+            // Preserve existing adjacent duplicate component handling.
+            for (int i = parts.Count - 1; i > 0; i--)
+            {
+                if (string.Equals(parts[i], parts[i - 1], StringComparison.OrdinalIgnoreCase))
+                    parts.RemoveAt(i);
+            }
+
+            return string.Join(Path.DirectorySeparatorChar.ToString(), parts.Select(SanitizePathComponent));
+        }
+
+        private static string CleanNamingComponent(string component)
+        {
+            if (component.Contains(EmptyNamingMarker, StringComparison.Ordinal))
+            {
+                component = CollapseEmptyNamingGroups(component);
+
+                // Keep one configured delimiter between surviving values, but none
+                // at a component or bracket boundary. Prefer punctuation over spaces.
+                // Match maximal separator runs rather than retrying an unanchored
+                // separator prefix at every position in a long literal run.
+                component = Regex.Replace(component, @"[\s\-–—:_\x01]+", match =>
                 {
-                    if (string.Equals(parts[i], parts[i - 1], StringComparison.OrdinalIgnoreCase))
+                    var run = match.ValueSpan;
+                    var first = run.IndexOf(EmptyNamingMarkerChar);
+                    if (first < 0)
+                        return match.Value;
+
+                    var end = match.Index + match.Length;
+                    if (match.Index == 0 || end == component.Length
+                        || component[match.Index - 1] is '(' or '[' or '{'
+                        || component[end] is ')' or ']' or '}')
+                        return string.Empty;
+
+                    var before = run[..first];
+                    var after = run[(run.LastIndexOf(EmptyNamingMarkerChar) + 1)..];
+                    return (!after.IsWhiteSpace() || before.IsWhiteSpace() && after.Length > 0
+                        ? after : before).ToString();
+                });
+            }
+
+            return Regex.Replace(component, @"\s{2,}", " ").Trim();
+        }
+
+        private static string CollapseEmptyNamingGroups(string component)
+        {
+            // Compact in place as matched closing brackets arrive. Nested empty
+            // groups become a single marker without repeatedly rescanning the string.
+            var buffer = component.ToCharArray();
+            var length = 0;
+            foreach (var character in component)
+            {
+                var opening = character switch { ')' => '(', ']' => '[', '}' => '{', _ => '\0' };
+                if (opening != '\0')
+                {
+                    var index = length - 1;
+                    var hasMarker = false;
+                    while (index >= 0)
                     {
-                        parts.RemoveAt(i);
+                        var value = buffer[index];
+                        if (value == EmptyNamingMarkerChar)
+                            hasMarker = true;
+                        else if (!char.IsWhiteSpace(value) && value is not ('-' or '–' or '—' or ':' or '_'))
+                            break;
+                        index--;
+                    }
+
+                    if (hasMarker && index >= 0 && buffer[index] == opening)
+                    {
+                        length = index;
+                        buffer[length++] = EmptyNamingMarkerChar;
+                        continue;
                     }
                 }
-
-                // Sanitize each path component to remove invalid characters
-                var sanitizedParts = parts.Select(p => SanitizePathComponent(p)).ToList();
-                result = string.Join(Path.DirectorySeparatorChar.ToString(), sanitizedParts);
+                buffer[length++] = character;
             }
-
-            return result;
+            return new string(buffer, 0, length);
         }
 
         public string ApplyNamingPattern(string pattern, AudioMetadata metadata, bool treatAsFilename = false)

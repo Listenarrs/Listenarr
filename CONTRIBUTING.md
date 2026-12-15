@@ -12,6 +12,48 @@ Setup guides, FAQ, troubleshooting tips - the more information we have in the do
 - Tutorial videos or blog posts
 
 - Canonical contributor guidance and AI-agent rules: see `.github/AGENTS.md`, `.github/CLAUDE.md` and `.github/RULES.md`
+
+## Contributor Dashboard
+
+Use these GitHub views to manage your contributions. Sign in to GitHub first; the links using `author:@me` automatically filter to your own PRs. Bookmark the views you use most often.
+
+| View | Purpose |
+|---|---|
+| [My Open Pull Requests](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aopen+author%3A%40me) | Track your active submissions, including drafts, against the five-open-PR limit. |
+| [My Action Required](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aopen+author%3A%40me+label%3Aawaiting-contributor) | Drafts and PRs with changes requested on the current head. |
+| [Awaiting Maintainer Review](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aopen+author%3A%40me+label%3Aawaiting-maintainer) | PRs awaiting maintainer attention or a decision. |
+| [My Deferred Backlog](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aclosed+is%3Aunmerged+author%3A%40me+label%3Adeferred+-label%3Asuperseded) | Closed, unmerged work explicitly deferred by a maintainer and not superseded. |
+| [My Failing Checks](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Aopen+author%3A%40me+status%3Afailure) | Open PRs with failing status checks; inspect the logs to determine whether the failure is related to your changes. |
+| [My Merged Contributions](https://github.com/Listenarrs/Listenarr/pulls?q=is%3Apr+is%3Amerged+author%3A%40me) | Your successfully merged work. |
+| [Ready for Development](https://github.com/Listenarrs/Listenarr/issues?q=is%3Aissue+is%3Aopen+label%3Aready-for-development+no%3Aassignee) | Shared list of approved, unassigned issues. Coordinate on the issue before beginning work. |
+
+### Contributor workflow labels
+
+| Label | Meaning | Managed by |
+|---|---|---|
+| `awaiting-contributor` | Draft or changes requested on the current head by an associated reviewer. | Automation |
+| `awaiting-maintainer` | Ready for maintainer review or a decision. | Automation |
+| `deferred-backlog` | The author has other closed, unmerged deferred work. Informational only. | Automation |
+| `deferred` | Work is postponed but remains actionable. | Maintainers |
+| `superseded` | Work has been replaced by another implementation. | Maintainers |
+| `maintainer-approved` | An explicit exception to deferred backlog priority. | Maintainers |
+| `ready-for-development` | An issue is approved for implementation. | Maintainers |
+
+> [!NOTE]
+> Automated status labels apply to eligible human-authored PRs targeting `canary` or `beta`. They may lag behind GitHub activity and do not replace formal reviews, required CI checks, or merge approval. The hourly reconciliation runs at 17 minutes past the hour (UTC).
+
+### Prioritize existing contributions
+
+Before opening a new PR:
+
+1. Address requested changes and investigate relevant failing checks.
+2. Complete existing drafts and outstanding submissions.
+3. Coordinate with maintainers on deferred work.
+4. Consult approved development opportunities and avoid duplicating active work.
+5. Submit new work within the five-open-PR limit, including drafts.
+
+Contributors should not be penalized solely for maintainer review delays. Deferred work is not necessarily rejected, and `deferred-backlog` does not automatically block merging or close a PR. Maintainers decide priorities and exceptions. See the [contributor expectations discussion](https://github.com/Listenarrs/Listenarr/discussions/1275) and the [development guidance below](#contributing-code) for the full contribution policy.
+
 ## Development
 
 ### Tools Required
@@ -89,6 +131,17 @@ Note: there is also a `watch` task available in the workspace tasks that runs `d
 - Example: `http://192.168.1.100:4545` instead of `http://localhost:4545`
 
 ### Contributing Code
+
+**Development priorities and contributor workload:**
+
+- Consult the [Development Priorities project](https://github.com/orgs/Listenarrs/projects/6/) for issue priority and estimated scope. Coordinate on the issue before implementation and avoid duplicating active work.
+- The repository already limits contributors to five open PRs, including drafts. Prioritize existing reviews and deferred work before new submissions. Do not close PRs solely to cycle available slots. AI-assisted contributions are welcome, but contributors must understand, review and test their changes; submission volume must not overwhelm review capacity.
+- Maintainers can label a closed, unmerged PR `deferred` if it remains actionable, or `superseded` if replaced. Do not automatically classify every closed PR as deferred. Reconcile the backlog with the maintainer as slots become available; urgent work can receive an explicit `maintainer-approved` exception on its PR.
+- `awaiting-contributor` means a draft or changes requested on the current head by an associated reviewer; `awaiting-maintainer` means the PR is ready for review or a decision. These are coordination signals, not approval or merge eligibility. A push moves a stale review request back to the maintainer queue for re-review. The workflow reconciles labels from current GitHub state on PR events and hourly at 17 minutes past the hour (UTC), including reviews from forks. Review labels may lag and do not replace GitHub review status.
+- `deferred-backlog` flags other closed, unmerged PRs explicitly marked deferred for the same author (excluding superseded work). It is informational, not a blocking check or automatic closure. `ready-for-development` is a manual maintainer signal on issues. Maintainers decide priorities, exceptions and enforcement; do not penalize contributors solely for review delays.
+- Only `awaiting-contributor`, `awaiting-maintainer`, and `deferred-backlog` are automation-owned. Reopened PRs are excluded from the deferred backlog, but retain their manual `deferred` label until a maintainer removes it; closing one again returns it to the backlog unless it is merged or superseded. Label names are matched without regard to case.
+- Maintainers may run the **Contributor workflow** manually to reconcile all open PRs and clean stale review labels on closed PRs. Missing labels are created by the workflow; existing label definitions are preserved. The workflow never closes PRs, changes project settings, or writes to the project board. Configure native GitHub Project workflows separately to add issues and update status on closure/reopening; keep assignment/priority decisions manual.
+- Individual PR failures are reported without preventing unrelated PRs from being processed. Unknown review or backlog data preserves the affected derived labels on open eligible PRs. Authentication and rate-limit errors abort the run; check the workflow summary for incomplete work and retry when the API is available.
 
 **Before you start:**
 - If you're adding a new feature, please check [GitHub Issues](https://github.com/Listenarrs/Listenarr/issues) to see if it's already requested
@@ -241,7 +294,9 @@ Bad examples:
    - **Hotfixes** → `beta` (org members only)
    - PRs to `main` will be commented on and closed
    - Never open a PR directly from `beta` or `canary` in your fork — always use a dedicated feature branch
-   > **Note for maintainers:** The `Validate PR version label` check only blocks merges if it is registered as a required status check under **Settings → Branches → canary branch protection rule**. Without that, a PR without a version label can still be merged (the build will then fail at the canary workflow step instead).
+   > **Note for maintainers:** Require the trusted `release-policy/label` commit status (expected source: GitHub Actions) in the canary ruleset. `preview-version-label` is a read-only preview of the PR's proposed policy, not an enforcement check. The trusted workflow uses only base-branch code and current GitHub PR metadata. Allow `pull_request_target` specifically for `.github/workflows/trusted-release-label.yml` in Actions event policies; do not disable repository-wide protections. During rollout, keep the new required-status ruleset disabled until the trusted workflow is on canary and has successfully reported statuses on open PRs. Use the workflow's manual PR-number dispatch to refresh existing PRs before enabling the rule. Existing maintainer bypass privileges are unchanged.
+   >
+   > Canary PRs require exactly one release label: `patch`, `minor`, `major`, or `no-release`. Use `no-release` for test-only, documentation, or maintenance changes that should run ordinary CI without incrementing the application version or publishing canary artifacts. Do not combine it with a version bump label. Unlike `[skip ci]`, this label does not suppress tests. The changes remain on canary and may be included in the next normal release. Automated version-file PRs also receive `no-release` and keep their explicit recursion-prevention skip-CI marker. Eligible releases enter a non-canceling queue; a higher persisted version supersedes a lower target only after verifying the trigger is in canary history. The queue holds up to 100 waiting runs; if a run fails or is canceled externally, inspect it and rerun as necessary. Manual canary rebuilds reuse the existing tagged source when a tag already exists, rather than replacing artifacts under the same version with different code. Beta/stable promotion triggers are unchanged.
 2. **Description**: Provide a clear description of what your PR does
    - Reference related issues (e.g., "Fixes #123")
    - Include screenshots for UI changes

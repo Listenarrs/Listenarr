@@ -1,6 +1,6 @@
 name: Build and Publish (reusable)
 
-# Reusable workflow called by canary.yml, beta.yml, and release.yml.
+# Reusable workflow called by canary-publish.yml, beta.yml, and release.yml.
 # It handles everything from .NET restore through Docker push and notifications.
 # Callers are responsible for version resolution and PR discovery.
 
@@ -108,6 +108,10 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.checkout_ref || github.sha }}
+
+      - name: Record exact publication commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -218,7 +222,7 @@ jobs:
 
           channel   = os.environ.get('CHANNEL', 'unknown')
           version   = os.environ.get('VERSION', 'unknown')
-          sha       = os.environ.get('GITHUB_SHA', 'unknown')
+          sha       = os.environ.get('RELEASE_SHA', 'unknown')
           pr_number = os.environ.get('PR_NUMBER', 'unknown')
           pr_body   = os.environ.get('PR_BODY_RAW', '')
 
@@ -251,16 +255,31 @@ jobs:
         env:
           CHANNEL: ${{ inputs.channel }}
           VERSION: ${{ inputs.version }}
-          GITHUB_SHA: ${{ github.sha }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
           PR_NUMBER: ${{ inputs.pr_number }}
           PR_BODY_RAW: ${{ inputs.pr_body_raw }}
 
       # ── GitHub Release ────────────────────────────────────────────────────────
 
+      - name: Verify existing canary tag has not moved
+        if: inputs.channel == 'canary'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          git fetch origin --tags
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            [ "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$(git rev-parse HEAD)" ] || {
+              echo "::error::Existing canary tag does not identify this build's commit."
+              exit 1
+            }
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
           tag_name: ${{ inputs.release_tag }}
+          target_commitish: ${{ steps.source.outputs.sha }}
           name: ${{ inputs.release_name }}
           body: ${{ steps.sanitize_pr_body.outputs.FULL_RELEASE_BODY }}
           prerelease: ${{ inputs.prerelease }}

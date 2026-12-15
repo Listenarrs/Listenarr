@@ -364,6 +364,35 @@ namespace Listenarr.Tests.Features.Domain.Utils
                 result);
         }
 
+        [Theory]
+        [InlineData("/downloads/audiobooks", "Book Title", "/downloads/audiobooks/Book Title")]
+        [InlineData("/downloads/audiobooks/", "Book Title", "/downloads/audiobooks/Book Title")]
+        [InlineData("/downloads/audiobooks", "Author/Book Title/chapter1.m4b", "/downloads/audiobooks/Author/Book Title/chapter1.m4b")]
+        [InlineData(@"C:\Downloads\Audiobooks", "Book Title", @"C:\Downloads\Audiobooks\Book Title")]
+        [InlineData(@"C:\Downloads\Audiobooks\", "Book Title", @"C:\Downloads\Audiobooks\Book Title")]
+        [InlineData(@"C:\Downloads\Audiobooks", "Author/Book Title/chapter1.m4b", @"C:\Downloads\Audiobooks\Author\Book Title\chapter1.m4b")]
+        [InlineData(@"C:\Downloads\Audiobooks", @"Author\Book Title\chapter1.m4b", @"C:\Downloads\Audiobooks\Author\Book Title\chapter1.m4b")]
+        [InlineData("/downloads/audiobooks", "/downloads/audiobooks/Book Title", "/downloads/audiobooks/Book Title")]
+        [InlineData(@"C:\Downloads\Audiobooks", @"C:\Downloads\Audiobooks\Book Title", @"C:\Downloads\Audiobooks\Book Title")]
+        [InlineData("/downloads/audiobooks", "", "/downloads/audiobooks")]
+        [InlineData("", "Book.m4b", "Book.m4b")]
+        [InlineData("/", "Book.wav", "/Book.wav")]
+        [InlineData("/downloads ", " Book.wav ", "/downloads / Book.wav ")]
+        [InlineData("/downloads", @"Unix\Filename.wav", @"/downloads/Unix\Filename.wav")]
+        [InlineData("/downloads\\", "Book.wav", "/downloads\\/Book.wav")]
+        [InlineData(@"C:\", "Book.wav", @"C:\Book.wav")]
+        [InlineData(@"\\server\share\", "Author/Book.wav", @"\\server\share\Author\Book.wav")]
+        [InlineData("/downloads", "Case/Book.wav", "/downloads/Case/Book.wav")]
+        [InlineData("/downloads", "../other/Book.wav", "")]
+        [InlineData("/downloads", "/other/Book.wav", "")]
+        [InlineData(@"C:\Downloads", @"..\Other\Book.wav", "")]
+        [InlineData(@"C:\Downloads", @"D:\Other\Book.wav", "")]
+        public void CombineExternalPath_PreservesRemotePathSeparatorSemantics(string basePath, string candidatePath, string expected)
+        {
+            var result = FileUtils.CombineExternalPath(basePath, candidatePath);
+            Assert.Equal(expected, result);
+        }
+
         [Fact]
         public void CombineWithOptionalBase_PreservesNestedPathSegmentWhitespace()
         {

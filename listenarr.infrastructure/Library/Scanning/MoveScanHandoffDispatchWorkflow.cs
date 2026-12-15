@@ -273,7 +273,7 @@ internal static class MoveScanHandoffDispatchWorkflow
         {
             targetsClaim = FileSystemPathIdentity.AreEquivalent(
                 canonicalCurrentPath,
-                claim.TargetPath,
+                claim.PlacementTargetPath ?? claim.TargetPath,
                 claim.TargetIdentity.Semantics);
             return true;
         }

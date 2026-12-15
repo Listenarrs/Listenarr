@@ -70,14 +70,45 @@ The backend integration tests are .NET tests, not Playwright: `tests/Listenarr.B
 npm run test:e2e
 ```
 
-End-to-end browser tests: Chromium drives the frontend, served by the Vite dev server, which forwards every API and SignalR request to the app running in Docker. No Listenarr API response is stubbed. `tests/Listenarr.FakeProviders` stubs only the app's own outbound requests: every `IHttpClientFactory` client goes to one handler that answers the metadata providers (Audible, Audnexus, OpenLibrary) from `tests/Listenarr.FakeProviders/Fixtures/{Provider}/`, one route class per provider in `tests/Listenarr.FakeProviders/Routes/` (naming rules in `Fixtures/README.md`). Every other request (Amazon, images, any provider without a fixture) gets a 404. The container log lists every request that had no fixture. The container also has no DNS, so a request made outside the factory fails too, and the suite runs offline. The runner (`scripts/e2e/run.mjs`) starts the app in Docker with `scripts/lib/listenarr-stack.mjs` and seeds its library from `scripts/e2e/seed-library.json`. It generates the audiobook folders with `scripts/e2e/generate-library-fixtures.sh`, using the same pinned generator, and creates the `E2E Import` (default), `E2E Second`, `E2E Empty` and `E2E Library` root folders. Every test restores the seeded database and files first.
+End-to-end browser tests: Chromium drives the frontend, served by the Vite dev server, which forwards every API and SignalR request to the app running in Docker. No Listenarr API response is stubbed. `tests/Listenarr.FakeProviders` stubs only the app's own outbound requests: every `IHttpClientFactory` client goes to one handler that answers the metadata providers (Audible, Audnexus, OpenLibrary) from `tests/Listenarr.FakeProviders/Fixtures/{Provider}/`, one route class per provider in `tests/Listenarr.FakeProviders/Routes/` (naming rules in `Fixtures/README.md`). Every other request (Amazon, images, any provider without a fixture) gets a 404. The container log lists every request that had no fixture. The container also has no DNS, so a request made outside the factory fails too, and the suite runs offline. The runner (`scripts/e2e/run.mjs`) starts the app in Docker with `scripts/lib/listenarr-stack.mjs` and seeds its library from `scripts/e2e/seed-library.json`. It writes the audiobook folders the specs scan from one manifest, `tests/Fixtures/Audiobooks/import-folders.json` (`scripts/e2e/import-folders.mjs`), copying the checked-in, pre-tagged files next to it, and creates the `E2E Import` (default), `E2E Second`, `E2E Empty` and `E2E Library` root folders; the specs read the same manifest (`playwright/e2e/support/import-folders.ts`). Every test restores the seeded database and files first.
 
-The specs live under `playwright/e2e/` and run with `playwright.e2e.config.ts`, one at a time. With `--coverage` (`npm run test:e2e -- --coverage`) the run collects coverage on both sides, reported but not gated:
+The specs live under `playwright/e2e/` and run with `playwright.e2e.config.ts`, one at a time. The runner builds the images once, generates the audiobook folders once, then starts one stack per Playwright shard and runs the shards in parallel (3 by default; `--stacks=N` or `LISTENARR_E2E_STACKS=N` changes it). Shards are split by test, not by spec file (`fullyParallel`), so they hold about the same number of tests. Each shard has its own container, ports, traces and Vite cache; the images are shared. On a clean checkout the images are tagged with the commit and reused by the next run on it. The runner never removes those commit-tagged images: on a machine that keeps its Docker cache, remove the old ones with `docker image rm`, for example `docker image ls listenarr-e2e-app` and `listenarr-e2e-host`. With `--coverage` (`npm run test:e2e -- --coverage`) the run collects coverage on both sides, reported but not gated:
 
-- Frontend: V8 coverage from Chromium, mapped to the sources, in `test-results/e2e-coverage/` (`index.html`, `lcov.info`).
-- Backend: the host runs under `dotnet-coverage`. The merged Cobertura report goes to `test-results/e2e-coverage-backend/cobertura.xml`, with a summary of the library import code in `summary.md`.
+- Frontend: V8 coverage from Chromium, mapped to the sources, one report per shard in `test-results/e2e-coverage/frontend/<n>/` (`index.html`, `lcov.info`).
+- Backend: each host runs under `dotnet-coverage`. The merged Cobertura report goes to `test-results/e2e-coverage-backend/cobertura.xml`, with a summary of the library import code in `summary.md`.
 
-`node ../scripts/e2e/run.mjs -- <playwright arguments>` runs a subset, such as a spec or `--repeat-each`. `--coverage` collects coverage (off by default). `--serve` starts the stack and prints the variables to run Playwright against it repeatedly.
+`node ../scripts/e2e/run.mjs -- <playwright arguments>` runs a subset, such as a spec, `--grep` or `--repeat-each`, on one stack, since a filter can leave a shard without tests (`--stacks=N` still shards it, except with `--coverage`, where an empty shard fails its report). `--coverage` collects coverage (off by default). `--serve` starts a single stack (no sharding) and prints the variables to run Playwright against it repeatedly.
+
+### Placement upgrade validation
+
+Run the placement lifecycle tests with the ordinary E2E runner:
+
+```sh
+node ../scripts/e2e/run.mjs -- naming-placement.spec.ts deluge-download.spec.ts
+```
+
+The placement suite also creates missing, malformed and duplicate legacy BasePaths in the isolated database while its test host is stopped. The API, scan workers, moves and audio verification run against the restarted app; the production add API remains unchanged.
+
+Naming compatibility: stored catalog identity is used consistently by preview, import and organize. Optional catalog tokens (for example subtitle, series, narrator and publisher) remain empty when absent rather than silently adopting conflicting embedded tags from an individual file. Source title/author fallback and file-specific quality and numbering remain supported. Legacy full-path patterns establish the book directory from the single-file pattern; additional multi-file directories and file-specific quality/numbering directories are rendered beneath that placement.
+
+Missing optional tokens do not introduce directory boundaries. For example, `{Author} - {Title} {Edition} ({Narrator}) [{Quality}]` renders `Arthur C. Clarke - 2001 - A Space Odyssey (Dick Hill)` when edition and quality are absent. `{SeriesNumber:00} {Series} - {Title} - {Author}` omits both series tokens and their separators for a series-less book. Explicit folder separators still define the hierarchy; empty components are omitted. `{Author}/{Title}` never implicitly adds a series directory.
+
+The naming lifecycle tests verify actual source retention on the mounted fixture filesystem and exercise repeated import and scan after Organize on a separate native Docker volume. Scans re-registering retained originals on copy-only storage are tracked independently in [#1298](https://github.com/Listenarrs/Listenarr/issues/1298); the native-volume test does not delete retained originals to work around that limitation.
+
+The opt-in 100-book relocation test can be run from the repository root with `LISTENARR_E2E_LARGE_LIBRARY=1` set in the environment:
+
+```sh
+node scripts/e2e/run.mjs -- naming-placement.spec.ts --grep @performance
+```
+
+For release validation, build a candidate production Docker image from the repository root, then run the separate upgrade check from `fe`:
+
+```sh
+docker build -t listenarr-placement-candidate ..
+npm run test:e2e:placement-upgrade -- listenarr-placement-candidate
+```
+
+This runner uses Linux amd64 Docker images, starts the digest-pinned 1.3.4 release, provisions the candidate's packaged static ffprobe, creates a fresh legacy database through the released API, and starts the candidate with the same volumes. It checks metadata, naming settings, custom placement, root, quality profile and audio checksum across the upgrade and a second startup. It creates and cleans up unique containers and volumes, never reuses an existing library, and requires access to the pinned release image on the first run. It is a separate release-validation command, not part of the ordinary browser test invocation. For local iteration, `LISTENARR_UPGRADE_PUBLISH` can select freshly published Linux API binaries in a candidate runtime image.
 
 ### Test Coverage
 

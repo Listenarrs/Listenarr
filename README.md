@@ -33,7 +33,7 @@ Listenarr is a fast, feature-rich, cross-platform audiobook management server. B
 - [x] **First-class responsive web interface** that works great on any device (phone, tablet, desktop)
 - [x] **Rich metadata support** with automatic enrichment from Audible and Amazon
 - [x] **External API integration** for searching across multiple torrent and NZB indexers simultaneously
-- [x] **Download management** with support for popular clients (qBittorrent, Transmission, SABnzbd, NZBGet)
+- [x] **Download management** with support for popular clients (qBittorrent, Transmission, Deluge, SABnzbd, NZBGet)
 - [x] **Real-time monitoring** of download progress and status
 - [x] **Intelligent file organization** with customizable naming patterns
 - [ ] **Full localization support** Soon™️
@@ -386,6 +386,13 @@ Supported download clients:
 
 - **qBittorrent** - Popular torrent client with web UI
 - **Transmission** - Cross-platform torrent client
+- **Deluge** - Torrent client via Deluge Web JSON-RPC
+  - Connect to the Web UI port (default `8112`), not the daemon RPC port. Enable
+    Deluge's **Label** plugin when using a category; Listenarr creates missing
+    labels automatically. An optional URL Base supports reverse-proxy prefixes.
+  - **Add paused** lets you start submitted torrents manually in Deluge. An optional
+    **Post-import Category** applies a label after a successful import; leave it
+    blank to keep the current category.
 - **SABnzbd** - Usenet downloader
 - **NZBGet** - Efficient usenet client
 
@@ -395,6 +402,14 @@ Supported download clients:
 - Configurable naming patterns
 - Automatic metadata fetching
 - Library management options
+
+#### Audiobook naming and placement
+
+Folder naming patterns define the audiobook's library directory, and file naming patterns define the names and any additional subdirectories of its audio files. Token names are case-insensitive. For example, `{Author}/{Title}` does not add a series folder, and `{Title}` does not automatically include the subtitle. Include `{Series}` or `{Subtitle}` explicitly when wanted.
+
+When optional metadata is missing, empty components and their associated separators or empty brackets are omitted. For example, `{Author}/{Series}/{Title}` becomes `{Author}/{Title}` for a book without a series. Integer series positions can be padded with `{SeriesNumber:00}`; fractional positions such as 4.5 are preserved without padding.
+
+An established audiobook directory remains its placement for subsequent imports and ordinary scans, including books with a custom directory or nested audio files. Changing naming settings does not automatically reorganize existing files; use Organize to preview and apply naming changes. Bulk root changes and root-folder relocations preserve existing relative placement rather than regenerating it from the naming pattern. Legacy full-path patterns derive the book directory from the single-file pattern, with file-specific subdirectories beneath it.
 
 ## API Endpoints
 
@@ -502,6 +517,8 @@ Bumped versions are persisted via PR to maintain branch protection.
 ## Contributors
 
 This project exists thanks to all the people who contribute. [Contribute](CONTRIBUTING.md).
+
+Already contributing? Use the [Contributor Dashboard](CONTRIBUTING.md#contributor-dashboard) to track your PRs, requested changes, deferred work, and approved development opportunities.
 
 <a href="https://github.com/Listenarrs/Listenarr/graphs/contributors"><img src="https://opencollective.com/Listenarr/contributors.svg?width=890&button=false" /></a>
 

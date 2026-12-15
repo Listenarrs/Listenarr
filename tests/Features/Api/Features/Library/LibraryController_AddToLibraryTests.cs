@@ -95,6 +95,81 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         }
 
         [Fact]
+        public async Task AddToLibrary_NewDestination_UsesFreshProjectionsWithoutCatalogMaterialization()
+        {
+            var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+            var roots = new Mock<IRootFolderService>(MockBehavior.Strict);
+            roots.Setup(service => service.GetAllAsync()).Returns(() => _rootFolderRepository.GetAllAsync());
+            repository.Setup(repo => repo.GetDestinationPathReferencesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            await ReinitializeAsync(builder => builder.WithScoped<IAudiobookRepository>(_ => repository.Object).WithSingleton(roots.Object));
+
+            var result = await _provider.GetRequiredService<LibraryController>().AddToLibrary(
+                new LibraryController.AddToLibraryRequest
+                {
+                    Metadata = new AudibleBookMetadata { Title = "Projected addition" },
+                    DestinationPath = Path.Join(tempRoot, "Projected addition")
+                });
+
+            Assert.IsType<OkObjectResult>(result);
+            repository.Verify(repo => repo.GetDestinationPathReferencesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+            repository.VerifyNoOtherCalls();
+            roots.Verify(service => service.GetAllAsync(), Times.Exactly(2));
+            roots.VerifyNoOtherCalls();
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task AddToLibrary_ProjectedOwnerRemovedOrChanged_StillRunsMutationGuard(bool changed)
+        {
+            var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+            await ReinitializeAsync(builder => builder.WithScoped<IAudiobookRepository>(_ => repository.Object));
+            var path = Path.Join(tempRoot, "Projected owner");
+            repository.Setup(repo => repo.GetDestinationPathReferencesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync([new AudiobookPathReferenceSnapshot(42, path, null)]);
+            repository.Setup(repo => repo.GetForScanSnapshotAsync(42, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(changed ? new AudiobookBuilder().WithId(42).WithTitle("Projected owner")
+                    .WithBasePath(Path.Join(tempRoot, "Changed")).Build() : null);
+            destinationGuardMock.Setup(guard => guard.GetBlockingReasonAsync(path, It.IsAny<CancellationToken>()))
+                .ReturnsAsync("Destination overlaps an active root folder relocation.");
+
+            var result = await _provider.GetRequiredService<LibraryController>().AddToLibrary(
+                new LibraryController.AddToLibraryRequest
+                {
+                    Metadata = new AudibleBookMetadata { Title = "Projected owner" },
+                    DestinationPath = path
+                });
+
+            Assert.IsType<BadRequestObjectResult>(result);
+            destinationGuardMock.Verify(guard => guard.GetBlockingReasonAsync(path, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task AddToLibrary_OwnerAppearsAfterPreflight_FinalProjectionPreventsDuplicate()
+        {
+            var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+            await ReinitializeAsync(builder => builder.WithScoped<IAudiobookRepository>(_ => repository.Object));
+            var path = Path.Join(tempRoot, "Concurrent owner");
+            var owner = new AudiobookBuilder().WithId(42).WithTitle("Concurrent owner").WithBasePath(path).Build();
+            repository.SetupSequence(repo => repo.GetDestinationPathReferencesAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync([])
+                .ReturnsAsync([new AudiobookPathReferenceSnapshot(42, path, null)]);
+            repository.Setup(repo => repo.GetForScanSnapshotAsync(42, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(owner);
+
+            var result = await _provider.GetRequiredService<LibraryController>().AddToLibrary(
+                new LibraryController.AddToLibraryRequest
+                {
+                    Metadata = new AudibleBookMetadata { Title = "Concurrent owner" },
+                    DestinationPath = path
+                });
+
+            Assert.IsType<ConflictObjectResult>(result);
+            repository.Verify(repo => repo.GetForScanSnapshotAsync(42, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
         public async Task AddToLibrary_FinalCommitWaitsForGlobalFilesystemMutation()
         {
             var coordinator = _provider.GetRequiredService<IFilesystemMutationCoordinator>();
@@ -154,6 +229,54 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Equal(
                 Path.GetFullPath(Path.Join(tempRoot, "Rooted Author")),
                 Path.GetFullPath(audiobook.BasePath!));
+        }
+
+        [Fact]
+        public async Task AddToLibrary_DestinationAndDestinationRootAreTheSameRoot_PlansFolderUnderRoot()
+        {
+            var controller = _provider.GetRequiredService<LibraryController>();
+
+            var result = await controller.AddToLibrary(new LibraryController.AddToLibraryRequest
+            {
+                Metadata = new AudibleBookMetadata
+                {
+                    Title = "Root Selection Probe",
+                    Authors = ["Rooted Author"]
+                },
+                DestinationPath = tempRoot,
+                DestinationRoot = tempRoot,
+                Monitored = true
+            });
+
+            Assert.IsType<OkObjectResult>(result);
+            var audiobook = Assert.Single(await _audiobookRepository.GetAllAsync());
+            Assert.Equal(
+                Path.GetFullPath(Path.Join(tempRoot, "Rooted Author")),
+                Path.GetFullPath(audiobook.BasePath!));
+        }
+
+        [Fact]
+        public async Task AddToLibrary_DestinationIsARootOutsideDestinationRoot_IsRefused()
+        {
+            // A root named as the destination never overrides a different DestinationRoot.
+            var otherRoot = FileService.GetTempDirectory("listenarr-test-other");
+            await _rootFolderRepository.AddAsync(new RootFolderBuilder().WithPath(otherRoot).Build());
+            var controller = _provider.GetRequiredService<LibraryController>();
+
+            var result = await controller.AddToLibrary(new LibraryController.AddToLibraryRequest
+            {
+                Metadata = new AudibleBookMetadata
+                {
+                    Title = "Root Selection Probe",
+                    Authors = ["Rooted Author"]
+                },
+                DestinationPath = otherRoot,
+                DestinationRoot = tempRoot,
+                Monitored = true
+            });
+
+            Assert.IsNotType<OkObjectResult>(result);
+            Assert.Empty(await _audiobookRepository.GetAllAsync());
         }
 
         [Fact]

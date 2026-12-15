@@ -76,30 +76,6 @@ namespace Listenarr.Application.Audiobooks.Files
                 cancellationToken);
         }
 
-        private async Task<BasePathRegistrationOutcome>
-            EnsureAudiobookFileWithBasePathAsync(
-                Audiobook audiobook,
-                IAudiobookFileRegistrationLease registrationLease,
-                string authoritativeBasePath,
-                string? source,
-                CancellationToken cancellationToken)
-        {
-            ArgumentNullException.ThrowIfNull(registrationLease);
-            ArgumentException.ThrowIfNullOrWhiteSpace(authoritativeBasePath);
-            var context = new AudiobookBasePathCommitContext();
-            var success = await EnsureAudiobookFileAsync(
-                audiobook,
-                registrationLease.PublicPath,
-                registrationLease,
-                FileUtils.NormalizeStoredPath(authoritativeBasePath),
-                context,
-                source,
-                cancellationToken);
-            return new BasePathRegistrationOutcome(
-                success,
-                success ? context.Mutation : null);
-        }
-
         private Task<bool> EnsureAudiobookFileAsync(
             Audiobook audiobook,
             string filePath,
@@ -130,6 +106,10 @@ namespace Listenarr.Application.Audiobooks.Files
                         AudiobookBasePathMutation? basePathMutation = null;
                         if (!string.IsNullOrWhiteSpace(authoritativeBasePath))
                         {
+                            if (!await CanApplyRegistrationBasePathAsync(
+                                    currentAudiobook, basePathCommitContext!.ExpectedBasePath, authoritativeBasePath, token,
+                                    basePathCommitContext.AllowScanRepair))
+                                return false;
                             basePathMutation = new AudiobookBasePathMutation(
                                 currentAudiobook.Id,
                                 currentAudiobook.BasePath,

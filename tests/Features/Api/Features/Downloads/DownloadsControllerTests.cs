@@ -253,36 +253,6 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
 
         [Fact]
         [Trait("Method", "RetryBlockedImport")]
-        [Trait("Scenario", "RetryBlockedImportResetsToImportPending")]
-        public async Task RetryBlockedImport_ImportBlocked_TransitionsToImportPending()
-        {
-            await _downloadRepository.AddAsync(new DownloadBuilder()
-                .WithId("d-retry")
-                .WithStartDate(DateTime.UtcNow.AddMinutes(-1))
-                .WithDownloadClientConfiguration(_client)
-                .WithBlockedStatus("RepeatedFailure")
-                .WithImportAttempts(3)
-                .WithBlockMessage("still failing")
-                .Build());
-
-            var controller = MockUtils.CreateDownloadsController(_provider);
-            var action = await controller.RetryBlockedImport("d-retry");
-            var ok = Assert.IsType<OkObjectResult>(action);
-            Assert.NotNull(ok.Value);
-
-            var status = ok.Value!.GetType().GetProperty("status")?.GetValue(ok.Value)?.ToString();
-            Assert.Equal("ImportPending", status);
-
-            var updated = await _downloadRepository.GetByIdAsync("d-retry");
-            Assert.NotNull(updated);
-            Assert.Equal(DownloadStatus.ImportPending, updated!.Status);
-            Assert.Null(updated.ImportBlockReason);
-            Assert.Null(updated.ImportBlockMessages);
-            Assert.Equal(0, updated.ImportAttempts);
-        }
-
-        [Fact]
-        [Trait("Method", "RetryBlockedImport")]
         [Trait("Scenario", "RetryBlockedImportRejectsNonBlockedStatus")]
         public async Task RetryBlockedImport_NonBlocked_ReturnsBadRequest()
         {

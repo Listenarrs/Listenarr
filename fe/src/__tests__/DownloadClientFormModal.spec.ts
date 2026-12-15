@@ -17,11 +17,142 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import DownloadClientFormModal from '@/components/domain/download/DownloadClientFormModal.vue'
 
 describe('DownloadClientFormModal', () => {
+  describe('Deluge settings', () => {
+    const mountDeluge = async (settings: import('@/types').DownloadClientSettings = {}) => {
+      const pinia = createPinia()
+      const { useConfigurationStore } = await import('@/stores/configuration')
+      const save = vi.fn(async (config: import('@/types').DownloadClientConfiguration) => {
+        void config
+      })
+      useConfigurationStore(pinia).saveDownloadClientConfiguration = save
+      const wrapper = mount(DownloadClientFormModal, {
+        global: { plugins: [pinia] },
+        props: {
+          visible: true,
+          editingClient: {
+            id: 'deluge-settings',
+            name: 'Deluge',
+            type: 'deluge',
+            host: 'deluge.local',
+            port: 8112,
+            useSSL: false,
+            isEnabled: true,
+            downloadPath: '/downloads',
+            settings: { category: 'listenarr', ...settings },
+          },
+        },
+      })
+      const paused = () =>
+        wrapper
+          .findAll('label.input-checkbox')
+          .find((label) => label.text().includes('Add paused'))!
+          .find('input')
+      const submit = async () => {
+        await wrapper.find('form').trigger('submit')
+        await flushPromises()
+        expect(save).toHaveBeenCalledTimes(1)
+        return save.mock.calls[0]![0]
+      }
+      return { wrapper, paused, submit }
+    }
+
+    it('tests, saves and reopens paused additions and the post-import label', async () => {
+      const api = await import('@/services/api')
+      const test = vi.spyOn(api, 'testDownloadClient').mockResolvedValue({ success: true })
+      const first = await mountDeluge()
+      expect((first.paused().element as HTMLInputElement).checked).toBe(false)
+      expect((first.wrapper.find('#postImportCategory').element as HTMLInputElement).value).toBe('')
+      await first.paused().setValue(true)
+      await first.wrapper.find('#postImportCategory').setValue(' listenarr-imported ')
+      await first.wrapper.find('button.btn-info').trigger('click')
+      await flushPromises()
+      expect(test).toHaveBeenCalledWith(
+        expect.objectContaining({
+          settings: expect.objectContaining({
+            addPaused: true,
+            postImportCategory: 'listenarr-imported',
+          }),
+        }),
+      )
+      const saved = await first.submit()
+      expect(saved.settings).toMatchObject({
+        addPaused: true,
+        postImportCategory: 'listenarr-imported',
+        category: 'listenarr',
+      })
+      first.wrapper.unmount()
+      const reopened = await mountDeluge(saved.settings)
+      expect((reopened.paused().element as HTMLInputElement).checked).toBe(true)
+      expect((reopened.wrapper.find('#postImportCategory').element as HTMLInputElement).value).toBe(
+        'listenarr-imported',
+      )
+      expect((await reopened.submit()).settings).toMatchObject(saved.settings)
+      reopened.wrapper.unmount()
+      test.mockRestore()
+    })
+
+    it('allows disabling paused additions and clearing the post-import label', async () => {
+      const { wrapper, paused, submit } = await mountDeluge({
+        addPaused: true,
+        postImportCategory: 'imported',
+      })
+      await paused().setValue(false)
+      await wrapper.find('#postImportCategory').setValue('   ')
+      const saved = await submit()
+      expect(saved.settings.addPaused).toBe(false)
+      expect(saved.settings).not.toHaveProperty('postImportCategory')
+      expect(saved.settings.category).toBe('listenarr')
+      wrapper.unmount()
+    })
+
+    it('does not send Deluge settings when the client type changes', async () => {
+      const { wrapper, submit } = await mountDeluge({
+        addPaused: true,
+        postImportCategory: 'imported',
+      })
+      await wrapper.find('#type').setValue('transmission')
+      expect(wrapper.find('#postImportCategory').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Add paused')
+      const saved = await submit()
+      expect(saved.settings).not.toHaveProperty('addPaused')
+      expect(saved.settings).not.toHaveProperty('postImportCategory')
+      wrapper.unmount()
+    })
+  })
+
+  it('configures Deluge with its Web port, label guidance and reverse proxy prefix', async () => {
+    const api = await import('@/services/api')
+    const test = vi.spyOn(api, 'testDownloadClient').mockResolvedValue({
+      success: true,
+      message: 'Connected',
+    })
+    const wrapper = mount(DownloadClientFormModal, {
+      global: { plugins: [createPinia()] },
+      props: { visible: true, editingClient: null },
+    })
+    await wrapper.find('#type').setValue('deluge')
+    expect((wrapper.find('#port').element as HTMLInputElement).value).toBe('8112')
+    expect((wrapper.find('#category').element as HTMLInputElement).value).toBe('listenarr')
+    expect(wrapper.text()).toContain('Label plugin')
+    await wrapper.find('#urlBase').setValue('/deluge')
+    await wrapper.find('#host').setValue('deluge.local')
+    await wrapper.find('button.btn-info').trigger('click')
+    expect(test).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'deluge',
+        port: 8112,
+        settings: expect.objectContaining({ urlBase: '/deluge', category: 'listenarr' }),
+      }),
+    )
+    wrapper.unmount()
+    test.mockRestore()
+  })
+
   it('renders password input for qbittorrent', async () => {
     const wrapper = mount(DownloadClientFormModal, {
       global: { plugins: [createPinia()] },
@@ -275,5 +406,134 @@ describe('DownloadClientFormModal', () => {
     expect(select.selectedIndex).toBeGreaterThanOrEqual(0)
 
     wrapper.unmount()
+  })
+
+  it('renders URL Base field for qbittorrent and includes it in the test payload when set', async () => {
+    const api = await import('@/services/api')
+    ;(api.testDownloadClient as unknown) = vi.fn(async (config: unknown) => ({
+      success: true,
+      message: 'ok',
+      client: config,
+    }))
+
+    const wrapper = mount(DownloadClientFormModal, {
+      global: { plugins: [createPinia()] },
+      props: { visible: true, editingClient: null },
+    })
+
+    await wrapper.setProps({
+      editingClient: {
+        id: '5',
+        name: 'qbt',
+        type: 'qbittorrent',
+        host: 'qbittorrent.local',
+        port: 8080,
+        isEnabled: true,
+        useSSL: false,
+        downloadPath: '',
+        username: '',
+        password: '',
+        settings: {},
+      },
+    })
+    await wrapper.vm.$nextTick()
+
+    const urlBaseInput = wrapper.find('input[id="urlBase"]')
+    expect(urlBaseInput.exists()).toBe(true)
+
+    await urlBaseInput.setValue('/qbittorrent')
+
+    const testButton = wrapper.find('button.btn-info')
+    await testButton.trigger('click')
+
+    expect(api.testDownloadClient as unknown).toHaveBeenCalled()
+    const calledWith = (api.testDownloadClient as unknown).mock.calls[0][0]
+    expect(calledWith.settings.urlBase).toBe('/qbittorrent')
+  })
+
+  describe('URL Base persistence for qbittorrent', () => {
+    const storedClient = (settings: Record<string, unknown>) =>
+      ({
+        id: '6',
+        name: 'qbt',
+        type: 'qbittorrent',
+        host: 'qbittorrent.local',
+        port: 8080,
+        isEnabled: true,
+        useSSL: false,
+        downloadPath: '',
+        username: '',
+        password: '',
+        settings,
+      }) as unknown as import('@/types').DownloadClientConfiguration
+
+    // Mounts the form with a save spy in place of the store action, so a submit records the
+    // configuration the form would persist without calling the API.
+    const mountWithSaveSpy = async (
+      editingClient: import('@/types').DownloadClientConfiguration,
+    ) => {
+      const pinia = createPinia()
+      const { useConfigurationStore } = await import('@/stores/configuration')
+      const store = useConfigurationStore(pinia)
+      const save = vi.fn(async (config: import('@/types').DownloadClientConfiguration) => {
+        void config
+      })
+      store.saveDownloadClientConfiguration = save
+
+      const wrapper = mount(DownloadClientFormModal, {
+        global: { plugins: [pinia] },
+        props: { visible: true, editingClient: null },
+      })
+      await wrapper.setProps({ editingClient })
+      await nextTick()
+
+      const submit = async () => {
+        await wrapper.find('form').trigger('submit')
+        await nextTick()
+        expect(save).toHaveBeenCalledTimes(1)
+        return save.mock.calls[0]![0]
+      }
+
+      return { wrapper, submit }
+    }
+
+    it('saves the entered URL Base and restores it when the saved client is reopened', async () => {
+      const first = await mountWithSaveSpy(storedClient({}))
+      await first.wrapper.find('input[id="urlBase"]').setValue('/qbittorrent')
+      const saved = await first.submit()
+
+      expect(saved.id).toBe('6')
+      expect(saved.settings.urlBase).toBe('/qbittorrent')
+      first.wrapper.unmount()
+
+      // Reopen the form on exactly what was saved, the way the settings list hands a stored
+      // client back, so the round trip is the thing under test and not a hand-written fixture.
+      const reopened = await mountWithSaveSpy(saved)
+      const input = reopened.wrapper.find('input[id="urlBase"]').element as HTMLInputElement
+      expect(input.value).toBe('/qbittorrent')
+
+      // Saving again without touching the field must not lose it.
+      const resaved = await reopened.submit()
+      expect(resaved.settings.urlBase).toBe('/qbittorrent')
+      reopened.wrapper.unmount()
+    })
+
+    it('removes URL Base from the saved settings when the field is cleared', async () => {
+      const { wrapper, submit } = await mountWithSaveSpy(
+        storedClient({ urlBase: '/qbittorrent', category: 'listenarr' }),
+      )
+
+      const input = wrapper.find('input[id="urlBase"]')
+      expect((input.element as HTMLInputElement).value).toBe('/qbittorrent')
+      await input.setValue('')
+      const saved = await submit()
+
+      // Removed outright, not saved as an empty string: an empty prefix and no prefix must not
+      // be two different stored states.
+      expect(saved.settings).not.toHaveProperty('urlBase')
+      // The control: clearing one setting leaves the others alone.
+      expect(saved.settings.category).toBe('listenarr')
+      wrapper.unmount()
+    })
   })
 })

@@ -58,6 +58,9 @@ namespace Listenarr.Api.Features.Library
                 return new NotFoundObjectResult(new { message = "Audiobook not found" });
             }
 
+            var basePathChanges = request.BasePath != null
+                && !await AreEquivalentDestinationsAsync(request.BasePath, existingAudiobook.BasePath, cancellationToken);
+
             int? resolvedQualityProfileId = null;
             if (request.QualityProfileId.HasValue)
             {
@@ -80,10 +83,7 @@ namespace Listenarr.Api.Features.Library
 
             if (request.BasePath != null)
             {
-                if (!string.Equals(
-                        request.BasePath,
-                        existingAudiobook.BasePath,
-                        StringComparison.Ordinal))
+                if (basePathChanges)
                 {
                     suppressStaleImageUrl = await IsPathInsideBasePathAsync(
                         request.ImageUrl,
@@ -125,17 +125,30 @@ namespace Listenarr.Api.Features.Library
             var completionToken = basePathRewritten
                 ? CancellationToken.None
                 : cancellationToken;
-            return await _audiobookOperationCoordinator.ExecuteExclusiveAsync(
+            // A legacy FilePath write can alter the physical move's source evidence.
+            // Use the same lock order as other filesystem ownership changes.
+            if (!basePathRewritten && request.FilePath != null)
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var mutationCoordinator = scope.ServiceProvider.GetRequiredService<IFilesystemMutationCoordinator>();
+                return await mutationCoordinator.ExecuteExclusiveAsync(
+                    ApplyMetadataUnderAudiobookGateAsync, completionToken);
+            }
+
+            return await ApplyMetadataUnderAudiobookGateAsync(completionToken);
+
+            Task<IActionResult> ApplyMetadataUnderAudiobookGateAsync(CancellationToken token) =>
+                _audiobookOperationCoordinator.ExecuteExclusiveAsync(
                 id,
-                token => ApplyMetadataUpdatesAsync(
+                lockedToken => ApplyMetadataUpdatesAsync(
                     id,
                     request,
                     basePathRewritten,
                     suppressStaleImageUrl,
                     metadataUpdateRequested,
                     resolvedQualityProfileId,
-                    token),
-                completionToken);
+                    lockedToken),
+                token);
         }
 
         private async Task<Audiobook?> GetAudiobookPreflightSnapshotAsync(
@@ -177,6 +190,50 @@ namespace Listenarr.Api.Features.Library
             {
                 return false;
             }
+        }
+
+        private async Task<bool> AreEquivalentDestinationsAsync(string left, string? right, CancellationToken ct)
+        {
+            if (string.Equals(left, right, StringComparison.Ordinal)) return true;
+            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return false;
+            if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(left, out var l, out _)
+                || !FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(right, out var r, out _))
+                return false;
+            if (string.Equals(Path.TrimEndingDirectorySeparator(l), Path.TrimEndingDirectorySeparator(r), StringComparison.Ordinal))
+                return true;
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var rootService = scope.ServiceProvider.GetService<IRootFolderService>();
+                if (rootService == null)
+                    return false; // Delegate uncertain comparisons to the authoritative rewrite.
+                var roots = await rootService.GetAllAsync();
+                var source = await ResolveComparisonBoundaryAsync(r, roots, ct);
+                var target = await ResolveComparisonBoundaryAsync(l, roots, ct);
+                return source != null && target != null
+                    && source.Value.RootId == target.Value.RootId
+                    && source.Value.Semantics == target.Value.Semantics
+                    && FileSystemPathIdentity.AreEquivalent(l, r, source.Value.Semantics);
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException
+                or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
+        private async Task<(int? RootId, FileSystemPathSemantics Semantics)?> ResolveComparisonBoundaryAsync(
+            string path, IReadOnlyList<RootFolder> roots, CancellationToken ct)
+        {
+            var result = await Listenarr.Application.Common.LibraryRootBoundaryResolver.ResolveAsync(
+                path, roots, _fileSystemSemanticsResolver, ct);
+            if (result.State == Listenarr.Application.Common.LibraryRootBoundaryResolver.MatchState.Matched)
+                return (result.Root!.Id, result.Resolution!.Semantics);
+            if (result.State != Listenarr.Application.Common.LibraryRootBoundaryResolver.MatchState.Unmatched
+                || roots.Count != 0)
+                return null;
+            var fallback = await _fileSystemSemanticsResolver.ResolveAsync(path, FileSystemCaseSensitivityMode.Auto, ct);
+            return fallback.State == PathIdentityState.Valid ? (null, fallback.Semantics) : null;
         }
 
         private static bool HasMetadataUpdates(AudiobookUpdateRequest request) =>

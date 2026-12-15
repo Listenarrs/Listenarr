@@ -126,7 +126,7 @@
           Clear Selection
         </button>
         <button
-          v-if="audiobooks.length > 0 && selectedCount === 0"
+          v-if="shownBookIds.size > 0 && selectedShownCount === 0"
           class="toolbar-btn"
           data-testid="select-all-audiobooks"
           @click="selectAllBooks"
@@ -134,21 +134,25 @@
           <PhCheckSquare />
           Select All
         </button>
-        <button v-if="selectedCount > 0" class="toolbar-btn edit-btn" @click="showBulkEdit">
+        <button v-if="selectedShownCount > 0" class="toolbar-btn edit-btn" @click="showBulkEdit">
           <PhPencil />
           Edit Selected
         </button>
-        <button v-if="selectedCount > 0" class="toolbar-btn" @click="showOrganize">
+        <button v-if="selectedShownCount > 0" class="toolbar-btn" @click="showOrganize">
           <PhFolderOpen />
           Organize Selected
         </button>
-        <button v-if="selectedCount > 0" class="toolbar-btn repair-btn" @click="showRepair">
+        <button v-if="selectedShownCount > 0" class="toolbar-btn repair-btn" @click="showRepair">
           <PhWrench />
-          Repair Selected ({{ selectedCount }})
+          Repair Selected ({{ selectedShownCount }})
         </button>
-        <button v-if="selectedCount > 0" class="toolbar-btn delete-btn" @click="confirmBulkDelete">
+        <button
+          v-if="selectedShownCount > 0"
+          class="toolbar-btn delete-btn"
+          @click="confirmBulkDelete"
+        >
           <PhTrash />
-          Delete Selected ({{ selectedCount }})
+          Delete Selected ({{ selectedShownCount }})
         </button>
       </div>
       <div class="toolbar-right">
@@ -746,8 +750,8 @@
     <!-- Bulk Edit Modal -->
     <BulkEditModal
       :is-open="showBulkEditModal"
-      :selected-count="selectedCount"
-      :selected-ids="libraryStore.selectedIds"
+      :selected-count="bulkEditIds.size"
+      :selected-ids="bulkEditIds"
       @close="closeBulkEdit"
       @saved="handleBulkEditSaved"
     />
@@ -1510,6 +1514,12 @@ function getBookSeriesNames(book: Audiobook): string[] {
   return legacy ? [legacy] : []
 }
 
+// The collections a book is listed under in the Authors and Series groups; none means no card
+function getGroupKeys(book: Audiobook): string[] {
+  if (groupBy.value === 'authors') return book.authors?.[0] ? [book.authors[0]] : []
+  return getBookSeriesNames(book)
+}
+
 const groupedCollections = computed(() => {
   if (groupBy.value === 'books') return []
 
@@ -1520,38 +1530,13 @@ const groupedCollections = computed(() => {
   >()
 
   books.forEach((book) => {
-    const keys =
-      groupBy.value === 'authors'
-        ? book.authors?.[0]
-          ? [book.authors[0]]
-          : []
-        : getBookSeriesNames(book)
-    for (const key of keys) {
+    for (const key of getGroupKeys(book)) {
       if (!key) continue
       if (!groups.has(key)) {
         if (groupBy.value === 'authors') {
-          // Prefer override (fetched author image) first, then author ASIN, then book cover
-          let cover: string | undefined = undefined
-          try {
-            // Use override if we've already fetched author image for this name
-            // `authorCoverOverrides` is a reactive map populated asynchronously below
-            // (declared further down in this file via `reactive`).
-            // Access via (global) variable — will be undefined initially.
-            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-            // @ts-ignore
-            if (authorCoverOverrides && authorCoverOverrides[key]) {
-              // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-              // @ts-ignore
-              cover = authorCoverOverrides[key]
-            }
-          } catch {}
-
-          if (!cover) {
-            try {
-              const asin = (book as unknown as { authorAsins?: string[] })?.authorAsins?.[0]
-              if (asin) cover = buildApiPath(`/images/${encodeURIComponent(asin)}`)
-            } catch {}
-          }
+          // Legacy ASIN lists have no names and may predate an author edit or
+          // rescan. Use only a portrait resolved for this author's name.
+          const cover = authorCoverOverrides[key]
 
           groups.set(key, { name: key, count: 0, coverUrl: cover })
         } else {
@@ -1561,12 +1546,6 @@ const groupedCollections = computed(() => {
       const group = groups.get(key)!
       group.count++
       const bookCover = getBookImageUrl(book)
-      if (groupBy.value === 'authors') {
-        try {
-          const authorAsin = (book as unknown as { authorAsins?: string[] })?.authorAsins?.[0]
-          if (authorAsin) group.coverUrl = buildApiPath(`/images/${encodeURIComponent(authorAsin)}`)
-        } catch {}
-      }
       if (groupBy.value === 'series' && group.coverUrls && group.coverUrls.length < 8) {
         if (bookCover && !group.coverUrls.includes(bookCover)) {
           group.coverUrls.push(bookCover)
@@ -1609,12 +1588,6 @@ const authorHasSpecificCoverMap = computed<Record<string, boolean>>(() => {
   const map: Record<string, boolean> = {}
   for (const [name, cover] of Object.entries(authorCoverOverrides)) {
     if (name && cover) map[name] = true
-  }
-  for (const book of filteredAndSortedAudiobooks.value) {
-    const name = book.authors?.[0]
-    if (!name) continue
-    const authorAsin = (book as unknown as { authorAsins?: string[] })?.authorAsins?.[0]
-    if (authorAsin) map[name] = true
   }
   return map
 })
@@ -1937,6 +1910,8 @@ const deleteFolderOnDisk = ref(false)
 const deleteCapabilities = ref<AudiobookDeleteCapabilities | null>(null)
 const qualityProfiles = ref<QualityProfile[]>([])
 const showBulkEditModal = ref(false)
+// The books Bulk Edit acts on, taken when it opens, as Organize and Repair take theirs
+const bulkEditIds = ref<Set<number>>(new Set())
 const showOrganizeModal = ref(false)
 const organizeAudiobookIds = ref<number[]>([])
 // Organize opened by Repair, as its last step
@@ -2408,10 +2383,25 @@ async function executeDelete() {
   }
 }
 
+// The selected books shown: what Edit, Organize, Repair and Delete Selected act on and count.
+// The selection is pruned to the books shown once the library has loaded, but until then (or if
+// the store is changed directly) it can hold books not shown, which no bulk action reaches.
+const selectedShownIds = computed(() =>
+  Array.from(libraryStore.selectedIds).filter((id) => shownBookIds.value.has(id)),
+)
+// The bulk action buttons show this count and are hidden when it is zero
+const selectedShownCount = computed(() => selectedShownIds.value.length)
+
 async function confirmBulkDelete() {
-  const count = libraryStore.selectedIds.size
+  // Captured before the confirmation is awaited
+  const counted = [...selectedShownIds.value]
+  const count = counted.length
   if (count === 0) return
-  const message = `Are you sure you want to delete ${count} audiobook${count !== 1 ? 's' : ''}? This action cannot be undone.`
+  const hidden = libraryStore.selectedIds.size - count
+  let message = `Are you sure you want to delete ${count} audiobook${count !== 1 ? 's' : ''}? This action cannot be undone.`
+  if (hidden > 0) {
+    message += ` ${hidden} other selected audiobook${hidden !== 1 ? 's are' : ' is'} not shown and will not be deleted.`
+  }
   const ok = await showConfirm(message, 'Confirm Deletion', {
     danger: true,
     confirmText: 'Delete',
@@ -2419,15 +2409,18 @@ async function confirmBulkDelete() {
   })
   if (!ok) return
 
+  // Of the books counted, those still selected and shown at confirm time: never more than counted
+  const stillShown = new Set(selectedShownIds.value)
+  const idsToDelete = counted.filter((id) => stillShown.has(id))
+  if (idsToDelete.length === 0) return
   deleting.value = true
   try {
-    const idsToDelete = Array.from(libraryStore.selectedIds)
     await libraryStore.bulkRemoveFromLibrary(idsToDelete)
   } catch (err) {
     errorTracking.captureException(err as Error, {
       component: 'AudiobooksView',
       operation: 'confirmBulkDelete',
-      metadata: { count: libraryStore.selectedIds.size },
+      metadata: { count: idsToDelete.length },
     })
   } finally {
     deleting.value = false
@@ -2452,6 +2445,7 @@ watch(deleteFilesOnDisk, (checked) => {
 })
 
 function showBulkEdit() {
+  bulkEditIds.value = new Set(selectedShownIds.value)
   showBulkEditModal.value = true
 }
 
@@ -2460,7 +2454,7 @@ function closeBulkEdit() {
 }
 
 function showOrganize() {
-  organizeAudiobookIds.value = Array.from(libraryStore.selectedIds)
+  organizeAudiobookIds.value = [...selectedShownIds.value]
   isOrganizeFromRepair.value = false
   showOrganizeModal.value = true
 }
@@ -2470,7 +2464,7 @@ function closeOrganize() {
 }
 
 function showRepair() {
-  repairAudiobookIds.value = Array.from(libraryStore.selectedIds)
+  repairAudiobookIds.value = [...selectedShownIds.value]
   isRepairResumed.value = false
   showRepairModal.value = true
 }
@@ -2537,15 +2531,35 @@ async function handleEditSaved() {
   }
 }
 
-// In "Broken books", Select All takes only the broken books shown, so Repair and Delete
-// can't reach healthy books hidden by the group
+// The books shown (after search, filters and group). In the Authors and Series groups a book
+// with no author or series has no card and is not shown.
+const shownBookIds = computed(
+  () =>
+    new Set(
+      audiobooks.value
+        .filter((book) => groupBy.value === 'books' || getGroupKeys(book).length > 0)
+        .map((book) => book.id),
+    ),
+)
+
+// A book that stops being shown is deselected, and stays deselected when it is shown again. Not
+// before the library has loaded: an unloaded library or a failed first fetch shows no books.
+watch(
+  [shownBookIds, () => libraryStore.hasLoaded],
+  ([shown, hasLoaded]) => {
+    if (!hasLoaded) return
+    for (const id of Array.from(libraryStore.selectedIds)) {
+      if (!shown.has(id)) libraryStore.selectedIds.delete(id)
+    }
+  },
+  { immediate: true },
+)
+
+// Select All takes only the books shown, so Edit, Organize, Repair and Delete Selected can't
+// reach the books the search, filters and group hide
 function selectAllBooks() {
-  if (!brokenOnly.value) {
-    libraryStore.selectAll()
-    return
-  }
   libraryStore.clearSelection()
-  for (const book of audiobooks.value) libraryStore.toggleSelection(book.id)
+  for (const id of shownBookIds.value) libraryStore.toggleSelection(id)
 }
 
 function applyCheckboxSelection(audiobook: Audiobook, shiftKey: boolean) {

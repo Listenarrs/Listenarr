@@ -17,6 +17,7 @@
  */
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Globalization;
 using Listenarr.Domain.Common;
 
 namespace Listenarr.Infrastructure.Metadata.Parsing
@@ -32,6 +33,7 @@ namespace Listenarr.Infrastructure.Metadata.Parsing
         public string? Narrator { get; set; }
         public string? CoverPath { get; set; }
         public string? Asin { get; set; }
+        public double? DurationSeconds { get; set; }
         internal string? BookFolderPath { get; set; }
     }
 
@@ -179,14 +181,29 @@ namespace Listenarr.Infrastructure.Metadata.Parsing
                 psi.ArgumentList.Add("-v"); psi.ArgumentList.Add("quiet");
                 psi.ArgumentList.Add("-print_format"); psi.ArgumentList.Add("json");
                 psi.ArgumentList.Add("-show_format");
+                psi.ArgumentList.Add("-show_streams");
                 psi.ArgumentList.Add(filePath);
 
                 using var proc = new System.Diagnostics.Process { StartInfo = psi };
                 proc.Start();
-                var stdout = await proc.StandardOutput.ReadToEndAsync(ct);
+                using var cancellation = ct.Register(() =>
+                {
+                    try
+                    {
+                        if (!proc.HasExited) proc.Kill(entireProcessTree: true);
+                    }
+                    catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+                    {
+                        // The probe may already have exited while cancellation was being delivered.
+                    }
+                });
+                var output = await Task.WhenAll(
+                    proc.StandardOutput.ReadToEndAsync(ct),
+                    proc.StandardError.ReadToEndAsync(ct));
+                var stdout = output[0];
                 await proc.WaitForExitAsync(ct);
 
-                if (string.IsNullOrWhiteSpace(stdout)) return result;
+                if (proc.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout)) return result;
 
                 var doc = JsonSerializer.Deserialize<JsonElement>(stdout);
                 result = ParseEmbeddedTagsFromFfprobeJson(doc);
@@ -204,6 +221,23 @@ namespace Listenarr.Infrastructure.Metadata.Parsing
             var result = new PathParsedMetadata();
 
             if (!doc.TryGetProperty("format", out var fmt)) return result;
+            // Pinned descriptor paths have no extension. A low-confidence probe can mistake
+            // corrupt bytes for a short video/data format; only audio streams establish audio duration.
+            var hasAudioStream = doc.TryGetProperty("streams", out var streams)
+                && streams.ValueKind == JsonValueKind.Array
+                && streams.EnumerateArray().Any(stream =>
+                    stream.ValueKind == JsonValueKind.Object
+                    && stream.TryGetProperty("codec_type", out var codecType)
+                    && codecType.ValueKind == JsonValueKind.String
+                    && string.Equals(codecType.GetString(), "audio", StringComparison.OrdinalIgnoreCase));
+            if (hasAudioStream && fmt.TryGetProperty("duration", out var duration)
+                && duration.ValueKind == JsonValueKind.String
+                && double.TryParse(duration.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+                && double.IsFinite(seconds)
+                && seconds > 0)
+            {
+                result.DurationSeconds = seconds;
+            }
             if (!fmt.TryGetProperty("tags", out var tags) || tags.ValueKind != JsonValueKind.Object) return result;
 
             result.Title = GetTag(tags, "album");

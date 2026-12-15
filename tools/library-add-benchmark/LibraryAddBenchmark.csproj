@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <BenchmarkRepository Condition="'$(BenchmarkRepository)' == ''">../..</BenchmarkRepository>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="$(BenchmarkRepository)/tests/Listenarr.Tests.csproj" /></ItemGroup>
+</Project>

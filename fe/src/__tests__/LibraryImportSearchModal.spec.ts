@@ -20,7 +20,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiService } from '@/services/api'
 import type { SearchResult } from '@/types'
-import { useLibraryImportStore } from '@/stores/libraryImport'
+import { useLibraryImportStore, type LibraryImportItem } from '@/stores/libraryImport'
 import LibraryImportSearchModal from '@/components/domain/audiobook/LibraryImportSearchModal.vue'
 
 const getProtectedImageSrc = vi.fn(() => 'https://example.com/protected.jpg')
@@ -67,7 +67,7 @@ const primalHunter4 = {
   authors: [{ name: 'Zogarth' }],
 } as unknown as SearchResult
 
-function mountModal(item: typeof alchemised = alchemised) {
+function mountModal(item: LibraryImportItem = alchemised) {
   return mount(LibraryImportSearchModal, { props: { item } })
 }
 
@@ -107,6 +107,155 @@ describe('LibraryImportSearchModal', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('shows confidence for manual results against the original scan and preserves it on selection', async () => {
+    vi.mocked(apiService.advancedSearch).mockResolvedValue([
+      { asin: 'B00MANUAL1', title: 'Alchemised', authors: [{ name: 'SenLinYu' }], runtime: 600 },
+      { asin: 'B00MANUAL2', title: 'Alchemised', authors: [{ name: 'SenLinYu' }], runtime: 500 },
+    ] as SearchResult[])
+    const item = { ...alchemised, detectedDurationSeconds: 36000 }
+    const store = useLibraryImportStore()
+    store.items = { [item.id]: item }
+    const wrapper = mountModal(item)
+    await flushPromises()
+    const results = wrapper.findAll('[data-testid="find-match-result"]')
+    expect(results).toHaveLength(2)
+    expect(results[0]!.get('[data-testid="find-match-confidence"]').text()).toContain('100%')
+    expect(results[1]!.get('[data-testid="find-match-confidence"]').text()).toContain('30%')
+    await results[1]!.trigger('click')
+    await wrapper.get('[data-testid="find-match-confirm"]').trigger('click')
+    const chosen = wrapper.emitted('select')![0]![0] as SearchResult
+    store.selectMatch(item.id, chosen)
+    expect(store.items[item.id]?.matchAssessment?.decision).toBe('manual')
+    expect(store.items[item.id]?.matchAssessment?.confidence).toBeCloseTo(0.3)
+  })
+
+  it('hydrates a manual result before assigning confidence and keeps missing evidence low', async () => {
+    vi.mocked(apiService.advancedSearch).mockResolvedValue([
+      { asin: 'B00MANUAL1', title: 'Alchemised', authors: [] },
+    ] as SearchResult[])
+    metadata.mockResolvedValue({
+      metadata: {
+        asin: 'B00MANUAL1',
+        title: 'Alchemised',
+        runtimeMinutes: 600,
+        authors: [{ name: 'SenLinYu' }],
+      },
+    })
+    const wrapper = mountModal({ ...alchemised, detectedDurationSeconds: 36000 })
+    await flushPromises()
+    expect(
+      wrapper.get('[data-testid="find-match-result"] [data-testid="find-match-confidence"]').text(),
+    ).toContain('100%')
+    expect(metadata).toHaveBeenCalledWith('B00MANUAL1', 'fr')
+    wrapper.unmount()
+    const unknown = mountModal(alchemised)
+    await flushPromises()
+    expect(
+      unknown.get('[data-testid="find-match-result"] [data-testid="find-match-confidence"]').text(),
+    ).toContain('37%')
+  })
+
+  it('does not turn an edited manual query into new identity evidence', async () => {
+    vi.mocked(apiService.advancedSearch).mockResolvedValue([
+      { asin: 'B00MANUAL1', title: 'Another Book', authors: [{ name: 'SenLinYu' }], runtime: 600 },
+    ] as SearchResult[])
+    const wrapper = mountModal({ ...alchemised, detectedDurationSeconds: 36000 })
+    await flushPromises()
+    expect(
+      wrapper.get('[data-testid="find-match-result"] [data-testid="find-match-confidence"]').text(),
+    ).toContain('0%')
+    await wrapper.get('[data-testid="match-title"]').setValue('Another Book')
+    await wrapper.get('[data-testid="match-search"]').trigger('click')
+    await flushPromises()
+    expect(
+      wrapper.get('[data-testid="find-match-result"] [data-testid="find-match-confidence"]').text(),
+    ).toContain('0%')
+  })
+
+  it('keeps the scanned ASIN at full confidence when the catalogue title differs', async () => {
+    metadata.mockResolvedValue({
+      metadata: {
+        asin: 'B00MANUAL1',
+        title: 'A Different Catalogue Title',
+        runtimeMinutes: 10,
+        authors: [{ name: 'Another Author' }],
+      },
+    })
+    const wrapper = mountModal({
+      ...alchemised,
+      detectedAsin: 'B00MANUAL1',
+      detectedDurationSeconds: 36000,
+    })
+    await flushPromises()
+    const badge = wrapper.get(
+      '[data-testid="find-match-result"] [data-testid="find-match-confidence"]',
+    )
+    expect(badge.text()).toContain('100%')
+    expect(badge.attributes('title')).toContain('Matches the trusted ASIN')
+  })
+
+  it('does not publish late metadata confidence after canceling a manual search', async () => {
+    vi.mocked(apiService.advancedSearch).mockResolvedValue([
+      { asin: 'B00MANUAL1', title: 'Alchemised', authors: [] },
+    ] as SearchResult[])
+    let finish!: (value: unknown) => void
+    metadata.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    const wrapper = mountModal({ ...alchemised, detectedDurationSeconds: 36000 })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="match-search-pending"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="match-cancel-search"]').trigger('click')
+    finish({
+      metadata: {
+        asin: 'B00MANUAL1',
+        title: 'Alchemised',
+        runtimeMinutes: 600,
+        authors: [{ name: 'SenLinYu' }],
+      },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="find-match-result"]').exists()).toBe(false)
+    expect(useLibraryImportStore().findMatchSearching).toBe(false)
+  })
+
+  it('updates manual confidence after rescanning while preserving the explicit choice', async () => {
+    const item = { ...alchemised, detectedDurationSeconds: 36000 }
+    const store = useLibraryImportStore()
+    store.rootFolderId = 1
+    store.items = { [item.id]: item }
+    store.selectMatch(item.id, {
+      asin: 'B00MANUAL1',
+      title: 'Alchemised',
+      runtime: 500,
+      authors: [{ name: 'SenLinYu' }],
+    } as SearchResult)
+    expect(store.items[item.id]?.matchAssessment?.confidence).toBeCloseTo(0.3)
+    const savedResults = vi.fn().mockResolvedValue({
+      items: [
+        {
+          fullPath: item.id,
+          bookFolder: item.folderPath,
+          relativePath: item.relativePath,
+          format: 'M4B',
+          fileCount: 1,
+          size: 1,
+          title: 'Alchemised',
+          author: 'SenLinYu',
+          durationSeconds: 30000,
+        },
+      ],
+    })
+    Object.assign(apiService, { getSavedUnmatchedFiles: savedResults })
+    await store.initFromRootFolder(1)
+    expect(store.items[item.id]?.selectedMatch?.asin).toBe('B00MANUAL1')
+    expect(store.items[item.id]?.selected).toBe(true)
+    expect(store.items[item.id]?.matchAssessment?.confidence).toBeCloseTo(1)
   })
 
   describe('a record goes on one book', () => {
@@ -257,6 +406,7 @@ describe('LibraryImportSearchModal', () => {
 
     // A new region searches there by itself: no ASIN, so the title and author, as Search would
     search.mockResolvedValue([primalHunter4])
+    metadata.mockResolvedValue({ metadata: { ...primalHunter4, runtimeMinutes: 600 } })
     await field(wrapper, 'match-region').setValue('us')
     await flushPromises()
     expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ region: 'us' }))

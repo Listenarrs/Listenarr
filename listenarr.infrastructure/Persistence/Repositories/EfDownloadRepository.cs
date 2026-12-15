@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -105,6 +106,29 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             ctx.Downloads.Update(d);
             await ctx.SaveChangesAsync();
             if (transaction != null) await transaction.CommitAsync();
+        }
+
+        public async Task<bool> TryUnblockImportAsync(string id, CancellationToken ct = default)
+        {
+            await using var ctx = await _dbFactory.CreateDbContextAsync(ct);
+            try
+            {
+                var affected = await ctx.Downloads
+                    .Where(d => d.Id == id && d.Status == DownloadStatus.ImportBlocked)
+                    .ExecuteUpdateAsync(updates => updates
+                        .SetProperty(d => d.Status, DownloadStatus.ImportPending)
+                        .SetProperty(d => d.ImportBlockReason, (string?)null)
+                        .SetProperty(d => d.ImportBlockMessages, (List<string>?)null)
+                        .SetProperty(d => d.ImportAttempts, 0)
+                        .SetProperty(d => d.ActiveAudiobookDeduplicationKey, d => d.AudiobookId), ct);
+                return affected == 1;
+            }
+            catch (DbException ex) when (ex.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase))
+            {
+                // Another active download already holds this audiobook; set-based updates bypass the
+                // SaveChanges translation, so the provider exception is matched the same way.
+                return false;
+            }
         }
 
         public async Task<IReadOnlyDictionary<string, object>?> FillMissingClientIdentifiersAsync(

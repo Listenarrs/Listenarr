@@ -11,13 +11,23 @@ import type {
 } from './generated-api/index.js'
 
 type DocumentedResponse<T> = unknown extends T ? never : T
-type BootstrapResponse = DocumentedResponse<GetStartupConfigurationGetBootstrapConfigApiV1ConfigurationBootstrapResponses[200]>
+type BootstrapResponse = DocumentedResponse<
+  GetStartupConfigurationGetBootstrapConfigApiV1ConfigurationBootstrapResponses[200]
+>
 type DownloadsResponse = DocumentedResponse<GetDownloadsGetDownloadsApiV1DownloadsResponses[200]>
-type FileSystemCheckVolumeResponse = DocumentedResponse<GetFileSystemCheckVolumeApiV1FilesystemCheckVolumeResponses[200]>
-type FileSystemValidateResponse = DocumentedResponse<GetFileSystemValidatePathApiV1FilesystemValidateResponses[200]>
+type FileSystemCheckVolumeResponse = DocumentedResponse<
+  GetFileSystemCheckVolumeApiV1FilesystemCheckVolumeResponses[200]
+>
+type FileSystemValidateResponse = DocumentedResponse<
+  GetFileSystemValidatePathApiV1FilesystemValidateResponses[200]
+>
 type AudiobookResponse = DocumentedResponse<GetLibraryGetAudiobookApiV1LibraryIdResponses[200]>
-type SettingsResponse = DocumentedResponse<GetSettingsGetApplicationSettingsApiV1ConfigurationSettingsResponses[200]>
-type SystemHealthResponse = DocumentedResponse<GetSystemGetServiceHealthApiV1SystemHealthResponses[200]>
+type SettingsResponse = DocumentedResponse<
+  GetSettingsGetApplicationSettingsApiV1ConfigurationSettingsResponses[200]
+>
+type SystemHealthResponse = DocumentedResponse<
+  GetSystemGetServiceHealthApiV1SystemHealthResponses[200]
+>
 type LibraryResponse = DocumentedResponse<GetLibraryGetAllApiV1LibraryResponses[200]>
 type LibraryAudiobook = LibraryResponse[number]
 type DownloadRecord = DownloadsResponse[number]
@@ -35,6 +45,9 @@ type LibraryImportUnmatchedFile = {
   bookFolder: string
   size: number
   fileCount: number
+  durationSeconds?: number | null
+  narrator?: string
+  narrators?: string[]
   title?: string
   author?: string
   asin?: string
@@ -47,6 +60,8 @@ type LibraryImportSearchResult = {
   title: string
   authors: { name: string }[]
   region: string
+  runtime?: number
+  narrators?: { name: string }[]
   series?: { name: string; sequence?: number | null }[]
 }
 
@@ -63,6 +78,7 @@ type RepairSearchResult = {
   title: string
   authors: { name: string }[]
   region: string
+  runtime?: number
 }
 
 export type RootFolder = {
@@ -82,17 +98,20 @@ type SystemReadiness = {
   filesystemStatus: string
 }
 
-export const settingsFixture = (overrides: Partial<SettingsResponse> = {}) => ({
-  folderNamingPattern: '{Author}/{Series}/{Title}',
-  fileNamingPattern: '{Author}/{Title}',
-  multiFileNamingPattern: '{Title}-{DiskNumber:00}',
-  completedFileAction: 'move',
-  maxConcurrentDownloads: 2,
-  pollingIntervalSeconds: 30,
-  ...overrides,
-} satisfies Partial<SettingsResponse>)
+export const settingsFixture = (overrides: Partial<SettingsResponse> = {}) =>
+  ({
+    folderNamingPattern: '{Author}/{Series}/{Title}',
+    fileNamingPattern: '{Author}/{Title}',
+    multiFileNamingPattern: '{Title}-{DiskNumber:00}',
+    completedFileAction: 'move',
+    maxConcurrentDownloads: 2,
+    pollingIntervalSeconds: 30,
+    ...overrides,
+  }) satisfies Partial<SettingsResponse>
 
-export const audiobookFixture = (overrides: Partial<AudiobookResponse> = {}): AudiobookResponse => ({
+export const audiobookFixture = (
+  overrides: Partial<AudiobookResponse> & { fileCount?: number } = {},
+): AudiobookResponse => ({
   id: 1,
   title: 'Test Book',
   authors: ['Test Author'],
@@ -100,7 +119,9 @@ export const audiobookFixture = (overrides: Partial<AudiobookResponse> = {}): Au
   ...overrides,
 })
 
-export const libraryAudiobookFixture = (overrides: Partial<LibraryAudiobook> = {}): LibraryAudiobook => ({
+export const libraryAudiobookFixture = (
+  overrides: Partial<LibraryAudiobook> = {},
+): LibraryAudiobook => ({
   id: 1,
   title: 'Test Book',
   authors: ['Test Author'],
@@ -116,6 +137,7 @@ export const libraryImportUnmatchedFixture = (
   bookFolder: '/incoming/Test Author/Test Book',
   size: 1024,
   fileCount: 1,
+  durationSeconds: 36000,
   title: 'Test Book',
   author: 'Test Author',
   format: 'M4B',
@@ -130,10 +152,13 @@ export const libraryImportSearchResultFixture = (
   title: 'Test Book',
   authors: [{ name: 'Test Author' }],
   region: 'us',
+  runtime: 600,
   ...overrides,
 })
 
-export const repairSearchResultFixture = (overrides: Partial<RepairSearchResult> = {}): RepairSearchResult => ({
+export const repairSearchResultFixture = (
+  overrides: Partial<RepairSearchResult> = {},
+): RepairSearchResult => ({
   asin: 'B008DFUGCQ',
   title: 'Dune',
   authors: [{ name: 'Frank Herbert' }],
@@ -158,22 +183,24 @@ export const rootFolderFixture = (overrides: Partial<RootFolder> = {}): RootFold
   ...overrides,
 })
 
-const fileSystemCheckVolumeFixture = (overrides: Partial<FileSystemCheckVolumeResponse> = {}) => ({
-  sameVolume: true,
-  willBreakHardlinks: false,
-  sourceVolume: '/mnt',
-  destVolume: '/mnt',
-  message: 'Same volume',
-  ...overrides,
-} satisfies FileSystemCheckVolumeResponse)
+const fileSystemCheckVolumeFixture = (overrides: Partial<FileSystemCheckVolumeResponse> = {}) =>
+  ({
+    sameVolume: true,
+    willBreakHardlinks: false,
+    sourceVolume: '/mnt',
+    destVolume: '/mnt',
+    message: 'Same volume',
+    ...overrides,
+  }) satisfies FileSystemCheckVolumeResponse
 
-const fileSystemValidateFixture = (overrides: Partial<FileSystemValidateResponse> = {}) => ({
-  isValid: true,
-  exists: true,
-  isWritable: true,
-  message: 'Valid',
-  ...overrides,
-} satisfies FileSystemValidateResponse)
+const fileSystemValidateFixture = (overrides: Partial<FileSystemValidateResponse> = {}) =>
+  ({
+    isValid: true,
+    exists: true,
+    isWritable: true,
+    message: 'Valid',
+    ...overrides,
+  }) satisfies FileSystemValidateResponse
 
 const systemReadinessFixture = (overrides: Partial<SystemReadiness> = {}): SystemReadiness => ({
   isReady: true,
@@ -211,7 +238,12 @@ function recordRequest(request: Request): RecordedRequest {
   } catch {
     // Keep the raw text.
   }
-  return { method: request.method(), url: request.url(), body: body ?? null, headers: request.headers() }
+  return {
+    method: request.method(),
+    url: request.url(),
+    body: body ?? null,
+    headers: request.headers(),
+  }
 }
 
 /**
@@ -276,7 +308,11 @@ export class ApiStubs {
         return route.fallback()
       }
 
-      const { statusCode = 200, body, delay } = typeof reply === 'function' ? reply(recorded) : reply
+      const {
+        statusCode = 200,
+        body,
+        delay,
+      } = typeof reply === 'function' ? reply(recorded) : reply
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
       call.response = { statusCode, body }
       try {
@@ -309,7 +345,12 @@ export class ApiStubs {
 
   stubSettings(overrides: Partial<SettingsResponse>) {
     // The API returns the whole settings object; a partial override must not become the whole response.
-    return this.stubJson('GET', '**/api/v1/configuration/settings', settingsFixture(overrides), 'getSettings')
+    return this.stubJson(
+      'GET',
+      '**/api/v1/configuration/settings',
+      settingsFixture(overrides),
+      'getSettings',
+    )
   }
 
   stubLibrary(audiobooks: LibraryResponse) {
@@ -330,11 +371,21 @@ export class ApiStubs {
   }
 
   stubAudiobookIdentifiers(id: number, identifiers: RepairIdentifier[], alias = 'identifiers') {
-    return this.stubJson('GET', `**/api/v1/library/${id}/identifiers`, { audiobookId: id, identifiers }, alias)
+    return this.stubJson(
+      'GET',
+      `**/api/v1/library/${id}/identifiers`,
+      { audiobookId: id, identifiers },
+      alias,
+    )
   }
 
   stubWeakStorageMissingFiles(id: number, alias = 'weakStorage') {
-    return this.stubJson('GET', `**/api/v1/library/${id}/weak-storage-missing-files`, { items: [] }, alias)
+    return this.stubJson(
+      'GET',
+      `**/api/v1/library/${id}/weak-storage-missing-files`,
+      { items: [] },
+      alias,
+    )
   }
 
   async stubRepairPage(id: number, audiobook: AudiobookResponse, identifiers: RepairIdentifier[]) {
@@ -368,39 +419,62 @@ export class ApiStubs {
         asin: audiobook.asin,
       }),
     ])
-    await this.register('GET', `**/api/v1/library/${id}`, 'getAudiobook', () => ({ body: currentAudiobook }))
+    await this.register('GET', `**/api/v1/library/${id}`, 'getAudiobook', () => ({
+      body: currentAudiobook,
+    }))
     await this.register('GET', `**/api/v1/library/${id}/identifiers`, 'identifiers', () => ({
       body: { audiobookId: id, identifiers: currentIdentifiers },
     }))
     await this.stubWeakStorageMissingFiles(id)
-    await this.register('PUT', `**/api/v1/library/${id}/identifiers`, 'saveAudiobookIdentifiers', (request) => {
-      currentIdentifiers = request.body.identifiers
-      return { body: { message: 'Identifiers updated', audiobook: { id }, identifiers: currentIdentifiers } }
-    })
+    await this.register(
+      'PUT',
+      `**/api/v1/library/${id}/identifiers`,
+      'saveAudiobookIdentifiers',
+      (request) => {
+        currentIdentifiers = request.body.identifiers
+        return {
+          body: {
+            message: 'Identifiers updated',
+            audiobook: { id },
+            identifiers: currentIdentifiers,
+          },
+        }
+      },
+    )
     await this.register('PUT', `**/api/v1/library/${id}`, 'clearAudiobookMetadata', (request) => {
       currentAudiobook = { ...currentAudiobook, ...request.body }
       return { body: { message: 'Audiobook updated', audiobook: currentAudiobook } }
     })
-    await this.register('POST', `**/api/v1/library/${id}/rescan-metadata`, 'rescanAudiobookMetadata', () => {
-      currentAudiobook = rescanAudiobooks[Math.min(rescanIndex, rescanAudiobooks.length - 1)]!
-      rescanIndex += 1
-      const primaryAsin = currentIdentifiers.find((identifier) => identifier.type === 'Asin' && identifier.isPrimary)
-      return {
-        body: {
-          message: 'Metadata refreshed',
-          audiobookId: id,
-          asin: primaryAsin?.value,
-          region: primaryAsin?.region,
-          audiobook: currentAudiobook,
-        },
-      }
-    })
+    await this.register(
+      'POST',
+      `**/api/v1/library/${id}/rescan-metadata`,
+      'rescanAudiobookMetadata',
+      () => {
+        currentAudiobook = rescanAudiobooks[Math.min(rescanIndex, rescanAudiobooks.length - 1)]!
+        rescanIndex += 1
+        const primaryAsin = currentIdentifiers.find(
+          (identifier) => identifier.type === 'Asin' && identifier.isPrimary,
+        )
+        return {
+          body: {
+            message: 'Metadata refreshed',
+            audiobookId: id,
+            asin: primaryAsin?.value,
+            region: primaryAsin?.region,
+            audiobook: currentAudiobook,
+          },
+        }
+      },
+    )
   }
 
   async stubRepairWrites(id: number, replies: ApiReply[] | RepairWriteReplies = []) {
     const stages: RepairWriteReplies = Array.isArray(replies) ? { rescan: replies } : replies
     const replyIndexes = new Map<ApiReply[], number>()
-    const replyInSequence = (stageReplies: ApiReply[] | undefined, fallbackBody: () => unknown): ApiReply => {
+    const replyInSequence = (
+      stageReplies: ApiReply[] | undefined,
+      fallbackBody: () => unknown,
+    ): ApiReply => {
       const sequence = stageReplies?.length ? stageReplies : [{}]
       const index = replyIndexes.get(stageReplies ?? sequence) ?? 0
       replyIndexes.set(stageReplies ?? sequence, index + 1)
@@ -412,12 +486,16 @@ export class ApiStubs {
       }
     }
 
-    await this.register('PUT', `**/api/v1/library/${id}/identifiers`, 'saveAudiobookIdentifiers', (request) =>
-      replyInSequence(stages.identifiers, () => ({
-        message: 'Identifiers updated',
-        audiobook: { id },
-        identifiers: request.body.identifiers,
-      })),
+    await this.register(
+      'PUT',
+      `**/api/v1/library/${id}/identifiers`,
+      'saveAudiobookIdentifiers',
+      (request) =>
+        replyInSequence(stages.identifiers, () => ({
+          message: 'Identifiers updated',
+          audiobook: { id },
+          identifiers: request.body.identifiers,
+        })),
     )
     await this.register('PUT', `**/api/v1/library/${id}`, 'clearAudiobookMetadata', (request) =>
       replyInSequence(stages.metadata, () => ({
@@ -425,8 +503,12 @@ export class ApiStubs {
         audiobook: { id, ...request.body },
       })),
     )
-    await this.register('POST', `**/api/v1/library/${id}/rescan-metadata`, 'rescanAudiobookMetadata', () =>
-      replyInSequence(stages.rescan, () => ({ message: 'Metadata refreshed', audiobookId: id })),
+    await this.register(
+      'POST',
+      `**/api/v1/library/${id}/rescan-metadata`,
+      'rescanAudiobookMetadata',
+      () =>
+        replyInSequence(stages.rescan, () => ({ message: 'Metadata refreshed', audiobookId: id })),
     )
   }
 
@@ -436,18 +518,28 @@ export class ApiStubs {
   }
 
   stubMetadata(
-    reply: ReplySource = { statusCode: 200, body: { metadata: { asin: 'B008DFUGCQ', title: 'Dune' } } },
+    reply: ReplySource = {
+      statusCode: 200,
+      body: { metadata: { asin: 'B008DFUGCQ', title: 'Dune' } },
+    },
     alias = 'metadata',
   ) {
     return this.register(undefined, '**/api/v1/metadata/**', alias, reply)
   }
 
   stubSettingsUpdate(alias = 'saveSettings') {
-    return this.register('POST', '**/api/v1/configuration/settings', alias, (request) => ({ body: request.body }))
+    return this.register('POST', '**/api/v1/configuration/settings', alias, (request) => ({
+      body: request.body,
+    }))
   }
 
   stubRootFolderPathChange(id: number, alias = 'putRoot') {
-    return this.stubJson('POST', `**/api/v1/rootfolders/${id}/path-changes`, { status: 'Completed' }, alias)
+    return this.stubJson(
+      'POST',
+      `**/api/v1/rootfolders/${id}/path-changes`,
+      { status: 'Completed' },
+      alias,
+    )
   }
 
   stubAudiobookMove(id: number, alias = 'moveAudiobook') {
@@ -458,12 +550,25 @@ export class ApiStubs {
     }))
   }
 
-  stubFileSystemCheckVolume(overrides: Partial<FileSystemCheckVolumeResponse> = {}, alias = 'checkVolume') {
-    return this.stubJson('GET', '**/api/v1/filesystem/check-volume*', fileSystemCheckVolumeFixture(overrides), alias)
+  stubFileSystemCheckVolume(
+    overrides: Partial<FileSystemCheckVolumeResponse> = {},
+    alias = 'checkVolume',
+  ) {
+    return this.stubJson(
+      'GET',
+      '**/api/v1/filesystem/check-volume*',
+      fileSystemCheckVolumeFixture(overrides),
+      alias,
+    )
   }
 
   stubFileSystemValidate(alias = 'validateManualImportFolder') {
-    return this.stubJson('GET', '**/api/v1/filesystem/validate?path=*', fileSystemValidateFixture(), alias)
+    return this.stubJson(
+      'GET',
+      '**/api/v1/filesystem/validate?path=*',
+      fileSystemValidateFixture(),
+      alias,
+    )
   }
 
   stubManualImportPreview(
@@ -482,15 +587,30 @@ export class ApiStubs {
   }
 
   stubAddLibrary(audiobook: AudiobookResponse, alias = 'addAudiobookToLibrary') {
-    return this.stubJson('POST', '**/api/v1/library/add', { message: 'Audiobook added', audiobook }, alias)
+    return this.stubJson(
+      'POST',
+      '**/api/v1/library/add',
+      { message: 'Audiobook added', audiobook },
+      alias,
+    )
   }
 
   stubQualityProfiles(profiles: { id: number; name: string; isDefault: boolean }[]) {
     return this.stubJson('GET', '**/api/v1/qualityprofile', profiles, 'getQualityProfiles')
   }
 
-  stubLibraryPathPreview(fullPath: string, relativePath: string, root: string, alias = 'previewLibraryPath') {
-    return this.stubJson('POST', '**/api/v1/library/preview-path', { fullPath, relativePath, root }, alias)
+  stubLibraryPathPreview(
+    fullPath: string,
+    relativePath: string,
+    root: string,
+    alias = 'previewLibraryPath',
+  ) {
+    return this.stubJson(
+      'POST',
+      '**/api/v1/library/preview-path',
+      { fullPath, relativePath, root },
+      alias,
+    )
   }
 
   stubLibraryImportSavedResults(
@@ -543,8 +663,18 @@ export class ApiStubs {
     await this.stubSystemHealth()
     await this.stubSystemReadiness()
     await this.stubJson('GET', '**/api/v1/download/queue', [], 'getDownloadQueue')
-    await this.stubJson('GET', '**/api/v1/configuration/apikey', { apiKey: 'integration-test-key' }, 'getApiKey')
-    await this.stubJson('GET', '**/api/v1/antiforgery/token', { token: 'integration-test-token' }, 'getAntiforgeryToken')
+    await this.stubJson(
+      'GET',
+      '**/api/v1/configuration/apikey',
+      { apiKey: 'integration-test-key' },
+      'getApiKey',
+    )
+    await this.stubJson(
+      'GET',
+      '**/api/v1/antiforgery/token',
+      { token: 'integration-test-token' },
+      'getAntiforgeryToken',
+    )
     await this.register(/POST|PUT|PATCH|DELETE/, anyApiRoute, undefined, {
       statusCode: 501,
       body: { message: 'No mutation stub was configured.' },
