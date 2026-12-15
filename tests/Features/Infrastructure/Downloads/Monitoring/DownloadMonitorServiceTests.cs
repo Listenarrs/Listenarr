@@ -305,6 +305,37 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Monitoring
             Assert.NotNull(await _downloadRepository.GetByIdAsync(orphanCandidate.Id));
         }
 
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task MonitorDownloadsAsync_PollFailureRetainsDownloadWithoutLoggingRemoteDetails(bool timeout)
+        {
+            const string marker = "synthetic-poll-credential";
+            var adapter = _provider.GetServices<IDownloadClientAdapter>().OfType<DownloadCLientAdapterMock>().Single();
+            var failure = new HttpRequestException(marker, new Exception(marker), HttpStatusCode.ServiceUnavailable);
+            adapter.FilteredQueueException = timeout
+                ? new TaskCanceledException(marker, failure)
+                : new DownloadClientAdapterPollingException(marker, failure);
+            var download = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithDownloading(0)
+                .WithExternalId("1")
+                .WithDownloadClientConfiguration(client)
+                .Build());
+            var logs = new CredentialLogRecorder<DownloadMonitorProcessor>();
+            var processor = new DownloadMonitorProcessor(
+                _provider.GetRequiredService<IServiceScopeFactory>(),
+                _provider.GetRequiredService<IDownloadPushService>(),
+                _provider.GetRequiredService<TimeProvider>(), logs);
+
+            await processor.RunCycleAsync(CancellationToken.None);
+
+            Assert.NotNull(await _downloadRepository.GetByIdAsync(download.Id));
+            Assert.True(processor._nextClientPoll.ContainsKey(client.Id));
+            logs.AssertNoCredentials(marker);
+            Assert.Contains(logs.Lines, line => line.Contains("HttpStatus = 503", StringComparison.Ordinal));
+        }
+
         private Task<DownloadClientConfiguration> SaveQbittorrentClientAsync() =>
             _downloadClientConfigurationRepository.SaveAsync(new DownloadClientConfigurationBuilder()
                 .WithHost("localhost")
