@@ -139,8 +139,8 @@ import { getStartupConfigCached } from '@/services/startupConfigCache'
 getStartupConfigCached(2000)
   .catch(() => null)
   .then(() => {
-    apiService.ensureAntiforgeryForCurrentAuth().catch((e) => {
-      if (import.meta.env.DEV) console.debug('[ApiService] ensureAntiforgery failed', e)
+    apiService.ensureAntiforgeryForCurrentAuth().catch(() => {
+      if (import.meta.env.DEV) console.debug('[ApiService] ensureAntiforgery failed')
     })
   })
   .catch(() => {})

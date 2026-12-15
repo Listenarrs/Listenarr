@@ -446,8 +446,8 @@ watch(
             mamEnrichResults.value = settings.enrichResults ?? mamEnrichResults.value
             mamEnrichTopResults.value = settings.enrichTopResults ?? mamEnrichTopResults.value
           }
-        } catch (e) {
-          console.error('Failed to parse MyAnonamouse settings:', e)
+        } catch {
+          console.error('Failed to parse MyAnonamouse settings')
           mamId.value = ''
         }
       }
@@ -457,8 +457,8 @@ watch(
         try {
           const settings = JSON.parse(newIndexer.additionalSettings)
           iaCollection.value = settings.collection || 'librivoxaudio'
-        } catch (e) {
-          console.error('Failed to parse Internet Archive settings:', e)
+        } catch {
+          console.error('Failed to parse Internet Archive settings')
           iaCollection.value = 'librivoxaudio'
         }
       }
@@ -516,7 +516,7 @@ const testConnection = async () => {
       toast.error('Test failed', result.error || result.message || '')
     }
   } catch (error: unknown) {
-    console.error('Failed to test indexer:', error)
+    console.error('Failed to test indexer')
 
     // Try to parse error response body for detailed message
     let errorMessage = 'Failed to test indexer connection'
@@ -564,8 +564,8 @@ const handleSubmit = async () => {
 
     emit('saved')
     closeModal()
-  } catch (error) {
-    console.error('Failed to save indexer:', error)
+  } catch {
+    console.error('Failed to save indexer')
     toast.error('Save failed', 'Failed to save indexer')
   } finally {
     saving.value = false

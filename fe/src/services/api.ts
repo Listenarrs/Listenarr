@@ -70,6 +70,7 @@ import { sessionTokenManager } from '@/utils/sessionToken'
 import { logger } from '@/utils/logger'
 import { getRegionFromLanguage } from '@/utils/languageMapping'
 import { errorTracking } from '@/services/errorTracking'
+import { diagnosticRoute, diagnosticMethod, diagnosticFailure } from './diagnosticContext'
 import { normalizeQueueSnapshot } from '@/utils/queueSnapshot'
 import {
   applyApiVersionFromStartupConfig,
@@ -110,6 +111,39 @@ class ApiService {
 
   private buildAuthHeaders(): Record<string, string> {
     return {}
+  }
+
+  private async fetchWithDiagnostics(
+    endpoint: string,
+    url: string,
+    config: RequestInit,
+    attempt = 0,
+  ): Promise<Response> {
+    const method = diagnosticMethod((config.method || 'GET').toUpperCase())
+    const route = diagnosticRoute(endpoint)
+    const started = performance.now()
+    try {
+      const response = await fetch(url, config)
+      const details = {
+        method,
+        route,
+        status: response.status,
+        attempt,
+        durationMs: Math.round(performance.now() - started),
+      }
+      if (!response.ok) logger.warn('[ApiService] HTTP request failed', details)
+      else logger.debug('[ApiService] HTTP request completed', details)
+      return response
+    } catch (error) {
+      logger.warn('[ApiService] HTTP transport failed', {
+        method,
+        route,
+        attempt,
+        durationMs: Math.round(performance.now() - started),
+        ...diagnosticFailure(error),
+      })
+      throw error
+    }
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -155,7 +189,7 @@ class ApiService {
 
     let resp: Response
     try {
-      resp = await fetch(url, config)
+      resp = await this.fetchWithDiagnostics(endpoint, url, config)
     } catch {
       logger.error('[ApiService] Network error')
       throw new Error('Network error')
@@ -206,7 +240,7 @@ class ApiService {
           }
 
           try {
-            resp = await fetch(url, retryConfig)
+            resp = await this.fetchWithDiagnostics(endpoint, url, retryConfig, retryAttempts)
           } catch {
             logger.error('[ApiService] Network error during CSRF retry')
             throw new Error('Network error')
@@ -1692,8 +1726,8 @@ class ApiService {
             }
           } catch {}
         }
-      } catch (e) {
-        logger.debug('[ApiService] amazon-image-detect error', e)
+      } catch {
+        logger.debug('[ApiService] amazon-image-detect error')
       }
 
       return imageUrl
@@ -1708,9 +1742,9 @@ class ApiService {
         const identifier = filename.replace(/\.[^.]+$/, '')
         return buildApiImageUrl(identifier)
       }
-    } catch (e) {
+    } catch {
       // fall back to default behavior below on any error
-      logger.debug('[ApiService] getImageUrl library-detect error', e)
+      logger.debug('[ApiService] getImageUrl library-detect error')
     }
 
     // If the stored path is the authors cache path, convert to our images API endpoint
@@ -1722,8 +1756,8 @@ class ApiService {
         const identifier = filename.replace(/\.[^.]+$/, '')
         return buildApiImageUrl(identifier)
       }
-    } catch (e) {
-      logger.debug('[ApiService] getImageUrl authors-detect error', e)
+    } catch {
+      logger.debug('[ApiService] getImageUrl authors-detect error')
     }
 
     // Convert other relative URLs to absolute (no query-string auth tokens).
@@ -2099,8 +2133,9 @@ class ApiService {
       const headers: Record<string, string> = headersToUse ? { ...headersToUse } : {}
 
       logger.debug('[ApiService] fetching antiforgery token', {
-        url: `${API_BASE_URL}/antiforgery/token`,
-        headers,
+        route: '/antiforgery/token',
+        authorizationPresent: !!headers['Authorization'],
+        apiKeyPresent: !!(headers['X-Api-Key'] || headers['x-api-key']),
       })
 
       const resp = await fetch(`${API_BASE_URL}/antiforgery/token`, {
@@ -2116,7 +2151,6 @@ class ApiService {
       const token = json?.token ?? null
       logger.debug('[ApiService] antiforgery token fetched', {
         tokenExists: !!token,
-        tokenLength: token ? token.length : 0,
       })
       // Cache the token in memory for the current session
       this.antiforgeryToken = token
@@ -2182,10 +2216,9 @@ class ApiService {
           const token = await this.fetchAntiforgeryToken()
           logger.debug('[ApiService] Fetched antiforgery token after login', {
             tokenExists: !!token,
-            tokenLength: token ? token.length : 0,
           })
-        } catch (e) {
-          logger.debug('[ApiService] Failed to fetch antiforgery token after login', e)
+        } catch {
+          logger.debug('[ApiService] Failed to fetch antiforgery token after login')
         }
       })()
       await this.tokenReadyPromise
@@ -2201,10 +2234,9 @@ class ApiService {
           const token = await this.fetchAntiforgeryToken()
           logger.debug('[ApiService] Fetched antiforgery token after anonymous login', {
             tokenExists: !!token,
-            tokenLength: token ? token.length : 0,
           })
-        } catch (e) {
-          logger.debug('[ApiService] Failed to fetch antiforgery token after anonymous login', e)
+        } catch {
+          logger.debug('[ApiService] Failed to fetch antiforgery token after anonymous login')
         }
       })()
       await this.tokenReadyPromise
@@ -2255,8 +2287,8 @@ class ApiService {
       try {
         await this.fetchAntiforgeryToken()
         logger.debug('[ApiService] Fetched antiforgery token after logout')
-      } catch (e) {
-        logger.debug('[ApiService] Failed to fetch antiforgery token after logout', e)
+      } catch {
+        logger.debug('[ApiService] Failed to fetch antiforgery token after logout')
       }
     }
   }

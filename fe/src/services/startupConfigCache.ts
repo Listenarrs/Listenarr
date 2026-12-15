@@ -36,14 +36,14 @@ export async function getStartupConfigCached(ttlMs = 5000): Promise<StartupConfi
     _inflight = apiService
       .getBootstrapConfig()
       .then((cfg) => {
-        logger.debug('[startupConfigCache] Raw bootstrap response:', cfg)
+        logger.debug('[startupConfigCache] Bootstrap response received')
         applyApiVersionFromStartupConfig(cfg)
         _cache = cfg
         _cacheTs = Date.now()
         return cfg
       })
-      .catch((err) => {
-        logger.debug('[startupConfigCache] Error fetching bootstrap config:', err)
+      .catch(() => {
+        logger.debug('[startupConfigCache] Error fetching bootstrap config')
         _cache = null
         _cacheTs = Date.now()
         return null

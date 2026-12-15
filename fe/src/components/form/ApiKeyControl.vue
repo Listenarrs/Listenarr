@@ -110,8 +110,8 @@ async function onRegenerate() {
         }, 2000)
       }
     }
-  } catch (e) {
-    console.error('Failed to (re)generate API key', e)
+  } catch {
+    console.error('Failed to (re)generate API key')
   }
 }
 </script>

@@ -1337,7 +1337,7 @@ const refreshAuthPresentationFromStartupConfig = async (force: boolean = false) 
     // Only show the "auth disabled" banner when startup config explicitly says auth is off.
     // Unknown/missing/transient states should not be treated as disabled.
     authEnabled.value = parsedAuthEnabled ?? true
-    logger.debug('Startup config refreshed', { authEnabled: authEnabled.value, cfg, force })
+    logger.debug('Startup config refreshed', { authEnabled: authEnabled.value, force })
   } catch {
     // Avoid false-positive no-auth warning banner when startup config fetch is transiently unavailable.
     authEnabled.value = true
@@ -1370,9 +1370,9 @@ onMounted(async () => {
     // Check if we have valid session/authentication
     const sessionCheck = await apiService.getServiceHealth()
     updateSidebarVersion(sessionCheck)
-    logger.debug('Session verification successful:', sessionCheck)
+    logger.debug('Session verification successful')
   } catch (sessionError) {
-    logger.warn('Session verification failed:', String(sessionError))
+    logger.warn('Session verification failed')
     // If we get 401/403, clear any stale auth state
     const status =
       sessionError && typeof sessionError === 'object' && 'status' in sessionError
@@ -1393,8 +1393,8 @@ onMounted(async () => {
   // session cookie or API key can be applied to the handshake.
   try {
     await signalRService.connect()
-  } catch (e) {
-    logger.debug('SignalR connect after auth failed (will retry):', e)
+  } catch {
+    logger.debug('SignalR connect after auth failed (will retry)')
   }
 
   // Log session state after authentication attempt
@@ -1614,8 +1614,8 @@ const logout = async () => {
     logger.debug('Auth logout completed, redirecting to login')
     // Instead of reloading, redirect to login - the router guard will handle authentication
     await router.push({ name: 'login' })
-  } catch (error) {
-    logger.error('Error during logout:', error)
+  } catch {
+    logger.error('Error during logout')
     // Force redirect to login even if logout fails
     await router.push({ name: 'login' })
   }

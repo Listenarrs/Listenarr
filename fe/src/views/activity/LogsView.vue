@@ -20,7 +20,10 @@
     <div class="page-header">
       <div class="header-content">
         <h1><PhFileText /> Application Logs</h1>
-        <p>View and search application log entries</p>
+        <p>
+          View and search application log entries. Review logs before sharing; older entries may
+          contain credentials.
+        </p>
       </div>
       <div class="header-actions">
         <button class="action-button btn" @click="refreshLogs" :disabled="loading">
@@ -194,7 +197,7 @@ const loadLogs = async () => {
     const data = await getLogs(1000) // Get up to 1000 logs
     logs.value = data
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to load logs'
+    error.value = 'Failed to load logs'
     errorTracking.captureException(err as Error, { component: 'LogsView', operation: 'loadLogs' })
   } finally {
     loading.value = false
