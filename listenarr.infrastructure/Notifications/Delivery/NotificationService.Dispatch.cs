@@ -77,11 +77,11 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
             {
                 // HttpClient reports its own timeout as a cancellation. Only that one is absorbed here;
                 // a cancellation somebody asked for still stops the whole dispatch.
-                _logger.LogWarning(ex, "Sending the {Trigger} notification to one target timed out; continuing with the remaining targets", trigger);
+                _logger.LogWarning("Sending the {Trigger} notification to one target timed out; continuing with the remaining targets. Failure={Failure}", trigger, ExceptionLogDiagnostics.Describe(ex));
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Sending the {Trigger} notification to one target failed; continuing with the remaining targets", trigger);
+                _logger.LogWarning("Sending the {Trigger} notification to one target failed; continuing with the remaining targets. Failure={Failure}", trigger, ExceptionLogDiagnostics.Describe(ex));
             }
         }
 
@@ -109,7 +109,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Sending the {Trigger} notification failed for {Context}", trigger, failureContext);
+                _logger.LogDebug("Sending the {Trigger} notification failed for {Context}. Failure={Failure}", trigger, failureContext, ExceptionLogDiagnostics.Describe(ex));
             }
         }
     }

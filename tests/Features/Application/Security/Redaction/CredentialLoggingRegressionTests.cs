@@ -30,7 +30,7 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task Attachment_DiagnosticsOmitSignedUrlAndRawException(string? baseUrl, string outcome)
     {
         var logs = new CredentialLogRecorder<NotificationService>();
-        var imageUrl = "https://covers.example.com/private/" + Capability + "?signature=" + Key;
+        var imageUrl = "https://" + Capability + ".covers.example.com/private/" + Capability + "?signature=" + Key;
         string? sent = null;
         using var http = CreateClient(request =>
         {
@@ -45,6 +45,8 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         Assert.Equal(imageUrl, sent);
         Assert.NotNull(payload);
         if (outcome == "ok") Assert.Equal(Capability, Encoding.UTF8.GetString(Assert.IsType<NotificationPayloadBuilder.AttachmentInfo>(attachment).ImageData));
+        if (outcome == "error") Assert.Contains(logs.Lines, line => line.Contains("HTTP 400", StringComparison.Ordinal));
+        if (outcome == "disconnect") Assert.Contains(logs.Lines, line => line.Contains("HttpRequestException", StringComparison.Ordinal));
         logs.AssertNoCredentials(Key, Capability);
     }
 

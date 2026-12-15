@@ -12,7 +12,7 @@ namespace Listenarr.Infrastructure.Notifications.Discord;
 // A compromised or outdated child cannot register arbitrary events or choose log severity.
 internal static class DiscordBotDiagnosticProtocol
 {
-    private const int MaxLineLength = 1024;
+    internal const int MaxLineLength = 1024;
     private sealed record Definition(string Level, Dictionary<string, string> Fields);
 
     private static readonly Dictionary<string, Definition> Definitions = LoadDefinitions();
