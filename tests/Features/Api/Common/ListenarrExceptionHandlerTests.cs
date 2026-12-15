@@ -89,6 +89,27 @@ public sealed class ListenarrExceptionHandlerTests
         Assert.Equal("internal_error", written.Extensions["code"]);
     }
 
+    [Fact]
+    public async Task UnknownException_DiagnosticsRetainStatusAndRouteWithoutRequestSecrets()
+    {
+        const string marker = "synthetic-inbound-request-key";
+        var logs = new Listenarr.Tests.Common.CredentialLogRecorder<ListenarrExceptionHandler>();
+        var problem = new Mock<IProblemDetailsService>();
+        problem.Setup(service => service.TryWriteAsync(It.IsAny<ProblemDetailsContext>())).ReturnsAsync(true);
+        var handler = new ListenarrExceptionHandler(new TestHostEnvironment(Environments.Production), logs, problem.Object);
+        var context = new DefaultHttpContext { TraceIdentifier = marker };
+        context.Request.Method = "GET";
+        context.Request.Path = "/api/test/" + marker;
+        context.Request.QueryString = new QueryString("?token=" + marker);
+        context.SetEndpoint(new Microsoft.AspNetCore.Routing.RouteEndpoint(_ => Task.CompletedTask,
+            Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse("api/test/{id}"), 0,
+            EndpointMetadataCollection.Empty, "test"));
+        await handler.TryHandleAsync(context, new HttpRequestException(marker, new Exception(marker),
+            System.Net.HttpStatusCode.ServiceUnavailable), CancellationToken.None);
+        logs.AssertNoCredentials(marker);
+        Assert.Contains(logs.Lines, line => line.Contains("api/test/{id}") && line.Contains("upstream status 503"));
+    }
+
     private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = environmentName;

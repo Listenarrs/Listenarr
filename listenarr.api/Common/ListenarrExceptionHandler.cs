@@ -29,27 +29,16 @@ public sealed class ListenarrExceptionHandler(
         var mapping = Map(exception);
         var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
 
-        if (mapping.Status >= StatusCodes.Status500InternalServerError
-            && exception is not ApplicationUnavailableException)
-        {
-            logger.LogError(
-                exception,
-                "Unhandled API exception for {Method} {Path}; error code {ErrorCode}; trace {TraceId}",
-                httpContext.Request.Method,
-                httpContext.Request.Path,
-                mapping.Code,
-                traceId);
-        }
-        else
-        {
-            logger.LogWarning(
-                exception,
-                "API request failed for {Method} {Path}; error code {ErrorCode}; trace {TraceId}",
-                httpContext.Request.Method,
-                httpContext.Request.Path,
-                mapping.Code,
-                traceId);
-        }
+        var failure = ExceptionLogDiagnostics.Describe(exception,
+            [typeof(ListenarrExceptionHandler).Assembly, typeof(ExceptionLogDiagnostics).Assembly]);
+        var level = mapping.Status >= StatusCodes.Status500InternalServerError
+            && exception is not ApplicationUnavailableException ? LogLevel.Error : LogLevel.Warning;
+        logger.Log(level,
+            "API request failed for {Method} {Route}; status {Status}; exception {ExceptionType}; upstream status {UpstreamStatus}; HTTP error {HttpError}; socket error {SocketError}; line {Line}; position {Position}",
+            RequestLogDiagnostics.Method(httpContext), RequestLogDiagnostics.Route(httpContext),
+            mapping.Status, failure.Type, failure.HttpStatus, failure.HttpError, failure.SocketError, failure.Line, failure.Position);
+        if (failure.ApplicationFrames != null)
+            logger.LogDebug("API failure application frames: {Frames}", failure.ApplicationFrames);
 
         httpContext.Response.StatusCode = mapping.Status;
         var problem = new ProblemDetails
