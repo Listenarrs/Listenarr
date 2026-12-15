@@ -20,6 +20,9 @@ internal static class PlatformRegistrationExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        // Framework HTTP loggers emit complete URL paths, which may contain tracker passkeys,
+        // signed image capabilities or webhook tokens. Keep diagnostics at source-aware call sites.
+        services.ConfigureHttpClientDefaults(client => client.RemoveAllLoggers());
         services.AddHttpClient("default")
             .ConfigureHttpClient((provider, client) =>
                 client.Timeout = TimeSpan.FromSeconds(

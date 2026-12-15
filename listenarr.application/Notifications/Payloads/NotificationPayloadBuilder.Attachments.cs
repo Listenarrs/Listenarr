@@ -86,12 +86,12 @@ namespace Listenarr.Application.Notifications.Payloads
                     imageUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
                     absoluteImageUrl = imageUrl;
-                    logInfo?.Invoke($"Image URL is already absolute: {absoluteImageUrl}");
+                    logInfo?.Invoke($"Image URL is already absolute: {LogRedaction.SanitizeUrl(absoluteImageUrl)}");
                 }
                 else if (imageUrl.StartsWith("/") && !string.IsNullOrWhiteSpace(startupBaseUrl))
                 {
                     absoluteImageUrl = startupBaseUrl.TrimEnd('/') + imageUrl;
-                    logInfo?.Invoke($"Constructed absolute URL from relative path: {absoluteImageUrl}");
+                    logInfo?.Invoke($"Constructed absolute URL from relative path: {LogRedaction.SanitizeUrl(absoluteImageUrl)}");
                 }
                 else if (imageUrl.StartsWith("/") && startupBaseUrl == null && requestContextAccessor?.Current != null)
                 {
@@ -107,7 +107,7 @@ namespace Listenarr.Application.Notifications.Payloads
             {
                 try
                 {
-                    logInfo?.Invoke($"Attempting to download image for attachment: {absoluteImageUrl}");
+                    logInfo?.Invoke($"Attempting to download image for attachment: {LogRedaction.SanitizeUrl(absoluteImageUrl)}");
                     var imageResponse = await httpClient.GetAsync(absoluteImageUrl);
                     if (imageResponse.IsSuccessStatusCode)
                     {
@@ -129,21 +129,21 @@ namespace Listenarr.Application.Notifications.Payloads
                             };
 
                             attachmentFilename = filename;
-                            logInfo?.Invoke($"Successfully downloaded image for notification: {absoluteImageUrl}");
+                            logInfo?.Invoke($"Successfully downloaded image for notification: {LogRedaction.SanitizeUrl(absoluteImageUrl)}");
                         }
                         else
                         {
-                            logInfo?.Invoke($"Downloaded image has no data: {absoluteImageUrl}");
+                            logInfo?.Invoke($"Downloaded image has no data: {LogRedaction.SanitizeUrl(absoluteImageUrl)}");
                         }
                     }
                     else
                     {
-                        logInfo?.Invoke($"Failed to download image for notification: {absoluteImageUrl} - HTTP {imageResponse.StatusCode}");
+                        logInfo?.Invoke($"Failed to download image for notification: {LogRedaction.SanitizeUrl(absoluteImageUrl)} - HTTP {imageResponse.StatusCode}");
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logDebug?.Invoke(ex, $"Error downloading image for notification from {absoluteImageUrl}: {ex.Message}");
+                    logDebug?.Invoke(new HttpRequestException("Notification image download failed."), $"Error downloading image for notification from {LogRedaction.SanitizeUrl(absoluteImageUrl)}: {ex.GetType().Name}");
                 }
             }
 

@@ -61,7 +61,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["mode"] = "queue",
                     ["output"] = "json"
                 });
-                logger.LogDebug("SABnzbd queue request (redacted): {Url}", LogRedaction.RedactText(requestUrl, requestBuilder.BuildSensitiveValues(requestContext)));
+                logger.LogDebug("SABnzbd queue request (redacted): {Url}", LogRedaction.SanitizeUrl(requestUrl));
 
                 using var http = httpFactory.CreateClient(clientType);
                 using var response = await http.GetAsync(requestUrl, ct);
@@ -122,10 +122,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                         // must fail the snapshot instead of silently dropping out of it.
                         if (!isMonitorPoll)
                         {
-                            throw new DownloadClientAdapterPollingException(IncompleteSnapshotMessage, ex);
+                            throw new DownloadClientAdapterPollingException(IncompleteSnapshotMessage);
                         }
 
-                        logger.LogError(ex, "Error parsing SABnzbd queue item");
+                        logger.LogError("Error parsing SABnzbd queue item ({ExceptionType})", ex.GetType().Name);
                     }
                 }
                 logger.LogInformation("Retrieved {Count} items from SABnzbd active queue", items.Count);
@@ -154,8 +154,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Error getting SABnzbd queue");
-                throw new DownloadClientAdapterPollingException("Error polling SABnzbd queue.", ex);
+                logger.LogError("Error getting SABnzbd queue ({ExceptionType})", ex.GetType().Name);
+                throw new DownloadClientAdapterPollingException("Error polling SABnzbd queue.");
             }
 
             return items;
@@ -353,10 +353,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     {
                         if (isFullPoll)
                         {
-                            throw new DownloadClientAdapterPollingException(IncompleteSnapshotMessage, ex);
+                            throw new DownloadClientAdapterPollingException(IncompleteSnapshotMessage);
                         }
 
-                        logger.LogDebug(ex, "Error parsing SABnzbd history item");
+                        logger.LogDebug("Error parsing SABnzbd history item ({ExceptionType})", ex.GetType().Name);
                     }
                 }
                 logger.LogInformation("Retrieved {Count} total items from SABnzbd (queue + history)", items.Count);
@@ -367,10 +367,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogDebug(ex, "Failed to fetch SABnzbd history for queue enrichment (non-fatal)");
+                logger.LogDebug("Failed to fetch SABnzbd history for queue enrichment (non-fatal) ({ExceptionType})", ex.GetType().Name);
                 if (historyFailureIsFatal)
                 {
-                    throw new DownloadClientAdapterPollingException("Error polling SABnzbd history.", ex);
+                    throw new DownloadClientAdapterPollingException("Error polling SABnzbd history.");
                 }
             }
         }

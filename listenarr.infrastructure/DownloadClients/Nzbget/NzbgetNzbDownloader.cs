@@ -8,7 +8,6 @@
  * (at your option) any later version.
  */
 
-using System.Text;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Nzbget
@@ -57,23 +56,21 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
 
                 if (contentBytes.Length > 0 && contentBytes.Length < 500)
                 {
-                    var contentText = Encoding.UTF8.GetString(contentBytes);
-                    _logger.LogWarning("NZB content is suspiciously small ({Size} bytes). Content: {Content}",
-                        contentBytes.Length, contentText);
+                    _logger.LogWarning("NZB content is suspiciously small ({Size} bytes); content omitted", contentBytes.Length);
                 }
 
                 if (contentBytes.Length == 0)
                 {
                     _logger.LogError("Downloaded NZB file is empty (0 bytes) from {Url}", LogRedaction.SanitizeUrl(nzbUrl));
-                    throw new InvalidOperationException($"Downloaded NZB file is empty from {nzbUrl}");
+                    throw new InvalidOperationException("Downloaded NZB file is empty.");
                 }
 
                 return contentBytes;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Failed to download NZB content from {Url}", LogRedaction.SanitizeUrl(nzbUrl));
-                throw new InvalidOperationException($"Unable to retrieve NZB content from {nzbUrl}");
+                _logger.LogError("Failed to download NZB content from {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(nzbUrl), ex.GetType().Name);
+                throw new InvalidOperationException("Unable to retrieve NZB content.");
             }
         }
     }

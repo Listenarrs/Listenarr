@@ -76,8 +76,8 @@ namespace Listenarr.Tests.Features.Api.Features.Prowlarr
 
             // Verify a 'Indexers processed' log entry exists
             Assert.True(mockLogger.Invocations.Any(inv => inv.ToString().Contains("Indexers processed")), "Expected a log entry containing 'Indexers processed'");
-            // Verify that raw payload was logged (redacted/truncated text should include the indexer name)
-            Assert.True(mockLogger.Invocations.Any(inv => inv.ToString().Contains("Unit Test Indexer")), "Expected a log entry containing the indexer name");
+            // Payload bodies and their credential fields must not be logged.
+            Assert.DoesNotContain(mockLogger.Invocations, inv => inv.ToString().Contains("payload body"));
 
             // Verify that a notification was published (activity dropdown) and a toast was shown once
             mockToastService.Verify(

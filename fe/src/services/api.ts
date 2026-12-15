@@ -156,8 +156,8 @@ class ApiService {
     let resp: Response
     try {
       resp = await fetch(url, config)
-    } catch (err) {
-      logger.error('[ApiService] Network error', err)
+    } catch {
+      logger.error('[ApiService] Network error')
       throw new Error('Network error')
     }
 
@@ -207,8 +207,8 @@ class ApiService {
 
           try {
             resp = await fetch(url, retryConfig)
-          } catch (err) {
-            logger.error('[ApiService] Network error during CSRF retry', err)
+          } catch {
+            logger.error('[ApiService] Network error during CSRF retry')
             throw new Error('Network error')
           }
 

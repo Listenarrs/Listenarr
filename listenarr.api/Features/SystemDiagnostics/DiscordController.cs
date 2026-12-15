@@ -89,7 +89,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogWarning(ex, "Failed to call /users/@me for diagnostics");
+                    _logger.LogWarning("Failed to call /users/@me for diagnostics ({ExceptionType})", ex.GetType().Name);
                 }
 
                 // If a guild id is configured, try to GET the guild - if 200 -> bot is in guild
@@ -114,9 +114,9 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                     }
 
                     // Other errors - return not installed with details
-                    var guildBody = await guildResp.Content.ReadAsStringAsync();
-                    _logger.LogWarning("Discord guild check returned {Status}: {Body}", guildResp.StatusCode, LogRedaction.RedactText(guildBody, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { token })));
-                    return StatusCode(500, new { success = false, message = "Failed to verify guild membership", status = (int)guildResp.StatusCode, body = guildBody });
+                    // Never return raw upstream error bodies to browser diagnostics.
+                    _logger.LogWarning("Discord guild check returned {Status} (response body omitted)", guildResp.StatusCode);
+                    return StatusCode(500, new { success = false, message = "Failed to verify guild membership", status = (int)guildResp.StatusCode });
                 }
 
                 // No guild configured - verify token by fetching the bot user
@@ -132,14 +132,14 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                     return BadRequest(new { success = false, message = "Invalid bot token (unauthorized)" });
                 }
 
-                var meCheckBody = await meRespCheck.Content.ReadAsStringAsync();
-                _logger.LogWarning("Discord token validation returned {Status}: {Body}", meRespCheck.StatusCode, LogRedaction.RedactText(meCheckBody, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { token })));
-                return StatusCode(500, new { success = false, message = "Failed to validate bot token", status = (int)meRespCheck.StatusCode, body = meCheckBody });
+
+                _logger.LogWarning("Discord token validation returned {Status} (response body omitted)", meRespCheck.StatusCode);
+                return StatusCode(500, new { success = false, message = "Failed to validate bot token", status = (int)meRespCheck.StatusCode });
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error checking Discord status");
-                return StatusCode(500, new { success = false, message = ex.Message });
+                _logger.LogError("Error checking Discord status ({ExceptionType})", ex.GetType().Name);
+                return StatusCode(500, new { success = false, message = "Error checking Discord status" });
             }
         }
 
@@ -172,7 +172,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                     meBody = await meResp.Content.ReadAsStringAsync();
                     if (meResp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                     {
-                        return BadRequest(new { success = false, message = "Invalid bot token (unauthorized)", body = meBody });
+                        return BadRequest(new { success = false, message = "Invalid bot token (unauthorized)" });
                     }
 
                     if (meResp.IsSuccessStatusCode)
@@ -191,13 +191,13 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogWarning(ex, "Discord register-commands: failed to call /users/@me");
+                    _logger.LogWarning("Discord register-commands: failed to call /users/@me ({ExceptionType})", ex.GetType().Name);
                 }
 
                 if (!string.IsNullOrWhiteSpace(botId) && botId != appId)
                 {
                     _logger.LogWarning("Discord register-commands: application id mismatch - configured appId={AppId} but token belongs to botId={BotId}", appId, botId);
-                    return BadRequest(new { success = false, message = "Bot token does not belong to the configured Application ID. Ensure the Application ID and Bot Token are from the same Discord application.", details = new { configuredAppId = appId, tokenBotId = botId, me = meBody } });
+                    return BadRequest(new { success = false, message = "Bot token does not belong to the configured Application ID. Ensure the Application ID and Bot Token are from the same Discord application." });
                 }
 
                 // Build commands payload
@@ -264,16 +264,16 @@ namespace Listenarr.Api.Features.SystemDiagnostics
 
                 if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
-                    return BadRequest(new { success = false, message = "Invalid bot token (unauthorized)", body });
+                    return BadRequest(new { success = false, message = "Invalid bot token (unauthorized)" });
                 }
 
-                _logger.LogWarning("Register commands returned {Status}: {Body}", resp.StatusCode, LogRedaction.RedactText(body, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { token })));
-                return StatusCode((int)resp.StatusCode, new { success = false, message = "Failed to register commands", body });
+                _logger.LogWarning("Register commands returned {Status} (response body omitted)", resp.StatusCode);
+                return StatusCode((int)resp.StatusCode, new { success = false, message = "Failed to register commands" });
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error registering Discord commands");
-                return StatusCode(500, new { success = false, message = ex.Message });
+                _logger.LogError("Error registering Discord commands ({ExceptionType})", ex.GetType().Name);
+                return StatusCode(500, new { success = false, message = "Error registering Discord commands" });
             }
         }
 
@@ -323,7 +323,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug(ex, "Failed to run diagnostics before starting bot");
+                    _logger.LogDebug("Failed to run diagnostics before starting bot ({ExceptionType})", ex.GetType().Name);
                 }
 
                 var started = await _botService.StartBotAsync();
@@ -339,8 +339,8 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error starting Discord bot");
-                return StatusCode(500, new { success = false, message = ex.Message });
+                _logger.LogError("Error starting Discord bot ({ExceptionType})", ex.GetType().Name);
+                return StatusCode(500, new { success = false, message = "Error starting Discord bot" });
             }
         }
 
@@ -365,8 +365,8 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error stopping Discord bot");
-                return StatusCode(500, new { success = false, message = ex.Message });
+                _logger.LogError("Error stopping Discord bot ({ExceptionType})", ex.GetType().Name);
+                return StatusCode(500, new { success = false, message = "Error stopping Discord bot" });
             }
         }
 
@@ -384,8 +384,8 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error getting Discord bot status");
-                return StatusCode(500, new { success = false, message = ex.Message });
+                _logger.LogError("Error getting Discord bot status ({ExceptionType})", ex.GetType().Name);
+                return StatusCode(500, new { success = false, message = "Error getting Discord bot status" });
             }
         }
 
@@ -422,16 +422,20 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                     };
 
                     var res = await _processRunner.RunAsync(psi, 2000);
-                    nodeVersion = res.Stdout?.Trim();
-                    nodeError = res.Stderr?.Trim();
+                    var version = res.Stdout?.Trim();
+                    if (res.ExitCode == 0 && !res.TimedOut && version is { Length: <= 64 } &&
+                        System.Text.RegularExpressions.Regex.IsMatch(version, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"))
+                        nodeVersion = version;
+                    nodeError = res.ExitCode != 0 || !string.IsNullOrWhiteSpace(res.Stderr) ? "Node.js returned an error" : null;
                     if (res.TimedOut)
                     {
-                        nodeError = (nodeError ?? string.Empty) + " (timed out)";
+                        nodeError = "Node.js version check timed out";
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    nodeError = ex.Message;
+                    nodeError = "Node.js version check failed";
+                    _logger.LogDebug("Node version check failed ({ExceptionType})", ex.GetType().Name);
                 }
 
                 return Ok(new
@@ -448,8 +452,8 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error running Discord diagnostics");
-                return StatusCode(500, new { success = false, message = ex.Message });
+                _logger.LogError("Error running Discord diagnostics ({ExceptionType})", ex.GetType().Name);
+                return StatusCode(500, new { success = false, message = "Error running Discord diagnostics" });
             }
         }
     }

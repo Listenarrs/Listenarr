@@ -22,12 +22,7 @@ using Listenarr.Tests.Mocks.DownloadClients;
 
 namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
 {
-    /// <summary>
-    /// The add workflow logs the download client's response body on both failure paths. Redaction
-    /// masks known secret values and leaves everything else as the client sent it, newlines and
-    /// all, so a response body could put arbitrary lines into the log or flood it. These pin that
-    /// both call sites go through the sanitizer.
-    /// </summary>
+    // Error bodies can echo tracker credentials that are absent from the environment.
     [Trait("Area", "DownloadClients")]
     [Trait("Name", "QbittorrentAddWorkflowLoggingTests")]
     [Trait("Category", "Qbittorrent")]
@@ -36,7 +31,7 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
         // A body of the shape a hostile or merely broken client can return: a newline, then a
         // line that reads like a log entry of its own.
         private const string ForgedBody =
-            "Fails.\nfail: Listenarr.Api[0] Download client removed every audiobook file";
+            "Fails. private-tracker-key+/=\nfail: Listenarr.Api[0] Download client removed every audiobook file";
 
         private async Task<IReadOnlyList<string>> LoggedLinesForAddStatus(HttpStatusCode status)
         {
@@ -68,33 +63,31 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
             await Assert.ThrowsAnyAsync<DownloadClientSubmissionException>(
                 () => gateway.AddAsync(client, PreparedSubmissionTestFactory.Torrent(searchResult)));
 
-            return logs.EntriesContaining("Fails.");
+            return logs.EntriesContaining("");
         }
 
         [Fact]
         [Trait("Scenario", "A refusal body cannot forge a log line")]
-        public async Task AddAsync_WhenTheClientRefusesTheRelease_SanitizesTheLoggedResponseBody()
+        public async Task AddAsync_WhenTheClientRefusesTheRelease_OmitsTheResponseBody()
         {
             var lines = await LoggedLinesForAddStatus(HttpStatusCode.Conflict);
 
-            var line = Assert.Single(lines);
-            Assert.DoesNotContain('\n', line);
-            Assert.DoesNotContain('\r', line);
-            Assert.Contains("Download client removed every audiobook file", line, StringComparison.Ordinal);
+            Assert.NotEmpty(lines);
+            Assert.DoesNotContain(lines, line => line.Contains("Download client removed every audiobook file", StringComparison.Ordinal)
+                || line.Contains("private-tracker-key", StringComparison.Ordinal) || line.Contains("Fails.", StringComparison.Ordinal));
         }
 
         [Fact]
         [Trait("Scenario", "A failure body cannot forge a log line either")]
-        public async Task AddAsync_WhenTheClientFails_SanitizesTheLoggedResponseBody()
+        public async Task AddAsync_WhenTheClientFails_OmitsTheResponseBody()
         {
             // The second call site, three lines from the first. Sanitizing only the line this
             // change adds would leave the identical hole beside it.
             var lines = await LoggedLinesForAddStatus(HttpStatusCode.InternalServerError);
 
-            var line = Assert.Single(lines);
-            Assert.DoesNotContain('\n', line);
-            Assert.DoesNotContain('\r', line);
-            Assert.Contains("Download client removed every audiobook file", line, StringComparison.Ordinal);
+            Assert.NotEmpty(lines);
+            Assert.DoesNotContain(lines, line => line.Contains("Download client removed every audiobook file", StringComparison.Ordinal)
+                || line.Contains("private-tracker-key", StringComparison.Ordinal) || line.Contains("Fails.", StringComparison.Ordinal));
         }
 
         private sealed class AddLogRecorder : ILoggerProvider
