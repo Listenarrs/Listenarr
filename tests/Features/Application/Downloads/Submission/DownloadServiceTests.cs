@@ -233,12 +233,10 @@ namespace Listenarr.Tests.Features.Application.Downloads.Submission
         }
 
         [Fact]
-        public async Task SendToDownloadClientAsync_SanitizesTheClientMessageItWritesToHistory()
+        public async Task SendToDownloadClientAsync_OmitsArbitraryClientMessageFromHistory()
         {
-            // The client's own error text lands in a durable row the user can read. A download
-            // client that answers with an HTML error page, or a release title carried back into
-            // the message, can put newlines and several kilobytes into it. Passing failure.Message
-            // straight through stores that verbatim, twice, and lets a newline forge log lines.
+            // A durable history row must not retain arbitrary client text, even if the
+            // adapter wraps it in a user-facing submission exception.
             var rawMessage = "SABnzbd error: cannot write to\n/incomplete/downloads " + new string('x', 400);
             var rejection = new DownloadClientSubmissionException(rawMessage);
             var gatewayMock = new Mock<IDownloadClientGateway>(MockBehavior.Strict);
@@ -279,7 +277,48 @@ namespace Listenarr.Tests.Features.Application.Downloads.Submission
             Assert.DoesNotContain("\r", recordedMessage!);
             Assert.True(recordedMessage!.Length <= 203, $"recorded message was {recordedMessage.Length} characters");
             Assert.NotEqual(rawMessage, recordedMessage);
-            Assert.StartsWith("SABnzbd error: cannot write to", recordedMessage!);
+            Assert.Equal("Download client submission failed (DownloadClientSubmissionException).", recordedMessage);
+        }
+
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task RejectedSubmissionHistory_OmitsRemoteCredentialsAndPreservesStatus(bool typed)
+        {
+            const string marker = "synthetic-history-capability";
+            var remote = new HttpRequestException("Request failed at https://fixture.invalid/" + marker,
+                null, System.Net.HttpStatusCode.ServiceUnavailable);
+            Exception failure = typed ? new DownloadClientSubmissionException(remote.Message, remote) : remote;
+            var history = new Mock<IDownloadHistoryService>();
+            string? recorded = null;
+            history.Setup(h => h.RecordDownloadFailedAsync("fixture", "client", "Book", It.IsAny<string?>()))
+                .Callback<string, string, string, string?>((_, _, _, message) => recorded = message)
+                .Returns(Task.CompletedTask);
+            var logs = new CredentialLogRecorder<DownloadService>();
+
+            await DownloadSubmissionFailureHandler.RecordRejectedSubmissionAsync(
+                "fixture", "client", "Book", failure, history.Object, logs);
+
+            Assert.NotNull(recorded);
+            Assert.DoesNotContain(marker, recorded, StringComparison.Ordinal);
+            Assert.Contains("503", recorded, StringComparison.Ordinal);
+            history.Verify(h => h.RecordDownloadFailedAsync("fixture", "client", "Book", It.IsAny<string?>()), Times.Once);
+        }
+
+
+        [Theory]
+        [InlineData("The download client did not return a verified download identifier.", true)]
+        [InlineData("Enable the Label plugin in Deluge before using a category, or clear the category in Listenarr.", true)]
+        [InlineData("qBittorrent rejected the torrent with HTTP 409.", true)]
+        [InlineData("qBittorrent rejected the torrent with HTTP 599.", true)]
+        [InlineData("qBittorrent rejected the torrent with HTTP 600.", false)]
+        [InlineData("qBittorrent rejected the torrent with HTTP 503. synthetic-history-capability", false)]
+        [InlineData("Deluge requires a prepared torrent submission. synthetic-history-capability", false)]
+        public void SubmissionHistory_OnlyRetainsExactApprovedReasons(string reason, bool approved)
+        {
+            var projected = DownloadSubmissionFailureDiagnostics.Describe(new DownloadClientSubmissionException(reason));
+            Assert.Equal(approved ? reason : "Download client submission failed (DownloadClientSubmissionException).", projected);
         }
 
         [Fact]

@@ -351,7 +351,10 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Deluge
 
             var removal = Assert.Single(mock.RpcCalls, c => c.Method == "core.remove_torrent");
             Assert.False(removal.Parameters[1].GetBoolean());
-            if (removalFails) Assert.Contains("ABCDEF1234567890", error.Message);
+            Assert.Equal("ABCDEF1234567890", removal.Parameters[0].GetString());
+            Assert.DoesNotContain("ABCDEF1234567890", error.Message, StringComparison.Ordinal);
+            if (removalFails) Assert.Contains("Check the torrent in Deluge before retrying.", error.Message, StringComparison.Ordinal);
+            else Assert.Contains("removed without deleting its data", error.Message, StringComparison.Ordinal);
         }
 
         [Fact]

@@ -34,7 +34,7 @@ namespace Listenarr.Application.Downloads.Submission
     {
         /// <summary>
         /// Writes the failed attempt to history before the provisional row is removed. The
-        /// message carried here is the exception's own, so the no-identifier case reads as the
+        /// message is an approved reason or typed diagnostic projection, so the no-identifier case reads as the
         /// client returning no verified identifier rather than as a refusal.
         ///
         /// A <see cref="DownloadClientRejectedReleaseException"/> is the one exception this does
@@ -68,24 +68,19 @@ namespace Listenarr.Application.Downloads.Submission
 
             try
             {
-                // The message comes from the download client and lands in a durable, user-visible
-                // row, so it goes through the same helper the rest of the codebase uses for client
-                // and user supplied text. It strips newlines, which is what makes a crafted release
-                // title or an HTML error page able to forge log lines, and caps the length so a
-                // whole error page is not stored twice. It does not redact an absolute container
-                // path, and a client that reports one in its error string will still put it here.
+                // Only code-owned failure reasons and typed diagnostic metadata may enter
+                // durable history. Sanitizing arbitrary remote text is not credential redaction.
                 await downloadHistoryService.RecordDownloadFailedAsync(
                     downloadId,
                     downloadClientId,
                     title,
-                    LogRedaction.SanitizeText(failure.Message));
+                    DownloadSubmissionFailureDiagnostics.Describe(failure));
             }
             catch (Exception historyException) when (historyException is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
             {
                 logger.LogWarning(
-                    historyException,
-                    "Failed to record rejected submission for download {DownloadId} in history (non-critical)",
-                    downloadId);
+                    "Failed to record rejected submission for download {DownloadId} in history (non-critical). Failure={Failure}",
+                    downloadId, ExceptionLogDiagnostics.Describe(historyException));
             }
         }
 
@@ -101,7 +96,7 @@ namespace Listenarr.Application.Downloads.Submission
             }
             catch (Exception cleanupException) when (cleanupException is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
             {
-                logger.LogError(cleanupException, "Failed to remove provisional download {DownloadId} after client submission failure", downloadId);
+                logger.LogError("Failed to remove provisional download {DownloadId} after client submission failure. Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(cleanupException));
             }
         }
     }
