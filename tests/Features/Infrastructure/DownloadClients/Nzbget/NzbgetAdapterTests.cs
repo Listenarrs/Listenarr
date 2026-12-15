@@ -3433,6 +3433,42 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Nzbget
             Assert.Equal(expectedMessage, NzbgetFailureMessageMapper.Map(entry));
         }
 
+
+        [Theory]
+        [InlineData("FAILURE/OTHER/synthetic-nzb-status-capability", "FAILURE/OTHER", false)]
+        [InlineData("FAILURE/MOVE/synthetic-nzb-status-capability", "FAILURE/MOVE", true)]
+        [InlineData("FAILURE/UNPACK/synthetic-nzb-status-capability", "FAILURE/UNPACK", false)]
+        public void HistoryDiagnosticStatus_DoesNotExposeUntrustedSuffix(string status, string expectedCode, bool suppressSearch)
+        {
+            const string marker = "synthetic-nzb-status-capability";
+            var entry = new NzbgetHistoryEntry
+            {
+                CanonicalNzbId = "503",
+                Title = "Failed Book",
+                RawStatus = status,
+                Outcome = NzbgetHistoryOutcome.Failed,
+                Category = "audiobooks",
+                FinalDir = string.Empty,
+                DestDir = string.Empty,
+                TotalSizeBytes = 100,
+                DownloadedSizeBytes = 10,
+                HistoryTimeUtc = DateTime.UtcNow
+            };
+            var client = new DownloadClientConfiguration { Id = "nzbget-1", Type = "nzbget" };
+            var queue = NzbgetResponseMapper.MapHistoryToQueueItem(client, entry);
+            var item = NzbgetResponseMapper.MapHistoryToDownloadClientItem(client, entry);
+            Assert.Equal("failed", queue.Status);
+            Assert.Equal(DownloadItemStatus.Failed, item.Status);
+            Assert.Equal(expectedCode, queue.ClientFailureReason);
+            Assert.Equal(expectedCode, item.Message);
+            Assert.DoesNotContain(marker, queue.ErrorMessage!, StringComparison.Ordinal);
+            var download = QueueItemConverter.UpdateFromQueueItem(new Download { Status = DownloadStatus.Downloading }, queue);
+            Assert.Equal(DownloadStatus.Failed, download.Status);
+            Assert.DoesNotContain(marker, download.ErrorMessage!, StringComparison.Ordinal);
+            Assert.Equal(expectedCode, download.GetMetadataString("ClientFailureReason"));
+            Assert.Equal(suppressSearch, DownloadMonitorProcessor.ShouldSuppressFailedDownloadAutoSearch(client, download, queue.ErrorMessage!));
+        }
+
         [Theory]
         [InlineData("SUCCESS", DownloadItemStatus.Downloading, "downloading")]
         [InlineData("SUCCESS/UNPACK", DownloadItemStatus.Downloading, "downloading")]

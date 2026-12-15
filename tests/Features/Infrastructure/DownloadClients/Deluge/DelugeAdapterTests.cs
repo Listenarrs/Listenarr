@@ -58,6 +58,25 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Deluge
             Assert.Equal("/downloads/Book.m4b", items[0].OutputPath);
         }
 
+
+        [Fact]
+        public async Task FailedTorrentMessage_DoesNotExposeRemoteCredential()
+        {
+            const string marker = "synthetic-deluge-failure-capability";
+            var mock = _provider.GetRequiredService<DelugeApiMock>();
+            mock.UpdateUiResponseOverride = BuildUpdateUiResponse("Error", 0, "listenarr")
+                .Replace("\"message\": \"\"", "\"message\": \"Tracker failure at https://fixture.invalid/" + marker + "\"", StringComparison.Ordinal);
+            var adapter = MockUtils.CreateDelugeAdapter(_provider);
+
+            var queue = Assert.Single(await adapter.GetQueueAsync(_client));
+            var item = Assert.Single(await adapter.GetItemsAsync(_client));
+            Assert.Equal("failed", queue.Status);
+            Assert.Equal(DownloadItemStatus.Failed, item.Status);
+            Assert.Equal("Deluge reported a failed download. Check Deluge for details.", queue.ErrorMessage);
+            Assert.Equal(queue.ErrorMessage, item.Message);
+            Assert.DoesNotContain(marker, queue.ErrorMessage!, StringComparison.Ordinal);
+        }
+
         [Theory]
         [InlineData("/downloads/audiobooks", "Book.m4b", "/downloads/audiobooks/Book.m4b")]
         [InlineData(@"C:\Downloads\Audiobooks", "Book.m4b", @"C:\Downloads\Audiobooks\Book.m4b")]

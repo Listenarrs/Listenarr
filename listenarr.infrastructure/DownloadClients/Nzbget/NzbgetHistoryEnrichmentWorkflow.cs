@@ -330,7 +330,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             logger.LogWarning(
                 "NZBGet history reported failure for {NzbId}: Status={Status}, FinalDir={FinalDir}, DestDir={DestDir}, Title={Title}, Category={Category}, ClientId={ClientId}, Surface={Surface}",
                 LogRedaction.SanitizeText(entry.CanonicalNzbId),
-                LogRedaction.SanitizeText(entry.RawStatus),
+                NzbgetFailureMessageMapper.DiagnosticStatus(entry.RawStatus),
                 LogRedaction.SanitizeFilePath(entry.FinalDir),
                 LogRedaction.SanitizeFilePath(entry.DestDir),
                 LogRedaction.SanitizeText(entry.Title),
@@ -390,7 +390,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
                 logger.LogDebug(
                     "NZBGet active item {DownloadId} reported terminal status {Status} on {Surface}, but no matching history entry was available; keeping it as active telemetry until history reports final state",
                     LogRedaction.SanitizeText(active.ExposedId),
-                    LogRedaction.SanitizeText(active.RawStatus),
+                    NzbgetFailureMessageMapper.DiagnosticStatus(active.RawStatus),
                     surface);
             }
         }
