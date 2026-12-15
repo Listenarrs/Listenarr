@@ -92,7 +92,7 @@ namespace Listenarr.Api.Features.Prowlarr
             {
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("Prowlarr API returned {StatusCode}: {Body}", (int)response.StatusCode, LogRedaction.SanitizeText(payload));
+                    _logger.LogWarning("Prowlarr API returned {StatusCode} with {Length} characters", (int)response.StatusCode, payload.Length);
                     return ProwlarrIndexerImportWorkflowResult.UpstreamError("Prowlarr API error", (int)response.StatusCode, (int)response.StatusCode);
                 }
             }
@@ -213,7 +213,7 @@ namespace Listenarr.Api.Features.Prowlarr
 
         private ProwlarrIndexerImportWorkflowResult BuildProwlarrApiFailure(string baseUrl, Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to reach Prowlarr at {Url}", LogRedaction.SanitizeUrl(baseUrl));
+            _logger.LogWarning("Failed to reach Prowlarr at {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(baseUrl), ex.GetType().Name);
             return ProwlarrIndexerImportWorkflowResult.UpstreamError("Failed to reach Prowlarr API", StatusCodes.Status502BadGateway);
         }
 
@@ -327,7 +327,7 @@ namespace Listenarr.Api.Features.Prowlarr
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Failed to load Prowlarr tags from {Url}", LogRedaction.SanitizeUrl(baseUrl));
+                _logger.LogWarning("Failed to load Prowlarr tags from {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(baseUrl), ex.GetType().Name);
             }
 
             return null;

@@ -49,7 +49,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
         {
             // Build Torznab/Newznab API URL (redact api keys before logging)
             var url = TorznabNewznabRequestBuilder.BuildUrl(indexer, query, category);
-            var redactedUrl = LogRedaction.RedactText(url, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { indexer.ApiKey ?? string.Empty }));
+            var redactedUrl = LogRedaction.SanitizeUrl(url);
             _logger.LogDebug("Indexer API URL: {Url}", redactedUrl);
 
             // Make HTTP request with User-Agent header
@@ -75,7 +75,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            _logger.LogError(ex, "Error searching Torznab/Newznab indexer {Name}", indexer.Name);
+            _logger.LogError("Error searching Torznab/Newznab indexer {Name} ({ExceptionType})", indexer.Name, ex.GetType().Name);
             return new List<IndexerSearchResult>();
         }
     }

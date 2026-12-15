@@ -1,0 +1,376 @@
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
+using Listenarr.Domain.Downloads.Exceptions;
+using System.Net;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+
+namespace Listenarr.Tests.Features.Application.Security.Redaction;
+
+[Trait("Name", "CredentialLoggingRegressionTests")]
+[Trait("Category", "Security")]
+public sealed class CredentialLoggingRegressionTests : BaseTests
+{
+    // These sentinels are supplied only through inputs/settings. No environment values are set,
+    // cleared or consulted by the tests as a prerequisite for protecting the credentials.
+    private const string Key = "settings-only-key+/=";
+    private const string Capability = "unregistered-capability-token";
+
+    private static HttpClient CreateClient(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond)
+    {
+        return new HttpClient(new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(respond));
+    }
+
+    [Theory]
+    [InlineData(null, "ok")]
+    [InlineData("https://listenarr.example.com", "ok")]
+    [InlineData(null, "error")]
+    [InlineData("https://listenarr.example.com", "disconnect")]
+    public async Task Attachment_DiagnosticsOmitSignedUrlAndRawException(string? baseUrl, string outcome)
+    {
+        var logs = new CredentialLogRecorder<NotificationService>();
+        var imageUrl = "https://covers.example.com/private/" + Capability + "?signature=" + Key;
+        string? sent = null;
+        using var http = CreateClient(request =>
+        {
+            sent = request.RequestUri!.OriginalString;
+            if (outcome == "disconnect") throw new HttpRequestException(imageUrl, new Exception(Key));
+            return Task.FromResult(new HttpResponseMessage(outcome == "error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
+            { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(Capability)) });
+        });
+        var (payload, attachment) = await NotificationPayloadBuilder.CreateDiscordPayloadWithAttachmentAsync(
+            "test", new { title = "audit", imageUrl }, baseUrl, http,
+            logInfo: logs.Lines.Add, logDebug: (ex, message) => logs.Lines.Add(message + ex));
+        Assert.Equal(imageUrl, sent);
+        Assert.NotNull(payload);
+        if (outcome == "ok") Assert.Equal(Capability, Encoding.UTF8.GetString(Assert.IsType<NotificationPayloadBuilder.AttachmentInfo>(attachment).ImageData));
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Fact]
+    public void MyAnonamouse_ParsingAndTorrentPreparationKeepCredentialsOutOfLogs()
+    {
+        var logs = new CredentialLogRecorder<MyAnonamouseTorrentPreparationService>();
+        var indexer = new IndexerBuilder().WithUrl("https://tracker.example.com").WithName("audit")
+            .WithSetting("mam_id", Capability).Build();
+        var json = JsonSerializer.Serialize(new { data = new[] { new { id = 1, title = "audit", dl = Key } } });
+        var results = MyAnonamouseResponseParser.Parse(json, indexer, logs);
+        Assert.Contains(Capability, Assert.Single(results).TorrentUrl);
+        var announce = "https://tracker.example.com/announce?passkey=" + Uri.EscapeDataString(Key);
+        var bytes = Encoding.UTF8.GetBytes("d8:announce" + announce.Length + ":" + announce + "4:infod4:name1:x6:lengthi1eee");
+        var service = new MyAnonamouseTorrentPreparationService(null!, null!, null!, logs);
+        var rewritten = (byte[])typeof(MyAnonamouseTorrentPreparationService).GetMethod("RewriteTrackerHosts", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(service, ["audit", bytes, new Uri("https://tracker.example.com/torrent"), new Uri("https://tracker.example.com")])!;
+        Assert.Equal(bytes, rewritten);
+        var prepared = (byte[])typeof(MyAnonamouseTorrentPreparationService).GetMethod("AppendMamIdToAnnounces", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(service, ["audit", bytes, Capability])!;
+        Assert.Contains(Capability, Encoding.UTF8.GetString(prepared));
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("malformed")]
+    [InlineData("status-error")]
+    public async Task Torznab_OmitsEncodedRequestKeyAndResponseContent(string outcome)
+    {
+        var logs = new CredentialLogRecorder<TorznabNewznabSearchProvider>();
+        var content = outcome == "valid"
+            ? "<rss><channel><item><title>audit</title><guid>1</guid><enclosure url=\"https://tracker.example.com/get?passkey=" + Capability + "\" length=\"1\" type=\"application/x-bittorrent\"/></item></channel></rss>"
+            : "<rss><channel><private>" + Capability + "</private><";
+        string? requestUrl = null;
+        using var http = CreateClient(request =>
+        {
+            requestUrl = request.RequestUri!.AbsoluteUri;
+            return Task.FromResult(new HttpResponseMessage(outcome == "status-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
+            { Content = new StringContent(content) });
+        });
+        var indexer = new IndexerBuilder().WithName("audit").WithType("Torrent").WithImplementation("Torznab")
+            .WithUrl("https://indexer.example.com").WithApiKey(Key).Build();
+        var results = await new TorznabNewznabSearchProvider(http, logs).SearchAsync(indexer, "audit");
+        Assert.Contains(Uri.EscapeDataString(Key), requestUrl);
+        if (outcome == "valid") Assert.Contains(Capability, Assert.Single(results).TorrentUrl);
+        else Assert.Empty(results);
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("upstream response includes unregistered-capability-token")]
+    public async Task Nzbget_OmitsBodyAndCredentialBearingException(string content)
+    {
+        var logs = new CredentialLogRecorder<NotificationService>();
+        string? sent = null;
+        using var http = CreateClient(request =>
+        {
+            sent = request.RequestUri!.OriginalString;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(content) });
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var url = "https://indexer.example.com/" + Capability + "?apikey=" + Uri.EscapeDataString(Key);
+        var downloader = new NzbgetNzbDownloader(factory.Object, "audit", logs);
+        if (content.Length == 0)
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => downloader.DownloadAsync(url, Key, CancellationToken.None));
+            Assert.DoesNotContain(Capability, failure.ToString());
+            Assert.DoesNotContain(Uri.EscapeDataString(Key), failure.ToString());
+        }
+        else Assert.Equal(content, Encoding.UTF8.GetString(await downloader.DownloadAsync(url, Key, CancellationToken.None)));
+        Assert.Equal(url, sent);
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Theory]
+    [InlineData("ok")]
+    [InlineData("status-error")]
+    [InlineData("non-json")]
+    [InlineData("malformed")]
+    public async Task Transmission_OmitsRpcPayloadResponseAndErrorDetails(string outcome)
+    {
+        var logs = new CredentialLogRecorder<NotificationService>();
+        var body = outcome == "malformed" ? "{\"" + Capability + "\":[}" : outcome == "non-json" ? Capability : JsonSerializer.Serialize(new { result = "success", arguments = new { secret = Capability } });
+        string? sent = null;
+        using var http = CreateClient(async request =>
+        {
+            sent = await request.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(outcome == "status-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
+            { Content = new StringContent(body) };
+        });
+        var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var client = new DownloadClientConfigurationBuilder().WithHost("example.com").WithPort(80).Build();
+        var rpc = new TransmissionRpcClient(factory.Object, "audit", logs);
+        var payload = new { method = "torrent-add", arguments = new { filename = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789&tr=" + Uri.EscapeDataString("https://tracker.example.com/announce?passkey=" + Capability) } };
+        if (outcome == "ok")
+        {
+            var result = await rpc.InvokeAsync(client, payload, CancellationToken.None);
+            Assert.Equal(Capability, result.GetProperty("arguments").GetProperty("secret").GetString());
+        }
+        else
+        {
+            var failure = await Assert.ThrowsAsync<HttpRequestException>(() => rpc.InvokeAsync(client, payload, CancellationToken.None));
+            Assert.DoesNotContain(Capability, failure.ToString());
+        }
+        Assert.Contains(Capability, sent);
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Fact]
+    public void CachedAnnounces_KeepPrivateTrackerValuesOutOfLogs()
+    {
+        var logs = new CredentialLogRecorder<DownloadCachedTorrentStore>();
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var store = new DownloadCachedTorrentStore(cache, logs);
+        store.LogCachedAnnounces("audit", ["https://tracker.example.com/" + Capability + "?passkey=" + Key]);
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplicationTorznabParser_OmitsPrivateResponseContent(bool malformed)
+    {
+        var logs = new CredentialLogRecorder<NotificationService>();
+        using var http = new HttpClient();
+        var parser = new Listenarr.Application.Search.Indexers.Torznab.TorznabResponseParser(http, logs);
+        var xml = malformed ? "<rss><private>" + Capability + "</private><" :
+            "<rss><channel><item><title>audit</title><guid>1</guid><enclosure url=\"https://tracker.example.com/" + Capability + "\" length=\"1\" type=\"application/x-bittorrent\"/></item></channel></rss>";
+        var results = await parser.ParseAsync(xml, new IndexerBuilder().WithName("audit").Build());
+        if (malformed) Assert.Empty(results);
+        else Assert.Contains(Capability, Assert.Single(results).TorrentUrl);
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Fact]
+    public async Task SabnzbdQueue_EncodedSettingsKeyIsSentWithoutLoggingIt()
+    {
+        var logs = new CredentialLogRecorder<NotificationService>();
+        var requests = new List<string>();
+        using var http = CreateClient(request =>
+        {
+            requests.Add(request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                request.RequestUri.Query.Contains("mode=history") ? "{\"history\":{\"slots\":[]}}" : "{\"queue\":{\"slots\":[]}}")
+            });
+        });
+        var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var workflow = new SabnzbdQueueFetchWorkflow(factory.Object, new SabnzbdRequestBuilder(), logs, "audit");
+        var results = await workflow.GetQueueAsync(new DownloadClientConfigurationBuilder().WithApiKey(Key).Build());
+        Assert.Empty(results);
+        Assert.NotEmpty(requests);
+        Assert.All(requests, url => Assert.Contains(Uri.EscapeDataString(Key), url));
+        logs.AssertNoCredentials(Key);
+    }
+
+    [Fact]
+    public async Task Transmission_ChallengeRetainsSessionHeaderWithoutLoggingIt()
+    {
+        var logs = new CredentialLogRecorder<NotificationService>();
+        var calls = 0;
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+        {
+            if (++calls == 1)
+            {
+                var challenge = new HttpResponseMessage(HttpStatusCode.Conflict);
+                challenge.Headers.Add("X-Transmission-Session-Id", Capability);
+                return Task.FromResult(challenge);
+            }
+            Assert.Equal(Capability, Assert.Single(request.Headers.GetValues("X-Transmission-Session-Id")));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"result\":\"success\"}") });
+        });
+        using var http = new HttpClient(api);
+        var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        await new TransmissionRpcClient(factory.Object, "audit", logs).InvokeAsync(
+            new DownloadClientConfigurationBuilder().Build(), new { method = "session-get" }, CancellationToken.None);
+        Assert.Equal(2, api.GetCallCount());
+        Assert.Contains("session-get", api.GetLastContent());
+        Assert.Equal(Capability, Assert.Single(api.GetLastRequest().Headers.GetValues("X-Transmission-Session-Id")));
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SabnzbdSubmission_OmitsRemoteErrorAndEncodedKey(bool httpFailure)
+    {
+        var logs = new CredentialLogRecorder<SabnzbdAdapter>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+            Task.FromResult(new HttpResponseMessage(httpFailure ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
+            { Content = new StringContent(JsonSerializer.Serialize(new { error = Capability })) }));
+        using var http = new HttpClient(api);
+        var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var submission = new PreparedUsenetSubmission("audit", "", "", "audit", null, null, 1,
+            "https://indexer.example.com/" + Capability, Encoding.UTF8.GetBytes(Capability), "audit.nzb");
+        var workflow = new SabnzbdAddWorkflow(factory.Object, new SabnzbdRequestBuilder(), logs, "audit");
+        var failure = await Assert.ThrowsAsync<Exception>(() => workflow.AddAsync(
+            new DownloadClientConfigurationBuilder().WithApiKey(Key).Build(), submission, CancellationToken.None));
+        Assert.DoesNotContain(Capability, failure.ToString());
+        Assert.Equal(1, api.GetCallCount());
+        Assert.Contains(Uri.EscapeDataString(Key), api.GetLastRequest().RequestUri!.AbsoluteUri);
+        Assert.Contains(Capability, api.GetLastContent());
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Fact]
+    public async Task TransmissionSubmission_OmitsRpcErrorFromLogsAndException()
+    {
+        var logs = new CredentialLogRecorder<TransmissionAdapter>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(JsonSerializer.Serialize(new { result = Capability })) }));
+        using var http = new HttpClient(api);
+        var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789&tr=https://tracker.example.com/" + Capability;
+        var submission = new PreparedTorrentSubmission("audit", "", "", "audit", null, null, 1, magnet,
+            "0123456789012345678901234567890123456789", null, magnet, null, []);
+        var workflow = new TransmissionAddWorkflow(new TransmissionRpcClient(factory.Object, "audit", logs), logs);
+        var failure = await Assert.ThrowsAsync<Exception>(() => workflow.AddAsync(
+            new DownloadClientConfigurationBuilder().Build(), submission, CancellationToken.None));
+        Assert.DoesNotContain(Capability, failure.ToString());
+        Assert.Equal(1, api.GetCallCount());
+        Assert.Contains(Capability, api.GetLastContent());
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TorrentDownload_OmitsErrorBodyAndTransportException(bool disconnect)
+    {
+        var logs = new CredentialLogRecorder<Listenarr.Infrastructure.Torrents.TorrentFileDownloader>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+        {
+            if (disconnect) throw new HttpRequestException(Key, new Exception(Capability));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("error " + Key) });
+        });
+        var downloader = new Listenarr.Infrastructure.Torrents.TorrentFileDownloader(logs, () => api, (_, _) => Task.CompletedTask);
+        await downloader.DownloadAsync("https://tracker.example.com/" + Capability + "?passkey=" + Uri.EscapeDataString(Key));
+        Assert.Equal(1, api.GetCallCount());
+        Assert.Contains(Capability, api.GetLastRequest().RequestUri!.AbsoluteUri);
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Fact]
+    public async Task QbittorrentRemoval_OmitsRemoteResponseBody()
+    {
+        var logs = new CredentialLogRecorder<NotificationService>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+            Task.FromResult(new HttpResponseMessage(request.RequestUri!.AbsolutePath.EndsWith("login") ? HttpStatusCode.OK : HttpStatusCode.BadRequest)
+            { Content = new StringContent(request.RequestUri.AbsolutePath.EndsWith("login") ? "Ok." : Capability) }));
+        using var http = new HttpClient(api);
+        var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var workflow = new Listenarr.Infrastructure.DownloadClients.Qbittorrent.QbittorrentRemovalWorkflow(factory.Object, logs, "audit");
+        Assert.False(await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().Build(), "audit-id"));
+        Assert.Equal(2, api.GetCallCount());
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Fact]
+    public async Task CoverArtDownload_OmitsCredentialBearingException()
+    {
+        var logs = new CredentialLogRecorder<Listenarr.Application.Metadata.Extraction.MetadataService>();
+        using var http = CreateClient(request => throw new HttpRequestException(Key, new Exception(Capability)));
+        var service = new Listenarr.Application.Metadata.Extraction.MetadataService(http, Mock.Of<IConfigurationService>(), logs, Mock.Of<IFfmpegService>(),
+            Mock.Of<IAudioTagWriter>(), Mock.Of<IFileSystem>());
+        Assert.Null(await service.DownloadCoverArtAsync("https://covers.example.com/" + Capability + "?signature=" + Key));
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SabnzbdMalformedJson_DoesNotExposeCredentialPropertyNamesInExceptions(bool submit)
+    {
+        var logs = new CredentialLogRecorder<SabnzbdAdapter>();
+        using var http = CreateClient(request => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent("{\"" + Capability + "\":[}") }));
+        var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var client = new DownloadClientConfigurationBuilder().WithApiKey(Key).Build();
+        if (submit)
+        {
+            var submission = new PreparedUsenetSubmission("audit", "", "", "audit", null, null, 1, "audit", [1], "audit.nzb");
+            var failure = await Assert.ThrowsAsync<DownloadClientSubmissionException>(() =>
+                new SabnzbdAddWorkflow(factory.Object, new SabnzbdRequestBuilder(), logs, "audit").AddAsync(client, submission));
+            Assert.DoesNotContain(Capability, failure.ToString());
+        }
+        else
+        {
+            var failure = await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(() =>
+                new SabnzbdQueueFetchWorkflow(factory.Object, new SabnzbdRequestBuilder(), logs, "audit").GetQueueAsync(client));
+            Assert.DoesNotContain(Capability, failure.ToString());
+        }
+        // The submission parser may reject the response before emitting a log entry.
+        Assert.DoesNotContain(logs.Lines, line => line.Contains(Capability, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Qbittorrent_ConnectionTestOmitsRemoteCredentials(bool throwOnLogin)
+    {
+        var logs = new CredentialLogRecorder<QbittorrentAdapter>();
+        using var http = CreateClient(request =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+            if (throwOnLogin)
+                throw new HttpRequestException(Capability + Uri.EscapeDataString(Key));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            {
+                Content = new StringContent(Capability + Uri.EscapeDataString(Key))
+            });
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var tester = new Listenarr.Infrastructure.DownloadClients.Qbittorrent.QbittorrentConnectionTester(factory.Object, logs, "qbittorrent");
+        var client = new DownloadClientConfiguration { Host = "localhost", Port = 8080, Username = "admin", Password = Key };
+        var result = await tester.TestConnectionAsync(client);
+        Assert.False(result.Success);
+        logs.AssertNoCredentials(Key, Capability);
+    }
+}

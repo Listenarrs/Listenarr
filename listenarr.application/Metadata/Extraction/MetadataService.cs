@@ -269,7 +269,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error downloading cover art from: {Url}", LogRedaction.SanitizeUrl(coverArtUrl));
+                _logger.LogError("Error downloading cover art from: {Url} ({ExceptionType})", LogRedaction.SanitizeUrl(coverArtUrl), ex.GetType().Name);
                 return null;
             }
         }

@@ -58,35 +58,27 @@ namespace Listenarr.Infrastructure.SystemDiagnostics.Processes
                     try { process.Kill(true); }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogDebug(ex, "Failed to kill timed-out process {FileName} {Args}", startInfo.FileName, startInfo.Arguments);
+                        _logger.LogDebug("Failed to kill timed-out process ({ExceptionType})", ex.GetType().Name);
                     }
-                    _logger.LogWarning("Process timed out after {Timeout}ms: {FileName} {Args}", timeoutMs, startInfo.FileName, startInfo.Arguments);
-                    return new ProcessResult(-1, stdout.ToString(), stderr.ToString(), true);
+                    _logger.LogWarning("Process timed out after {Timeout}ms", timeoutMs);
+                    return RedactResult(-1, stdout.ToString(), stderr.ToString(), true);
                 }
 
                 // Ensure asynchronous output readers have flushed into our buffers before reading them.
                 try { process.WaitForExit(); }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug(ex, "Failed waiting for process output readers to flush for {FileName} {Args}", startInfo.FileName, startInfo.Arguments);
+                    _logger.LogDebug("Failed waiting for process output readers to flush ({ExceptionType})", ex.GetType().Name);
                 }
 
                 var exit = process.ExitCode;
 
-                // Collect sensitive values: environment + any transient values registered by callers
-                var sensitiveFromEnv = LogRedaction.GetSensitiveValuesFromEnvironment();
-                var transient = _transientSensitiveCounts.Keys;
-                var combined = sensitiveFromEnv.Concat(transient).Where(v => !string.IsNullOrEmpty(v));
-
-                var outText = LogRedaction.RedactText(stdout.ToString(), combined);
-                var errText = LogRedaction.RedactText(stderr.ToString(), combined);
-
-                return new ProcessResult(exit, outText, errText, false);
+                return RedactResult(exit, stdout.ToString(), stderr.ToString(), false);
             }
             catch (OperationCanceledException)
             {
-                _logger.LogWarning("Process run cancelled for {File} {Args}", startInfo.FileName, startInfo.Arguments);
-                return new ProcessResult(-1, stdout.ToString(), stderr + "\nOperationCanceled", false);
+                _logger.LogWarning("Process run cancelled");
+                return RedactResult(-1, stdout.ToString(), stderr + "\nOperationCanceled", false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
@@ -98,15 +90,8 @@ namespace Listenarr.Infrastructure.SystemDiagnostics.Processes
                 }
                 catch (Exception caughtEx_1) when (caughtEx_1 is not OperationCanceledException && caughtEx_1 is not OutOfMemoryException && caughtEx_1 is not StackOverflowException) { errText = ex.Message; }
 
-                // Redact sensitive values from the collected output before returning
-                var sensitiveFromEnvEx = LogRedaction.GetSensitiveValuesFromEnvironment();
-                var transientEx = _transientSensitiveCounts.Keys;
-                var combinedEx = sensitiveFromEnvEx.Concat(transientEx).Where(v => !string.IsNullOrEmpty(v));
-                var outTextEx = LogRedaction.RedactText(stdout.ToString(), combinedEx);
-                var errTextEx = LogRedaction.RedactText(errText, combinedEx);
-
-                _logger.LogWarning(ex, "Process runner threw an exception for {File} {Args}", startInfo.FileName, startInfo.Arguments);
-                return new ProcessResult(-1, outTextEx, errTextEx, false);
+                _logger.LogWarning("Process runner threw an exception ({ExceptionType})", ex.GetType().Name);
+                return RedactResult(-1, stdout.ToString(), errText, false);
             }
         }
 
@@ -122,9 +107,15 @@ namespace Listenarr.Infrastructure.SystemDiagnostics.Processes
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Failed to start process {File} {Args}", startInfo.FileName, startInfo.Arguments);
+                _logger.LogWarning("Failed to start process ({ExceptionType})", ex.GetType().Name);
                 throw;
             }
+        }
+
+        private ProcessResult RedactResult(int exitCode, string stdout, string stderr, bool timedOut)
+        {
+            var sensitive = LogRedaction.GetSensitiveValuesFromEnvironment().Concat(_transientSensitiveCounts.Keys).ToArray();
+            return new ProcessResult(exitCode, LogRedaction.RedactText(stdout, sensitive), LogRedaction.RedactText(stderr, sensitive), timedOut);
         }
 
         public IDisposable RegisterTransientSensitive(IEnumerable<string> values)

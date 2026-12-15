@@ -39,13 +39,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             try
             {
                 var response = await rpcClient.InvokeAsync(client, payload, ct);
-                logger.LogDebug("Transmission add torrent response: {Response}", response.GetRawText());
+                logger.LogDebug("Transmission add torrent response received");
 
                 if (!response.TryGetProperty("result", out var resultProp) ||
                     !string.Equals(resultProp.GetString(), "success", StringComparison.OrdinalIgnoreCase))
                 {
-                    var errorMsg = resultProp.ValueKind == JsonValueKind.String ? resultProp.GetString() : "Unknown error";
-                    throw new Exception($"Transmission RPC error: {errorMsg}");
+                    throw new Exception("Transmission RPC reported an error.");
                 }
 
                 if (response.TryGetProperty("arguments", out var args))
@@ -73,7 +72,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Failed to add torrent to Transmission for client {ClientName}", LogRedaction.SanitizeText(client.Name ?? client.Id));
+                logger.LogError("Failed to add torrent to Transmission for client {ClientName} ({ExceptionType})", LogRedaction.SanitizeText(client.Name ?? client.Id), ex.GetType().Name);
                 throw;
             }
         }

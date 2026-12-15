@@ -188,12 +188,12 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
             catch (SocketException ex)
             {
-                _logger.LogWarning(ex, "Blocked image URL because DNS resolution failed for host {Host}", LogRedaction.SanitizeText(uri.Host));
+                _logger.LogWarning("Blocked image URL because DNS resolution failed for host {Host} ({ExceptionType})", LogRedaction.SanitizeText(uri.Host), ex.GetType().Name);
                 return false;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Blocked image URL due to unexpected DNS validation error for host {Host}", LogRedaction.SanitizeText(uri.Host));
+                _logger.LogWarning("Blocked image URL due to unexpected DNS validation error for host {Host} ({ExceptionType})", LogRedaction.SanitizeText(uri.Host), ex.GetType().Name);
                 return false;
             }
         }

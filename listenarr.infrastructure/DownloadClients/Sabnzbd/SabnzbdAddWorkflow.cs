@@ -35,11 +35,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 logger.LogInformation("Sending prepared NZB to SABnzbd: {Title} from {Source}", LogRedaction.SanitizeText(usenet.Title), LogRedaction.SanitizeText(usenet.Source));
 
-                var sensitiveValues = requestBuilder.BuildSensitiveValues(requestContext);
                 var queryParams = SabnzbdAddRequestPlanner.BuildFileQueryParams(client, usenet.Title);
                 var requestUrl = requestBuilder.BuildUrl(requestContext, queryParams);
 
-                logger.LogDebug("SABnzbd request URL: {Url}", LogRedaction.RedactText(requestUrl, sensitiveValues));
+                logger.LogDebug("SABnzbd request URL: {Url}", LogRedaction.SanitizeUrl(requestUrl));
 
                 var http = httpFactory.CreateClient(clientType);
                 using var multipart = new MultipartFormDataContent();
@@ -51,14 +50,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    var redacted = LogRedaction.RedactText(responseContent, sensitiveValues);
-                    logger.LogError("SABnzbd returned error status {Status}: {Content}", response.StatusCode, redacted);
-                    throw new Exception($"SABnzbd returned status {response.StatusCode}: {redacted}");
+                    logger.LogError("SABnzbd returned error status {Status} (content omitted)", response.StatusCode);
+                    throw new Exception($"SABnzbd returned status {response.StatusCode}.");
                 }
 
                 if (string.IsNullOrWhiteSpace(responseContent))
                 {
-                    logger.LogWarning("SABnzbd returned empty response body when adding NZB: {Url}", LogRedaction.RedactText(requestUrl, sensitiveValues));
+                    logger.LogWarning("SABnzbd returned empty response body when adding NZB: {Url}", LogRedaction.SanitizeUrl(requestUrl));
                     throw new DownloadClientSubmissionException("SABnzbd returned an empty submission response.");
                 }
 
@@ -69,7 +67,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 {
                     var errorMsg = errorElement.GetString();
                     if (!string.IsNullOrEmpty(errorMsg))
-                        throw new Exception($"SABnzbd error: {errorMsg}");
+                        throw new Exception("SABnzbd reported a submission error.");
                 }
 
                 if (root.TryGetProperty("nzo_ids", out var nzoIds) && nzoIds.ValueKind == JsonValueKind.Array)
@@ -82,9 +80,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 throw new DownloadClientSubmissionException("SABnzbd did not return a verified queue identifier.");
             }
+            catch (JsonException)
+            {
+                throw new DownloadClientSubmissionException("SABnzbd returned invalid submission JSON.");
+            }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Failed to send NZB to SABnzbd");
+                logger.LogError("Failed to send NZB to SABnzbd ({ExceptionType})", ex.GetType().Name);
                 throw;
             }
         }

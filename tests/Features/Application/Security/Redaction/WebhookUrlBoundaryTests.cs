@@ -2,59 +2,28 @@ using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Application.Security.Redaction;
 
-[Collection(ProcessEnvironmentCollection.Name)]
 [Trait("Name", "WebhookUrlBoundaryTests")]
 [Trait("Category", "Security")]
 public sealed class WebhookUrlBoundaryTests : BaseTests
 {
     [Theory]
-    [InlineData("boundary?first=one", "https://example.com/hooks/boundary?first=one&access_token=private")]
-    [InlineData("boundary#first=one", "https://example.com/hooks/boundary#first=one&access_token=private")]
-    [InlineData("https://example.com/hooks/boundary?first=one", "https://example.com/hooks/boundary?first=one&access_token=private")]
-    public void CrossingDelimiter_OmitsUrl(string secret, string url)
-    {
-        var previous = Environment.GetEnvironmentVariable("TOKEN");
-        try
-        {
-            Environment.SetEnvironmentVariable("TOKEN", secret);
-            Assert.Equal("[redacted-url]", LogRedaction.SanitizeWebhookUrl(url));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("TOKEN", previous);
-        }
-    }
-
-    [Theory]
-    [InlineData("https://user:password@example.com:8443/hooks/channel?token=private#fragment", "https://example.com:8443/hooks/channel")]
-    [InlineData("https://example.com/hooks/channel#fragment?token=private", "https://example.com/hooks/channel")]
-    [InlineData("https://api.pushbullet.com/v2/pushes?token=private", "https://api.pushbullet.com/v2/pushes")]
-    [InlineData("https://discord.com/api/%77ebhooks/id/private", "https://discord.com/api/webhooks/<redacted>/<redacted>")]
-    [InlineData("https://hooks.slack.com/%73ervices/team/private", "https://hooks.slack.com/services/<redacted>/<redacted>")]
-    [InlineData("https://api.telegram.org/%62otprivate/sendMessage", "https://api.telegram.org/bot<redacted>/sendMessage")]
-    [InlineData("https://discord.com/unknown/private", "https://discord.com/<redacted>")]
-    [InlineData("https://hooks.slack.com/unknown/private", "https://hooks.slack.com/<redacted>")]
-    [InlineData("https://api.telegram.org/unknown/private", "https://api.telegram.org/<redacted>")]
-    [InlineData("https://discord.com./api/webhooks/id/private", "https://discord.com./api/webhooks/<redacted>/<redacted>")]
-    [InlineData("https://canary.discord.com./api/webhooks/id/private", "https://canary.discord.com./api/webhooks/<redacted>/<redacted>")]
-    [InlineData("https://discordapp.com./api/webhooks/id/private", "https://discordapp.com./api/webhooks/<redacted>/<redacted>")]
-    [InlineData("https://hooks.slack.com./services/team/private", "https://hooks.slack.com./services/<redacted>/<redacted>")]
-    [InlineData("https://api.telegram.org./botprivate/sendMessage", "https://api.telegram.org./bot<redacted>/sendMessage")]
-    [InlineData("not a valid URL?token=private", "[invalid-url]")]
+    [InlineData("https://api.telegram.org/bot-unregistered-secret/sendMessage?chat_id=unregistered-secret", "https://api.telegram.org")]
+    [InlineData("https://discord.com/api/webhooks/unregistered-secret/token", "https://discord.com")]
+    [InlineData("https://discord.com./api/webhooks/unregistered-secret/token", "https://discord.com.")]
+    [InlineData("https://discord.com\u3002/api/webhooks/unregistered-secret/token", "https://discord.com\u3002")]
+    [InlineData("https://hooks.slack.com/services/unregistered-secret/bot/token", "https://hooks.slack.com")]
+    [InlineData("https://ntfy.sh/unregistered-secret", "https://ntfy.sh")]
+    [InlineData("https://custom.example/any/unregistered-secret?password=value#fragment", "https://custom.example")]
+    [InlineData("https://user:unregistered-secret@example.com:8443/hooks/boundary?first=one&access_token=unregistered-secret", "https://example.com:8443")]
+    [InlineData("https://example.com/hooks/secret%7Etoken", "https://example.com")]
+    [InlineData("http://[::1]:8181/unregistered-secret", "http://[::1]:8181")]
+    [InlineData("pushbullet://unregistered-secret", "[invalid-url]")]
+    [InlineData("not a URL unregistered-secret", "[invalid-url]")]
     [InlineData("", "[empty-url]")]
-    public void RemovesCredentialsAndKeepsUsefulContext(string url, string expected)
-        => Assert.Equal(expected, LogRedaction.SanitizeWebhookUrl(url));
-    [Theory]
-    [InlineData("https://discord.com\u3002/api/webhooks/id/private")]
-    [InlineData("https://discord.com\uff0e/api/webhooks/id/private")]
-    [InlineData("https://discord.com\uff61/api/webhooks/id/private")]
-    [InlineData("https://\uff44\uff49\uff53\uff43\uff4f\uff52\uff44.com/api/webhooks/id/private")]
-    [InlineData("https://hooks.slack.com\u3002/services/team/private")]
-    [InlineData("https://api.telegram.org\u3002/botprivate/sendMessage")]
-    public void DnsEquivalentProviderHost_MasksCredential(string url)
+    public void UrlDiagnostics_OmitUnregisteredCredentials(string url, string expected)
     {
-        var sanitized = LogRedaction.SanitizeWebhookUrl(url);
-        Assert.DoesNotContain("private", sanitized);
-        Assert.Contains("<redacted>", sanitized);
+        Assert.Equal(expected, LogRedaction.SanitizeWebhookUrl(url));
+        Assert.Equal(expected, LogRedaction.SanitizeUrl(url));
+        Assert.DoesNotContain("unregistered-secret", LogRedaction.SanitizeWebhookUrl(url));
     }
 }

@@ -53,6 +53,26 @@ namespace Listenarr.Tests.Features.Infrastructure.SystemDiagnostics.Processes
             Assert.Contains(secret, result.Stdout);
         }
 
+        [Fact]
+        public async Task RunAsync_StartFailure_DoesNotLogCommandOrExceptionDetails()
+        {
+            var secret = "synthetic-process-secret";
+            var logger = new Listenarr.Tests.Common.CredentialLogRecorder<SystemProcessRunner>();
+            var runner = new SystemProcessRunner(logger);
+            var psi = new ProcessStartInfo
+            {
+                FileName = Path.Join(Path.GetTempPath(), secret, "missing-executable"),
+                Arguments = secret,
+                UseShellExecute = false
+            };
+            using var registration = runner.RegisterTransientSensitive(new[] { secret });
+            var result = await runner.RunAsync(psi, 1000);
+            Assert.Equal(-1, result.ExitCode);
+            Assert.DoesNotContain(secret, result.Stderr);
+            logger.AssertNoCredentials(secret);
+            Assert.Contains(logger.Lines, line => line.Contains("Process runner threw an exception"));
+        }
+
         private static ProcessStartInfo CreateEchoProcessStartInfo(string text)
         {
             var startInfo = new ProcessStartInfo

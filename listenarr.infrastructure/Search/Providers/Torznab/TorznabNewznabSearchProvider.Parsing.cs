@@ -16,9 +16,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
 
         try
         {
-            // Log first 500 chars of XML for debugging
-            var preview = xmlContent.Length > 500 ? xmlContent.Substring(0, 500) + "..." : xmlContent;
-            _logger.LogDebug("Parsing XML from {IndexerName}: {Preview}", indexer.Name, preview);
+            _logger.LogDebug("Parsing indexer XML response (length={Length})", xmlContent.Length);
 
             // Parse XML with settings that are more lenient
             var settings = new System.Xml.XmlReaderSettings
@@ -232,7 +230,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                     try
                                     {
                                         var commentsPageUrl = new Uri(commentsUri.GetLeftPart(UriPartial.Path));
-                                        _logger.LogDebug("Fetching comments page to extract grabs for {Title}: {Url}", result.Title, commentsPageUrl);
+                                        _logger.LogDebug("Fetching comments page to extract grabs for {Title}: {Url}", result.Title, LogRedaction.SanitizeUrl(commentsPageUrl.ToString()));
                                         using var resp = await _httpClient.GetAsync(commentsPageUrl);
                                         if (resp.IsSuccessStatusCode)
                                         {
@@ -257,7 +255,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                     }
                                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                                     {
-                                        _logger.LogDebug(ex, "Failed to scrape comments page for {Title}", result.Title);
+                                        _logger.LogDebug("Failed to scrape comments page for {Title} ({ExceptionType})", result.Title, ex.GetType().Name);
                                     }
                                 }
                                 else
@@ -430,31 +428,18 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogError(ex, "Error parsing indexer result item");
+                    _logger.LogError("Error parsing indexer result item ({ExceptionType})", ex.GetType().Name);
                 }
             }
         }
         catch (System.Xml.XmlException xmlEx)
         {
-            _logger.LogError(xmlEx, "XML parsing error from {IndexerName} at Line {Line}, Position {Position}: {Message}",
-                indexer.Name, xmlEx.LineNumber, xmlEx.LinePosition, xmlEx.Message);
+            _logger.LogError("XML parsing error for indexer {Id} at line {Line}, position {Position}", indexer.Id, xmlEx.LineNumber, xmlEx.LinePosition);
 
-            // Log the problematic XML content around the error
-            if (!string.IsNullOrEmpty(xmlContent))
-            {
-                var lines = xmlContent.Split('\n');
-                if (xmlEx.LineNumber > 0 && xmlEx.LineNumber <= lines.Length)
-                {
-                    var startLine = Math.Max(0, xmlEx.LineNumber - 3);
-                    var endLine = Math.Min(lines.Length - 1, xmlEx.LineNumber + 2);
-                    var context = string.Join("\n", lines[startLine..(endLine + 1)]);
-                    _logger.LogError("XML context around error:\n{Context}", context);
-                }
-            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            _logger.LogError(ex, "Error parsing Torznab XML response from {IndexerName}", indexer.Name);
+            _logger.LogError("Error parsing Torznab XML response from {IndexerName} ({ExceptionType})", indexer.Name, ex.GetType().Name);
         }
 
         return results;
