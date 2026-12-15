@@ -53,6 +53,23 @@ describe('credential-safe browser diagnostics', () => {
     errorTracking.clearErrors()
   })
 
+  it('does not throw or invoke arbitrary accessors when projecting failures', () => {
+    const revoked = Proxy.revocable(new Error(secret), {})
+    revoked.revoke()
+    expect(diagnosticFailure(revoked.proxy)).toEqual({ category: 'UnknownError' })
+    const getter = vi.fn(() => {
+      throw new Error(secret)
+    })
+    const error = Object.defineProperty(new Error(secret), 'status', { get: getter })
+    expect(diagnosticFailure(error)).toEqual({ category: 'Error' })
+    expect(getter).not.toHaveBeenCalled()
+    const abort = Object.defineProperty(new DOMException(secret, 'AbortError'), 'name', {
+      get: getter,
+    })
+    expect(diagnosticFailure(abort)).toEqual({ category: 'AbortError' })
+    expect(getter).not.toHaveBeenCalled()
+  })
+
   it('preserves outgoing auth, CSRF retry and API response while logging safe metadata', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

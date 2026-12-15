@@ -187,19 +187,29 @@ export function diagnosticMethod(method: string): string {
 
 export function diagnosticFailure(error: unknown): { category: string; statusCode?: number } {
   let category = 'UnknownError'
-  if (error instanceof TypeError) category = 'TypeError'
-  else if (error instanceof SyntaxError) category = 'SyntaxError'
-  else if (error instanceof RangeError) category = 'RangeError'
-  else if (error instanceof DOMException && error.name === 'AbortError') category = 'AbortError'
-  else if (error instanceof Error) category = 'Error'
-  // Do not serialize thrown values, messages, causes, response content or stacks.
+  // Thrown values can be revoked proxies or contain hostile getters. Diagnostic
+  // projection must never replace the original failure with a second exception.
+  try {
+    if (error instanceof TypeError) category = 'TypeError'
+    else if (error instanceof SyntaxError) category = 'SyntaxError'
+    else if (error instanceof RangeError) category = 'RangeError'
+    else if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
+      // Invoke the native getter rather than a caller-defined name accessor.
+      const name = Object.getOwnPropertyDescriptor(DOMException.prototype, 'name')?.get
+      if (name?.call(error) === 'AbortError') category = 'AbortError'
+    } else if (error instanceof Error) category = 'Error'
+  } catch {
+    // Prototype inspection can itself throw.
+  }
   try {
     const status =
-      error && typeof error === 'object' ? (error as { status?: unknown }).status : undefined
+      error && typeof error === 'object'
+        ? Object.getOwnPropertyDescriptor(error, 'status')?.value
+        : undefined
     if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599)
       return { category, statusCode: status }
   } catch {
-    // A thrown value may have arbitrary accessors.
+    // Do not serialize the exception or invoke a status getter.
   }
   return { category }
 }
