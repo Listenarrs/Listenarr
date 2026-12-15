@@ -6,13 +6,10 @@ public partial class AudiobookRepository
 {
     public async Task<bool> TryUpdateBasePathAsync(
         int audiobookId,
-        string expectedBasePath,
-        string newBasePath,
+        string? expectedBasePath,
+        string? newBasePath,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(expectedBasePath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(newBasePath);
-
         if (_db.Database.IsRelational())
         {
             var affected = await _db.Audiobooks
@@ -32,12 +29,12 @@ public partial class AudiobookRepository
             return false;
         }
 
-        var currentBasePath = await _db.Audiobooks
+        var current = await _db.Audiobooks
             .AsNoTracking()
             .Where(audiobook => audiobook.Id == audiobookId)
-            .Select(audiobook => audiobook.BasePath)
+            .Select(audiobook => new { audiobook.BasePath })
             .SingleOrDefaultAsync(ct);
-        if (!string.Equals(currentBasePath, expectedBasePath, StringComparison.Ordinal))
+        if (current == null || !string.Equals(current.BasePath, expectedBasePath, StringComparison.Ordinal))
         {
             return false;
         }
@@ -119,6 +116,7 @@ public partial class AudiobookRepository
             var preservedFilePath = existing.FilePath;
             var preservedFileSize = existing.FileSize;
             var preservedImageUrl = existing.ImageUrl;
+            var preservedAdded = existing.Added;
             _db.Entry(existing).CurrentValues.SetValues(audiobook);
             // A detached entity has no original-value snapshot, so any path-bearing value may
             // be stale. Path changes must use a tracked entity or the dedicated expected-source
@@ -127,6 +125,7 @@ public partial class AudiobookRepository
             existing.FilePath = preservedFilePath;
             existing.FileSize = preservedFileSize;
             existing.ImageUrl = preservedImageUrl;
+            existing.Added = preservedAdded;
         }
 
         // Tracked entities retain EF's original-value snapshot, so SaveChanges writes only
@@ -154,7 +153,7 @@ public partial class AudiobookRepository
         property.IsModified = false;
     }
 
-    private void SynchronizeTrackedBasePath(int audiobookId, string newBasePath)
+    private void SynchronizeTrackedBasePath(int audiobookId, string? newBasePath)
     {
         var trackedEntry = _db.ChangeTracker.Entries<Audiobook>()
             .FirstOrDefault(entry => entry.Entity.Id == audiobookId);

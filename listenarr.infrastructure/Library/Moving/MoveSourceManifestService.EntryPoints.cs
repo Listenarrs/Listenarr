@@ -25,4 +25,15 @@ internal sealed partial class MoveSourceManifestService
             includeContentHashes: false,
             cancellationToken);
     }
+
+    public Task<MoveSourceManifest> BuildFromPlanningSnapshotAsync(
+        Audiobook audiobook,
+        AudiobookFolderOwnershipIndex ownershipIndex,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(audiobook);
+        ArgumentNullException.ThrowIfNull(ownershipIndex);
+        return BuildCoreAsync(audiobook.Id, audiobook.BasePath, includeContentHashes: true,
+            cancellationToken, ownershipIndex, audiobook.Files?.ToList() ?? []);
+    }
 }

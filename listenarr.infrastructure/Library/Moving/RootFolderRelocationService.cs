@@ -176,10 +176,18 @@ public sealed partial class RootFolderRelocationService(
         if (sourceResolution != null
             && command.Mode == RootFolderRelocationMode.Relocate)
         {
+            // LoadAffectedAudiobooksAsync already materialized all references
+            // in this transaction. No per-book full-library read is needed.
+            var ownershipIndex = new AudiobookFolderOwnershipIndex(
+                db.ChangeTracker.Entries<Audiobook>().Select(entry =>
+                    new AudiobookPathReferenceSnapshot(entry.Entity.Id, entry.Entity.BasePath, entry.Entity.FilePath)).ToList(),
+                db.ChangeTracker.Entries<AudiobookFile>().Where(entry => entry.Entity.Path != null).Select(entry =>
+                    new AudiobookFilePathReferenceSnapshot(entry.Entity.AudiobookId, entry.Entity.Path)).ToList());
             foreach (var candidate in affected)
             {
-                var manifest = await moveSourceManifestService.BuildAsync(
+                var manifest = await moveSourceManifestService.BuildFromPlanningSnapshotAsync(
                     candidate.Audiobook,
+                    ownershipIndex,
                     cancellationToken);
                 if (!FileSystemPathIdentity.IsSameOrInside(
                         manifest.SourceRoot,
@@ -214,6 +222,22 @@ public sealed partial class RootFolderRelocationService(
                     command.TargetCaseSensitivityMode,
                     targetPath,
                     requestedPath);
+                // Tracked-file discovery can recover a missing legacy BasePath.
+                // That case has no logical placement to preserve; keep the
+                // established physical-coordinate rewrite for that repair.
+                var placement = string.IsNullOrWhiteSpace(candidate.Audiobook.BasePath)
+                    ? null
+                    : new MovePlacementCoordinates(
+                        candidate.StoredBasePath,
+                        MapTargetPath(root.Path, targetPath, candidate.StoredBasePath,
+                            sourceOperationSemantics.Value, targetResolution.Semantics));
+                if (placement != null && !placement.MatchesPhysicalEndpoints(
+                        manifest.SourceRoot, requestedPath,
+                        manifest.SourceIdentity.Semantics, targetResolution.Semantics))
+                {
+                    throw new InvalidOperationException(
+                        "Tracked files are outside the audiobook's stored BasePath. Repair the placement before relocating the root.");
+                }
                 if (FileSystemPathIdentity.AreEquivalentEndpoints(
                         manifest.SourceRoot,
                         manifest.SourceIdentity,
@@ -228,7 +252,8 @@ public sealed partial class RootFolderRelocationService(
                     candidate,
                     manifest,
                     requestedPath,
-                    targetIdentity));
+                    targetIdentity,
+                    placement));
             }
 
             RejectDuplicateRelocationTargets(movePlans, targetResolution.Semantics);
@@ -386,6 +411,8 @@ public sealed partial class RootFolderRelocationService(
                     AudiobookId = audiobook.Id,
                     RequestedPath = plan.RequestedPath,
                     SourcePath = plan.Manifest.SourceRoot,
+                    PlacementSourcePath = plan.Placement?.SourceBasePath,
+                    PlacementTargetPath = plan.Placement?.TargetBasePath,
                     SourceCleanupBoundary = root.Path,
                     DeleteEmptySource = command.DeleteEmptySource,
                     Status = MoveJobStatus.Queued,

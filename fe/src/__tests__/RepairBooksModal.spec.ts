@@ -98,6 +98,7 @@ const englishPrimalHunter4 = {
   authors: [{ name: 'Zogarth' }],
   language: 'english',
   region: 'us',
+  runtime: 600,
 }
 
 const frenchPrimalHunterVolume7 = {
@@ -106,6 +107,7 @@ const frenchPrimalHunterVolume7 = {
   authors: [{ name: 'Zogarth' }],
   language: 'french',
   region: 'fr',
+  runtime: 600,
 }
 
 // An Audible catalogue per region, answering like the API does for Add New's search: titles
@@ -232,6 +234,67 @@ describe('RepairBooksModal', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('compares Repair candidates to complete file duration without trusting the current ASIN/runtime', async () => {
+    apiMocks.getAudiobook.mockResolvedValue({
+      ...mismatched,
+      runtime: 60,
+      fileCount: 2,
+      files: [
+        { id: 1, durationSeconds: 18000 },
+        { id: 2, durationSeconds: 18000 },
+      ],
+    })
+    catalogue({
+      fr: [
+        { ...frenchPrimalHunterVolume7, runtime: 60 },
+        { ...frenchPrimalHunterVolume7, asin: 'B00RIGHT01', runtime: 600 },
+      ],
+    })
+    const wrapper = mountModal()
+    await flushPromises()
+    await bookCard(wrapper).get('[data-testid="match-search"]').trigger('click')
+    await flushPromises()
+    expect(bookCard(wrapper).get('[data-testid="find-match-confidence"]').text()).toContain('30%')
+    await emptyAsin(wrapper)
+    await bookCard(wrapper).get('[data-testid="match-search"]').trigger('click')
+    await flushPromises()
+    const results = bookCard(wrapper).findAll('[data-testid="find-match-result"]')
+    expect(results[0]!.text()).toContain('B00RIGHT01')
+    expect(results[0]!.get('[data-testid="find-match-confidence"]').text()).toContain('100%')
+    expect(results[1]!.get('[data-testid="find-match-confidence"]').text()).toContain('30%')
+    expect(results[0]!.get('[data-testid="find-match-confidence"]').attributes('title')).toContain(
+      'Recorded file duration: 10h',
+    )
+    expect(apiMocks.updateAudiobookIdentifiers).not.toHaveBeenCalled()
+    expect(apiMocks.rescanAudiobookMetadata).not.toHaveBeenCalled()
+  })
+
+  it('reassesses cached search results separately for each repaired book', async () => {
+    apiMocks.getAudiobook.mockImplementation(async (id: number) => ({
+      ...mismatched,
+      id,
+      fileCount: 1,
+      files: [{ id, durationSeconds: (id === 7 ? 600 : 500) * 60 }],
+    }))
+    catalogue({
+      fr: [
+        { ...frenchPrimalHunterVolume7, asin: 'B00FIRST01', runtime: 600 },
+        { ...frenchPrimalHunterVolume7, asin: 'B00SECOND1', runtime: 500 },
+      ],
+    })
+    const wrapper = mountModal([7, 8])
+    await flushPromises()
+    for (const id of [7, 8]) {
+      await emptyAsin(wrapper, id)
+      await bookCard(wrapper, id).get('[data-testid="match-search"]').trigger('click')
+      await flushPromises()
+      const result = bookCard(wrapper, id).findAll('[data-testid="find-match-result"]')[0]!
+      expect(result.text()).toContain(id === 7 ? 'B00FIRST01' : 'B00SECOND1')
+      expect(result.get('[data-testid="find-match-confidence"]').text()).toContain('100%')
+    }
+    expect(apiMocks.advancedSearch).toHaveBeenCalledTimes(1)
   })
 
   // The books' answers: the ones listed fail with that error, the others load
@@ -444,6 +507,28 @@ describe('RepairBooksModal', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="repair-row-7"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Loading the selected audiobooks')
+  })
+
+  it('searches a title holding "Series:" whole, not as a search keyword (#1127)', async () => {
+    apiMocks.getAudiobook.mockResolvedValue({
+      ...mismatched,
+      title: 'The Wheel of Time Series: Book 1',
+      authors: ['Robert Jordan'],
+    })
+    const wrapper = mountModal()
+    await flushPromises()
+    await bookCard(wrapper).get('[data-testid="match-asin-clear"]').trigger('click')
+    await bookCard(wrapper).get('[data-testid="match-search"]').trigger('click')
+    await flushPromises()
+
+    const searchFields = apiMocks.advancedSearch.mock.calls.at(-1)?.[0]
+    expect(searchFields).toEqual(
+      expect.objectContaining({
+        title: 'The Wheel of Time Series: Book 1',
+        author: 'Robert Jordan',
+      }),
+    )
+    expect(searchFields).not.toHaveProperty('series')
   })
 
   it('opens with nothing to repair: each book shows its current record and no new one yet', async () => {
@@ -1165,6 +1250,30 @@ describe('RepairBooksModal', () => {
       / - Request: [\d.]+ s$/,
     )
     expect(bookCard(wrapper, 8).get('[data-testid="match-results-header"]').text()).toMatch(
+      / - Cached results$/,
+    )
+  })
+
+  it('keeps apart searches whose title and author only differ by where a "|" splits them', async () => {
+    const wrapper = mountModal()
+    await flushPromises()
+    await bookCard(wrapper).get('[data-testid="match-region"]').setValue('us')
+    await flushPromises()
+    await emptyAsin(wrapper)
+    const search = async (title: string, author: string) => {
+      await bookCard(wrapper).get('[data-testid="match-title"]').setValue(title)
+      await bookCard(wrapper).get('[data-testid="match-author"]').setValue(author)
+      await bookCard(wrapper).get('[data-testid="match-search"]').trigger('click')
+      await flushPromises()
+    }
+
+    apiMocks.advancedSearch.mockClear()
+    await search('Dune|Frank', 'Herbert')
+    await search('Dune', 'Frank|Herbert')
+
+    // Two different searches: two requests, the second answer not taken from the first
+    expect(apiMocks.advancedSearch).toHaveBeenCalledTimes(2)
+    expect(bookCard(wrapper).get('[data-testid="match-results-header"]').text()).not.toMatch(
       / - Cached results$/,
     )
   })

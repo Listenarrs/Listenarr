@@ -43,7 +43,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var fileNamingService = _provider.GetRequiredService<IFileNamingService>();
 
             // When
-            var result = LibraryPathPlanner.ComputeAudiobookBaseDirectoryFromPattern(audiobook, RootPath, FileNamingPattern, fileNamingService);
+            var result = Path.Join(RootPath, Listenarr.Application.Common.AudiobookDestinationPlanner.Render(
+                audiobook, new ApplicationSettings { FolderNamingPattern = FileNamingPattern }, fileNamingService));
 
             // Then
             Assert.Equal(Path.Join(RootPath, "Stephen Graham Jones", "The Buffalo Hunter Hunter"), result);
@@ -66,7 +67,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var fileNamingService = _provider.GetRequiredService<IFileNamingService>();
 
             // When
-            var result = LibraryPathPlanner.ComputeAudiobookBaseDirectoryFromPattern(audiobook, RootPath, FileNamingPattern, fileNamingService);
+            var result = Path.Join(RootPath, Listenarr.Application.Common.AudiobookDestinationPlanner.Render(
+                audiobook, new ApplicationSettings { FolderNamingPattern = FileNamingPattern }, fileNamingService));
 
             // Then
             Assert.Equal(Path.Join(RootPath, "Stephen King", "The Dark Tower", "The Gunslinger"), result);

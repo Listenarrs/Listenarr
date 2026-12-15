@@ -1,0 +1,397 @@
+name: Canary — publish eligible changes
+
+concurrency:
+  group: canary-build-${{ github.ref }}
+  # Do not cancel an earlier release or replace a pending release with a newer
+  # one. The scheduler is FIFO by queue arrival, not by merge timestamp.
+  queue: max
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  packages: write
+  statuses: write
+
+on:
+  workflow_call:
+    inputs:
+      bump:
+        type: string
+        required: true
+      pr_number:
+        type: string
+        required: true
+      pr_title:
+        type: string
+        required: true
+      pr_body_raw:
+        type: string
+        required: true
+    secrets:
+      GH_PAT:
+        required: false
+      DOCKERHUB_USERNAME:
+        required: false
+      DOCKERHUB_TOKEN:
+        required: false
+      ATCR_USERNAME:
+        required: false
+      ATCR_TOKEN:
+        required: false
+      LISTENARR_DISCORD_WEBHOOK_URL:
+        required: false
+
+jobs:
+  canary-build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve-version.outputs.VERSION }}
+      short_sha: ${{ steps.short-sha.outputs.SHORT_SHA }}
+      publish_sha: ${{ steps.short-sha.outputs.PUBLISH_SHA }}
+      publish: ${{ steps.inspect_target.outputs.bump_state == 'applied' || steps.inspect_target.outputs.bump_state == 'pending' }}
+    env:
+      API_PROJECT: listenarr.api/Listenarr.Api.csproj
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+
+      - name: Resolve target version
+        id: resolve-version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          CSProj=${{ env.API_PROJECT }}
+
+          SOURCE_VERSION=$(sed -n "s:.*<Version>\(.*\)</Version>.*:\1:p" "$CSProj" 2>/dev/null || true)
+          if [ -z "${SOURCE_VERSION}" ]; then
+            SOURCE_VERSION=$(sed -n "s:.*<AssemblyVersion>\(.*\)</AssemblyVersion>.*:\1:p" "$CSProj" 2>/dev/null || true)
+          fi
+          if [ -z "${SOURCE_VERSION}" ]; then
+            SOURCE_VERSION=$(node -p "require('./fe/package.json').version")
+          fi
+
+          echo "Found source version from triggering commit: ${SOURCE_VERSION}"
+
+          TARGET_VERSION=$(SOURCE_VERSION="$SOURCE_VERSION" node --input-type=module -e 'import { resolveVersionTarget } from "./scripts/ci/release-policy.mjs"; console.log(resolveVersionTarget(process.env.SOURCE_VERSION, process.env.BUMP))')
+
+          echo "Bump type: ${BUMP} → Target canary version: ${TARGET_VERSION}"
+          echo "SOURCE_VERSION=${SOURCE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "VERSION=${TARGET_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Inspect current canary version
+        id: inspect_target
+        run: |
+          set -euo pipefail
+          git fetch origin +refs/heads/canary:refs/remotes/origin/canary
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/canary || {
+            echo "::error::Triggering commit is not reachable from current canary."
+            exit 1
+          }
+          CANARY_SHA=$(git rev-parse origin/canary)
+          echo "CANARY_SHA=${CANARY_SHA}" >> "$GITHUB_OUTPUT"
+
+          BRANCH_XML="$(git show "$CANARY_SHA:${{ env.API_PROJECT }}")"
+          BRANCH_VERSION=$(printf '%s\n' "$BRANCH_XML" | sed -n "s:.*<Version>\(.*\)</Version>.*:\1:p" | head -n1)
+          if [ -z "${BRANCH_VERSION}" ]; then
+            BRANCH_VERSION=$(printf '%s\n' "$BRANCH_XML" | sed -n "s:.*<AssemblyVersion>\(.*\)</AssemblyVersion>.*:\1:p" | head -n1)
+          fi
+
+          echo "Current canary version: ${BRANCH_VERSION:-<unknown>}"
+          echo "BRANCH_VERSION=${BRANCH_VERSION}" >> "$GITHUB_OUTPUT"
+
+          STATE=$(BRANCH_VERSION="$BRANCH_VERSION" TARGET_VERSION='${{ steps.resolve-version.outputs.VERSION }}' node --input-type=module -e 'import { classifyVersionTarget } from "./scripts/ci/release-policy.mjs"; console.log(classifyVersionTarget(process.env.BRANCH_VERSION, process.env.TARGET_VERSION))')
+
+          echo "bump_state=${STATE}" >> "$GITHUB_OUTPUT"
+          echo "Computed bump state: ${STATE}"
+
+      - name: Record superseded release target
+        if: steps.inspect_target.outputs.bump_state == 'superseded'
+        run: |
+          echo "::notice::Current canary version (${{ steps.inspect_target.outputs.BRANCH_VERSION }}) is newer than target (${{ steps.resolve-version.outputs.VERSION }}). The triggering commit is already reachable from canary; skip this lower version without publishing stale artifacts."
+
+      - name: Prepare version bump against inspected canary snapshot
+        if: steps.inspect_target.outputs.bump_state == 'pending'
+        run: git checkout --detach '${{ steps.inspect_target.outputs.CANARY_SHA }}'
+
+      - name: Persist bumped version to csproj
+        if: steps.inspect_target.outputs.bump_state == 'pending' && steps.resolve-version.outputs.VERSION != ''
+        env:
+          NEW_VERSION: ${{ steps.resolve-version.outputs.VERSION }}
+        run: |
+          set -euo pipefail
+          echo "Updating csproj to version $NEW_VERSION"
+          python3 <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          path = 'listenarr.api/Listenarr.Api.csproj'
+          new = os.environ['NEW_VERSION']
+          tree = ET.parse(path)
+          root = tree.getroot()
+
+          found_version = False
+          for elem in root.findall('.//Version'):
+              elem.text = new
+              found_version = True
+              break
+          if not found_version:
+              pg = root.find('PropertyGroup')
+              if pg is None:
+                  pg = ET.SubElement(root, 'PropertyGroup')
+              ET.SubElement(pg, 'Version').text = new
+
+          found_assembly = False
+          for elem in root.findall('.//AssemblyVersion'):
+              elem.text = new
+              found_assembly = True
+              break
+          if not found_assembly:
+              pg = root.find('PropertyGroup')
+              if pg is None:
+                  pg = ET.SubElement(root, 'PropertyGroup')
+              ET.SubElement(pg, 'AssemblyVersion').text = new
+
+          tree.write(path, encoding='utf-8', xml_declaration=True)
+          print('Wrote new version and assembly version to csproj')
+          PY
+
+      - name: Sync frontend and package metadata to bumped version
+        if: steps.inspect_target.outputs.bump_state == 'pending' && steps.resolve-version.outputs.VERSION != ''
+        env:
+          NEW_VERSION: ${{ steps.resolve-version.outputs.VERSION }}
+        run: node scripts/sync-fe-version-from-csproj.mjs
+
+      - name: Check for tracked version changes
+        id: version_changes
+        if: steps.inspect_target.outputs.bump_state == 'pending'
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- \
+            listenarr.api/Listenarr.Api.csproj \
+            package.json \
+            package-lock.json \
+            fe/package.json \
+            fe/package-lock.json; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No tracked version changes detected."
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "Tracked version changes detected."
+          fi
+
+      - name: Create Pull Request for version bump
+        id: create_pr
+        if: steps.inspect_target.outputs.bump_state == 'pending' && steps.version_changes.outputs.has_changes == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GH_PAT }}
+          commit-message: "[skip ci] Bump version to ${{ steps.resolve-version.outputs.VERSION }}"
+          branch: "ci/canary-version-bump-${{ steps.resolve-version.outputs.VERSION }}"
+          base: canary
+          add-paths: |
+            listenarr.api/Listenarr.Api.csproj
+            package.json
+            package-lock.json
+            fe/package.json
+            fe/package-lock.json
+          delete-branch: true
+          title: "Bump version to ${{ steps.resolve-version.outputs.VERSION }}"
+          body: |
+            This PR bumps the application version to ${{ steps.resolve-version.outputs.VERSION }}.
+            The change was produced automatically by the CI canary workflow.
+
+      - name: Ensure version bump PR exists when required
+        if: steps.inspect_target.outputs.bump_state == 'pending' && steps.create_pr.outputs.pull-request-number == ''
+        run: |
+          echo "::error::A canary version bump was required, but no pull request was created or found."
+          exit 1
+
+      - name: Label version bump PR
+        if: steps.inspect_target.outputs.bump_state == 'pending' && steps.create_pr.outputs.pull-request-number != ''
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ secrets.GH_PAT }}
+          script: |
+            const pr = Number('${{ steps.create_pr.outputs.pull-request-number }}');
+            if (!pr) {
+              core.info('No PR number returned; skipping labels.');
+              return;
+            }
+
+            for (let attempt = 1; attempt <= 5; attempt++) {
+              try {
+                await github.rest.issues.addLabels({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr,
+                  labels: ['automated', 'version-bump', 'no-release']
+                });
+                core.info(`Applied labels to PR #${pr} on attempt ${attempt}.`);
+                return;
+              } catch (error) {
+                if (attempt === 5) {
+                  throw error;
+                }
+
+                const delayMs = attempt * 2000;
+                core.warning(`Label attempt ${attempt} failed for PR #${pr}: ${error.message}. Retrying in ${delayMs}ms.`);
+                await new Promise(resolve => setTimeout(resolve, delayMs));
+              }
+            }
+
+      - name: Validate automated version bump PR with trusted policy
+        id: validate_bump
+        if: steps.inspect_target.outputs.bump_state == 'pending' && steps.create_pr.outputs.pull-request-number != ''
+        uses: actions/github-script@v8
+        env:
+          PR_NUMBER: ${{ steps.create_pr.outputs.pull-request-number }}
+          EXPECTED_SHA: ${{ steps.create_pr.outputs.pull-request-head-sha }}
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const { reportTrustedReleaseLabel } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/ci/release-policy.mjs`).href);
+            const result = await reportTrustedReleaseLabel({ github, context, core, prNumber: Number(process.env.PR_NUMBER) });
+            if (!result || result.label !== 'no-release' || result.sha !== process.env.EXPECTED_SHA) throw new Error('Automated bump PR changed before validation');
+            core.setOutput('sha', result.sha);
+
+      - name: Merge version bump PR (skip CI)
+        id: merge_version
+        if: steps.inspect_target.outputs.bump_state == 'pending' && steps.create_pr.outputs.pull-request-number != ''
+        uses: actions/github-script@v8
+        env:
+          PR_NUMBER: ${{ steps.create_pr.outputs['pull-request-number'] }}
+          NEW_VERSION: ${{ steps.resolve-version.outputs.VERSION }}
+          EXPECTED_SHA: ${{ steps.validate_bump.outputs.sha }}
+        with:
+          github-token: ${{ secrets.GH_PAT }}
+          script: |
+            const pr = parseInt(process.env.PR_NUMBER, 10);
+            if (!pr) throw new Error('PR number missing');
+            const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: pr });
+            const { pathToFileURL } = require('node:url');
+            const { resolveReleaseLabel } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/ci/release-policy.mjs`).href);
+            if (current.state !== 'open' || current.head.sha !== process.env.EXPECTED_SHA || resolveReleaseLabel(current.labels) !== 'no-release' || current.base.ref !== 'canary' || current.head.ref !== `ci/canary-version-bump-${process.env.NEW_VERSION}` || current.head.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+              throw new Error('Unexpected version bump PR identity or release label');
+            }
+            const { data: merged } = await github.rest.pulls.merge({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr,
+              sha: current.head.sha,
+              merge_method: 'merge',
+              commit_title: `[skip ci] Merge pull request ${pr} - Bump version to ${process.env.NEW_VERSION}`,
+              commit_message: `[skip ci] Merge: Bump version to ${process.env.NEW_VERSION}`
+            });
+            if (!merged.merged || !merged.sha) throw new Error('Version bump PR was not merged');
+            core.setOutput('sha', merged.sha);
+
+      - name: Check out the exact versioned canary snapshot
+        if: steps.inspect_target.outputs.bump_state == 'applied' || steps.create_pr.outputs.pull-request-number != ''
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ steps.merge_version.outputs.sha || steps.inspect_target.outputs.CANARY_SHA }}
+          clean: true
+
+      - name: Reuse an existing immutable canary tag on retries
+        if: steps.inspect_target.outputs.bump_state == 'applied' || steps.create_pr.outputs.pull-request-number != ''
+        env:
+          TAG: v${{ steps.resolve-version.outputs.VERSION }}-canary
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          git fetch origin --tags
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            TAG_SHA=$(git rev-parse "refs/tags/$TAG^{commit}")
+            # Never replace an existing version with binaries from another
+            # commit. A manual rebuild can rebuild the existing tagged source.
+            git merge-base --is-ancestor "$TAG_SHA" HEAD
+            if [ "$BUMP" != none ]; then
+              git merge-base --is-ancestor "$GITHUB_SHA" "$TAG_SHA" || {
+                echo "::error::Existing $TAG does not contain the triggering merge. A new version is required."
+                exit 1
+              }
+            fi
+            git checkout --detach "$TAG_SHA"
+          fi
+
+      - name: Verify synced workspace version
+        if: steps.inspect_target.outputs.bump_state == 'applied' || steps.create_pr.outputs.pull-request-number != ''
+        env:
+          NEW_VERSION: ${{ steps.resolve-version.outputs.VERSION }}
+        run: |
+          set -euo pipefail
+          CS_VERSION=$(sed -n "s:.*<Version>\(.*\)</Version>.*:\1:p" "${{ env.API_PROJECT }}" | head -n1)
+          FE_VERSION=$(node -p "require('./fe/package.json').version")
+          ROOT_VERSION=$(node -p "require('./package.json').version")
+          echo "Workspace csproj version: ${CS_VERSION}"
+          echo "Workspace FE version: ${FE_VERSION}"
+          echo "Workspace root package version: ${ROOT_VERSION}"
+          [ "${CS_VERSION}" = "${NEW_VERSION}" ]
+          [ "${FE_VERSION}" = "${NEW_VERSION}" ]
+          [ "${ROOT_VERSION}" = "${NEW_VERSION}" ]
+
+      - name: Compute short SHA
+        id: short-sha
+        if: steps.inspect_target.outputs.bump_state != 'superseded'
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          if [ "$BUMP" != none ]; then git merge-base --is-ancestor "$GITHUB_SHA" HEAD; fi
+          echo "SHORT_SHA=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "PUBLISH_SHA=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  canary-publish:
+    needs: canary-build
+    if: needs.canary-build.outputs.publish == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      packages: write
+    uses: ./.github/workflows/build-and-publish.yml
+    with:
+      version: ${{ needs.canary-build.outputs.version }}
+      short_sha: ${{ needs.canary-build.outputs.short_sha }}
+      channel: canary
+      artifact_prefix: canary-artifacts
+      include_osx: false
+      release_tag: v${{ needs.canary-build.outputs.version }}-canary
+      release_name: Canary ${{ needs.canary-build.outputs.version }}
+      prerelease: true
+      pr_number: ${{ inputs.pr_number }}
+      pr_title: ${{ inputs.pr_title }}
+      pr_body_raw: ${{ inputs.pr_body_raw }}
+      discord_text: A new canary build has been released for docker.
+      checkout_ref: ${{ needs.canary-build.outputs.publish_sha }}
+      docker_tags: |
+        docker.io/therobbiedavis/listenarr:canary
+        docker.io/therobbiedavis/listenarr:canary-${{ needs.canary-build.outputs.version }}
+        ghcr.io/listenarrs/listenarr:canary
+        ghcr.io/listenarrs/listenarr:canary-${{ needs.canary-build.outputs.version }}
+        atcr.io/therobbiedavis.com/listenarr:canary
+        atcr.io/therobbiedavis.com/listenarr:canary-${{ needs.canary-build.outputs.version }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      ATCR_USERNAME: ${{ secrets.ATCR_USERNAME }}
+      ATCR_TOKEN: ${{ secrets.ATCR_TOKEN }}
+      LISTENARR_DISCORD_WEBHOOK_URL: ${{ secrets.LISTENARR_DISCORD_WEBHOOK_URL }}
+
+      # version bump was pushed via PR+auto-merge above
+      # Skipped: separate Web image. The API image contains the frontend in wwwroot.

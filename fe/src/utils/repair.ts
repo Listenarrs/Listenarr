@@ -33,6 +33,8 @@ import {
   type BookTaskState,
   type LibraryBooksByAsin,
 } from '@/utils/bookMatch'
+import { audiobookReference } from '@/utils/matching/references'
+import type { MatchReference } from '@/utils/matching/bookMatching'
 
 // Repair Books: each book's new record picked (step 1), the repairs and their results (step 2),
 // then the repaired books organized (step 3, in the Organize dialog)
@@ -50,6 +52,7 @@ export function repairStepTitle(isRepairStep: boolean): string {
 
 export interface RepairRow {
   audiobookId: number
+  matchReference: MatchReference
   title: string
   subtitle: string
   authors: string[]
@@ -125,6 +128,7 @@ export function repairRowFrom(
   )
   return {
     audiobookId,
+    matchReference: audiobookReference(book),
     title: book.title ?? '',
     subtitle: book.subtitle ?? '',
     authors: book.authors ?? [],

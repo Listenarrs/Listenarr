@@ -147,7 +147,6 @@ public sealed class BackendArchitectureTests : BaseTests
             "Listenarr.Tests.Features.Infrastructure.Library.Moving.MoveBackgroundService_BroadcastTests",
             "Listenarr.Tests.Features.Infrastructure.Library.Moving.MoveBackgroundService_FailureTests",
             "Listenarr.Tests.Features.Infrastructure.Library.Moving.MoveBackgroundService_FilePathPreservationTests",
-            "Listenarr.Tests.Features.Infrastructure.Metadata.Parsing.PathMetadataParserTests",
             "Listenarr.Tests.Features.Infrastructure.Migrations.ReleasedSchemaUpgradeTests",
             "Listenarr.Tests.Features.Infrastructure.Notifications.Delivery.NotificationServiceTests",
             "Listenarr.Tests.Features.Infrastructure.Notifications.Discord.DiscordBotServiceTests",
@@ -1305,7 +1304,6 @@ public sealed class BackendArchitectureTests : BaseTests
             // Internal application/runtime paths, not user library volume identity.
             "listenarr.application/Configuration/Core/StartupConfigService.cs",
             "listenarr.infrastructure/DependencyInjection/InfrastructureStartupCompositionExtensions.cs",
-            "listenarr.infrastructure/Ffmpeg/Installation/FfmpegService.cs",
             "listenarr.infrastructure/FileSystem/FileSystemSafety.cs",
             // Remote path mapping translates client-reported paths to local native paths and
             // uses host-native semantics only to keep relative joins inside the mapped local base.

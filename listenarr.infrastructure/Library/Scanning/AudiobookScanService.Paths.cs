@@ -1,5 +1,4 @@
 using Listenarr.Domain.Common;
-using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Library.Scanning;
 
@@ -84,14 +83,14 @@ internal sealed partial class AudiobookScanService
         return ownership;
     }
 
-    private async Task<string?> ApplyBasePathPlanAsync(
+    private string? PlanInitialBasePath(
         AudiobookScanCommand command,
         Audiobook audiobook,
-        IReadOnlyCollection<AudiobookFile> existingFiles,
         ScanDiscoveryResult discovery,
+        int existingFileCount,
+        IReadOnlyCollection<string> existingPaths,
         FileSystemPathSemantics semantics,
-        ICollection<AudiobookScanDiagnostic> diagnostics,
-        CancellationToken cancellationToken)
+        ICollection<AudiobookScanDiagnostic> diagnostics)
     {
         if (!discovery.CanUpdateBasePath
             || discovery.AttributedFiles.Count == 0)
@@ -136,112 +135,42 @@ internal sealed partial class AudiobookScanService
             return audiobook.BasePath;
         }
 
-        var selected = SelectMonotonicBasePath(
-            command,
-            audiobook.BasePath,
-            planned,
-            existingFiles.Count,
-            semantics,
-            diagnostics);
-        if (string.IsNullOrWhiteSpace(selected)
-            || (!string.IsNullOrWhiteSpace(audiobook.BasePath)
-                && FileSystemPathIdentity.AreEquivalent(
-                    selected,
-                    audiobook.BasePath,
-                    semantics)))
+        // Discovery is evidence of file ownership, not a placement instruction.
+        // A nonempty legacy placement is repaired explicitly, never by narrowing
+        // to the deepest directory found during an ordinary scan.
+        if (!string.IsNullOrWhiteSpace(audiobook.BasePath))
         {
+            if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
+                    audiobook.BasePath, out var canonicalBasePath, out _))
+                diagnostics.Add(new AudiobookScanDiagnostic(
+                    "LegacyPlacementRepairRequired", audiobook.BasePath,
+                    "The stored audiobook directory is invalid or ambiguous and requires explicit repair."));
+            else if (!FileSystemPathIdentity.AreEquivalent(canonicalBasePath, planned, semantics))
+                diagnostics.Add(new AudiobookScanDiagnostic(
+                    "ExistingBasePathPreserved", audiobook.BasePath,
+                    "A scan cannot replace an established audiobook directory."));
+            return audiobook.BasePath;
+        }
+        if (command.MoveOwned || !command.IsAuthoritativeScope)
+            return audiobook.BasePath;
+
+        // A missing placement is not permission to discard unresolved or
+        // conflicting tracked-file evidence. An authoritative scan may
+        // establish a directory only when it contains every existing reference.
+        if (existingPaths.Count != existingFileCount
+            || existingPaths.Any(path => !FileSystemPathIdentity.IsSameOrInside(path, planned, semantics))
+            || (existingFileCount == 0 && !string.IsNullOrWhiteSpace(audiobook.FilePath)
+                && (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
+                        audiobook.FilePath, out var legacyPath, out _)
+                    || !FileSystemPathIdentity.IsSameOrInside(legacyPath, planned, semantics))))
+        {
+            diagnostics.Add(new AudiobookScanDiagnostic(
+                "LegacyPlacementRepairRequired", planned,
+                "Existing file references do not support the proposed audiobook directory."));
             return audiobook.BasePath;
         }
 
-        var previousBasePath = audiobook.BasePath;
-        audiobook.BasePath = selected;
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!await audiobookRepository.UpdateAsync(audiobook))
-        {
-            audiobook.BasePath = previousBasePath;
-            diagnostics.Add(new AudiobookScanDiagnostic(
-                "BasePathPersistenceFailed",
-                selected,
-                "The planned BasePath could not be persisted and was not applied."));
-            return previousBasePath;
-        }
-
-        logger.LogInformation(
-            "Updated audiobook {AudiobookId} BasePath to {BasePath} from authoritative scan evidence",
-            audiobook.Id,
-            LogRedaction.SanitizeFilePath(selected));
-        return selected;
-    }
-
-    private static string? SelectMonotonicBasePath(
-        AudiobookScanCommand command,
-        string? existingBasePath,
-        string plannedBasePath,
-        int existingFileCount,
-        FileSystemPathSemantics semantics,
-        ICollection<AudiobookScanDiagnostic> diagnostics)
-    {
-        if (string.IsNullOrWhiteSpace(existingBasePath))
-        {
-            return plannedBasePath;
-        }
-
-        if (FileSystemPathIdentity.AreEquivalent(
-                existingBasePath,
-                plannedBasePath,
-                semantics))
-        {
-            return existingBasePath;
-        }
-
-        if (command.MoveOwned)
-        {
-            diagnostics.Add(new AudiobookScanDiagnostic(
-                "MoveOwnedBasePathPreserved",
-                existingBasePath,
-                "A move-owned scan cannot replace its durable move target."));
-            return existingBasePath;
-        }
-
-        if (!command.IsAuthoritativeScope)
-        {
-            diagnostics.Add(new AudiobookScanDiagnostic(
-                "FocusedScanBasePathPreserved",
-                existingBasePath,
-                "A focused scan cannot redefine the complete audiobook root."));
-            return existingBasePath;
-        }
-
-        if (FileSystemPathIdentity.IsSameOrInside(
-                plannedBasePath,
-                existingBasePath,
-                semantics))
-        {
-            return plannedBasePath;
-        }
-
-        if (FileSystemPathIdentity.IsSameOrInside(
-                existingBasePath,
-                plannedBasePath,
-                semantics))
-        {
-            diagnostics.Add(new AudiobookScanDiagnostic(
-                "BasePathWideningRejected",
-                plannedBasePath,
-                "An ordinary scan cannot widen an existing audiobook BasePath."));
-            return existingBasePath;
-        }
-
-        if (existingFileCount == 0)
-        {
-            return plannedBasePath;
-        }
-
-        diagnostics.Add(new AudiobookScanDiagnostic(
-            "BasePathConflict",
-            plannedBasePath,
-            "The discovered files are unrelated to the existing tracked audiobook root."));
-        return existingBasePath;
+        return planned;
     }
 
     private static bool TryResolveStoredFilePath(

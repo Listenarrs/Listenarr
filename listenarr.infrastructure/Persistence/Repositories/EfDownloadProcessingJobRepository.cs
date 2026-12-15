@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace Listenarr.Infrastructure.Persistence.Repositories
@@ -114,6 +115,32 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             await using var ctx = await _dbFactory.CreateDbContextAsync();
             ctx.DownloadProcessingJobs.Update(job);
             await ctx.SaveChangesAsync();
+        }
+
+        public async Task<bool> TryRequeueFailedAsync(DownloadProcessingJob requeued, DateTime? failedCompletedAt)
+        {
+            var deduplicationKey = BuildActiveDeduplicationKey(requeued.DownloadId);
+            await using var ctx = await _dbFactory.CreateDbContextAsync();
+            try
+            {
+                var affected = await ctx.DownloadProcessingJobs
+                    .Where(j => j.Id == requeued.Id && j.Status == ProcessingJobStatus.Failed && j.CompletedAt == failedCompletedAt)
+                    .ExecuteUpdateAsync(updates => updates
+                        .SetProperty(j => j.Status, requeued.Status)
+                        .SetProperty(j => j.RetryCount, requeued.RetryCount)
+                        .SetProperty(j => j.NextRetryAt, requeued.NextRetryAt)
+                        .SetProperty(j => j.ErrorMessage, requeued.ErrorMessage)
+                        .SetProperty(j => j.CompletedAt, requeued.CompletedAt)
+                        .SetProperty(j => j.ProcessingLog, requeued.ProcessingLog)
+                        .SetProperty(j => j.ActiveDeduplicationKey, deduplicationKey));
+                return affected == 1;
+            }
+            catch (DbException ex) when (ex.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase))
+            {
+                // Another active job already holds the download; set-based updates bypass the
+                // SaveChanges translation, so the provider exception is matched the same way.
+                return false;
+            }
         }
 
         public async Task<DownloadProcessingJob?> GetByIdAsync(string jobId)

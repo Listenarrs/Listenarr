@@ -74,7 +74,7 @@ public partial class AudiobookFileService
             CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(authoritativeBasePath);
-        var context = new AudiobookBasePathCommitContext();
+        var context = new AudiobookBasePathCommitContext { ExpectedBasePath = audiobook.BasePath };
         var success = await RefreshPhysicalGenerationAsync(
             audiobook,
             fileId,
@@ -149,6 +149,9 @@ public partial class AudiobookFileService
         AudiobookBasePathMutation? basePathMutation = null;
         if (!string.IsNullOrWhiteSpace(authoritativeBasePath))
         {
+            if (!await CanApplyRegistrationBasePathAsync(
+                    audiobook, basePathCommitContext!.ExpectedBasePath, authoritativeBasePath, cancellationToken))
+                return false;
             basePathMutation = new AudiobookBasePathMutation(
                 audiobook.Id,
                 audiobook.BasePath,

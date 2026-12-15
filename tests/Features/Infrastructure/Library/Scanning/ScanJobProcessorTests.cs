@@ -320,11 +320,11 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Scanning
         }
 
         [Fact]
-        public async Task ProcessJobAsync_ExplicitQueuedPath_IsNotOverriddenByStoredBasePath()
+        public async Task ProcessJobAsync_ExplicitQueuedPath_DoesNotReplaceEstablishedBookPlacement()
         {
             var storedBasePath = FileService.GetTempDirectory("scan-processor-stored-base");
             var requestedPath = FileService.GetTempDirectory("scan-processor-requested");
-            var requestedFile = await FileService.GetFileAsync(
+            _ = await FileService.GetFileAsync(
                 requestedPath,
                 "Requested Book.m4b",
                 "audio");
@@ -349,12 +349,11 @@ namespace Listenarr.Tests.Features.Infrastructure.Library.Scanning
             await _provider.GetRequiredService<IScanJobProcessor>()
                 .ProcessJobAsync(job, CancellationToken.None);
 
-            var file = Assert.Single(
+            Assert.Empty(
                 await _audiobookFileRepository.GetByAudiobookIdAsync(audiobook.Id));
-            Assert.Equal(requestedFile, file.Path);
             var persisted = Assert.IsType<Audiobook>(
                 await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id));
-            Assert.Equal(requestedPath, persisted.BasePath);
+            Assert.Equal(storedBasePath, persisted.BasePath);
         }
 
         [Fact]

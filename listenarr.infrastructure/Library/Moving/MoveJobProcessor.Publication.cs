@@ -35,6 +35,7 @@ internal partial class MoveJobProcessor
             logger,
             cancellationToken,
             publication.TargetPhysicalObjectIdentities,
-            targetCaseSensitivityMode);
+            targetCaseSensitivityMode,
+            job.GetPlacement());
     }
 }

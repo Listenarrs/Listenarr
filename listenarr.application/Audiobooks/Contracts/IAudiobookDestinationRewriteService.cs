@@ -22,4 +22,7 @@ public interface IAudiobookDestinationRewriteService
         string destinationPath,
         string? expectedSourcePath,
         CancellationToken cancellationToken = default);
+
+    Task<AudiobookDestinationRewriteResult> PrepareImportDestinationAsync(
+        int audiobookId, string destinationRoot, CancellationToken cancellationToken = default);
 }

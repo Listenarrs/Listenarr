@@ -16,10 +16,13 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Text.Json;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.Metadata.Parsing
 {
-    public class PathMetadataParserTests
+    [Trait("Name", "PathMetadataParserTests")]
+    [Trait("Category", "Metadata")]
+    public partial class PathMetadataParserTests : BaseTests
     {
         [Fact]
         public void Parse_UsesResolvedCaseSensitivityForContainment()

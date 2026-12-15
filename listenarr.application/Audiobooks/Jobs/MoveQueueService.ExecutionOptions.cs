@@ -32,18 +32,14 @@ public partial class MoveQueueService
             return;
         }
         if (command.TargetRootFolderId is not > 0
-            || command.TargetPolicyRevision is not >= 0
             || command.TargetStorageContractRevision is not >= 0
-            || command.SourceRootFolderId.HasValue
-                != command.SourcePolicyRevision.HasValue
             || command.SourceRootFolderId.HasValue
                 != command.SourceStorageContractRevision.HasValue
             || command.SourceRootFolderId is <= 0
-            || command.SourcePolicyRevision is < 0
             || command.SourceStorageContractRevision is < 0)
         {
             throw new ArgumentException(
-                "Verified source deletion requires a complete root-folder policy snapshot.",
+                "Verified source deletion requires a complete root-folder storage snapshot.",
                 nameof(command));
         }
     }
@@ -67,7 +63,8 @@ public partial class MoveQueueService
                 command.TargetPolicyRevision,
                 command.SourceStorageContractRevision,
                 command.TargetStorageContractRevision,
-                command.ForceCopyAndRetainSource))
+                command.ForceCopyAndRetainSource,
+                command.Placement))
         {
             return;
         }
@@ -91,7 +88,8 @@ public partial class MoveQueueService
         int? targetPolicyRevision,
         int? sourceStorageContractRevision,
         int? targetStorageContractRevision,
-        bool forceCopyAndRetainSource) =>
+        bool forceCopyAndRetainSource,
+        MovePlacementCoordinates? placement) =>
         MoveExecutionContract.Matches(
             existingJob,
             sourceIdentity,
@@ -106,5 +104,6 @@ public partial class MoveQueueService
             targetPolicyRevision,
             sourceStorageContractRevision,
             targetStorageContractRevision,
-            forceCopyAndRetainSource);
+            forceCopyAndRetainSource,
+            placement);
 }
