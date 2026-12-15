@@ -93,4 +93,54 @@ public sealed class NotificationServiceLoggingTests : BaseTests
         if (outcome == "http-error") Assert.Contains("HttpRequestException", combined);
         if (outcome == "error") Assert.Contains("InvalidOperationException", combined);
     }
+
+    [Fact]
+    public async Task DiscordMultipartAttachment_PreservesFilenameWithoutLoggingIt()
+    {
+        const string marker = "synthetic-attachment-name";
+        var logs = new CredentialLogRecorder<NotificationService>();
+        var handler = new Mock<HttpMessageHandler>();
+        string? sent = null;
+        handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Returns(async (HttpRequestMessage request, CancellationToken ct) =>
+            {
+                sent = await request.Content!.ReadAsStringAsync(ct);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            });
+        using var client = new HttpClient(handler.Object);
+        var config = new Mock<IConfigurationService>();
+        config.Setup(c => c.GetStartupConfigAsync()).ReturnsAsync(new StartupConfig { UrlBase = "https://listenarr.example.com" });
+        var builder = new Mock<INotificationPayloadBuilder>();
+        builder.Setup(b => b.CreateDiscordPayloadWithAttachmentAsync(It.IsAny<string>(), It.IsAny<object>(),
+                It.IsAny<string?>(), It.IsAny<HttpClient>(), It.IsAny<IRequestContextAccessor?>(),
+                It.IsAny<Action<string>?>(), It.IsAny<Action<Exception, string>?>(), It.IsAny<string?>()))
+            .ReturnsAsync((new JsonObject(), new NotificationAttachmentInfo
+            {
+                Filename = marker + ".jpg",
+                ContentType = "image/jpeg",
+                ImageData = [1, 2, 3]
+            }));
+        var service = new NotificationService(client, logs, config.Object, builder.Object, Mock.Of<IRequestContextAccessor>());
+        await service.SendNotificationAsync("book-added", new { title = "fixture" },
+            "https://discord.com/api/webhooks/123/token", ["book-added"]);
+        Assert.Contains(marker, sent!);
+        Assert.Contains(logs.Lines, line => line.Contains("Attachment size=3", StringComparison.Ordinal));
+        logs.AssertNoCredentials(marker);
+    }
+
+    [Fact]
+    public async Task SystemNotification_ConfigurationFailureDoesNotLogNestedException()
+    {
+        const string marker = "synthetic-notification-config-key";
+        var logs = new CredentialLogRecorder<NotificationService>();
+        var config = new Mock<IConfigurationService>();
+        config.Setup(c => c.GetApplicationSettingsAsync())
+            .ThrowsAsync(new HttpRequestException(marker, new Exception(marker), HttpStatusCode.ServiceUnavailable));
+        using var client = new HttpClient();
+        var service = new NotificationService(client, logs, config.Object, Mock.Of<INotificationPayloadBuilder>());
+        await service.SendSystemNotificationAsync("fixture", "fixture");
+        logs.AssertNoCredentials(marker);
+        Assert.Contains(logs.Lines, line => line.Contains("HttpStatus = 503", StringComparison.Ordinal));
+    }
 }

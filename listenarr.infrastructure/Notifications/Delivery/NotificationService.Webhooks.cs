@@ -43,7 +43,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                     _logger.LogDebug("Discord payload attachment present? {HasAttachment}", attachment != null);
                     if (attachment != null)
                     {
-                        _logger.LogDebug("Attachment filename: {Filename}, size={Size}", attachment.Filename, attachment.ImageData?.Length ?? 0);
+                        _logger.LogDebug("Attachment size={Size}", attachment.ImageData?.Length ?? 0);
                         using var multipartContent = new MultipartFormDataContent();
                         var jsonContent = new System.Net.Http.StringContent(payloadObj.ToJsonString(), Encoding.UTF8, "application/json");
                         multipartContent.Add(jsonContent, "payload_json");
@@ -52,7 +52,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                         imageContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(attachment.ContentType);
                         multipartContent.Add(imageContent, "files[0]", attachment.Filename);
 
-                        _logger.LogDebug("Posting multipart to {WebhookUrl} (attachment filename={Filename}, size={Size})", LogRedaction.SanitizeWebhookUrl(webhookUrl), attachment.Filename, attachment.ImageData?.Length ?? 0);
+                        _logger.LogDebug("Posting multipart to {WebhookUrl} (attachment size={Size})", LogRedaction.SanitizeWebhookUrl(webhookUrl), attachment.ImageData?.Length ?? 0);
                         var response = await PostValidatedAsync(webhookUrl, multipartContent);
                         if (!response.IsSuccessStatusCode) await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);
                     }
