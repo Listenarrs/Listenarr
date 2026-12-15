@@ -44,7 +44,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 catch (QbittorrentException exception)
                 {
                     var message = $"qBittorrent authentication failed for client {LogRedaction.SanitizeText(client.Id)}.";
-                    logger.LogWarning(exception, "qBittorrent authentication failed for client {ClientId}", LogRedaction.SanitizeText(client.Id));
+                    logger.LogWarning("qBittorrent authentication failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id), ExceptionLogDiagnostics.Describe(exception));
                     throw new DownloadClientAdapterPollingException(message, exception);
                 }
 
@@ -169,7 +169,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error getting qBittorrent queue - client may be unreachable");
+                logger.LogWarning("Error getting qBittorrent queue - client may be unreachable Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 throw new DownloadClientAdapterPollingException("Error polling qBittorrent queue.", ex);
             }
 

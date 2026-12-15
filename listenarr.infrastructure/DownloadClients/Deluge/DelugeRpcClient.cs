@@ -19,6 +19,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
 {
     internal sealed class DelugeRpcClient
     {
+        internal const string InvalidLabelMessage = "Deluge labels must contain only lowercase letters, numbers, '.', '_' or '-'.";
+        internal const string MissingLabelPluginMessage = "Enable the Label plugin in Deluge before using a category, or clear the category in Listenarr.";
+
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly string _clientType;
         private readonly ILogger _logger;
@@ -54,13 +57,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
 
             if (!Regex.IsMatch(label, @"\A[a-z0-9_.-]+\z", RegexOptions.CultureInvariant))
             {
-                throw new DownloadClientSubmissionException("Deluge labels must contain only lowercase letters, numbers, '.', '_' or '-'.");
+                throw new DownloadClientSubmissionException(InvalidLabelMessage);
             }
 
             var plugins = await InvokeAsync(client, "core.get_enabled_plugins", [], ct);
             if (plugins.ValueKind != JsonValueKind.Array || !plugins.EnumerateArray().Any(p => p.GetString() == "Label"))
             {
-                throw new DownloadClientSubmissionException("Enable the Label plugin in Deluge before using a category, or clear the category in Listenarr.");
+                throw new DownloadClientSubmissionException(MissingLabelPluginMessage);
             }
 
             if (!create || await LabelExistsAsync(client, label, ct))

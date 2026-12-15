@@ -161,7 +161,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error resolving import item for NZBGet download {Id}", logId);
+                logger.LogWarning("Error resolving import item for NZBGet download {Id} Failure={Failure}", logId, ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }

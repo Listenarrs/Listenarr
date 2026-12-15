@@ -165,7 +165,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error resolving import item for Transmission torrent {TorrentId}", torrentId);
+                logger.LogWarning("Error resolving import item for Transmission torrent {TorrentId} Failure={Failure}", torrentId, ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }

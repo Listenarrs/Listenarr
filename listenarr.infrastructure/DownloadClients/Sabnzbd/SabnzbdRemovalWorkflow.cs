@@ -123,7 +123,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error removing from SABnzbd: {DownloadId}", LogRedaction.SanitizeText(id));
+                _logger.LogError("Error removing from SABnzbd: {DownloadId} Failure={Failure}", LogRedaction.SanitizeText(id), ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

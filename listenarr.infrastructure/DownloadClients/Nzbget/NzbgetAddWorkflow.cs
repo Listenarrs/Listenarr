@@ -75,7 +75,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Failed to add NZB via XML-RPC");
+                logger.LogError("Failed to add NZB via XML-RPC Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 throw;
             }
         }

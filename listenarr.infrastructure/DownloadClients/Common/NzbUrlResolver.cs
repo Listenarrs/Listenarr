@@ -77,7 +77,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Common
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to append indexer API key to NZB URL for {Title}", result.Title);
+                _logger.LogDebug("Failed to append indexer API key to NZB URL for {Title} Failure={Failure}", result.Title, ExceptionLogDiagnostics.Describe(ex));
             }
 
             return (nzbUrl, null);

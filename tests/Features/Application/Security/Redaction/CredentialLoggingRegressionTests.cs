@@ -504,4 +504,56 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         Assert.Contains(logs.Lines, line => line.Contains("Length=" + body.Length, StringComparison.Ordinal));
         if (invalid) Assert.Contains(logs.Lines, line => line.Contains("Position=", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task DownloadClientConnectionFailures_KeepExceptionMetadataWithoutMessages()
+    {
+        var client = new DownloadClientConfigurationBuilder().WithHost("example.com").WithApiKey(Key).Build();
+        client.Username = "fixture";
+        client.Password = Key;
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>()))
+            .Returns(() => CreateClient(_ => throw new HttpRequestException(Capability, new Exception(Key), HttpStatusCode.ServiceUnavailable)));
+        var delugeLogs = new CredentialLogRecorder<DelugeAdapter>();
+        var transmissionLogs = new CredentialLogRecorder<TransmissionAdapter>();
+        var sabLogs = new CredentialLogRecorder<SabnzbdAdapter>();
+        var nzbLogs = new CredentialLogRecorder<NzbgetAdapter>();
+
+        var results = await Task.WhenAll(
+            new DelugeConnectionTester(new DelugeRpcClient(factory.Object, "audit", delugeLogs), delugeLogs).TestConnectionAsync(client),
+            new TransmissionConnectionTester(new TransmissionRpcClient(factory.Object, "audit", transmissionLogs), transmissionLogs).TestConnectionAsync(client),
+            new SabnzbdConnectionTester(factory.Object, new SabnzbdRequestBuilder(), sabLogs, "audit").TestConnectionAsync(client),
+            new NzbgetConnectionTester(new NzbgetXmlRpcClient(factory.Object, "audit"), nzbLogs).TestConnectionAsync(client, CancellationToken.None));
+
+        Assert.All(results, result =>
+        {
+            Assert.False(result.Success);
+            Assert.DoesNotContain(Key, result.Message);
+            Assert.DoesNotContain(Capability, result.Message);
+        });
+        delugeLogs.AssertNoCredentials(Key, Capability);
+        transmissionLogs.AssertNoCredentials(Key, Capability);
+        sabLogs.AssertNoCredentials(Key, Capability);
+        nzbLogs.AssertNoCredentials(Key, Capability);
+        foreach (var lines in new[] { delugeLogs.Lines, transmissionLogs.Lines, sabLogs.Lines, nzbLogs.Lines })
+            Assert.Contains(lines, line => line.Contains("HttpStatus = 503", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TransmissionConnectionFailure_OmitsRemoteResult()
+    {
+        var logs = new CredentialLogRecorder<TransmissionAdapter>();
+        using var http = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { result = Capability }))
+        }));
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var tester = new TransmissionConnectionTester(new TransmissionRpcClient(factory.Object, "audit", logs), logs);
+        var result = await tester.TestConnectionAsync(new DownloadClientConfigurationBuilder().Build());
+        Assert.False(result.Success);
+        Assert.Contains("valid session response", result.Message);
+        Assert.DoesNotContain(Capability, result.Message);
+        logs.AssertNoCredentials(Capability);
+    }
 }

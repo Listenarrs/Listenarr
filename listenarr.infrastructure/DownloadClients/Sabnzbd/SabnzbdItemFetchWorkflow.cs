@@ -77,14 +77,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        logger.LogError(ex, "Error parsing SABnzbd queue item");
+                        logger.LogError("Error parsing SABnzbd queue item Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                     }
                 }
                 logger.LogInformation("Retrieved {Count} items from SABnzbd queue", items.Count);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Error getting SABnzbd items");
+                logger.LogError("Error getting SABnzbd items Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             return items;
