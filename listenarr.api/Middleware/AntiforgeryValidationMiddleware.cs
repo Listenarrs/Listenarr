@@ -39,10 +39,10 @@ namespace Listenarr.Api.Middleware
 
         public async Task InvokeAsync(HttpContext context)
         {
-            var method = context.Request.Method;
+            var method = RequestLogDiagnostics.Method(context);
             var path = context.Request.Path.Value ?? string.Empty;
             var normalizedApiPath = NormalizeApiVersionedPath(path);
-            _logger?.LogDebug("AntiforgeryMiddleware: incoming request {Method} {Path}", method, path);
+            _logger?.LogDebug("AntiforgeryMiddleware: incoming request {Method} {Route}", method, RequestLogDiagnostics.Route(context));
 
             // Only validate for unsafe HTTP methods
             if (HttpMethods.IsPost(context.Request.Method)
