@@ -26,10 +26,10 @@ namespace Listenarr.Api.Features.Images
         {
             foreach (var urlCandidate in candidateUrls)
             {
-                _logger.LogInformation("Attempting metadata-driven image download for identifier {Identifier} from {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(urlCandidate));
+                _logger.LogInformation("Attempting metadata-driven image download for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                 try
                 {
-                    _logger.LogDebug("Calling DownloadAndCacheImageAsync for {Identifier} from {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(urlCandidate));
+                    _logger.LogDebug("Calling DownloadAndCacheImageAsync for {Identifier}", LogRedaction.SanitizeText(identifier));
                     var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(urlCandidate, identifier);
                     if (!string.IsNullOrWhiteSpace(downloaded))
                     {
@@ -47,7 +47,7 @@ namespace Listenarr.Api.Features.Images
                 }
                 catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                 {
-                    _logger.LogWarning("Failed to download metadata-driven image for {Identifier} from {Url} ({ExceptionType})", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeUrl(urlCandidate), ex.GetType().Name);
+                    _logger.LogWarning("Failed to download metadata-driven image for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                 }
             }
 

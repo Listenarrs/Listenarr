@@ -15,8 +15,9 @@ namespace Listenarr.Api.Features.Indexers
 {
     internal static class NewznabErrorParser
     {
-        public static string? Parse(string xmlContent)
+        public static string? Parse(string xmlContent, out int? errorCode)
         {
+            errorCode = null;
             try
             {
                 var settings = new XmlReaderSettings
@@ -37,9 +38,10 @@ namespace Listenarr.Api.Features.Indexers
                     return null;
                 }
 
-                var code = errorElement.Attribute("code")?.Value;
+                if (int.TryParse(errorElement.Attribute("code")?.Value, out var code) && code is >= 0 and <= 9999)
+                    errorCode = code;
                 var description = errorElement.Attribute("description")?.Value ?? errorElement.Value;
-                return string.IsNullOrEmpty(description) ? $"Error code: {code}" : description;
+                return description;
             }
             catch (Exception ex) when (ex is not OperationCanceledException &&
                                        ex is not OutOfMemoryException &&
