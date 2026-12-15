@@ -74,7 +74,7 @@ namespace Listenarr.Api.Features.Downloads
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error in search and download for audiobook {AudiobookId}", request.AudiobookId);
+                _logger.LogError("Error in search and download for audiobook {AudiobookId}. Failure={Failure}", request.AudiobookId, ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, new { message = "Failed to search and download", error = ex.Message });
             }
         }
@@ -140,7 +140,7 @@ namespace Listenarr.Api.Features.Downloads
             }
             catch (DownloadClientSubmissionException ex)
             {
-                _logger.LogWarning(ex, "Download client submission failed");
+                _logger.LogWarning("Download client submission failed. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(StatusCodes.Status502BadGateway, new
                 {
                     message = "Failed to send torrent to download client",
@@ -149,7 +149,7 @@ namespace Listenarr.Api.Features.Downloads
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error sending to download client");
+                _logger.LogError("Error sending to download client. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, new { message = "Failed to send to download client", error = ex.Message });
             }
         }

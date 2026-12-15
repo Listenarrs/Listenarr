@@ -32,7 +32,7 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
     [Trait("Category", "DownloadsController")]
     public sealed class DownloadControllerRejectedReleaseTests : BaseTests
     {
-        private static DownloadController Controller(Exception thrown)
+        private static DownloadController Controller(Exception thrown, ILogger<DownloadController>? logger = null)
         {
             var downloadService = new Mock<IDownloadService>(MockBehavior.Loose);
             downloadService
@@ -43,7 +43,7 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
                 downloadService.Object,
                 Mock.Of<IDownloadQueueService>(),
                 Mock.Of<IDownloadProcessingJobService>(),
-                NullLogger<DownloadController>.Instance);
+                logger ?? NullLogger<DownloadController>.Instance);
         }
 
         private static readonly TrustedDownloadCandidate Candidate = new(
@@ -64,7 +64,7 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
                     DownloadSourceLocatorKind.Magnet,
                     "magnet:?xt=urn:btih:ABCDEF1234567890ABCDEF1234567890ABCDEF12")]));
 
-        private static DownloadController SendController(Exception thrown)
+        private static DownloadController SendController(Exception thrown, ILogger<DownloadController>? logger = null)
         {
             var downloadService = new Mock<IDownloadService>(MockBehavior.Loose);
             downloadService
@@ -83,7 +83,7 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
                 downloadService.Object,
                 Mock.Of<IDownloadQueueService>(),
                 Mock.Of<IDownloadProcessingJobService>(),
-                NullLogger<DownloadController>.Instance,
+                logger ?? NullLogger<DownloadController>.Instance,
                 references.Object);
         }
 
@@ -164,6 +164,30 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
 
             var status = Assert.IsType<ObjectResult>(response.Result);
             Assert.Equal(StatusCodes.Status502BadGateway, status.StatusCode);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task SubmissionFailure_DoesNotLogNestedTransportCredential(bool manual)
+        {
+            const string marker = "synthetic-submission-capability";
+            var logs = new CredentialLogRecorder<DownloadController>();
+            var failure = new DownloadClientSubmissionException("Failed to send the torrent to the download client.",
+                new HttpRequestException(marker, new Exception(marker), System.Net.HttpStatusCode.ServiceUnavailable));
+            if (manual)
+            {
+                var response = await SendController(failure, logs).SendToDownloadClient(new SendDownloadRequest { DownloadReference = "reference" });
+                Assert.Equal(502, Assert.IsType<ObjectResult>(response.Result).StatusCode);
+            }
+            else
+            {
+                var response = await Controller(failure, logs).SearchAndDownload(new SearchAndDownloadRequest { AudiobookId = 7 });
+                Assert.Equal(500, Assert.IsType<ObjectResult>(response.Result).StatusCode);
+            }
+
+            logs.AssertNoCredentials(marker);
+            Assert.Contains(logs.Lines, line => line.Contains("HttpStatus = 503", StringComparison.Ordinal));
         }
     }
 }
