@@ -35,6 +35,11 @@ public sealed class WebhookUrlBoundaryTests : BaseTests
     [InlineData("https://discord.com/unknown/private", "https://discord.com/<redacted>")]
     [InlineData("https://hooks.slack.com/unknown/private", "https://hooks.slack.com/<redacted>")]
     [InlineData("https://api.telegram.org/unknown/private", "https://api.telegram.org/<redacted>")]
+    [InlineData("https://discord.com./api/webhooks/id/private", "https://discord.com./api/webhooks/<redacted>/<redacted>")]
+    [InlineData("https://canary.discord.com./api/webhooks/id/private", "https://canary.discord.com./api/webhooks/<redacted>/<redacted>")]
+    [InlineData("https://discordapp.com./api/webhooks/id/private", "https://discordapp.com./api/webhooks/<redacted>/<redacted>")]
+    [InlineData("https://hooks.slack.com./services/team/private", "https://hooks.slack.com./services/<redacted>/<redacted>")]
+    [InlineData("https://api.telegram.org./botprivate/sendMessage", "https://api.telegram.org./bot<redacted>/sendMessage")]
     [InlineData("not a valid URL?token=private", "[invalid-url]")]
     [InlineData("", "[empty-url]")]
     public void RemovesCredentialsAndKeepsUsefulContext(string url, string expected)

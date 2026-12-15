@@ -183,12 +183,13 @@ namespace Listenarr.Application.Security.Redaction
             try
             {
                 var uri = new Uri(url);
-                return uri.Host.Equals("api.telegram.org", StringComparison.OrdinalIgnoreCase)
-                    || uri.Host.Equals("discord.com", StringComparison.OrdinalIgnoreCase)
-                    || uri.Host.EndsWith(".discord.com", StringComparison.OrdinalIgnoreCase)
-                    || uri.Host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase)
-                    || uri.Host.EndsWith(".discordapp.com", StringComparison.OrdinalIgnoreCase)
-                    || uri.Host.Equals("hooks.slack.com", StringComparison.OrdinalIgnoreCase)
+                var host = uri.Host.TrimEnd('.');
+                return host.Equals("api.telegram.org", StringComparison.OrdinalIgnoreCase)
+                    || host.Equals("discord.com", StringComparison.OrdinalIgnoreCase)
+                    || host.EndsWith(".discord.com", StringComparison.OrdinalIgnoreCase)
+                    || host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase)
+                    || host.EndsWith(".discordapp.com", StringComparison.OrdinalIgnoreCase)
+                    || host.Equals("hooks.slack.com", StringComparison.OrdinalIgnoreCase)
                     || uri.Scheme.Equals("pushbullet", StringComparison.OrdinalIgnoreCase);
             }
             catch (UriFormatException)
@@ -207,10 +208,12 @@ namespace Listenarr.Application.Security.Redaction
                 var uri = new Uri(url);
                 var portSuffix = uri.IsDefaultPort ? string.Empty : $":{uri.Port}";
                 var authority = $"{uri.Scheme}://{uri.Host}{portSuffix}";
+                // A final DNS root dot names the same provider and must not bypass masking.
+                var host = uri.Host.TrimEnd('.');
                 var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
                 // Telegram: /bot<token>/<method> - mask the token segment, keep the method.
-                if (uri.Host.Equals("api.telegram.org", StringComparison.OrdinalIgnoreCase))
+                if (host.Equals("api.telegram.org", StringComparison.OrdinalIgnoreCase))
                 {
                     if (segments.Length > 0 && Uri.UnescapeDataString(segments[0]).StartsWith("bot", StringComparison.OrdinalIgnoreCase))
                     {
@@ -227,10 +230,10 @@ namespace Listenarr.Application.Security.Redaction
                 // Discord: /api/webhooks/<id>/<token> - keep the "webhooks" segment, mask what follows.
                 // discordapp.com is the legacy webhook domain; Discord still accepts it, and a
                 // webhook URL saved before the rename to discord.com would still use it.
-                if (uri.Host.Equals("discord.com", StringComparison.OrdinalIgnoreCase)
-                    || uri.Host.EndsWith(".discord.com", StringComparison.OrdinalIgnoreCase)
-                    || uri.Host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase)
-                    || uri.Host.EndsWith(".discordapp.com", StringComparison.OrdinalIgnoreCase))
+                if (host.Equals("discord.com", StringComparison.OrdinalIgnoreCase)
+                    || host.EndsWith(".discord.com", StringComparison.OrdinalIgnoreCase)
+                    || host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase)
+                    || host.EndsWith(".discordapp.com", StringComparison.OrdinalIgnoreCase))
                 {
                     var webhooksIndex = Array.FindIndex(segments, s => Uri.UnescapeDataString(s).Equals("webhooks", StringComparison.OrdinalIgnoreCase));
                     if (webhooksIndex >= 0)
@@ -249,7 +252,7 @@ namespace Listenarr.Application.Security.Redaction
                 }
 
                 // Slack: /services/<team>/<bot>/<token> - mask everything after "services".
-                if (uri.Host.Equals("hooks.slack.com", StringComparison.OrdinalIgnoreCase))
+                if (host.Equals("hooks.slack.com", StringComparison.OrdinalIgnoreCase))
                 {
                     var servicesIndex = Array.FindIndex(segments, s => Uri.UnescapeDataString(s).Equals("services", StringComparison.OrdinalIgnoreCase));
                     if (servicesIndex >= 0)

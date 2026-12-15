@@ -19,7 +19,11 @@ public sealed class NotificationServiceLoggingTests : BaseTests
             "https://hooks.slack.com/services/private-user/private-bot/private-credential",
             "https://api.pushbullet.com/v2/pushes?token=private-credential",
             "https://ntfy.sh/topic?token=private-credential",
-            "https://example.com/hooks/channel?token=private-credential"
+            "https://example.com/hooks/channel?token=private-credential",
+            "https://discord.com./api/webhooks/private-user/private-credential",
+            "https://discordapp.com./api/webhooks/private-user/private-credential",
+            "https://hooks.slack.com./services/private-user/private-bot/private-credential",
+            "https://api.telegram.org./botprivate-credential/sendMessage?chat_id=private-user"
         ];
         foreach (var url in urls)
             foreach (var outcome in new[] { "success", "response", "http-error", "error" })
