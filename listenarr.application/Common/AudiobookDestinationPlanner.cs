@@ -44,9 +44,25 @@ public static class AudiobookDestinationPlanner
         }
 
         var candidate = destinationPath;
+        // A destination that IS a configured root is a root selection, not the book's
+        // folder. No audiobook may claim a root as its BasePath: every later add aimed
+        // at that root would be refused and imports would land files loose in the root.
+        if (!string.IsNullOrWhiteSpace(candidate)
+            && !FileUtils.HasLeadingWhitespaceBeforeRootedPath(candidate)
+            && FileUtils.TryNormalizeUserProvidedDirectoryPathForCurrentOs(candidate,
+                out var requested, out _, rejectParentTraversal: true)
+            && ExactRoot(requested, allowedRoots) is { } requestedRoot
+            && (selectedRoot == null || ExactRoot(selectedRoot, [requestedRoot]) != null))
+        {
+            selectedRoot ??= requestedRoot;
+            candidate = null;
+        }
+
         var generated = string.IsNullOrWhiteSpace(candidate);
         if (generated)
         {
+            settings ??= await configuration.GetApplicationSettingsAsync();
+            ct.ThrowIfCancellationRequested();
             var defaultRoot = selectedRoot == null ? await roots.GetDefaultAsync() : null;
             ct.ThrowIfCancellationRequested();
             selectedRoot ??= defaultRoot?.Path ?? settings!.OutputPath;
@@ -63,6 +79,18 @@ public static class AudiobookDestinationPlanner
         if (selectedRoot != null && !fileSystem.TryValidateMutationTarget(normalized, [selectedRoot], out _, out _))
             return new(null, null, "destination_path_outside_roots", "DestinationPath must be inside DestinationRoot.", normalized);
         return new(normalized, selectedRoot);
+    }
+
+    // Exact canonical spelling is the conservative test: a root selection arrives as the
+    // root's stored path. A case-alias spelling skips this and is validated as before.
+    private static string? ExactRoot(string path, IReadOnlyCollection<string> roots)
+    {
+        var canonical = Canonical(path);
+        return roots.FirstOrDefault(root => string.Equals(Canonical(root), canonical, StringComparison.Ordinal));
+
+        static string Canonical(string value) =>
+            FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(value, out var normalized, out _)
+                ? normalized : value;
     }
 
     public static string Render(Audiobook audiobook, ApplicationSettings settings, IFileNamingService naming, bool isMultiFile = false)
