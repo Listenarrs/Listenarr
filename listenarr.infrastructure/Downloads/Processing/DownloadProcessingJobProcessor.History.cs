@@ -14,6 +14,14 @@ namespace Listenarr.Infrastructure.Downloads.Processing
 {
     public partial class DownloadProcessingJobProcessor
     {
+
+        private static string DescribePostImportFailure(string operation, Exception exception)
+        {
+            var details = ExceptionLogDiagnostics.Describe(exception);
+            return details.HttpStatus is >= 100 and <= 599
+                ? $"{operation} ({details.Type}, HTTP {details.HttpStatus})."
+                : $"{operation} ({details.Type}).";
+        }
         private static async Task ScheduleRetryAsync(
             DownloadProcessingJob job,
             IDownloadProcessingJobService jobService,
