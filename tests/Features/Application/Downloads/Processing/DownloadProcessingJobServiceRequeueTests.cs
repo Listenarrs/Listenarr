@@ -39,6 +39,49 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
         }
 
         [Fact]
+        [Trait("Method", "RequeueAsync")]
+        [Trait("Scenario", "A job that gave up is put back on the queue and keeps its log")]
+        public async Task RequeueAsync_FailedJob_IsQueuedAgainAndKeepsItsLog()
+        {
+            var download = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("d-requeue-failed")
+                .WithStatus(DownloadStatus.ImportPending)
+                .Build());
+
+            var failed = new DownloadProcessingJobBuilder()
+                .WithId("job-requeue-failed")
+                .WithDownload(download)
+                .WithFailed(at: DateTime.UtcNow)
+                .Build();
+            failed.RetryCount = 3;
+            failed.ErrorMessage = "Unable to move the file";
+            failed.AddLogEntry("Job failed: Unable to move the file");
+            await _downloadProcessingJobRepository.AddAsync(failed);
+
+            var service = _provider.GetRequiredService<IDownloadProcessingJobService>();
+            var jobId = await service.RequeueAsync(download);
+
+            Assert.Equal("job-requeue-failed", jobId);
+
+            var requeued = await _downloadProcessingJobRepository.GetByIdAsync(jobId);
+            Assert.NotNull(requeued);
+            Assert.Equal(ProcessingJobStatus.Pending, requeued!.Status);
+            Assert.Equal(0, requeued.RetryCount);
+            Assert.Null(requeued.NextRetryAt);
+            Assert.Null(requeued.CompletedAt);
+            Assert.Null(requeued.ErrorMessage);
+
+            // Why the earlier attempt failed is the only reason to keep the row rather than
+            // creating a fresh job, so losing it would defeat the point.
+            Assert.Contains(requeued.ProcessingLog, entry => entry.Contains("Unable to move the file", StringComparison.Ordinal));
+
+            // Pending is an active status, so the queue must consider it queued again.
+            var active = await _downloadProcessingJobRepository.GetActiveByDownloadIdAsync(download.Id);
+            Assert.NotNull(active);
+            Assert.Equal(jobId, active!.Id);
+        }
+
+        [Fact]
         public async Task Requeue_WithAnActiveJob_ReturnsItWithoutCreatingAnother()
         {
             var download = await AddDownloadAsync();

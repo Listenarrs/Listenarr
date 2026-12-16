@@ -153,6 +153,7 @@ namespace Listenarr.Tests.Common
                 provider.GetRequiredService<IDownloadProcessingJobService>(),
                 provider.GetRequiredService<ILogger<DownloadsController>>(),
                 provider.GetRequiredService<IConfigurationService>(),
+                provider.GetRequiredService<IRepositoryTransaction>(),
                 provider.GetRequiredService<IMemoryCache>());
         }
 

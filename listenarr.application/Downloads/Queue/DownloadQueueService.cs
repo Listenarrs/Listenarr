@@ -156,6 +156,11 @@ namespace Listenarr.Application.Downloads.Queue
                                     queueItem.Language = matchedDownload.Language;
                                 }
 
+                                if (matchedDownload.Status is DownloadStatus.ImportPending or DownloadStatus.ImportBlocked)
+                                {
+                                    queueItem.Status = ToQueueStatus(matchedDownload.Status);
+                                    queueItem.ErrorMessage ??= matchedDownload.ErrorMessage;
+                                }
                                 logger.LogDebug(
                                     "Enriched queue item (original: {OriginalId}) with DB metadata from download {DownloadId}",
                                     originalClientId,
