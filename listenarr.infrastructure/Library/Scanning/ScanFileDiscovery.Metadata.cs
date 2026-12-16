@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Listenarr.Domain.Common;
 
 namespace Listenarr.Infrastructure.Library.Scanning;
@@ -61,18 +62,32 @@ internal static partial class ScanFileDiscovery
             return true;
         }
 
-        var expectedTitle = NormalizeMetadataToken(audiobook.Title);
-        if (string.IsNullOrEmpty(expectedTitle))
+        if (string.IsNullOrEmpty(NormalizeMetadataToken(audiobook.Title)))
         {
             return false;
         }
 
-        var metadataTitles = new[]
-        {
-            NormalizeMetadataToken(metadata.Album),
-            NormalizeMetadataToken(metadata.Title)
-        };
-        if (!metadataTitles.Contains(expectedTitle, StringComparer.Ordinal))
+        var recordFull = new HashSet<string>(StringComparer.Ordinal);
+        AddToken(recordFull, audiobook.Title);
+        AddToken(recordFull, JoinMetadata(audiobook.Title, audiobook.Subtitle));
+        var recordCut = NormalizeMetadataToken(CutTitleQualifiers(audiobook.Title));
+
+        var tagFull = new HashSet<string>(StringComparer.Ordinal);
+        AddToken(tagFull, metadata.Album);
+        AddToken(tagFull, metadata.Title);
+        var tagCut = new HashSet<string>(StringComparer.Ordinal);
+        AddToken(tagCut, CutTitleQualifiers(metadata.Album));
+        AddToken(tagCut, CutTitleQualifiers(metadata.Title));
+
+        // Only one side may lose its qualifiers: a cut tag title must equal the full record
+        // title, or the full tag title must equal the cut record title. Comparing cut against
+        // cut would match different books that share a prefix, such as "Star Wars: Thrawn"
+        // and "Star Wars: Heir to the Empire", or "Dune: House Atreides" and
+        // "Dune: House Harkonnen". Exact equality keeps "She" from matching "She and Allan".
+        var titleMatches = tagFull.Overlaps(recordFull)
+            || tagCut.Overlaps(recordFull)
+            || (!string.IsNullOrEmpty(recordCut) && tagFull.Contains(recordCut));
+        if (!titleMatches)
         {
             return false;
         }
@@ -91,6 +106,39 @@ internal static partial class ScanFileDiscovery
         return metadataAuthors.Any(author =>
             !string.IsNullOrEmpty(author)
             && expectedAuthors.Contains(author));
+    }
+
+    private static readonly Regex TrailingBookNumber = new(
+        @",\s*book\s+\d+\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(100));
+
+    // Drops a subtitle or qualifier from a title: everything from the first ':', spaced en
+    // dash or '(' onward, then a trailing ", Book N". A bare en dash is kept so year ranges
+    // such as "1914–1918" survive.
+    private static string? CutTitleQualifiers(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var cut = value.Length;
+        foreach (var index in new[]
+        {
+            value.IndexOf(':', StringComparison.Ordinal),
+            value.IndexOf(" – ", StringComparison.Ordinal),
+            value.IndexOf('(', StringComparison.Ordinal)
+        })
+        {
+            if (index >= 0 && index < cut)
+            {
+                cut = index;
+            }
+        }
+
+        var result = TrailingBookNumber.Replace(value[..cut], string.Empty).Trim();
+        return string.IsNullOrWhiteSpace(result) ? null : result;
     }
 
     private static string? TryFindTitleBoundary(
