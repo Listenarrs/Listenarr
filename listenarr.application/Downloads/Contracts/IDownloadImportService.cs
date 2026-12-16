@@ -4,7 +4,10 @@ namespace Listenarr.Application.Downloads.Contracts
     public sealed record DownloadImportOptions(
         bool ForceArchiveExtraction = false,
         Guid? CompatibilityBatchId = null,
-        bool ForceCopyAndRetainSource = false);
+        bool ForceCopyAndRetainSource = false,
+        DownloadProcessingJob? ProcessingJob = null);
+
+    public sealed record UpgradeFile(string Source, string Destination, FilePublicationSourceProof Proof, AudioMetadata Metadata);
 
     /// <summary>
     /// Download import responsible for processing a given download importation

@@ -460,6 +460,7 @@ const convertDownloadToQueueItem = (download: Download): QueueItem => {
     Ready: 'completed',
     ImportPending: 'importpending',
     ImportBlocked: 'importblocked',
+    QualitySkipped: 'qualityskipped',
     Moved: 'imported',
     Failed: 'failed',
   }
@@ -722,6 +723,7 @@ const formatStatus = (status: string): string => {
     moving: 'Moving',
     importpending: 'Importing',
     importblocked: 'Import Blocked',
+    qualityskipped: 'Quality Skipped',
     imported: 'Imported',
   }
   return labels[status] ?? status.charAt(0).toUpperCase() + status.slice(1)

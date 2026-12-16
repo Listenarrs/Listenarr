@@ -513,7 +513,14 @@ watch(
 // Map audiobook IDs to active downloads
 const activeDownloadsByAudiobook = computed(() => {
   const map = new Map<number, Download>()
-  const terminalStates = ['Completed', 'Failed', 'Ready', 'Moved', 'ImportBlocked']
+  const terminalStates = [
+    'Completed',
+    'Failed',
+    'Ready',
+    'Moved',
+    'ImportBlocked',
+    'QualitySkipped',
+  ]
 
   downloadsStore.downloads.forEach((download) => {
     if (download.audiobookId && !terminalStates.includes(download.status)) {

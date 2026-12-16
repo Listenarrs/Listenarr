@@ -22,6 +22,10 @@ namespace Listenarr.Infrastructure.Ffmpeg.Metadata
             metadata.AlbumArtist = FirstNonEmpty(metadata.AlbumArtist, GetTag(tags, "album_artist", "ALBUM_ARTIST", "album artist"));
 
             metadata.TrackNumber ??= ParseNumericTag(tags, "track", "TRACK", "tracknumber", "TRACKNUMBER");
+            metadata.TrackTotal ??= ParseNumericTag(tags, "tracktotal", "totaltracks")
+                ?? ParseTotal(tags, "track", "tracknumber");
+            metadata.DiscTotal ??= ParseNumericTag(tags, "disctotal", "totaldiscs")
+                ?? ParseTotal(tags, "disc", "discnumber");
             metadata.DiscNumber ??= ParseNumericTag(tags, "disc", "DISC", "discnumber", "DISCNUMBER");
             metadata.Year ??= ParseNumericTag(tags, "date", "DATE", "year", "YEAR");
         }
@@ -42,6 +46,12 @@ namespace Listenarr.Infrastructure.Ffmpeg.Metadata
                 .Select(name => TryGetTagValue(tags, name, out var value) ? value : null)
                 .FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value))
                 ?.Trim();
+        }
+
+        private static int? ParseTotal(JsonElement tags, params string[] names)
+        {
+            var parts = GetTag(tags, names)?.Split('/');
+            return parts is { Length: 2 } && int.TryParse(parts[1], out var total) ? total : null;
         }
 
         private static int? ParseNumericTag(JsonElement tags, params string[] names)

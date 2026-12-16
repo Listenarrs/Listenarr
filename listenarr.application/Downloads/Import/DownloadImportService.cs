@@ -40,7 +40,8 @@ namespace Listenarr.Application.Downloads.Import
         ILibraryDirectoryOwnershipStore directoryOwnershipStore,
         ILogger<DownloadImportService> logger,
         IFilePublicationCapabilityResolver? filePublicationCapabilityResolver = null,
-        ICompatibilitySourceCleanupCoordinator? compatibilitySourceCleanupCoordinator = null)
+        ICompatibilitySourceCleanupCoordinator? compatibilitySourceCleanupCoordinator = null,
+        IImportFinalizationService? replacement = null)
         : IDownloadImportService
     {
         private async Task<List<ImportResult>> ImportDownloadFilesCoreAsync(
@@ -154,11 +155,73 @@ namespace Listenarr.Application.Downloads.Import
 
                 try
                 {
-                    var abProfile = audiobook.QualityProfile;
-                    var bestExisting = ResolveBestExistingQuality(audiobook, abProfile);
+                    // Decide before publishing any chapter. Keep the source proof paired
+                    // with the metadata so publication verifies the same file we inspected.
+                    var inspected = new Dictionary<string, (FilePublicationSourceProof Proof, AudioMetadata? Metadata)>(sourcePathComparer);
+                    var profile = audiobook.QualityProfile;
+                    // Only the worker has a durable job to journal a replacement. Standalone
+                    // publication and recovery calls must never retire an existing release.
+                    var replacing = options?.ProcessingJob != null && plannedAudioFiles.Count > 0 &&
+                        audiobook.Files is { Count: > 0 } && recoveredResults.Count == 0;
+                    var upgrades = new List<UpgradeFile>();
+                    var originals = new List<UpgradeFile>();
+                    if (ResolveBestExistingQuality(audiobook, profile) is { } existing)
+                    {
+                        foreach (var chapter in plannedAudioFiles)
+                        {
+                            var source = chapter.FullPath;
+                            try
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                var proof = await ResolvePublishableSourceProofAsync(source, ct);
+                                if (!proof.HasValue)
+                                {
+                                    results.Add(ImportResult.ImportFailure(completedFileAction, source, audiobook.BasePath ?? normalizedBasePath));
+                                    return results;
+                                }
+
+                                var metadata = settings.EnableMetadataProcessing
+                                    ? await metadataService.ExtractFileMetadataAsync(source)
+                                    : null;
+                                var candidate = ImportQualityEvaluator.FromMetadata(metadata, source);
+                                if (!ImportQualityEvaluator.IsAcceptable(candidate, existing, profile) &&
+                                    (!replacing || metadata?.BitRate > 0 && existing.BitrateBitsPerSecond > 0 && profile?.Qualities is not { Count: > 0 }))
+                                {
+                                    var reason = $"Batch skipped because candidate quality '{ImportQualityEvaluator.Describe(candidate, profile)}' " +
+                                        $"is not better than existing '{ImportQualityEvaluator.Describe(existing, profile)}'";
+                                    logger.LogInformation("Skipping import for audiobook {AudiobookId}: {Reason}", audiobook.Id, reason);
+                                    results.AddRange(orderedFiles.Select(path => ImportResult.QualitySkip(reason, path)));
+                                    return results;
+                                }
+
+                                inspected[source] = (proof.Value, metadata);
+                            }
+                            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
+                            {
+                                results.Add(ImportResult.Exception(exception, source));
+                                return results;
+                            }
+                        }
+                    }
+
+                    if (replacing)
+                    {
+                        originals = await InspectOriginalsAsync(audiobook, settings.EnableMetadataProcessing, ct);
+                        if (inspected.Count == 0 || inspected.Values.Any(x => x.Metadata == null))
+                            throw Review("Cannot verify incoming audio.");
+                        if (!IsCompleteUpgrade(originals.Select(x => x.Metadata).ToArray(),
+                            inspected.Values.Select(x => x.Metadata!).ToArray(), profile))
+                        {
+                            return orderedFiles.Select(path => ImportResult.QualitySkip(
+                                "Batch skipped because the entire release is not a strict quality upgrade", path)).ToList();
+                        }
+                        if (options?.ProcessingJob == null || replacement == null)
+                            throw Review("A recoverable download job is required for release replacement.");
+                    }
 
                     foreach (var file in orderedFiles)
                     {
+                        if (replacing && !FileUtils.IsAudioFile(file)) continue;
                         var fileSourceSemantics = sourceSemantics
                             ?? await ResolvePathSemanticsAsync(
                                 file,
@@ -256,10 +319,10 @@ namespace Listenarr.Application.Downloads.Import
 
                         try
                         {
-                            var sourceProof =
-                                await ResolvePublishableSourceProofAsync(
-                                    file,
-                                    ct);
+                            var alreadyInspected = inspected.TryGetValue(file, out var inspection);
+                            var sourceProof = alreadyInspected
+                                ? inspection.Proof
+                                : await ResolvePublishableSourceProofAsync(file, ct);
                             if (!sourceProof.HasValue)
                             {
                                 results.Add(ImportResult.ImportFailure(
@@ -272,23 +335,9 @@ namespace Listenarr.Application.Downloads.Import
                             planByPath.TryGetValue(file, out var plan);
                             diskNumbersForNaming.TryGetValue(file, out var namingDiskNumber);
                             chapterNumbersForNaming.TryGetValue(file, out var namingChapterNumber);
-                            AudioMetadata? candidateMetadata = settings.EnableMetadataProcessing ? await metadataService.ExtractFileMetadataAsync(file) : null;
-                            var candidateQuality = ImportQualityEvaluator.Determine(candidateMetadata, file);
-                            try
-                            {
-                                if (audiobook.Files != null && audiobook.Files.Count != 0 && !ImportQualityEvaluator.IsAcceptable(candidateQuality, bestExisting, abProfile))
-                                {
-                                    results.Add(ImportResult.Skipped(
-                                        $"candidate quality '{candidateQuality}' is not better than existing '{bestExisting}'",
-                                        file));
-                                    logger.LogInformation($"Skipping import of file {file} for audiobook {audiobook.Id} because candidate quality '{candidateQuality}' is not better than existing '{bestExisting}'");
-                                    continue;
-                                }
-                            }
-                            catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
-                            {
-                                logger.LogDebug(exception, $"ImportFilesFromDirectory: Failed to evaluate quality for multi-file import {file}");
-                            }
+                            var candidateMetadata = alreadyInspected
+                                ? inspection.Metadata
+                                : settings.EnableMetadataProcessing ? await metadataService.ExtractFileMetadataAsync(file) : null;
 
                             string destDirForFile = audiobook.BasePath ?? normalizedBasePath;
                             var effectiveDiskNumber = namingDiskNumber > 0 ? namingDiskNumber : (candidateMetadata?.DiscNumber ?? plan?.DiskNumberHint);
@@ -369,6 +418,16 @@ namespace Listenarr.Application.Downloads.Import
                                 continue;
                             }
 
+                            if (replacing)
+                            {
+                                if (destinationReservation.ReusesExistingFile ||
+                                    ownership.Outcome != AudiobookFileOwnershipCheckOutcome.Available)
+                                    throw new InvalidOperationException("Replacement destination is occupied.");
+                                upgrades.Add(new(file, destination, sourceProof.Value, candidateMetadata!));
+                                ImportDestinationPlanner.Commit(destinationReservation, usedDestinations);
+                                continue;
+                            }
+
                             var operationId = FileMoveOperationIdentity.CreateForPaths(
                                 operationScope,
                                 audiobook.Id,
@@ -433,9 +492,19 @@ namespace Listenarr.Application.Downloads.Import
                             logger.LogWarning(exception, $"ImportFilesFromDirectory: Failed processing file in directory import: {file}");
                         }
                     }
+                    if (replacing)
+                    {
+                        if (upgrades.Count != inspected.Count || results.Count != 0)
+                            throw Review("Incomplete release plan. Existing files retained.");
+                        await replacement!.ReplaceReleaseAsync(audiobook, options!.ProcessingJob!, upgrades, originals, ct);
+                        return upgrades.Select(file => ImportResult.ImportSuccess(completedFileAction,
+                            FileAction.Copy, ImportSourceDisposition.Retained, file.Source, file.Destination,
+                            true, message: "Release upgraded. Original audio retained for recovery.")).ToList();
+                    }
                 }
-                catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
+                catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException or Listenarr.Application.Common.Exceptions.ApplicationConflictException))
                 {
+                    results.Add(ImportResult.Exception(exception));
                     logger.LogWarning(exception, $"Failed to import files for audiobook {audiobook.Id}");
                 }
 

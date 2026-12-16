@@ -163,9 +163,17 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 throw new DownloadProcessingException($"The download {job.DownloadId} does not exist anymore");
             }
 
-            if (download.Status == DownloadStatus.Moved)
+            if (download.Status is DownloadStatus.Moved or DownloadStatus.QualitySkipped)
             {
-                job.AddLogEntry($"Download {download.Id} is already imported; completing stale import job without work");
+                if (download.Status == DownloadStatus.QualitySkipped)
+                {
+                    job.SetCheckpoint(HistoryEvents.QualitySkipped);
+                    job.AddLogEntry($"Download {download.Id} was skipped by quality policy; completing stale job without work");
+                }
+                else
+                {
+                    job.AddLogEntry($"Download {download.Id} is already imported; completing stale import job without work");
+                }
                 await downloadProcessingJobService.UpdateJobAsync(job.MarkAsCompleted());
                 return;
             }
@@ -299,7 +307,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                             bool.TrueString,
                             StringComparison.OrdinalIgnoreCase),
                         CompatibilityBatchId: ResolveCompatibilityBatchId(job.Id),
-                        ForceCopyAndRetainSource: retainSource);
+                        ForceCopyAndRetainSource: retainSource, ProcessingJob: job);
                     results = await downloadImportService.ImportDownloadFilesAsync(
                         audiobook,
                         files,
@@ -330,6 +338,27 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                     await FailImportAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
                         correlationId, "Unable to import at least one file for the job (see the log entries)",
                         cancellationToken, failedResults);
+                    return;
+                }
+
+                if (ImportResult.AllQualitySkipped(results))
+                {
+                    try
+                    {
+                        await scope.ServiceProvider.GetRequiredService<IImportFinalizationService>()
+                            .SkipQualityAsync(job.Id, correlationId, results, cancellationToken);
+                    }
+                    catch (Listenarr.Application.Common.PersistenceException ex)
+                    {
+                        // Check for a committed skip before saving any stale in-memory state.
+                        var current = await downloadProcessingJobService.GetJobAsync(job.Id);
+                        if (current?.Status == ProcessingJobStatus.Processing)
+                        {
+                            logger.LogWarning(ex, "Could not record quality rejection for job {JobId}", job.Id);
+                            await ScheduleRetryAsync(current, downloadProcessingJobService, historyRepository,
+                                download, audiobook, correlationId, "Unable to save quality rejection", cancellationToken);
+                        }
+                    }
                     return;
                 }
 
@@ -420,10 +449,12 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 Guid scanJobId;
                 try
                 {
-                    scanJobId = await scanQueueService.EnqueueScanAsync(
-                        audiobook,
-                        correlationId: correlationId,
-                        downloadId: download.Id);
+                    scanJobId = job.HasCheckpoint("ReleaseUpgraded")
+                        ? await scanQueueService.EnqueueScanAsync(new ScanEnqueueCommand(
+                            audiobook, CorrelationId: correlationId, DownloadId: download.Id,
+                            IsAuthoritativeScope: false, TrackedFilesOnly: true))
+                        : await scanQueueService.EnqueueScanAsync(
+                            audiobook, correlationId: correlationId, downloadId: download.Id);
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {

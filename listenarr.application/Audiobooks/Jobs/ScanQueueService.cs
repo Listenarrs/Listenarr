@@ -84,6 +84,7 @@ public partial class ScanQueueService : IScanQueueService
             PathIdentity = pathIdentity,
             CorrelationId = command.CorrelationId,
             DownloadId = command.DownloadId,
+            TrackedFilesOnly = command.TrackedFilesOnly,
             IsAuthoritativeScope = command.IsAuthoritativeScope,
             AuthorizationMode = command.AuthorizationMode
         };

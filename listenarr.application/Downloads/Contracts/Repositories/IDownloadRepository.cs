@@ -44,7 +44,7 @@ namespace Listenarr.Application.Downloads.Contracts.Repositories
         /// Conditionally moves an ImportBlocked download back to ImportPending: clears the block reason and
         /// messages, resets the import attempts and restores the active audiobook key. Only those columns
         /// change, so an import timestamp, metadata or paths the worker saved are never overwritten. Returns
-        /// false, changing nothing, when the download is no longer ImportBlocked or another active download
+        /// false, changing nothing, when the download is no longer ImportBlocked or QualitySkipped or another active download
         /// already holds the audiobook.
         /// </summary>
         Task<bool> TryUnblockImportAsync(string id, CancellationToken ct = default);
@@ -71,7 +71,7 @@ namespace Listenarr.Application.Downloads.Contracts.Repositories
         /// - Moved with DownloadClientId (imported but deferred client removal pending;
         ///   we keep polling so CanBeRemoved metadata stays fresh for ProcessDeferredRemovalsAsync)
         /// Exclude:
-        /// - ImportBlocked (blocked due to repeated failures, no point in retrying)
+        /// - ImportBlocked or QualitySkipped (manual retry only)
         /// - Failed, Cancelled (terminal states)
         /// </summary>
         Task<List<Download>> GetActiveAsync();
