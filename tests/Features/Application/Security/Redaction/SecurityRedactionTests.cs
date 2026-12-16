@@ -240,11 +240,12 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
             var user = "pushover-user-key-not-an-env-secret";
             var webhookUrl = $"https://api.pushover.net/1/messages.json?token={token}&user={user}";
 
+            using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("1") };
             var handler = new Mock<HttpMessageHandler>();
             handler
                 .Protected()
                 .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
-                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("1") });
+                .ReturnsAsync(response);
 
             using var httpClient = new HttpClient(handler.Object);
 
@@ -275,11 +276,12 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
             var token = "123456789:telegram-bot-token-not-an-env-secret";
             var webhookUrl = $"https://api.telegram.org/bot{token}/sendMessage?chat_id=987654321";
 
+            using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"ok\":true}") };
             var handler = new Mock<HttpMessageHandler>();
             handler
                 .Protected()
                 .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
-                .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"ok\":true}") });
+                .ReturnsAsync(response);
 
             using var httpClient = new HttpClient(handler.Object);
 
@@ -351,11 +353,12 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
             {
                 Environment.SetEnvironmentVariable("TOKEN", token);
 
+                using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") };
                 var handler = new Mock<HttpMessageHandler>();
                 handler
                     .Protected()
                     .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
-                    .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") });
+                    .ReturnsAsync(response);
 
                 using var httpClient = new HttpClient(handler.Object);
 

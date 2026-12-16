@@ -31,13 +31,15 @@ public sealed class RequestBodyLoggingMiddlewareTests : BaseTests
             var context = new DefaultHttpContext();
             context.Request.Method = "POST";
             context.Request.ContentLength = Encoding.UTF8.GetByteCount(input);
-            context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(input));
+            using var bodyStream = new MemoryStream(Encoding.UTF8.GetBytes(input));
+            context.Request.Body = bodyStream;
             string? received = null;
             var calls = 0;
             var middleware = new RequestBodyLoggingMiddleware(async ctx =>
             {
                 calls++;
-                received = await new StreamReader(ctx.Request.Body, leaveOpen: true).ReadToEndAsync();
+                using var reader = new StreamReader(ctx.Request.Body, leaveOpen: true);
+                received = await reader.ReadToEndAsync();
             }, logger, host.Object, config);
             await middleware.InvokeAsync(context);
             Assert.Equal(1, calls);
