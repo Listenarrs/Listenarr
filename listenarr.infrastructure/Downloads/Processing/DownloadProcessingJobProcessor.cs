@@ -428,7 +428,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
                     await ScheduleRetryAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                        correlationId, $"Unable to enqueue the post-import library scan: {exception.Message}", cancellationToken);
+                        correlationId, DescribePostImportFailure("Unable to enqueue the post-import library scan", exception), cancellationToken);
                     return;
                 }
                 job.SetCheckpoint("ScanEnqueued", scanJobId.ToString());
@@ -473,7 +473,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
             catch (InvalidOperationException exception)
             {
                 await ScheduleRetryAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                    correlationId, $"Unable to commit import finalization: {exception.Message}", cancellationToken);
+                    correlationId, DescribePostImportFailure("Unable to commit import finalization", exception), cancellationToken);
             }
         }
 
