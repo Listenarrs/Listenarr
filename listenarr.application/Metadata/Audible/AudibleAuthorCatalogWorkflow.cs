@@ -165,6 +165,31 @@ namespace Listenarr.Application.Metadata.Audible
 
         public async Task<AudibleSearchResponse?> SearchByAuthorAsync(string author, int page, int limit, string region, string? language)
         {
+            var authorAsin = await ResolveAuthorAsinAsync(author, region, language);
+            if (authorAsin == null)
+            {
+                return null;
+            }
+
+            return await GetBooksByResolvedAuthorAsync(author, authorAsin, page, limit, region, language);
+        }
+
+        /// <summary>
+        /// Resolve the author once and return the whole catalogue in one response.
+        /// </summary>
+        public async Task<AudibleSearchResponse?> GetAuthorCatalogAsync(string author, string region, string? language)
+        {
+            var authorAsin = await ResolveAuthorAsinAsync(author, region, language);
+            if (authorAsin == null)
+            {
+                return null;
+            }
+
+            return await GetAllBooksByAuthorAsync(author, authorAsin, 500, region, language);
+        }
+
+        private async Task<string?> ResolveAuthorAsinAsync(string author, string region, string? language)
+        {
             var authorLookupItems = await _authorLookupWorkflow.LookupAuthorItemsAsync(author, region, language);
             var authorAsin = authorLookupItems.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a.Asin))?.Asin;
             if (string.IsNullOrWhiteSpace(authorAsin))
@@ -173,7 +198,7 @@ namespace Listenarr.Application.Metadata.Audible
                 return null;
             }
 
-            return await GetBooksByResolvedAuthorAsync(author, authorAsin, page, limit, region, language);
+            return authorAsin;
         }
 
         public async Task<AudibleSearchResponse?> GetBooksByAuthorAsync(string author, string authorAsin, int page, int limit, string region, string? language)
