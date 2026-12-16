@@ -115,15 +115,16 @@ public sealed class IndexerTestWorkflowMyAnonamouseTests : BaseTests
             Type = "Usenet",
             ApiKey = marker
         };
+        using var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("<error code=\"100\" description=\"Invalid API key " + marker + "\"/>")
+        };
         using var http = new HttpClient(new DelegatingHandlerMock((request, _) =>
         {
             Assert.Contains(marker, request.RequestUri!.OriginalString);
             Assert.Equal(marker, request.Headers.GetValues("X-Api-Key").Single());
             if (!remoteXml) throw new HttpRequestException(marker, null, System.Net.HttpStatusCode.ServiceUnavailable);
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-            {
-                Content = new StringContent("<error code=\"100\" description=\"Invalid API key " + marker + "\"/>")
-            });
+            return Task.FromResult(response);
         }));
         var workflow = new IndexerTestWorkflow(Mock.Of<IIndexerRepository>(), http, logs);
         var result = await workflow.TestGenericIndexerAsync(indexer, persist: false);

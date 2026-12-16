@@ -153,7 +153,8 @@ namespace Listenarr.Tests.Features.Api.Middleware
 
             using var recent = await client.GetAsync(Path(apiBase + "/system/logs"));
             using var export = await client.GetAsync(Path(apiBase + "/system/logs/download"));
-            using var negotiate = await client.PostAsync(Path("/hubs/logs/negotiate") + "?negotiateVersion=1", new StringContent(""));
+            using var negotiateContent = new StringContent("");
+            using var negotiate = await client.PostAsync(Path("/hubs/logs/negotiate") + "?negotiateVersion=1", negotiateContent);
             Assert.Equal(HttpStatusCode.Unauthorized, recent.StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, export.StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, negotiate.StatusCode);
@@ -178,7 +179,8 @@ namespace Listenarr.Tests.Features.Api.Middleware
             if (requireAuth) client.DefaultRequestHeaders.Add("X-Api-Key", key);
             using var recent = await client.GetAsync((apiBase + "/system/logs").ToUpperInvariant());
             using var export = await client.GetAsync((apiBase + "/system/logs/download").ToUpperInvariant());
-            using var negotiate = await client.PostAsync("/HUBS/LOGS/NEGOTIATE?negotiateVersion=1", new StringContent(""));
+            using var negotiateContent = new StringContent("");
+            using var negotiate = await client.PostAsync("/HUBS/LOGS/NEGOTIATE?negotiateVersion=1", negotiateContent);
             Assert.Equal(HttpStatusCode.OK, recent.StatusCode);
             Assert.Equal(HttpStatusCode.OK, export.StatusCode);
             Assert.Equal(HttpStatusCode.OK, negotiate.StatusCode);
