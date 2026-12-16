@@ -44,11 +44,34 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             var ok = Assert.IsType<OkObjectResult>(result);
             Assert.Equal("ImportPending", ReadProperty(ok.Value, "status"));
             Assert.Equal("Import retry queued", ReadProperty(ok.Value, "message"));
+            Assert.Equal("Pending", ReadProperty(ok.Value, "jobStatus"));
+            var jobId = ReadProperty(ok.Value, "jobId");
+            Assert.False(string.IsNullOrWhiteSpace(jobId));
+            Assert.NotNull(await _downloadProcessingJobRepository.GetByIdAsync(jobId!));
             var saved = (await _downloadRepository.GetByIdAsync(download.Id))!;
             Assert.Equal(DownloadStatus.ImportPending, saved.Status);
             Assert.Null(saved.ImportBlockReason);
             Assert.Null(saved.ImportBlockMessages);
             Assert.Equal(0, saved.ImportAttempts);
+            Assert.Single(await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id));
+        }
+
+        [Fact]
+        public async Task RetryBlockedImport_WhenARecentCompletedJobIsKept_ReportsItsCompletedStatus()
+        {
+            var download = await AddBlockedDownloadAsync("d-recent-completed");
+            var completed = await _downloadProcessingJobRepository.AddAsync(
+                new DownloadProcessingJobBuilder()
+                    .WithDownload(download)
+                    .WithCompleted(DateTime.UtcNow.AddMinutes(-1))
+                    .Build());
+
+            var result = await CreateController().RetryBlockedImport(download.Id);
+
+            var ok = Assert.IsType<OkObjectResult>(result);
+            Assert.Equal("Import already completed", ReadProperty(ok.Value, "message"));
+            Assert.Equal(completed.Id, ReadProperty(ok.Value, "jobId"));
+            Assert.Equal("Completed", ReadProperty(ok.Value, "jobStatus"));
             Assert.Single(await _downloadProcessingJobRepository.GetByDownloadIdAsync(download.Id));
         }
 
