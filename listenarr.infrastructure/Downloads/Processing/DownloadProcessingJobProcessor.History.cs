@@ -15,6 +15,16 @@ namespace Listenarr.Infrastructure.Downloads.Processing
     public partial class DownloadProcessingJobProcessor
     {
 
+
+        private static string DescribeImportOperationFailure(InvalidOperationException exception)
+        {
+            // Local filesystem and consistency errors have actionable operator guidance.
+            // A wrapped transport error is different: even its outer message may echo credentials.
+            var details = ExceptionLogDiagnostics.Describe(exception);
+            return details.HttpError != null || details.SocketError.HasValue
+                ? DescribePostImportFailure("Unable to import download files", exception)
+                : exception.Message;
+        }
         private static string DescribePostImportFailure(string operation, Exception exception)
         {
             var details = ExceptionLogDiagnostics.Describe(exception);

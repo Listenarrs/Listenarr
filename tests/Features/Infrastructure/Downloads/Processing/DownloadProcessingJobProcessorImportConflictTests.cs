@@ -65,6 +65,28 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
             Assert.DoesNotContain(message, savedDownload.ImportBlockMessages!);
         }
 
+
+        [Fact]
+        public async Task ImportInvalidOperation_WithNestedTransportFailure_OmitsCredentialsFromJobAndHistory()
+        {
+            const string marker = "synthetic-import-transport-capability";
+            var exception = new InvalidOperationException(marker,
+                new HttpRequestException("https://fixture.invalid/" + marker, null, System.Net.HttpStatusCode.ServiceUnavailable));
+            var (download, job) = await QueueImportThatThrowsAsync(exception);
+            await _provider.GetRequiredService<DownloadProcessingJobProcessor>().ProcessQueueAsync(CancellationToken.None);
+
+            var saved = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
+            Assert.Equal(ProcessingJobStatus.Failed, saved.Status);
+            Assert.Equal(0, saved.RetryCount);
+            Assert.Equal(DownloadStatus.ImportBlocked, (await _downloadRepository.GetByIdAsync(download.Id))!.Status);
+            var history = await _historyRepository.GetByCorrelationIdAsync(saved.GetOrCreateCorrelationId());
+            var failed = Assert.Single(history, entry => entry.EventType == HistoryEvents.ImportFailed);
+            Assert.DoesNotContain(marker, saved.ErrorMessage!, StringComparison.Ordinal);
+            Assert.DoesNotContain(marker, string.Join(" ", saved.ProcessingLog), StringComparison.Ordinal);
+            Assert.Equal(saved.ErrorMessage, failed.Error);
+            Assert.Contains("HTTP 503", saved.ErrorMessage!, StringComparison.Ordinal);
+        }
+
         [Fact]
         public async Task ImportUnexpectedException_StillPropagatesOutOfTheQueuePass()
         {
