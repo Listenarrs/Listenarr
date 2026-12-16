@@ -309,7 +309,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 catch (InvalidOperationException exception)
                 {
                     await FailImportAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                        correlationId, exception.Message, cancellationToken);
+                        correlationId, DescribeImportOperationFailure(exception), cancellationToken);
                     return;
                 }
                 catch (ApplicationConflictException exception)
