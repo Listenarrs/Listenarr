@@ -30,15 +30,24 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         {
             const string secret = "signed-image-settings-only-token";
             var url = "https://93.184.216.34/cover/" + secret + "?signature=" + secret;
-            var root = Path.Combine(Path.GetTempPath(), "image-diagnostic-" + Guid.NewGuid().ToString("N"));
+            var root = Path.Join(Path.GetTempPath(), "image-diagnostic-" + Guid.NewGuid().ToString("N"));
             var logs = new CredentialLogRecorder<ImageCacheService>();
             var pathService = new Mock<IApplicationPathService>();
             pathService.SetupGet(service => service.ContentRootPath).Returns(root);
             foreach (var bucket in new[] { "temp", "library", "authors", "series" })
             {
                 pathService.Setup(service => service.ResolveFromConfig("cache", "images", bucket))
-                    .Returns(Path.Combine(root, "config", "cache", "images", bucket));
+                    .Returns(Path.Join(root, "config", "cache", "images", bucket));
             }
+
+            using var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([1, 2, 3])
+            };
+            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                oversized ? "image/jpeg" : "application/" + secret);
+            if (oversized)
+                response.Content.Headers.ContentLength = int.MaxValue;
 
             using var http = new HttpClient(new DelegatingHandlerMock((request, _) =>
             {
@@ -46,15 +55,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
                 Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
                 Assert.Equal("Image.Download", diagnostic!.Operation);
                 Assert.Equal("[destination omitted]", diagnostic.Destination);
-                var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
-                {
-                    RequestMessage = request,
-                    Content = new ByteArrayContent([1, 2, 3])
-                };
-                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
-                    oversized ? "image/jpeg" : "application/" + secret);
-                if (oversized)
-                    response.Content.Headers.ContentLength = int.MaxValue;
+                response.RequestMessage = request;
                 return Task.FromResult(response);
             }));
 
