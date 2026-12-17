@@ -28,7 +28,7 @@ import { fileURLToPath } from 'url'
 import path from 'path'
 import readline from 'readline'
 import { emitDiagnostic } from './diagnostics.js'
-import { createBotFetch } from './api-fetch.js'
+import { createBotFetch, createBotHubOptions } from './api-fetch.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -302,11 +302,10 @@ async function createSignalRConnection() {
   const hubUrl = `${listenarrUrl.replace(/\/$/, '')}/hubs/settings`
   emitDiagnostic('discord.signalr.connecting')
 
-  // Include API key as access token for SignalR negotiate when provided so the
-  // hub negotiate endpoint accepts the connection in auth-required environments.
+  // Authenticate the hub using the same API key header as other Listenarr requests.
   const hubBuilder = new signalR.HubConnectionBuilder()
   if (LISTENARR_API_KEY) {
-    hubBuilder.withUrl(hubUrl, { accessTokenFactory: () => LISTENARR_API_KEY })
+    hubBuilder.withUrl(hubUrl, createBotHubOptions(baseFetch, hubUrl, LISTENARR_API_KEY))
   } else {
     hubBuilder.withUrl(hubUrl)
   }
