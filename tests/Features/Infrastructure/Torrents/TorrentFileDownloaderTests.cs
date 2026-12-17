@@ -163,11 +163,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Torrents
             var url = "https://" + marker + ".example/download?token=" + marker;
             var logs = new CredentialLogRecorder<TorrentFileDownloader>();
             var calls = 0;
-            var downloader = new TorrentFileDownloader(logs, () => new DelegatingHandlerMock((request, _) =>
+            var downloader = new TorrentFileDownloader(logs, () => new DelegatingHandlerMock(async (request, _) =>
             {
                 Assert.Equal(url, request.RequestUri!.OriginalString);
                 calls++;
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                await Task.CompletedTask;
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }), (_, _) => Task.CompletedTask);
             var result = await downloader.DownloadAsync(url);
             Assert.True(result.IsEmpty);
