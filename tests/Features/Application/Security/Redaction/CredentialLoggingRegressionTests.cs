@@ -137,11 +137,12 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         var logs = new CredentialLogRecorder<NotificationService>();
         var body = outcome == "malformed" ? "{\"" + Capability + "\":[}" : outcome == "non-json" ? Capability : JsonSerializer.Serialize(new { result = "success", arguments = new { secret = Capability } });
         string? sent = null;
+        using var response = new HttpResponseMessage(outcome == "status-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
+        { Content = new StringContent(body) };
         using var http = CreateClient(async request =>
         {
             sent = await request.Content!.ReadAsStringAsync();
-            return new HttpResponseMessage(outcome == "status-error" ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
-            { Content = new StringContent(body) };
+            return response;
         });
         var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
         var client = new DownloadClientConfigurationBuilder().WithHost("example.com").WithPort(80).Build();
@@ -261,9 +262,9 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task TransmissionSubmission_OmitsRpcErrorFromLogsAndException()
     {
         var logs = new CredentialLogRecorder<TransmissionAdapter>();
-        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent(JsonSerializer.Serialize(new { result = Capability })) }));
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(JsonSerializer.Serialize(new { result = Capability })) };
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(_ => Task.FromResult(response));
         using var http = new HttpClient(api);
         var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
         var magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789&tr=https://tracker.example.com/" + Capability;
@@ -284,11 +285,12 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task TorrentDownload_OmitsErrorBodyAndTransportException(bool disconnect)
     {
         var logs = new CredentialLogRecorder<Listenarr.Infrastructure.Torrents.TorrentFileDownloader>();
-        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent("error " + Key) };
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(_ =>
         {
             if (disconnect) throw new HttpRequestException(Key, new Exception(Capability));
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent("error " + Key) });
+            return Task.FromResult(response);
         });
         var downloader = new Listenarr.Infrastructure.Torrents.TorrentFileDownloader(logs, () => api, (_, _) => Task.CompletedTask);
         await downloader.DownloadAsync("https://tracker.example.com/" + Capability + "?passkey=" + Uri.EscapeDataString(Key));
@@ -301,9 +303,10 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task QbittorrentRemoval_OmitsRemoteResponseBody()
     {
         var logs = new CredentialLogRecorder<NotificationService>();
+        using var loginResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
+        using var deleteResponse = new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(Capability) };
         using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
-            Task.FromResult(new HttpResponseMessage(request.RequestUri!.AbsolutePath.EndsWith("login") ? HttpStatusCode.OK : HttpStatusCode.BadRequest)
-            { Content = new StringContent(request.RequestUri.AbsolutePath.EndsWith("login") ? "Ok." : Capability) }));
+            Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("login") ? loginResponse : deleteResponse));
         using var http = new HttpClient(api);
         var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
         var workflow = new Listenarr.Infrastructure.DownloadClients.Qbittorrent.QbittorrentRemovalWorkflow(factory.Object, logs, "audit");
@@ -330,8 +333,9 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task SabnzbdMalformedJson_DoesNotExposeCredentialPropertyNamesInExceptions(bool submit)
     {
         var logs = new CredentialLogRecorder<SabnzbdAdapter>();
-        using var http = CreateClient(request => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        { Content = new StringContent("{\"" + Capability + "\":[}") }));
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent("{\"" + Capability + "\":[}") };
+        using var http = CreateClient(_ => Task.FromResult(response));
         var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
         var client = new DownloadClientConfigurationBuilder().WithApiKey(Key).Build();
         if (submit)
@@ -357,16 +361,18 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task Qbittorrent_ConnectionTestOmitsRemoteCredentials(bool throwOnLogin)
     {
         var logs = new CredentialLogRecorder<QbittorrentAdapter>();
+        using var forbiddenResponse = new HttpResponseMessage(HttpStatusCode.Forbidden);
+        using var unauthorizedResponse = new HttpResponseMessage(HttpStatusCode.Unauthorized)
+        {
+            Content = new StringContent(Capability + Uri.EscapeDataString(Key))
+        };
         using var http = CreateClient(request =>
         {
             if (request.Method == HttpMethod.Get)
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                return Task.FromResult(forbiddenResponse);
             if (throwOnLogin)
                 throw new HttpRequestException(Capability + Uri.EscapeDataString(Key));
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
-            {
-                Content = new StringContent(Capability + Uri.EscapeDataString(Key))
-            });
+            return Task.FromResult(unauthorizedResponse);
         });
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
@@ -381,6 +387,12 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task DelugeRpc_ReportsOperationAndErrorCodeWithoutRemoteText()
     {
         var logs = new CredentialLogRecorder<DelugeAdapter>();
+        using var authResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"result\":true,\"error\":null}") };
+        using var connectedResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"result\":true,\"error\":null}") };
+        using var errorResponse = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { error = new { code = 42, message = Capability + Key } }))
+        };
         using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(async request =>
         {
             Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
@@ -393,11 +405,11 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
             {
                 Assert.Equal(Key, doc.RootElement.GetProperty("params")[0].GetString());
             }
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            return method switch
             {
-                Content = new StringContent(method is "auth.login" or "web.connected"
-                    ? "{\"result\":true,\"error\":null}"
-                    : JsonSerializer.Serialize(new { error = new { code = 42, message = Capability + Key } }))
+                "auth.login" => authResponse,
+                "web.connected" => connectedResponse,
+                _ => errorResponse
             };
         });
         using var http = new HttpClient(api, disposeHandler: false);
@@ -419,21 +431,22 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     [InlineData("xml")]
     public async Task NzbgetRpc_ProjectsOperationAndDoesNotEchoRemoteError(string mode)
     {
+        var body = mode switch
+        {
+            "fault" => "<methodResponse><fault><value><struct><member><name>faultCode</name><value><int>42</int></value></member><member><name>faultString</name><value><string>" + Capability + "</string></value></member></struct></value></fault></methodResponse>",
+            "xml" => "<" + Capability + ">",
+            _ => Capability
+        };
+        using var response = new HttpResponseMessage(mode == "http" ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
+        {
+            Content = new StringContent(body)
+        };
         using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
         {
             Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
             Assert.Equal("NZBGet.version", diagnostic!.Operation);
             Assert.EndsWith("/xmlrpc", diagnostic.Destination);
-            var body = mode switch
-            {
-                "fault" => "<methodResponse><fault><value><struct><member><name>faultCode</name><value><int>42</int></value></member><member><name>faultString</name><value><string>" + Capability + "</string></value></member></struct></value></fault></methodResponse>",
-                "xml" => "<" + Capability + ">",
-                _ => Capability
-            };
-            return Task.FromResult(new HttpResponseMessage(mode == "http" ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
-            {
-                Content = new StringContent(body)
-            });
+            return Task.FromResult(response);
         });
         using var http = new HttpClient(api);
         var factory = new Mock<IHttpClientFactory>();
@@ -449,13 +462,14 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task QbittorrentLogin_ProjectsRouteButPreservesAuthenticationPayload()
     {
         var logs = new CredentialLogRecorder<QbittorrentAdapter>();
+        using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
         using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
         {
             Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
             Assert.Equal("qBittorrent.Login", diagnostic!.Operation);
             Assert.EndsWith("/api/v2/auth/login", diagnostic.Destination);
             Assert.DoesNotContain(Key, diagnostic.Destination);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") });
+            return Task.FromResult(response);
         });
         using var http = new HttpClient(api);
         var client = new DownloadClientConfigurationBuilder().Build();
@@ -473,13 +487,13 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         var marker = "synthetic-nzb-capability";
         var url = "https://" + marker + ".example/download?token=" + marker;
         var logs = new CredentialLogRecorder<NzbgetAdapter>();
+        using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+        response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/" + marker);
         using var http = CreateClient(request =>
         {
             Assert.Equal(url, request.RequestUri!.OriginalString);
             Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var context));
             Assert.Equal("NZB.Download", context!.Operation);
-            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
-            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/" + marker);
             return Task.FromResult(response);
         });
         var factory = new Mock<IHttpClientFactory>();
@@ -498,7 +512,8 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         const string marker = "synthetic-signed-metadata-value";
         var logs = new CredentialLogRecorder<Listenarr.Infrastructure.Metadata.Providers.Audnexus.AudnexusService>();
         var body = invalid ? "{\"" + marker + "\":" : "{\"title\":\"Example\",\"image\":\"https://example.com/" + marker + "\"}";
-        using var http = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }));
+        using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+        using var http = CreateClient(_ => Task.FromResult(response));
         var service = new Listenarr.Infrastructure.Metadata.Providers.Audnexus.AudnexusService(http, logs);
         var result = await service.GetBookMetadataAsync("B000000001");
         if (invalid) Assert.Null(result);
@@ -548,9 +563,9 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task TransmissionRemoval_OmitsRemoteResultAndPreservesRemovalRequest(bool deleteFiles)
     {
         var logs = new CredentialLogRecorder<TransmissionAdapter>();
-        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(_ =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent(JsonSerializer.Serialize(new { result = "denied: " + Capability })) }));
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(JsonSerializer.Serialize(new { result = "denied: " + Capability })) };
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(_ => Task.FromResult(response));
         using var http = new HttpClient(api);
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
@@ -572,10 +587,11 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task TransmissionConnectionFailure_OmitsRemoteResult()
     {
         var logs = new CredentialLogRecorder<TransmissionAdapter>();
-        using var http = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(JsonSerializer.Serialize(new { result = Capability }))
-        }));
+        };
+        using var http = CreateClient(_ => Task.FromResult(response));
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
         var tester = new TransmissionConnectionTester(new TransmissionRpcClient(factory.Object, "audit", logs), logs);
@@ -596,11 +612,11 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         repository.Setup(r => r.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(indexer);
         var announce = "https://example.com/tracker.php/" + Capability + "/announce";
         var bytes = Encoding.ASCII.GetBytes($"d8:announce{announce.Length}:{announce}4:infod6:lengthi123e4:name6:testee");
+        using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+        response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/" + marker);
         using var http = CreateClient(request =>
         {
             Assert.Contains("mam_id=", request.Headers.GetValues("Cookie").Single());
-            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
-            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/" + marker);
             return Task.FromResult(response);
         });
         var factory = new Mock<IHttpClientFactory>();
