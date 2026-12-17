@@ -656,4 +656,133 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         Assert.Contains(logs.Lines, line => line.Contains("RPC reported failure", StringComparison.Ordinal));
         logs.AssertNoCredentials(Capability);
     }
+
+    [Fact]
+    public void MyAnonamouseParser_DoesNotLogRawRemoteFieldValues()
+    {
+        var logs = new CredentialLogRecorder<NotificationService>();
+        var indexer = new IndexerBuilder().WithUrl("https://tracker.example.com").WithName("audit").Build();
+        var json = JsonSerializer.Serialize(new
+        {
+            data = new[]
+            {
+                new
+                {
+                    id = 1,
+                    title = "audit",
+                    dl = Key,
+                    grabs = Capability,
+                    files = Capability,
+                    size = Capability,
+                    filetype = Capability,
+                    lang_code = Capability
+                }
+            }
+        });
+
+        MyAnonamouseResponseParser.Parse(json, indexer, logs);
+
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Fact]
+    public async Task TorznabProvider_DoesNotLogRawRemoteAttributeOrCommentsValues()
+    {
+        var logs = new CredentialLogRecorder<TorznabNewznabSearchProvider>();
+        var xml = "<rss xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel><item><title>audit</title><guid>1</guid>" +
+            "<comments>https://" + Capability + ".example.com/comments</comments>" +
+            "<torznab:attr name=\"size\" value=\"" + Capability + "\"/>" +
+            "<torznab:attr name=\"custom\" value=\"" + Capability + "\"/>" +
+            "<enclosure url=\"https://tracker.example.com/get\" length=\"1\" type=\"application/x-bittorrent\"/>" +
+            "</item></channel></rss>";
+        using var xmlResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(xml) };
+        using var commentsResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html><body>3 comments</body></html>") };
+        using var http = CreateClient(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath.Contains("comments", StringComparison.Ordinal) ? commentsResponse : xmlResponse));
+        var indexer = new IndexerBuilder().WithName("audit").WithType("Torrent").WithImplementation("Torznab")
+            .WithUrl("https://althub.example.com").WithApiKey(Key).Build();
+
+        var results = await new TorznabNewznabSearchProvider(http, logs).SearchAsync(indexer, "audit");
+
+        Assert.Single(results);
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Fact]
+    public async Task ApplicationTorznabParser_DoesNotLogRawRemoteAttributeValues()
+    {
+        var logs = new CredentialLogRecorder<Listenarr.Application.Search.Indexers.Torznab.TorznabResponseParser>();
+        var xml = "<rss xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel><item><title>audit</title><guid>1</guid>" +
+            "<torznab:attr name=\"size\" value=\"" + Capability + "\"/>" +
+            "<enclosure url=\"https://tracker.example.com/get\" length=\"1\" type=\"application/x-bittorrent\"/>" +
+            "</item></channel></rss>";
+        using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(xml) };
+        using var http = CreateClient(_ => Task.FromResult(response));
+        var parser = new Listenarr.Application.Search.Indexers.Torznab.TorznabResponseParser(http, logs);
+
+        var results = await parser.ParseAsync(xml, new IndexerBuilder().WithName("audit").WithUrl("https://tracker.example.com").Build());
+
+        Assert.Single(results);
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Fact]
+    public void MyAnonamouseTorrentPreparation_DoesNotLogTrackerHostsOrIp()
+    {
+        var logs = new CredentialLogRecorder<MyAnonamouseTorrentPreparationService>();
+        var service = new MyAnonamouseTorrentPreparationService(null!, null!, null!, logs);
+        var method = typeof(MyAnonamouseTorrentPreparationService)
+            .GetMethod("RewriteTrackerHosts", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        static byte[] TorrentWithAnnounce(string announce) =>
+            Encoding.ASCII.GetBytes($"d8:announce{announce.Length}:{announce}4:infod6:lengthi123e4:name6:testee");
+
+        method.Invoke(service, ["audit", TorrentWithAnnounce("http://old-tracker.example/announce"),
+            new Uri("https://old-tracker.example/torrent"), new Uri("https://new-tracker.example")]);
+        method.Invoke(service, ["audit", TorrentWithAnnounce("http://47.39.239.96/announce"),
+            new Uri("https://other-host.example/torrent"), new Uri("https://new-tracker.example")]);
+
+        Assert.NotEmpty(logs.Lines);
+        logs.AssertNoCredentials("old-tracker.example", "new-tracker.example", "47.39.239.96", "other-host.example");
+    }
+
+    [Fact]
+    public async Task SabnzbdRemoval_DoesNotLogRawLocalExceptionMessage()
+    {
+        var logs = new CredentialLogRecorder<SabnzbdAdapter>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(_ =>
+            throw new HttpRequestException(Capability + " " + Key, new Exception(Capability)));
+        using var http = new HttpClient(api);
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var workflow = new SabnzbdRemovalWorkflow(factory.Object, new SabnzbdRequestBuilder(), logs, "audit");
+
+        var removed = await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().WithApiKey(Key).Build(), "audit-id");
+
+        Assert.False(removed);
+        Assert.Equal(2, api.GetCallCount());
+        logs.AssertNoCredentials(Key, Capability);
+    }
+
+    [Fact]
+    public async Task OutboundRedirectWithoutLocation_DoesNotExposeRequestUriInException()
+    {
+        using var redirect = new HttpResponseMessage(HttpStatusCode.Redirect);
+        using var http = CreateClient(_ => Task.FromResult(redirect));
+        var requestUri = new Uri("https://tracker.example.com/download?passkey=" + Capability);
+
+        var failure = await Assert.ThrowsAsync<HttpRequestException>(async () =>
+        {
+            await Listenarr.Application.Security.Outbound.OutboundRequestSecurity.SendWithValidatedRedirectsAsync(
+                uri => new HttpRequestMessage(HttpMethod.Get, uri),
+                requestUri,
+                http,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+                allowPrivateTargets: true);
+        });
+
+        Assert.Equal("Redirect response did not include a Location header.", failure.Message);
+        Assert.DoesNotContain(Capability, failure.ToString());
+        Assert.DoesNotContain("tracker.example.com", failure.ToString());
+        Assert.DoesNotContain("passkey", failure.ToString());
+    }
 }

@@ -330,7 +330,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     if (replaced != null && replaced.Length > 0)
                     {
                         torrentBytes = replaced;
-                        _logger.LogInformation("Rewrote torrent tracker host from {OldHost} to {NewHost} for '{Title}'", torrentUri.Host, indexerUri.Host, title);
+                        _logger.LogInformation("Rewrote torrent tracker host for '{Title}'", LogRedaction.SanitizeText(title));
                         ascii = System.Text.Encoding.ASCII.GetString(torrentBytes);
                     }
                 }
@@ -350,7 +350,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                         if (replaced != null && replaced.Length > 0)
                         {
                             torrentBytes = replaced;
-                            _logger.LogInformation("Rewrote torrent IP host {Ip} to indexer host {Host} for '{Title}'", ip, indexerUri.Host, title);
+                            _logger.LogInformation("Rewrote torrent IP host for '{Title}'", LogRedaction.SanitizeText(title));
                         }
                     }
                 }

@@ -126,7 +126,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         foreach (var prop in item.EnumerateObject().Where(prop => grabKeys.Any(k => string.Equals(k, prop.Name, StringComparison.OrdinalIgnoreCase))))
                         {
                             var ge = prop.Value;
-                            logger.LogInformation("Found grabs candidate field '{Field}' (kind={Kind}) for '{Title}': {Value}", prop.Name, ge.ValueKind, ge.ToString(), title);
+                            logger.LogInformation("Found grabs candidate field '{Field}' (kind={Kind}) for '{Title}'", prop.Name, ge.ValueKind, title);
                             if (ge.ValueKind == JsonValueKind.Number)
                             {
                                 grabs = ge.GetInt32();
@@ -148,7 +148,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             string.Equals(prop.Name, "num_files", StringComparison.OrdinalIgnoreCase)))
                         {
                             var fe = prop.Value;
-                            logger.LogInformation("Found files candidate field '{Field}' (kind={Kind}) for '{Title}': {Value}", prop.Name, fe.ValueKind, fe.ToString(), title);
+                            logger.LogInformation("Found files candidate field '{Field}' (kind={Kind}) for '{Title}'", prop.Name, fe.ValueKind, title);
                             if (fe.ValueKind == JsonValueKind.Number)
                             {
                                 files = fe.GetInt32();
@@ -175,7 +175,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         if (!string.IsNullOrEmpty(sizeStr) && sizeStr != "0")
                         {
                             size = MyAnonamouseSizeParser.ParseSizeString(sizeStr, logger);
-                            logger.LogDebug("Parsed size for MyAnonamouse result '{Title}': {Size} bytes from size field '{SizeStr}'", title, size, sizeStr);
+                            logger.LogDebug("Parsed size for MyAnonamouse result '{Title}': {Size} bytes", title, size);
                         }
                         else
                         {
@@ -242,7 +242,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         // Log explicit filetype when present
                         if (!string.IsNullOrEmpty(rawFormatField))
                         {
-                            logger.LogDebug("MyAnonamouse: found explicit filetype '{Filetype}' for item {Id}", rawFormatField, id);
+                            logger.LogDebug("MyAnonamouse: found explicit filetype for item {Id}", id);
                         }
 
                         // Detect quality: prefer tags, then explicit format field, then description/title
@@ -297,7 +297,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
 
                         // Preserve raw language code for later flagging/flags list
                         string rawLangCode = string.Empty;
-                        logger.LogDebug("MyAnonamouse: rawFormat='{Raw}', finalFormat='{Final}', rawLang='{LangCode}'", rawFormatField, finalFormat, rawLangCode);
+                        logger.LogDebug("MyAnonamouse: resolved format for item {Id}", id);
 
                         var result = new IndexerSearchResult
                         {
@@ -348,7 +348,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             prop.Value.ValueKind == JsonValueKind.String))
                         {
                             explicitLang = prop.Value.GetString() ?? string.Empty;
-                            logger.LogDebug("MyAnonamouse: found language field '{Field}'='{Lang}' for item {Id}", prop.Name, explicitLang, id);
+                            logger.LogDebug("MyAnonamouse: found language field '{Field}' for item {Id}", prop.Name, id);
                             break;
                         }
 
@@ -357,7 +357,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         {
                             var numeric = langNumElem.GetInt32();
                             if (numeric == 1) { explicitLang = "ENG"; }
-                            logger.LogDebug("MyAnonamouse: found numeric language id={Num} mapped to '{Lang}' for item {Id}", numeric, explicitLang, id);
+                            logger.LogDebug("MyAnonamouse: found numeric language id for item {Id}", id);
                         }
 
                         if (!string.IsNullOrWhiteSpace(explicitLang))

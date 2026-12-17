@@ -112,7 +112,7 @@ namespace Listenarr.Application.Search.Indexers.Torznab
                                     }
                                     else
                                     {
-                                        _logger.LogWarning("Failed to parse size value '{Value}' for result '{Title}' from indexer {Indexer}", value, result.Title, indexer.Name);
+                                        _logger.LogWarning("Failed to parse size value for result '{Title}' from indexer {Indexer}", result.Title, indexer.Name);
                                     }
                                     break;
                                 case "seeders":
@@ -242,7 +242,7 @@ namespace Listenarr.Application.Search.Indexers.Torznab
                                         try
                                         {
                                             var commentsPageUrl = new Uri(commentsUri.GetLeftPart(UriPartial.Path));
-                                            _logger.LogDebug("Fetching comments page to extract grabs for {Title}: {Url}", result.Title, LogRedaction.SanitizeUrl(commentsPageUrl.ToString()));
+                                            _logger.LogDebug("Fetching comments page to extract grabs for {Title}", result.Title);
                                             using var resp = await _httpClient.GetAsync(commentsPageUrl);
                                             if (resp.IsSuccessStatusCode)
                                             {
