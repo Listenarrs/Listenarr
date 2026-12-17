@@ -238,8 +238,14 @@ namespace Listenarr.Application.Security.Redaction
             return origin + "/<redacted>";
         }
 
+        private static readonly HashSet<string> KnownWebhookHosts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "discord.com", "discordapp.com", "hooks.slack.com", "api.telegram.org",
+            "api.pushover.net", "api.pushbullet.com", "ntfy.sh"
+        };
+
         // Provider routes are fixed templates, not a copy of the input path. Generic and
-        // unfamiliar routes retain only the origin. No query names or values are echoed.
+        // unfamiliar destinations may carry capabilities in their authorities as well as paths.
         public static string SanitizeWebhookUrl(string? url, IEnumerable<string?>? secretValues = null)
         {
             var origin = SanitizeUrl(url, secretValues);
@@ -248,6 +254,9 @@ namespace Listenarr.Application.Security.Redaction
                 return origin;
 
             var host = uri.IdnHost.TrimEnd('.');
+            if (!KnownWebhookHosts.Contains(host))
+                return "[webhook destination omitted]";
+
             var path = uri.AbsolutePath;
             if ((host.Equals("discord.com", StringComparison.OrdinalIgnoreCase)
                 || host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase))

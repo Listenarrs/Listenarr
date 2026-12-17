@@ -8,7 +8,6 @@
  * (at your option) any later version.
  */
 
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Transmission
@@ -53,8 +52,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                     return true;
                 }
 
-                var errorMsg = resultProp.ValueKind == JsonValueKind.String ? resultProp.GetString() ?? "Unknown error" : "Unknown error";
-                _logger.LogWarning("Transmission failed to remove torrent {Id}: {Message}", LogRedaction.SanitizeText(id), LogRedaction.SanitizeText(errorMsg));
+                // Remote RPC results can contain credentials; report only the known failure outcome.
+                _logger.LogWarning("Transmission failed to remove torrent {Id}: RPC reported failure", LogRedaction.SanitizeText(id));
                 return false;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)

@@ -542,6 +542,32 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
             Assert.Contains(lines, line => line.Contains("HttpStatus = 503", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransmissionRemoval_OmitsRemoteResultAndPreservesRemovalRequest(bool deleteFiles)
+    {
+        var logs = new CredentialLogRecorder<TransmissionAdapter>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(_ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(JsonSerializer.Serialize(new { result = "denied: " + Capability })) }));
+        using var http = new HttpClient(api);
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var workflow = new TransmissionRemovalWorkflow(new TransmissionRpcClient(factory.Object, "audit", logs), logs);
+        const string hash = "0123456789012345678901234567890123456789";
+
+        Assert.False(await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().Build(), hash, deleteFiles));
+        Assert.Equal(1, api.GetCallCount());
+        using var payload = JsonDocument.Parse(api.GetLastContent());
+        Assert.Equal("torrent-remove", payload.RootElement.GetProperty("method").GetString());
+        var arguments = payload.RootElement.GetProperty("arguments");
+        Assert.Equal(hash, arguments.GetProperty("ids")[0].GetString());
+        Assert.Equal(deleteFiles, arguments.GetProperty("delete-local-data").GetBoolean());
+        Assert.Contains(logs.Lines, line => line.Contains("Transmission failed to remove torrent", StringComparison.Ordinal));
+        logs.AssertNoCredentials(Capability);
+    }
+
     [Fact]
     public async Task TransmissionConnectionFailure_OmitsRemoteResult()
     {
@@ -588,5 +614,30 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         Assert.NotEmpty(result.TorrentFileContent!);
         Assert.Contains(logs.Lines, line => line.Contains("MediaCategory=other", StringComparison.Ordinal));
         logs.AssertNoCredentials(Key, Capability, marker);
+    }
+
+    [Fact]
+    public async Task TransmissionRemoval_OmitsRemoteRpcResultAndRetainsRemovalPolicy()
+    {
+        var logs = new CredentialLogRecorder<TransmissionAdapter>();
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(JsonSerializer.Serialize(new { result = Capability })) };
+        string? payload = null;
+        using var http = CreateClient(async request =>
+        {
+            payload = await request.Content!.ReadAsStringAsync();
+            return response;
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var workflow = new TransmissionRemovalWorkflow(new TransmissionRpcClient(factory.Object, "audit", logs), logs);
+        Assert.False(await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().Build(), "7"));
+        using var sent = JsonDocument.Parse(payload!);
+        Assert.Equal("torrent-remove", sent.RootElement.GetProperty("method").GetString());
+        var arguments = sent.RootElement.GetProperty("arguments");
+        Assert.Equal(7, arguments.GetProperty("ids")[0].GetInt32());
+        Assert.False(arguments.GetProperty("delete-local-data").GetBoolean());
+        Assert.Contains(logs.Lines, line => line.Contains("RPC reported failure", StringComparison.Ordinal));
+        logs.AssertNoCredentials(Capability);
     }
 }

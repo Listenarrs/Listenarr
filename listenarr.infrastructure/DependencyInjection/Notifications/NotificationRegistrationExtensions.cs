@@ -24,9 +24,13 @@ internal static class NotificationRegistrationExtensions
                 client.Timeout = TimeSpan.FromSeconds(
                     provider.GetRequiredService<IOptions<ExternalRequestOptions>>().Value.TimeoutSeconds))
             .ConfigurePrimaryHttpMessageHandler(PlatformRegistrationExtensions.CreateExternalHandler);
+        // The scope owns this factory-created client. Directly constructed services
+        // continue to borrow their caller's client rather than dispose it.
+        services.AddKeyedScoped<HttpClient>(nameof(NotificationService), (provider, _) =>
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(NotificationService)));
         services.AddScoped<NotificationService>(provider =>
             ActivatorUtilities.CreateInstance<NotificationService>(provider,
-                provider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(NotificationService))));
+                provider.GetRequiredKeyedService<HttpClient>(nameof(NotificationService))));
         services.AddScoped<INotificationService>(provider =>
             provider.GetRequiredService<NotificationService>());
         services.AddSingleton<INotificationPayloadBuilder, NotificationPayloadBuilderAdapter>();
