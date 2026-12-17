@@ -378,8 +378,9 @@ namespace Listenarr.Tests.Features.Application.Security.Redaction
 
                 var sendLog = Assert.Single(capturedLogs, l => l.Contains("Sending Generic POST", StringComparison.Ordinal));
                 Assert.DoesNotContain(token, sendLog);
-                // The destination origin remains useful without exposing the path credential.
-                Assert.Contains("https://example.com", sendLog);
+                // A generic webhook authority can itself be a capability.
+                Assert.Contains("[webhook destination omitted]", sendLog);
+                Assert.DoesNotContain("https://example.com", sendLog);
             }
             finally
             {

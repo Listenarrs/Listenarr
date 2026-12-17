@@ -193,17 +193,16 @@ internal sealed class HttpDiagnosticContext
     internal async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method,
         string url, CancellationToken cancellationToken, HttpContent? content = null)
     {
-        var request = new HttpRequestMessage(method, url) { Content = content };
-        Apply(request);
+        using var request = new HttpRequestMessage(method, url) { Content = content };
         try
         {
+            Apply(request);
             return await client.SendAsync(request, cancellationToken);
         }
-        catch
+        finally
         {
+            // The helper owns the request; the caller owns the content and response.
             request.Content = null;
-            request.Dispose();
-            throw;
         }
     }
 

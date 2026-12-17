@@ -21,6 +21,7 @@ public sealed class NotificationServiceLoggingTests : BaseTests
             "https://ntfy.sh/topic?token=private-credential",
             "https://ntfy.sh/private-credential",
             "https://custom.example/hooks/private-credential",
+            "https://private-credential.custom.example/hooks/channel",
             "https://example.com/hooks/channel?token=private-credential",
             "https://discord.com./api/webhooks/private-user/private-credential",
             "https://discordapp.com./api/webhooks/private-user/private-credential",
