@@ -63,6 +63,44 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
             Assert.False(hasFileDto.wanted);
         }
 
+        [Theory]
+        [InlineData("B000000001", true)]
+        [InlineData(" b000000001 ", true)]
+        [InlineData("B000000009", false)]
+        public async Task GetByAsinAsync_MatchesIdentifiers_WithoutNullComparisonWarning(string asin, bool expectMatch)
+        {
+            await using var connection = new SqliteConnection("Filename=:memory:");
+            await connection.OpenAsync();
+            var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseSqlite(connection)
+                .ConfigureWarnings(warnings => warnings.Throw(
+                    CoreEventId.PossibleUnintendedCollectionNavigationNullComparisonWarning))
+                .Options;
+            int expectedId;
+            await using (var seed = new ListenArrDbContext(options))
+            {
+                await seed.Database.EnsureCreatedAsync();
+                var withIdentifier = new AudiobookBuilder().WithTitle("With identifier").Build();
+                var withoutIdentifiers = new AudiobookBuilder().WithTitle("Without identifiers").Build();
+                seed.Audiobooks.AddRange(withIdentifier, withoutIdentifiers);
+                await seed.SaveChangesAsync();
+                seed.AudiobookExternalIdentifiers.Add(new AudiobookExternalIdentifier
+                {
+                    AudiobookId = withIdentifier.Id,
+                    Type = AudiobookExternalIdentifierType.Asin,
+                    ValueRaw = "B000000001",
+                    ValueNormalized = "B000000001"
+                });
+                await seed.SaveChangesAsync();
+                expectedId = withIdentifier.Id;
+            }
+
+            await using var db = new ListenArrDbContext(options);
+            var result = await new AudiobookRepository(db).GetByAsinAsync(asin);
+
+            Assert.Equal(expectMatch ? expectedId : (int?)null, result?.Id);
+        }
+
         [Fact]
         public async Task GetAsinRegions_GivesEachAsinsRegion_PrimaryFirst()
         {
