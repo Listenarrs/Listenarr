@@ -165,7 +165,8 @@ public static class OutboundRequestSecurity
                 var location = response.Headers.Location;
                 if (location == null)
                 {
-                    throw new HttpRequestException($"Redirect response from {currentUri} did not include a Location header.");
+                    response.Dispose();
+                    throw new HttpRequestException("Redirect response did not include a Location header.");
                 }
 
                 var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);

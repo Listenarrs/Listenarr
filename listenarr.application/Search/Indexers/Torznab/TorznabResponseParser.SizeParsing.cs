@@ -42,7 +42,7 @@ namespace Listenarr.Application.Search.Indexers.Torznab
                 };
             }
 
-            _logger.LogWarning("Unable to parse size string: '{SizeStr}'", sizeStr);
+            _logger.LogWarning("Unable to parse Torznab size string");
             return 0;
         }
 

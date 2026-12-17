@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import definitions from './diagnostic-events.json' with { type: 'json' }
 import { serializeDiagnostic, createDiagnosticLogger } from './diagnostics.js'
+import { createBotFetch, isListenarrApiUrl } from './api-fetch.js'
 
 test('every manifest event accepts only its approved typed fields', () => {
   for (const [event, definition] of Object.entries(definitions)) {
@@ -22,6 +23,38 @@ test('every manifest event accepts only its approved typed fields', () => {
   assert.equal(serializeDiagnostic('discord.session.cleanup_completed', { count: -1, remaining: 0 }), null)
   assert.equal(serializeDiagnostic('discord.session.cleanup_completed', { count: 1.5, remaining: 0 }), null)
   assert.equal(serializeDiagnostic('discord.commands.registering', { guild: 1 }), null)
+})
+
+test('API key is attached only to Listenarr API URLs, never to avatar URLs', async () => {
+  const requests = []
+  const baseFetch = async (url, opts = {}) => {
+    requests.push({ url: String(url), headers: opts?.headers })
+    return { ok: true }
+  }
+
+  let baseUrl = 'http://localhost:4545'
+  const { fetch, fetchPublic } = createBotFetch({
+    baseFetch,
+    apiKey: 'credential-marker',
+    getApiBaseUrl: () => baseUrl
+  })
+
+  await fetch('http://localhost:4545/api/v1/search/title?query=x')
+  await fetch('https://avatar-host.example/avatar.png')
+  await fetchPublic('https://avatar-host.example/avatar.png')
+  await fetch('http://localhost:4545/api/v1/search/title?query=x', { headers: { 'X-Api-Key': 'explicit-key' } })
+
+  baseUrl = 'https://listenarr.example.com/app'
+  await fetch('https://listenarr.example.com/app/api/v1/configuration/settings')
+  await fetch('https://listenarr.example.com/other')
+
+  assert.equal(requests[0].headers['X-Api-Key'], 'credential-marker')
+  assert.equal(requests[1].headers, undefined)
+  assert.equal(requests[2].headers, undefined)
+  assert.equal(requests[3].headers['X-Api-Key'], 'explicit-key')
+  assert.equal(requests[4].headers['X-Api-Key'], 'credential-marker')
+  assert.equal(requests[5].headers, undefined)
+  assert.equal(isListenarrApiUrl('https://listenarr.example.com/avatar.png', 'https://listenarr.example.com'), false)
 })
 
 test('console and both file sinks retain safe diagnostics and reject secret content', () => {

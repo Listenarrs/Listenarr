@@ -155,10 +155,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                         // on. TransmissionQueueFetchWorkflow logs the same condition at Debug for
                         // the same reason. The torrent's absence from the queue stays observable.
                         logger.LogDebug(
-                            ex,
-                            "Skipping unreadable qBittorrent torrent {TorrentHash} for client {ClientId}; the rest of the queue is unaffected",
+                            "Skipping unreadable qBittorrent torrent {TorrentHash} for client {ClientId}; the rest of the queue is unaffected. Failure={Failure}",
                             LogRedaction.SanitizeText(hash),
-                            LogRedaction.SanitizeText(client.Id));
+                            LogRedaction.SanitizeText(client.Id),
+                            ExceptionLogDiagnostics.Describe(ex));
                         isComplete = false;
                     }
                 }
