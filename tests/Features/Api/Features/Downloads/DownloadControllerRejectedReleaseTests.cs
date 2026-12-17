@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Tests.Common;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -99,9 +100,7 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             var ok = Assert.IsType<OkObjectResult>(response.Result);
             var payload = Assert.IsType<SearchAndDownloadResult>(ok.Value);
             Assert.False(payload.Success);
-            Assert.Equal(
-                "qBittorrent already holds this release, so it refused the torrent with HTTP 409.",
-                payload.Message);
+            Assert.Equal("The download client already holds this release.", payload.Message);
         }
 
         [Fact]
@@ -188,6 +187,56 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
 
             logs.AssertNoCredentials(marker);
             Assert.Contains(logs.Lines, line => line.Contains("HttpStatus = 503", StringComparison.Ordinal));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task UnexpectedFailure_DoesNotLeakExceptionMessageInResponseOrLogs(bool manual)
+        {
+            const string marker = "synthetic-controller-error-capability";
+            var logs = new CredentialLogRecorder<DownloadController>();
+            ObjectResult response;
+            if (manual)
+            {
+                var result = await SendController(new InvalidOperationException(marker), logs)
+                    .SendToDownloadClient(new SendDownloadRequest { DownloadReference = "reference" });
+                response = Assert.IsType<ObjectResult>(result.Result);
+            }
+            else
+            {
+                var result = await Controller(new InvalidOperationException(marker), logs)
+                    .SearchAndDownload(new SearchAndDownloadRequest { AudiobookId = 7 });
+                response = Assert.IsType<ObjectResult>(result.Result);
+            }
+
+            Assert.Equal(500, response.StatusCode);
+            var json = JsonSerializer.Serialize(response.Value);
+            Assert.Contains("An unexpected error occurred.", json);
+            Assert.DoesNotContain(marker, json);
+            logs.AssertNoCredentials(marker);
+        }
+
+        [Fact]
+        public async Task GetQueue_WhenQueueServiceThrows_DoesNotExposeRawExceptionMessage()
+        {
+            const string marker = "synthetic-queue-error-capability";
+            var logs = new CredentialLogRecorder<DownloadController>();
+            var queueService = new Mock<IDownloadQueueService>();
+            queueService.Setup(q => q.GetQueueSnapshotAsync()).ThrowsAsync(new InvalidOperationException(marker));
+            var controller = new DownloadController(
+                Mock.Of<IDownloadService>(),
+                queueService.Object,
+                Mock.Of<IDownloadProcessingJobService>(),
+                logs);
+
+            var result = await controller.GetQueue();
+            var response = Assert.IsType<ObjectResult>(result.Result);
+            Assert.Equal(500, response.StatusCode);
+            var json = JsonSerializer.Serialize(response.Value);
+            Assert.Contains("An unexpected error occurred.", json);
+            Assert.DoesNotContain(marker, json);
+            logs.AssertNoCredentials(marker);
         }
     }
 }

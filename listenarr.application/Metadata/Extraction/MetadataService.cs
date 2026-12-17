@@ -141,7 +141,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error fetching metadata for title: {Title}, artist: {Artist}", LogRedaction.SanitizeText(title), LogRedaction.SanitizeText(artist));
+                _logger.LogError("Error fetching metadata for title: {Title}, artist: {Artist}. Failure={Failure}", LogRedaction.SanitizeText(title), LogRedaction.SanitizeText(artist), ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }
@@ -238,7 +238,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error applying metadata to file: {File}", LogRedaction.SanitizeText(filePath));
+                _logger.LogError("Error applying metadata to file: {File}. Failure={Failure}", LogRedaction.SanitizeText(filePath), ExceptionLogDiagnostics.Describe(ex));
             }
         }
 

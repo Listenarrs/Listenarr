@@ -71,7 +71,7 @@ namespace Listenarr.Application.Downloads.Submission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to retrieve cached announces for download {DownloadId} (non-fatal)", downloadId);
+                _logger.LogDebug("Failed to retrieve cached announces for download {DownloadId} (non-fatal). Failure={Failure}", LogRedaction.SanitizeText(downloadId), ExceptionLogDiagnostics.Describe(ex));
                 return Task.FromResult<List<string>?>(null);
             }
         }

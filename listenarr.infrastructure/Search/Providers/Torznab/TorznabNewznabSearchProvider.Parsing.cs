@@ -79,9 +79,6 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                         if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(value))
                             continue;
 
-                        // Debug logging to see what Prowlarr sends
-                        _logger.LogDebug("Torznab attr from {Indexer}: {Name}={Value} for title {Title}", indexer.Name, name, value, result.Title);
-
                         switch (name.ToLower())
                         {
                             case "size":
@@ -93,7 +90,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                 }
                                 else
                                 {
-                                    _logger.LogWarning("Failed to parse size value '{Value}' for result '{Title}' from indexer {Indexer}", value, result.Title, indexer.Name);
+                                    _logger.LogWarning("Failed to parse size value for result '{Title}' from indexer {Indexer}", result.Title, indexer.Name);
                                 }
                                 break;
                             case "seeders":
@@ -230,7 +227,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                     try
                                     {
                                         var commentsPageUrl = new Uri(commentsUri.GetLeftPart(UriPartial.Path));
-                                        _logger.LogDebug("Fetching comments page to extract grabs for {Title}: {Url}", result.Title, LogRedaction.SanitizeUrl(commentsPageUrl.ToString()));
+                                        _logger.LogDebug("Fetching comments page to extract grabs for {Title}", result.Title);
                                         using var resp = await _httpClient.GetAsync(commentsPageUrl);
                                         if (resp.IsSuccessStatusCode)
                                         {

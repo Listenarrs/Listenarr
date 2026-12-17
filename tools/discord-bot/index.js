@@ -28,29 +28,28 @@ import { fileURLToPath } from 'url'
 import path from 'path'
 import readline from 'readline'
 import { emitDiagnostic } from './diagnostics.js'
+import { createBotFetch } from './api-fetch.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 // node-fetch + fetch-cookie + tough-cookie to persist cookies across requests
 const jar = new CookieJar()
-let fetch = makeFetchCookie(nodeFetch, jar)
-emitDiagnostic('discord.antiforgery.initialized')
+const baseFetch = makeFetchCookie(nodeFetch, jar)
+
+// listenarrUrl is resolved at startup; the fetch policy reads it lazily.
+let listenarrUrl = 'http://localhost:4545'
 
 // Read server-provided API key (if any) so we can authenticate programmatic requests
 const LISTENARR_API_KEY = process.env.LISTENARR_API_KEY || null
+const { fetch: apiFetch, fetchPublic } = createBotFetch({
+  baseFetch,
+  apiKey: LISTENARR_API_KEY,
+  getApiBaseUrl: () => listenarrUrl
+})
+let fetch = apiFetch
+emitDiagnostic('discord.antiforgery.initialized')
 if (LISTENARR_API_KEY) {
-  // Wrap the fetch implementation to automatically add X-Api-Key header when not present
-  const rawFetch = fetch
-  fetch = async (url, opts) => {
-    opts = opts || {}
-    opts.headers = opts.headers || {}
-    // Do not overwrite an explicit X-Api-Key header set by the caller
-    if (!opts.headers['X-Api-Key'] && !opts.headers['x-api-key']) {
-      opts.headers['X-Api-Key'] = LISTENARR_API_KEY
-    }
-    return rawFetch(url, opts)
-  }
   emitDiagnostic('discord.api.auth_configured')
 }
 
@@ -149,7 +148,6 @@ async function resolveListenarrUrl() {
 }
 
 // listenarrUrl will be resolved at startup (may prompt once and write tools/discord-bot/.env)
-let listenarrUrl = 'http://localhost:4545'
 resolveListenarrUrl().then(u => { listenarrUrl = (u || listenarrUrl).replace(/\/$/, '') }).catch(() => {})
 let listenarrApiVersion = normalizeApiVersion(process.env.LISTENARR_API_VERSION || '1')
 
@@ -366,8 +364,9 @@ async function updateBotAppearance(client, settings) {
     if (Object.keys(updates).length > 0) {
       await client.user.setUsername(updates.username)
       if (updates.avatar) {
-        // For avatar, we need to fetch the image and convert to buffer
-        const avatarResponse = await fetch(updates.avatar)
+        // For avatar, we need to fetch the image and convert to buffer.
+        // Never send the Listenarr API key to an external avatar URL.
+        const avatarResponse = await fetchPublic(updates.avatar)
         if (avatarResponse.ok) {
           const avatarBuffer = await avatarResponse.buffer()
           await client.user.setAvatar(avatarBuffer)
