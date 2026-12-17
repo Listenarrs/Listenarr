@@ -146,4 +146,33 @@ public sealed class CredentialSafeHttpPipelineTests : BaseTests
             line.Contains("Operation=SABnzbd.Queue Destination=[redacted-url] Status=403"));
         recorder.AssertProtected(oldMarker, newMarker);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DiagnosticSend_DisposesRequestButNotCallerContent(bool fail)
+    {
+        HttpRequestMessage? sent = null;
+        using var content = new StringContent("fixture-payload");
+        using var http = new HttpClient(new Transport(async (request, ct) =>
+        {
+            sent = request;
+            Assert.Equal("fixture-payload", await request.Content!.ReadAsStringAsync(ct));
+            if (fail) throw new HttpRequestException("fixture failure");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("fixture-response") };
+        }));
+        const string url = "https://example.com/probe";
+        var context = HttpDiagnosticContext.Create(HttpDiagnosticOperation.IndexerSearch, url);
+        if (fail)
+            await Assert.ThrowsAsync<HttpRequestException>(() => context.SendAsync(http, HttpMethod.Post, url, CancellationToken.None, content));
+        else
+        {
+            using var response = await context.SendAsync(http, HttpMethod.Post, url, CancellationToken.None, content);
+            Assert.Equal("fixture-response", await response.Content.ReadAsStringAsync());
+        }
+
+        Assert.NotNull(sent);
+        Assert.Throws<ObjectDisposedException>(() => sent.Content = null);
+        Assert.Equal("fixture-payload", await content.ReadAsStringAsync());
+    }
 }

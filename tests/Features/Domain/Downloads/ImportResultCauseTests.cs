@@ -80,4 +80,30 @@ public sealed class ImportResultCauseTests : BaseTests
         Assert.Equal(ExceptionCause.Describe(deep), ImportResult.Exception(deep, "/a/source.m4b").Message);
         Assert.DoesNotContain("Access to the path is denied", ImportResult.Exception(deep).Message);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Exception_TransportFailureOmitsAllWrappedMessages(bool aggregate)
+    {
+        const string marker = "synthetic-import-result-capability";
+        Exception failure = new HttpRequestException(marker, null, System.Net.HttpStatusCode.ServiceUnavailable);
+        for (var index = 0; index < 12; index++)
+            failure = new IOException(marker, failure);
+        if (aggregate) failure = new AggregateException(marker, new IOException("Disk full"), failure);
+        var result = ImportResult.Exception(failure);
+        Assert.False(result.Success);
+        Assert.Equal("HttpRequestException: HTTP 503", result.Message);
+        Assert.DoesNotContain(marker, result.Message!);
+    }
+
+    [Fact]
+    public void Exception_TransportFailurePastSafetyLimitDoesNotEchoOuterMessage()
+    {
+        const string marker = "synthetic-import-depth-capability";
+        Exception failure = new HttpRequestException(marker);
+        for (var index = 0; index < 130; index++)
+            failure = new IOException(marker, failure);
+        Assert.Equal("Import failure: exception chain exceeds diagnostic limit", ImportResult.Exception(failure).Message);
+    }
 }

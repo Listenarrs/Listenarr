@@ -279,6 +279,36 @@ public sealed class ProductionCompositionValidationTests : BaseTests
         }
     }
 
+
+    [Fact]
+    public async Task NotificationClient_IsDisposedWithOwningScope()
+    {
+        var contentRoot = CreateContentRoot();
+        try
+        {
+            var builder = CreateDevelopmentBuilder(contentRoot);
+            using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions
+            {
+                ValidateScopes = true,
+                ValidateOnBuild = true
+            });
+            HttpClient client;
+            using (var scope = provider.CreateScope())
+            {
+                var service = scope.ServiceProvider.GetRequiredService<NotificationService>();
+                client = scope.ServiceProvider.GetRequiredKeyedService<HttpClient>(nameof(NotificationService));
+                var field = typeof(NotificationService).GetField("_httpClient",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                Assert.Same(client, field.GetValue(service));
+            }
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => client.GetAsync("https://example.com"));
+        }
+        finally
+        {
+            Directory.Delete(contentRoot, recursive: true);
+        }
+    }
+
     private static string CreateContentRoot()
     {
         var contentRoot = Path.Join(

@@ -53,14 +53,14 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                         multipartContent.Add(imageContent, "files[0]", attachment.Filename);
 
                         _logger.LogDebug("Posting multipart to {WebhookUrl} (attachment size={Size})", LogRedaction.SanitizeWebhookUrl(webhookUrl), attachment.ImageData?.Length ?? 0);
-                        var response = await PostValidatedAsync(webhookUrl, multipartContent);
+                        using var response = await PostValidatedAsync(webhookUrl, multipartContent);
                         if (!response.IsSuccessStatusCode) await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);
                     }
                     else
                     {
                         var discordJson = payloadObj.ToJsonString();
                         using var discordContent = new System.Net.Http.StringContent(discordJson, Encoding.UTF8, "application/json");
-                        var response = await PostValidatedAsync(webhookUrl, discordContent);
+                        using var response = await PostValidatedAsync(webhookUrl, discordContent);
                         if (!response.IsSuccessStatusCode) await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);
                     }
                 }
@@ -112,7 +112,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 
                     _logger.LogInformation("Sending NTFY POST to {WebhookUrl}", redactedUrl);
 
-                    var response = await SendValidatedAsync(request);
+                    using var response = await SendValidatedAsync(request);
 
                     if (!response.IsSuccessStatusCode)
                     {
@@ -182,7 +182,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 
                         // Post to the base path (without query) to comply with Pushover API expectations
                         var postUrl = uri.GetLeftPart(UriPartial.Path);
-                        var response = await PostValidatedAsync(postUrl, content);
+                        using var response = await PostValidatedAsync(postUrl, content);
                         if (!response.IsSuccessStatusCode)
                         {
 
@@ -237,7 +237,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                         var redactedUrl = LogRedaction.SanitizeWebhookUrl(webhookUrl);
                         _logger.LogInformation("Sending Telegram POST to {WebhookUrl}", redactedUrl);
 
-                        var response = await PostValidatedAsync(webhookUrl, content);
+                        using var response = await PostValidatedAsync(webhookUrl, content);
                         if (!response.IsSuccessStatusCode)
                         {
 
@@ -323,7 +323,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 
                         _logger.LogInformation("Sending Pushbullet POST to {WebhookUrl}", redactedUrl);
 
-                        var response = await SendValidatedAsync(request);
+                        using var response = await SendValidatedAsync(request);
                         if (!response.IsSuccessStatusCode)
                         {
 
@@ -374,7 +374,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 
                     _logger.LogInformation("Sending Slack POST to {WebhookUrl}", redactedUrl);
 
-                    var response = await PostValidatedAsync(webhookUrl, content);
+                    using var response = await PostValidatedAsync(webhookUrl, content);
                     if (!response.IsSuccessStatusCode)
                     {
 
@@ -416,7 +416,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 
                 _logger.LogInformation("Sending Generic POST to {WebhookUrl}", redactedUrl);
 
-                var response = await PostValidatedAsync(webhookUrl, defaultContent);
+                using var response = await PostValidatedAsync(webhookUrl, defaultContent);
                 if (!response.IsSuccessStatusCode)
                 {
                     await NotificationDiagnostics.LogFailedResponseAsync(response, webhookUrl, _logger);

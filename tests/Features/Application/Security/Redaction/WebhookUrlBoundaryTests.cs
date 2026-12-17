@@ -33,7 +33,10 @@ public sealed class WebhookUrlBoundaryTests : BaseTests
     [InlineData("https://api.telegram.org/botprivate-token/sendMessage?chat_id=private-chat", "https://api.telegram.org/bot<redacted>/sendMessage")]
     [InlineData("https://api.pushover.net/1/messages.json?token=private-token", "https://api.pushover.net/1/messages.json")]
     [InlineData("https://api.pushbullet.com/v2/pushes?token=private-token", "https://api.pushbullet.com/v2/pushes")]
-    [InlineData("https://discord.com.evil.example/api/webhooks/private-id/private-token", "https://discord.com.evil.example")]
+    [InlineData("https://discord.com.evil.example/api/webhooks/private-id/private-token", "[webhook destination omitted]")]
+    [InlineData("https://private-host-key.example/hook", "[webhook destination omitted]")]
+    [InlineData("https://ntfy.sh.private-host-key.example/topic", "[webhook destination omitted]")]
+    [InlineData("https://ntfy.sh/private-topic", "https://ntfy.sh")]
     [InlineData("https://discord.com/custom/private-token", "https://discord.com")]
     public void WebhookDiagnostics_UseFixedProviderRoutes(string url, string expected)
     {
