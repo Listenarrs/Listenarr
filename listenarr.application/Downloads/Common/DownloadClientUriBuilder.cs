@@ -117,7 +117,7 @@ namespace Listenarr.Application.Downloads.Common
 
             if (!Uri.TryCreate(hostWithScheme, UriKind.Absolute, out var parsedHost) || string.IsNullOrWhiteSpace(parsedHost.Host))
             {
-                throw new InvalidOperationException($"Invalid download client host '{rawHost}'.");
+                throw new InvalidOperationException("Invalid download client host.");
             }
 
             var builder = new UriBuilder(parsedHost)

@@ -161,7 +161,7 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
                 .WithType("qbittorrent")
                 .WithUsername("admin")
                 .WithPassword("admin")
-                .WithUrlBase("https://seedbox.example.com/qbittorrent")
+                .WithUrlBase("https://admin:super-secret@seedbox.example.com/qbittorrent")
                 .Build());
 
             var adapter = _provider.GetRequiredService<IDownloadClientGateway>();
@@ -169,6 +169,29 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
 
             Assert.False(success);
             Assert.Contains("URL Base must be a path", message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("super-secret", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("seedbox.example.com", message, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task GetQueueAsync_WithCredentialUrlBase_DoesNotLogTheUrlBase()
+        {
+            var logs = new RecordingLoggerProvider();
+            Init(builder => builder
+                .WithSingleton<ILoggerProvider>(logs)
+                .WithMocks(RecordingLoggerProvider.CaptureEveryLevel));
+            _client.Settings = new Dictionary<string, object>
+            {
+                ["urlBase"] = "https://admin:super-secret@seedbox.example.com/qbittorrent"
+            };
+            await _downloadClientConfigurationRepository.SaveAsync(_client);
+            var gateway = (DownloadClientGateway)_provider.GetRequiredService<IDownloadClientGateway>();
+            var adapter = (QbittorrentAdapter)gateway.ResolveAdapter(_client);
+
+            await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(() => adapter.GetQueueAsync(_client));
+
+            Assert.Empty(logs.EntriesContaining("super-secret"));
+            Assert.Empty(logs.EntriesContaining("seedbox.example.com"));
         }
 
         [Fact]

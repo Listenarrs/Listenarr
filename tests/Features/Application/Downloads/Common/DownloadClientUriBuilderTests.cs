@@ -59,5 +59,21 @@ namespace Listenarr.Tests.Features.Application.Downloads.Common
 
             Assert.Contains("HTTP or HTTPS", ex.Message, StringComparison.OrdinalIgnoreCase);
         }
+
+        [Fact]
+        public void BuildUri_RejectsMalformedHostWithoutEchoingIt()
+        {
+            var client = new DownloadClientConfiguration
+            {
+                Host = "https://admin:super-secret@[broken",
+                Port = 8080
+            };
+
+            var ex = Assert.Throws<InvalidOperationException>(() => DownloadClientUriBuilder.BuildUri(client, "/"));
+
+            Assert.Contains("Invalid download client host", ex.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("super-secret", ex.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("broken", ex.Message, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }

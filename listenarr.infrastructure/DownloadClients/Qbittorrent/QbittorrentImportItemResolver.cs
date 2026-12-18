@@ -118,10 +118,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             string hash,
             CancellationToken ct)
         {
-            var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
-
             try
             {
+                var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
                 using var httpClient = QbittorrentCookieSession.CreateClient();
                 using var loginData = QbittorrentCookieSession.CreateLoginContent(client);
 
