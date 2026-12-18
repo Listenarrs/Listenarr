@@ -33,9 +33,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 return true; // No-op is success
             }
 
-            var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
             try
             {
+                var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
                 using var httpClient = httpClientFactory.CreateClient(clientType);
 
                 // This intentionally preserves qBittorrent's legacy mark-import path.

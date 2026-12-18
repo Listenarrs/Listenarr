@@ -175,9 +175,8 @@ namespace Listenarr.Application.Downloads.Processing
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex,
-                    "Error during hash retrieval (retry {RetryCount}) for client {Client}",
-                    query.RetryCount + 1, client.Name);
+                _logger.LogWarning("Error during hash retrieval (retry {RetryCount}) for client {Client} Failure={Failure}",
+                    query.RetryCount + 1, client.Name, ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }
