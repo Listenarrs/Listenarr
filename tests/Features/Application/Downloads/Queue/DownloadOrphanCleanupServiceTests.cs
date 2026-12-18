@@ -135,6 +135,26 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
         }
 
         [Fact]
+        public async Task RemoveOrphansAsync_PersistedClientIdentifierIsExcludedFromLogs()
+        {
+            const string marker = "synthetic-orphan-private-passkey";
+            var externalId = "https://tracker.example/announce?passkey=" + marker;
+            var client = CreateClient();
+            var download = await AddDownloadAsync("credential-orphan", client.Id, DownloadStatus.Downloading, DateTime.UtcNow.AddMinutes(-10));
+            await _downloadRepository.FillMissingClientIdentifiersAsync(download.Id, externalId, isTorrentClient: true);
+            var tracked = Assert.Single(await _downloadRepository.GetActiveAsync());
+            Assert.Equal(externalId, tracked.GetExternalId());
+            var logs = new CredentialLogRecorder<DownloadOrphanCleanupService>();
+            var service = new DownloadOrphanCleanupService(_downloadRepository, _metricsMock.Object, logs);
+
+            await service.RemoveOrphansAsync(client, CreateLiveSnapshot(client, []), [], [tracked]);
+
+            Assert.Null(await _downloadRepository.GetByIdAsync(tracked.Id));
+            Assert.Contains(logs.Lines, line => line.Contains("Removing orphaned download", StringComparison.Ordinal));
+            logs.AssertNoCredentials(marker);
+        }
+
+        [Fact]
         [Trait("Method", "RemoveOrphansAsync")]
         public async Task RemoveOrphansAsync_DoesNotRemoveRecentDownloadWhenLiveSnapshotIsEmpty()
         {

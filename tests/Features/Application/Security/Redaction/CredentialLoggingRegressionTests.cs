@@ -341,6 +341,202 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         logs.AssertNoCredentials(Capability);
     }
 
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransmissionSuccessfulSubmission_OmitsReturnedIdentifier(bool duplicate)
+    {
+        var externalId = "https://tracker.example/announce?passkey=" + Capability;
+        var logs = new CredentialLogRecorder<TransmissionAdapter>();
+        var arguments = new Dictionary<string, object> { [duplicate ? "torrent-duplicate" : "torrent-added"] = new { hashString = externalId } };
+        using var http = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(JsonSerializer.Serialize(new { result = "success", arguments })) }));
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        const string hash = "0123456789012345678901234567890123456789";
+        var magnet = "magnet:?xt=urn:btih:" + hash;
+        var submission = new PreparedTorrentSubmission("audit", "", "", "audit", null, null, 1, magnet, hash, null, magnet, null, []);
+        var workflow = new TransmissionAddWorkflow(new TransmissionRpcClient(factory.Object, "audit", logs), logs);
+        var result = await workflow.AddAsync(new DownloadClientConfigurationBuilder().Build(), submission, CancellationToken.None);
+        Assert.Equal(externalId, result.ExternalId);
+        Assert.Equal(duplicate, result.WasDuplicate);
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Fact]
+    public void SabnzbdHistoryLookup_OmitsExternalIdentifier()
+    {
+        var externalId = "https://indexer.example/download?apikey=" + Capability;
+        var logs = new CredentialLogRecorder<SabnzbdAdapter>();
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(new[] { new { nzo_id = externalId, name = "Fixture", status = "Completed", completed = 1760000000 } }));
+        var lookup = SabnzbdHistoryLookupBuilder.Build(document.RootElement, logs);
+        Assert.Equal(externalId, Assert.Single(lookup.CompletedItems).NzoId);
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Fact]
+    public async Task SabnzbdSuccessfulSubmission_OmitsReturnedIdentifier()
+    {
+        var externalId = "https://indexer.example/download?apikey=" + Capability;
+        var logs = new CredentialLogRecorder<SabnzbdAdapter>();
+        using var http = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(JsonSerializer.Serialize(new { nzo_ids = new[] { externalId } })) }));
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var submission = new PreparedUsenetSubmission("audit", "", "", "audit", null, null, 1, "https://indexer.example/nzb", Encoding.UTF8.GetBytes("fixture"), "audit.nzb");
+        var workflow = new SabnzbdAddWorkflow(factory.Object, new SabnzbdRequestBuilder(), logs, "audit");
+        var result = await workflow.AddAsync(new DownloadClientConfigurationBuilder().WithApiKey(Key).Build(), submission, CancellationToken.None);
+        Assert.Equal(externalId, result.ExternalId);
+        logs.AssertNoCredentials(Capability, Key);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TransmissionRemoval_OmitsExternalIdentifier(bool success)
+    {
+        var externalId = "https://tracker.example/announce?passkey=" + Capability;
+        var logs = new CredentialLogRecorder<TransmissionAdapter>();
+        using var http = CreateClient(async request =>
+        {
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal(externalId, payload.RootElement.GetProperty("arguments").GetProperty("ids")[0].GetString());
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { result = success ? "success" : Capability })) };
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var workflow = new TransmissionRemovalWorkflow(new TransmissionRpcClient(factory.Object, "audit", logs), logs);
+        Assert.Equal(success, await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().Build(), externalId));
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SabnzbdRemoval_OmitsExternalIdentifier(bool success)
+    {
+        var externalId = "https://indexer.example/download?apikey=" + Capability;
+        var logs = new CredentialLogRecorder<SabnzbdAdapter>();
+        var calls = 0;
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
+        {
+            calls++;
+            Assert.Equal(externalId, System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["value"]);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(JsonSerializer.Serialize(new { status = success })) });
+        });
+        using var http = new HttpClient(api, disposeHandler: false);
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var workflow = new SabnzbdRemovalWorkflow(factory.Object, new SabnzbdRequestBuilder(), logs, "audit");
+        Assert.Equal(success, await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().WithApiKey(Key).Build(), externalId));
+        Assert.Equal(2, calls);
+        logs.AssertNoCredentials(Capability, Key);
+    }
+
+    [Fact]
+    public async Task NzbgetRemoval_RejectsInvalidIdentifierWithoutLoggingIt()
+    {
+        var logs = new CredentialLogRecorder<NzbgetAdapter>();
+        var factory = new Mock<IHttpClientFactory>(MockBehavior.Strict);
+        var workflow = new NzbgetRemovalWorkflow(new NzbgetXmlRpcClient(factory.Object, "audit"), logs);
+        Assert.False(await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().Build(), "https://indexer.example/download?apikey=" + Capability));
+        factory.VerifyNoOtherCalls();
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Theory]
+    [InlineData("sabnzbd", true)]
+    [InlineData("sabnzbd", false)]
+    [InlineData("transmission", true)]
+    [InlineData("transmission", false)]
+    [InlineData("nzbget", true)]
+    [InlineData("nzbget", false)]
+    public async Task ImportResolvers_OmitExternalIdentifierOnLookup(string clientType, bool found)
+    {
+        var externalId = "https://indexer.example/download?apikey=" + Capability;
+        var logs = new CredentialLogRecorder<NotificationService>();
+        using var http = CreateClient(async request =>
+        {
+            string body;
+            if (clientType == "transmission")
+            {
+                using var sent = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                Assert.Equal(externalId, sent.RootElement.GetProperty("arguments").GetProperty("ids")[0].GetString());
+                body = JsonSerializer.Serialize(new { result = "success", arguments = new { torrents = found ? new[] { new { downloadDir = "/downloads", name = "fixture" } } : [] } });
+            }
+            else if (clientType == "sabnzbd")
+            {
+                body = JsonSerializer.Serialize(new { history = new { slots = found ? new[] { new { nzo_id = externalId, storage = "/downloads/fixture" } } : [] } });
+            }
+            else
+            {
+                body = "<methodResponse><params><param><value><array><data>" + (found ? "<value><struct><member><name>ID</name><value><string>" + externalId + "</string></value></member><member><name>FinalDir</name><value><string>/downloads/fixture</string></value></member></struct></value>" : "") + "</data></array></value></param></params></methodResponse>";
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
+        var client = new DownloadClientConfigurationBuilder().WithApiKey(Key).Build();
+        var item = new DownloadClientItem { DownloadId = externalId };
+        var result = clientType switch
+        {
+            "sabnzbd" => await new SabnzbdImportItemResolver(factory.Object, new SabnzbdRequestBuilder(), logs, "audit").GetImportItemAsync(client, item),
+            "transmission" => await new TransmissionImportItemResolver(new TransmissionRpcClient(factory.Object, "audit", logs), logs).GetImportItemAsync(client, item),
+            _ => await new NzbgetImportItemResolver(new NzbgetXmlRpcClient(factory.Object, "audit"), logs).GetImportItemAsync(client, item)
+        };
+        Assert.Equal(externalId, result.DownloadId);
+        Assert.Equal(found, !string.IsNullOrWhiteSpace(result.OutputPath));
+        logs.AssertNoCredentials(Capability, Key);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DelugeImportMarker_OmitsExternalIdentifier(bool success)
+    {
+        var externalId = "https://tracker.example/announce?passkey=" + Capability;
+        var logs = new CredentialLogRecorder<DelugeAdapter>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(async request =>
+        {
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            var method = payload.RootElement.GetProperty("method").GetString();
+            if (method == "label.set_torrent")
+            {
+                Assert.Equal(externalId, payload.RootElement.GetProperty("params")[0].GetString());
+                if (!success) throw new HttpRequestException(Capability);
+            }
+            object result = method switch { "core.get_enabled_plugins" => new[] { "Label" }, "label.get_labels" => new[] { "imported" }, _ => true };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { result, error = (object?)null, id = 1 })) };
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(api, disposeHandler: false));
+        var adapter = new DelugeAdapter(factory.Object, Mock.Of<Listenarr.Infrastructure.Torrents.ITorrentFileDownloader>(), logs);
+        var client = new DownloadClientConfigurationBuilder().WithSettings("postImportCategory", "imported").Build();
+        Assert.Equal(success, await adapter.MarkItemAsImportedAsync(client, externalId));
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Fact]
+    public async Task DelugeImportLookupFailure_OmitsExternalIdentifierAndException()
+    {
+        var externalId = "https://tracker.example/announce?passkey=" + Capability;
+        var logs = new CredentialLogRecorder<DelugeAdapter>();
+        using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(async request =>
+        {
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            if (payload.RootElement.GetProperty("method").GetString() == "web.update_ui")
+                throw new HttpRequestException(Capability);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"result\":true,\"error\":null,\"id\":1}") };
+        });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(api, disposeHandler: false));
+        var resolver = new DelugeImportItemResolver(new DelugeRpcClient(factory.Object, "deluge", logs), logs);
+        await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(() => resolver.GetImportItemAsync(new DownloadClientConfigurationBuilder().Build(), new DownloadClientItem { DownloadId = externalId }));
+        logs.AssertNoCredentials(Capability);
+    }
+
     [Fact]
     public async Task CoverArtDownload_OmitsCredentialBearingException()
     {

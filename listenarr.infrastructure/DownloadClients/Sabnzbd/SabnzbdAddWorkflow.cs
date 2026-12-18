@@ -79,7 +79,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 {
                     var firstId = nzoIds.EnumerateArray().FirstOrDefault();
                     var downloadId = firstId.GetString() ?? Guid.NewGuid().ToString();
-                    logger.LogInformation("Successfully added NZB to SABnzbd with ID: {DownloadId}", LogRedaction.SanitizeText(downloadId));
+                    logger.LogInformation("Successfully added NZB to SABnzbd");
                     return new DownloadClientSubmissionResult(downloadId);
                 }
 
