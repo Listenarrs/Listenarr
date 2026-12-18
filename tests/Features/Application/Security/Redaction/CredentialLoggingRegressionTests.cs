@@ -299,19 +299,45 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         logs.AssertNoCredentials(Key, Capability);
     }
 
-    [Fact]
-    public async Task QbittorrentRemoval_OmitsRemoteResponseBody()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QbittorrentRemoval_OmitsRemoteIdentifierAndResponseBody(bool success)
     {
         var logs = new CredentialLogRecorder<NotificationService>();
         using var loginResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
-        using var deleteResponse = new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent(Capability) };
+        using var deleteResponse = new HttpResponseMessage(success ? HttpStatusCode.OK : HttpStatusCode.BadRequest) { Content = new StringContent(Capability) };
         using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
             Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("login") ? loginResponse : deleteResponse));
         using var http = new HttpClient(api);
         var factory = new Mock<IHttpClientFactory>(); factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
         var workflow = new Listenarr.Infrastructure.DownloadClients.Qbittorrent.QbittorrentRemovalWorkflow(factory.Object, logs, "audit");
-        Assert.False(await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().Build(), "audit-id"));
+        Assert.Equal(success, await workflow.RemoveAsync(new DownloadClientConfigurationBuilder().Build(), "https://tracker.example/announce?passkey=" + Capability));
         Assert.Equal(2, api.GetCallCount());
+        logs.AssertNoCredentials(Capability);
+    }
+
+    [Fact]
+    public async Task QueueRemoval_OmitsExternalIdentifierButPreservesRemovalRequest()
+    {
+        var externalId = "https://tracker.example/announce?passkey=" + Capability;
+        var client = new DownloadClientConfigurationBuilder().Build();
+        client.Type = "qbittorrent";
+        client.IsEnabled = true;
+        var config = new Mock<IConfigurationService>();
+        config.Setup(c => c.GetDownloadClientConfigurationAsync(client.Id)).ReturnsAsync(client);
+        var repository = new Mock<IDownloadRepository>();
+        repository.Setup(r => r.GetAllAsync()).ReturnsAsync(new List<Download>());
+        var gateway = new Mock<IDownloadClientGateway>();
+        gateway.Setup(g => g.RemoveAsync(client, externalId, false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var queue = new Mock<IDownloadQueueService>();
+        queue.Setup(q => q.GetQueueAsync()).ReturnsAsync(new List<QueueItem>());
+        var logs = new CredentialLogRecorder<Listenarr.Application.Downloads.Cleanup.DownloadRemovalWorkflow>();
+        var workflow = new Listenarr.Application.Downloads.Cleanup.DownloadRemovalWorkflow(config.Object, repository.Object,
+            gateway.Object, queue.Object, logs);
+
+        Assert.True(await workflow.RemoveAsync(externalId, client.Id));
+        gateway.Verify(g => g.RemoveAsync(client, externalId, false, It.IsAny<CancellationToken>()), Times.Once);
         logs.AssertNoCredentials(Capability);
     }
 

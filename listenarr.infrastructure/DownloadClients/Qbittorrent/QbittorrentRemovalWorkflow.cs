@@ -74,12 +74,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     return false;
                 }
 
-                _logger.LogInformation("Removed torrent {Id} from qBittorrent (deleteFiles={DeleteFiles})", LogRedaction.SanitizeText(id), deleteFiles);
+                _logger.LogInformation("Removed torrent from qBittorrent (deleteFiles={DeleteFiles})", deleteFiles);
                 return true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError("Error removing torrent from qBittorrent: {Id} ({ExceptionType})", LogRedaction.SanitizeText(id), ex.GetType().Name);
+                _logger.LogError("Error removing torrent from qBittorrent ({ExceptionType})", ex.GetType().Name);
                 return false;
             }
         }
