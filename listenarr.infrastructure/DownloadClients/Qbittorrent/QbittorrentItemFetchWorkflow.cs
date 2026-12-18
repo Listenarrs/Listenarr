@@ -114,14 +114,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        var hash = torrent.TryGetValue("hash", out var hashEl) && hashEl.ValueKind == JsonValueKind.String
-                            ? hashEl.GetString() ?? string.Empty
-                            : string.Empty;
                         // Debug for the same reason as the queue fetch: the condition recurs on
                         // every poll and there is no operator action it calls for.
                         logger.LogDebug(
-                            "Skipping unreadable qBittorrent torrent {TorrentHash} for client {ClientId}; the rest of the item list is unaffected. Failure={Failure}",
-                            LogRedaction.SanitizeText(hash),
+                            "Skipping unreadable qBittorrent torrent for client {ClientId}; the rest of the item list is unaffected. Failure={Failure}",
                             LogRedaction.SanitizeText(client.Id),
                             ExceptionLogDiagnostics.Describe(ex));
                     }

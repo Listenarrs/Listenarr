@@ -23,6 +23,9 @@ import * as apiModule from '@/services/api'
 
 const { apiService } = apiModule
 
+if (!(apiService as unknown as Record<string, unknown>).sendToDownloadClient) {
+  apiService.sendToDownloadClient = async () => ({ downloadId: 'fixture', message: 'Downloaded' })
+}
 if (!(apiService as unknown as Record<string, unknown>).getEnabledIndexers) {
   ;(apiService as unknown as { getEnabledIndexers: () => Promise<unknown[]> }).getEnabledIndexers =
     async () => []
@@ -105,7 +108,69 @@ describe('ManualSearchModal.vue', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
+
+  it.each(['search', 'download'] as const)(
+    'logs only safe diagnostics when the manual %s API returns credential-bearing content',
+    async (operation) => {
+      const secret = 'synthetic-reverse-proxy-credential'
+      const { apiService: actualApi } =
+        await vi.importActual<typeof import('@/services/api')>('@/services/api')
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(secret, { status: 502 })),
+      )
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      if (operation === 'search') {
+        vi.spyOn(apiService, 'getEnabledIndexers').mockImplementation(() =>
+          actualApi.getEnabledIndexers(),
+        )
+      } else {
+        vi.spyOn(apiService, 'sendToDownloadClient').mockImplementation((...args) =>
+          actualApi.sendToDownloadClient(...args),
+        )
+      }
+
+      const wrapper = mount(ManualSearchModal, {
+        props: {
+          isOpen: false,
+          audiobook: operation === 'search' ? { id: 99, title: 'Fixture', authors: [] } : null,
+        },
+        global: { stubs },
+      })
+      try {
+        await wrapper.setProps({ isOpen: true })
+        if (operation === 'download') {
+          setResultsOnVm(wrapper.vm, [
+            {
+              id: 'fixture',
+              title: 'Fixture',
+              downloadReference: 'fixture',
+              downloadType: 'Torrent',
+            },
+          ])
+          await nextTick()
+          await wrapper.find('button.btn-download').trigger('click')
+        }
+
+        const message = operation === 'search' ? 'Manual search failed:' : 'Download failed:'
+        await vi.waitFor(() => {
+          expect(consoleError.mock.calls).toContainEqual([
+            `[ERROR] ${message}`,
+            { category: 'Error', statusCode: 502 },
+          ])
+        })
+        expect(JSON.stringify([consoleError.mock.calls, consoleWarn.mock.calls])).not.toContain(
+          secret,
+        )
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
 
   it('uses details page for Usenet title links instead of direct NZB', async () => {
     const wrapper = mount(ManualSearchModal, {
