@@ -70,7 +70,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
                     throw new DownloadClientSubmissionException("NZBGet rejected the prepared NZB.");
                 }
 
-                logger.LogInformation("NZBGet XML-RPC queued with ID {QueueId}", queueId);
+                logger.LogInformation("NZBGet XML-RPC queued successfully");
                 return new DownloadClientSubmissionResult(queueId.ToString(CultureInfo.InvariantCulture));
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)

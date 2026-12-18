@@ -28,6 +28,27 @@ namespace Listenarr.Tests.Features.Infrastructure.ActivityHistory.Services
         }
 
         [Fact]
+        public async Task HistoryLifecycle_PreservesIdentityWithoutLoggingExternalIdentifier()
+        {
+            const string marker = "synthetic-history-private-passkey";
+            var externalId = "https://tracker.example/announce?passkey=" + marker;
+            var logs = new Listenarr.Tests.Common.CredentialLogRecorder<DownloadHistoryService>();
+            var service = new DownloadHistoryService(_context, logs);
+            await service.RecordGrabbedAsync(externalId, "client-1", "Fixture", DownloadProtocol.Torrent);
+            await service.RecordDownloadCompleteAsync(externalId, "client-1", "Fixture");
+            await service.RecordDownloadFailedAsync(externalId, "client-1", "Fixture", marker);
+            await service.RecordImportFailedAsync(externalId, "client-1", "Fixture", marker);
+            await service.RecordPausedAsync(externalId, "client-1", "Fixture");
+            await service.RecordResumedAsync(externalId, "client-1", "Fixture");
+            await service.RecordImportedAsync(externalId, "client-1", "Fixture");
+            await service.RecordRemovedAsync(externalId, "client-1", "Fixture");
+            Assert.True(await service.IsAlreadyImportedAsync(externalId, "client-1"));
+            Assert.Equal(8, await _context.History.CountAsync());
+            Assert.All(await _context.History.ToListAsync(), entry => Assert.Equal(externalId.ToUpperInvariant(), entry.DownloadId));
+            logs.AssertNoCredentials(marker);
+        }
+
+        [Fact]
         public async Task RecordGrabbedAsync_WritesCanonicalHistory()
         {
             await _service.RecordGrabbedAsync(

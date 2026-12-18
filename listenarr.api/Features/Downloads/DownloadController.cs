@@ -188,7 +188,7 @@ namespace Listenarr.Api.Features.Downloads
                 var fileName = tuple.FileName ?? "download.torrent";
                 if (bytes != null && bytes.Length > 0)
                 {
-                    _logger.LogInformation("Served cached torrent for download {DownloadId}", LogRedaction.SanitizeText(downloadId));
+                    _logger.LogInformation("Served cached torrent");
                     return File(bytes, "application/x-bittorrent", fileName);
                 }
 
@@ -196,7 +196,7 @@ namespace Listenarr.Api.Features.Downloads
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError("Error retrieving cached torrent for download {DownloadId}. Failure={Failure}", LogRedaction.SanitizeText(downloadId), ExceptionLogDiagnostics.Describe(ex));
+                _logger.LogError("Error retrieving cached torrent. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, new { message = "Failed to retrieve cached torrent", error = GenericFailureMessage });
             }
         }
@@ -213,14 +213,14 @@ namespace Listenarr.Api.Features.Downloads
                 var announces = await _downloadService.GetCachedAnnouncesAsync(downloadId);
                 if (announces != null && announces.Count > 0)
                 {
-                    _logger.LogInformation("Served cached announces for download {DownloadId}", LogRedaction.SanitizeText(downloadId));
+                    _logger.LogInformation("Served cached announces");
                     return Ok(new { downloadId, announces });
                 }
                 return NotFound(new { error = "Cached announces not found", downloadId });
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError("Error retrieving cached announces for download {DownloadId}. Failure={Failure}", LogRedaction.SanitizeText(downloadId), ExceptionLogDiagnostics.Describe(ex));
+                _logger.LogError("Error retrieving cached announces. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, new { message = "Failed to retrieve cached announces", error = GenericFailureMessage });
             }
         }
@@ -268,7 +268,7 @@ namespace Listenarr.Api.Features.Downloads
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError("Error reprocessing download {DownloadId}. Failure={Failure}", LogRedaction.SanitizeText(downloadId), ExceptionLogDiagnostics.Describe(ex));
+                _logger.LogError("Error reprocessing download. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, new { message = "Failed to reprocess download", error = GenericFailureMessage });
             }
         }

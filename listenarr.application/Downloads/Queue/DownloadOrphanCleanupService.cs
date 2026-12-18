@@ -77,7 +77,6 @@ namespace Listenarr.Application.Downloads.Queue
                         .ToList()))
                 .Select(candidate => new OrphanCleanupDecision(
                     candidate.Download,
-                    candidate.ExternalIds,
                     GetCleanupReason(
                         candidate.Download,
                         candidate.ExternalIds,
@@ -116,12 +115,10 @@ namespace Listenarr.Application.Downloads.Queue
                 else
                 {
                     missingFromSnapshotCount++;
-                    var externalId = candidate.ExternalIds.First();
                     logger.LogInformation(
-                        "Removing orphaned download {DownloadId} for client {ClientName}: external id {ExternalId} was not found in live queue snapshot",
+                        "Removing orphaned download {DownloadId} for client {ClientName}: external item was not found in live queue snapshot",
                         download.Id,
-                        client.Name,
-                        externalId);
+                        client.Name);
                 }
             }
 
@@ -196,7 +193,6 @@ namespace Listenarr.Application.Downloads.Queue
 
         private sealed record OrphanCleanupDecision(
             Download Download,
-            List<string> ExternalIds,
             OrphanCleanupReason? Reason);
     }
 }

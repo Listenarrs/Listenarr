@@ -92,7 +92,7 @@ namespace Listenarr.Application.Downloads.Submission
 
         public async Task<string?> ReprocessDownloadAsync(string downloadId)
         {
-            logger.LogInformation("ReprocessDownloadAsync called for {DownloadId}", LogRedaction.SanitizeText(downloadId));
+            logger.LogInformation("ReprocessDownloadAsync called");
 
             // Placeholder: return null to indicate no job was created.
             // Concrete implementation should enqueue a reprocess job and return its ID.
@@ -269,7 +269,7 @@ namespace Listenarr.Application.Downloads.Submission
                 }
                 catch (Exception histEx) when (histEx is not OperationCanceledException && histEx is not OutOfMemoryException && histEx is not StackOverflowException)
                 {
-                    logger.LogWarning(histEx, "Failed to record grabbed event in history for download {DownloadId} (non-critical)", downloadId);
+                    logger.LogWarning("Failed to record grabbed event in history for download {DownloadId} (non-critical). Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(histEx));
                 }
             }
 

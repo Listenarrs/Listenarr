@@ -52,8 +52,10 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
             Directory.CreateDirectory(_testDirectory);
         }
 
-        [Fact]
-        public async Task ExecutePipeline_SucceedsWithValidDownload()
+        [Theory]
+        [InlineData("VALID123")]
+        [InlineData("https://tracker.example/announce?passkey=synthetic-validation-secret")]
+        public async Task ExecutePipeline_SucceedsWithoutLoggingProviderIdentifier(string externalId)
         {
             // Arrange
             var testFile = Path.Join(_testDirectory, "test.m4b");
@@ -61,7 +63,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
 
             var download = new DownloadClientItem
             {
-                DownloadId = "VALID123",
+                DownloadId = externalId,
                 Title = "Test Audiobook",
                 Status = DownloadItemStatus.Completed,
                 OutputPath = testFile,
@@ -76,7 +78,10 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
             };
 
             // Act
-            var result = await _pipeline.ExecutePipelineAsync(download);
+            var pipelineLogs = new Listenarr.Tests.Common.CredentialLogRecorder<DownloadValidationPipeline>();
+            var stateLogs = new Listenarr.Tests.Common.CredentialLogRecorder<DownloadStateMachine>();
+            var pipeline = new DownloadValidationPipeline(pipelineLogs, new DownloadStateMachine(stateLogs, _historyRepository), _historyRepository, new LocalFileSystem());
+            var result = await pipeline.ExecutePipelineAsync(download);
 
             // Assert
             Assert.True(result.Success);
@@ -89,12 +94,14 @@ namespace Listenarr.Tests.Features.Application.Downloads.Import
             Assert.NotNull(result.CompletedAt);
 
             // Verify history was recorded
-            var history = await _historyRepository.GetByDownloadIdAsync("VALID123");
+            var history = await _historyRepository.GetByDownloadIdAsync(externalId);
             Assert.NotEmpty(history);
 
             // Verify marked as imported
-            var wasImported = await _historyRepository.WasImportedAsync("VALID123");
+            var wasImported = await _historyRepository.WasImportedAsync(externalId);
             Assert.True(wasImported);
+            pipelineLogs.AssertNoCredentials(externalId, "synthetic-validation-secret");
+            stateLogs.AssertNoCredentials(externalId, "synthetic-validation-secret");
         }
 
         [Fact]

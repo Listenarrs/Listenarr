@@ -128,9 +128,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                         });
                         using var trackersResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/addTrackers", DiagnosticHttpRoute.QbittorrentAddTrackers, client, ct, addTrackersData);
                         if (trackersResp.IsSuccessStatusCode)
-                            logger.LogInformation($"Injected {trackerAnnounces.Count} tracker(s) for torrent {addPlan.Hash} via addTrackers API");
+                            logger.LogInformation("Injected {Count} tracker(s) via addTrackers API", trackerAnnounces.Count);
                         else
-                            logger.LogDebug($"addTrackers API returned {trackersResp.StatusCode} for torrent {addPlan.Hash} (non-fatal)");
+                            logger.LogDebug("addTrackers API returned {StatusCode} (non-fatal)", trackersResp.StatusCode);
                     }
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
