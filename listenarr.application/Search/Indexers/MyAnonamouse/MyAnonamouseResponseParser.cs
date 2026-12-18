@@ -126,17 +126,17 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         foreach (var prop in item.EnumerateObject().Where(prop => grabKeys.Any(k => string.Equals(k, prop.Name, StringComparison.OrdinalIgnoreCase))))
                         {
                             var ge = prop.Value;
-                            logger.LogInformation("Found grabs candidate field '{Field}' (kind={Kind}) for '{Title}'", prop.Name, ge.ValueKind, title);
+                            logger.LogInformation("Found grabs candidate field '{Field}' (kind={Kind})", prop.Name, ge.ValueKind);
                             if (ge.ValueKind == JsonValueKind.Number)
                             {
                                 grabs = ge.GetInt32();
-                                logger.LogInformation("Parsed grabs for '{Title}' from field '{Field}': {Grabs}", title, prop.Name, grabs);
+                                logger.LogInformation("Parsed grabs from field '{Field}': {Grabs}", prop.Name, grabs);
                                 break;
                             }
                             else if (ge.ValueKind == JsonValueKind.String && int.TryParse(ge.GetString(), out var gtmp))
                             {
                                 grabs = gtmp;
-                                logger.LogInformation("Parsed grabs (string) for '{Title}' from field '{Field}': {Grabs}", title, prop.Name, grabs);
+                                logger.LogInformation("Parsed grabs (string) from field '{Field}': {Grabs}", prop.Name, grabs);
                                 break;
                             }
                         }
@@ -148,16 +148,16 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             string.Equals(prop.Name, "num_files", StringComparison.OrdinalIgnoreCase)))
                         {
                             var fe = prop.Value;
-                            logger.LogInformation("Found files candidate field '{Field}' (kind={Kind}) for '{Title}'", prop.Name, fe.ValueKind, title);
+                            logger.LogInformation("Found files candidate field '{Field}' (kind={Kind})", prop.Name, fe.ValueKind);
                             if (fe.ValueKind == JsonValueKind.Number)
                             {
                                 files = fe.GetInt32();
-                                logger.LogInformation("Parsed files for '{Title}' from field '{Field}': {Files}", title, prop.Name, files);
+                                logger.LogInformation("Parsed files from field '{Field}': {Files}", prop.Name, files);
                             }
                             else if (fe.ValueKind == JsonValueKind.String && int.TryParse(fe.GetString(), out var ftmp))
                             {
                                 files = ftmp;
-                                logger.LogInformation("Parsed files (string) for '{Title}' from field '{Field}': {Files}", title, prop.Name, files);
+                                logger.LogInformation("Parsed files (string) from field '{Field}': {Files}", prop.Name, files);
                             }
 
                             break;
@@ -175,7 +175,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         if (!string.IsNullOrEmpty(sizeStr) && sizeStr != "0")
                         {
                             size = MyAnonamouseSizeParser.ParseSizeString(sizeStr, logger);
-                            logger.LogDebug("Parsed size for MyAnonamouse result '{Title}': {Size} bytes", title, size);
+                            logger.LogDebug("Parsed size for MyAnonamouse result: {Size} bytes", size);
                         }
                         else
                         {
@@ -183,11 +183,11 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             size = MyAnonamouseSizeParser.ExtractFromDescription(description, logger);
                             if (size > 0)
                             {
-                                logger.LogDebug("Parsed size for MyAnonamouse result '{Title}': {Size} bytes from description", title, size);
+                                logger.LogDebug("Parsed size for MyAnonamouse result: {Size} bytes from description", size);
                             }
                             else
                             {
-                                logger.LogWarning("MyAnonamouse result '{Title}' has no size information in size field or description", title);
+                                logger.LogWarning("MyAnonamouse result has no size information in size field or description");
                             }
                         }
 
@@ -242,7 +242,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         // Log explicit filetype when present
                         if (!string.IsNullOrEmpty(rawFormatField))
                         {
-                            logger.LogDebug("MyAnonamouse: found explicit filetype for item {Id}", id);
+                            logger.LogDebug("MyAnonamouse: found explicit filetype for item");
                         }
 
                         // Detect quality: prefer tags, then explicit format field, then description/title
@@ -297,7 +297,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
 
                         // Preserve raw language code for later flagging/flags list
                         string rawLangCode = string.Empty;
-                        logger.LogDebug("MyAnonamouse: resolved format for item {Id}", id);
+                        logger.LogDebug("MyAnonamouse: resolved format for item");
 
                         var result = new IndexerSearchResult
                         {
@@ -348,7 +348,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             prop.Value.ValueKind == JsonValueKind.String))
                         {
                             explicitLang = prop.Value.GetString() ?? string.Empty;
-                            logger.LogDebug("MyAnonamouse: found language field '{Field}' for item {Id}", prop.Name, id);
+                            logger.LogDebug("MyAnonamouse: found language field '{Field}' for item", prop.Name);
                             break;
                         }
 
@@ -357,7 +357,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         {
                             var numeric = langNumElem.GetInt32();
                             if (numeric == 1) { explicitLang = "ENG"; }
-                            logger.LogDebug("MyAnonamouse: found numeric language id for item {Id}", id);
+                            logger.LogDebug("MyAnonamouse: found numeric language id for item");
                         }
 
                         if (!string.IsNullOrWhiteSpace(explicitLang))
@@ -419,7 +419,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             }
                             catch (Exception ex2) when (ex2 is not OperationCanceledException && ex2 is not OutOfMemoryException && ex2 is not StackOverflowException)
                             {
-                                logger.LogDebug("Failed to append filename flags to title for MyAnonamouse item {Id} ({ExceptionType})", id, ex2.GetType().Name);
+                                logger.LogDebug("Failed to append filename flags to title for MyAnonamouse item ({ExceptionType})", ex2.GetType().Name);
                             }
                         }
 

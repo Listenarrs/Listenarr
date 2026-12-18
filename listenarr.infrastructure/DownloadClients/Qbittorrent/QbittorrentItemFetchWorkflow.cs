@@ -121,10 +121,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                         // Debug for the same reason as the queue fetch: the condition recurs on
                         // every poll and there is no operator action it calls for.
                         logger.LogDebug(
-                            ex,
-                            "Skipping unreadable qBittorrent torrent {TorrentHash} for client {ClientId}; the rest of the item list is unaffected",
+                            "Skipping unreadable qBittorrent torrent {TorrentHash} for client {ClientId}; the rest of the item list is unaffected. Failure={Failure}",
                             LogRedaction.SanitizeText(hash),
-                            LogRedaction.SanitizeText(client.Id));
+                            LogRedaction.SanitizeText(client.Id),
+                            ExceptionLogDiagnostics.Describe(ex));
                     }
                 }
             }

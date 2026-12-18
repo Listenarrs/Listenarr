@@ -81,7 +81,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                job.AddLogEntry($"Failed to extract metadata: {ex.Message}");
+                job.AddLogEntry($"Failed to extract metadata ({ex.GetType().Name})");
             }
 
             // Make sure we have Artist/AlbumArtist set to something
@@ -198,8 +198,8 @@ namespace Listenarr.Application.Metadata.Extraction
                 catch (FfmpegException ex)
                 {
                     _logger.LogWarning(
-                        ex,
-                        "Unable to extract metadata using ffprobe; using public filename metadata");
+                        "Unable to extract metadata using ffprobe; using public filename metadata. Failure={Failure}",
+                        ExceptionLogDiagnostics.Describe(ex));
                 }
 
                 _logger.LogInformation(
@@ -212,9 +212,9 @@ namespace Listenarr.Application.Metadata.Extraction
                 && ex is not StackOverflowException)
             {
                 _logger.LogError(
-                    ex,
-                    "Error extracting metadata from file: {File}",
-                    LogRedaction.SanitizeFilePath(fileSource.PublicPath));
+                    "Error extracting metadata from file: {File}. Failure={Failure}",
+                    LogRedaction.SanitizeFilePath(fileSource.PublicPath),
+                    ExceptionLogDiagnostics.Describe(ex));
                 return CreateFilenameFallback(fileSource.PublicPath);
             }
         }

@@ -85,7 +85,7 @@ namespace Listenarr.Application.Downloads.Submission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Error during TestDownloadClientAsync for client {ClientId}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type));
+                logger.LogError("Error during TestDownloadClientAsync for client {ClientId}. Failure={Failure}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type), ExceptionLogDiagnostics.Describe(ex));
                 return (false, ex.Message, client);
             }
         }
@@ -133,8 +133,7 @@ namespace Listenarr.Application.Downloads.Submission
             int? audiobookId = null)
         {
             logger.LogInformation(
-                "Preparing trusted download '{Title}' using protocol {Protocol}, AudiobookId: {AudiobookId}",
-                LogRedaction.SanitizeText(candidate.Title),
+                "Preparing trusted download using protocol {Protocol}, AudiobookId: {AudiobookId}",
                 candidate.SourceDescriptor.Protocol,
                 audiobookId);
 
@@ -147,9 +146,8 @@ namespace Listenarr.Application.Downloads.Submission
                             audiobookIdValue, configurationService, downloadRepository))
                     {
                         logger.LogInformation(
-                            "Skipping duplicate download for audiobook {AudiobookId} — an active download already exists. Title: '{Title}'",
-                            audiobookIdValue,
-                            candidate.Title);
+                            "Skipping duplicate download for audiobook {AudiobookId} — an active download already exists",
+                            audiobookIdValue);
                         return string.Empty;
                     }
                 }
@@ -163,16 +161,15 @@ namespace Listenarr.Application.Downloads.Submission
             var prepared = await submissionPreparer.PrepareAsync(candidate, downloadId);
             if (prepared is PreparedDirectDownloadSubmission directDownload)
             {
-                logger.LogInformation("Processing trusted direct download for: {Title}", candidate.Title);
+                logger.LogInformation("Processing trusted direct download");
                 return await directDownloadWorkflow.CreateTrackedDownloadAsync(directDownload, audiobookId, candidate.ReleaseIdentifier);
             }
 
             var isTorrent = prepared.Protocol == DownloadProtocol.Torrent;
 
             logger.LogInformation(
-                "Processing as {DownloadType} after server-side validation for '{Title}'",
-                prepared.Protocol,
-                candidate.Title);
+                "Processing as {DownloadType} after server-side validation",
+                prepared.Protocol);
 
             if (downloadClientId == null)
             {
@@ -219,7 +216,7 @@ namespace Listenarr.Application.Downloads.Submission
                     audiobookId);
                 return string.Empty;
             }
-            logger.LogInformation("Created download record in database: {DownloadId} for '{Title}'", downloadId, candidate.Title);
+            logger.LogInformation("Created download record in database: {DownloadId}", downloadId);
 
             DownloadClientSubmissionResult submissionResult;
             try
@@ -337,7 +334,7 @@ namespace Listenarr.Application.Downloads.Submission
             // Placeholder: log to internal logger for visibility; actual history persistence is elsewhere
             try
             {
-                logger.LogInformation("LogDownloadHistory: audiobook={Title}, source={Source}, result={ResultTitle}", audiobook?.Title, source, result?.Title);
+                logger.LogInformation("LogDownloadHistory: source={Source}", source);
             }
             catch (Exception caughtEx_13) when (caughtEx_13 is not OperationCanceledException && caughtEx_13 is not OutOfMemoryException && caughtEx_13 is not StackOverflowException)
             {

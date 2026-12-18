@@ -328,12 +328,11 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             }
 
             logger.LogWarning(
-                "NZBGet history reported failure for {NzbId}: Status={Status}, FinalDir={FinalDir}, DestDir={DestDir}, Title={Title}, Category={Category}, ClientId={ClientId}, Surface={Surface}",
+                "NZBGet history reported failure for {NzbId}: Status={Status}, FinalDir={FinalDir}, DestDir={DestDir}, Category={Category}, ClientId={ClientId}, Surface={Surface}",
                 LogRedaction.SanitizeText(entry.CanonicalNzbId),
                 NzbgetFailureMessageMapper.DiagnosticStatus(entry.RawStatus),
                 LogRedaction.SanitizeFilePath(entry.FinalDir),
                 LogRedaction.SanitizeFilePath(entry.DestDir),
-                LogRedaction.SanitizeText(entry.Title),
                 LogRedaction.SanitizeText(entry.Category),
                 LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type),
                 surface);

@@ -169,8 +169,8 @@ namespace Listenarr.Application.Downloads.Cleanup
                 if (removedFromClient && downloadRecord != null)
                 {
                     await _downloadRepository.RemoveAsync(downloadRecord.Id);
-                    _logger.LogInformation("Removed download record from database: {DownloadId} (Title: {Title})",
-                        downloadRecord.Id, downloadRecord.Title);
+                    _logger.LogInformation("Removed download record from database: {DownloadId}",
+                        downloadRecord.Id);
                 }
 
                 return removedFromClient;

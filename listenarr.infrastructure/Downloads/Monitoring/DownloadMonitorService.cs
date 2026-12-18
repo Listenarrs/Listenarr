@@ -150,8 +150,8 @@ namespace Listenarr.Infrastructure.Downloads.Monitoring
             logger.LogInformation("DownloadMonitorService found {Count} active downloads", activeDownloads.Count);
             foreach (var dl in activeDownloads)
             {
-                logger.LogDebug("Active download: {Id} - {Title} - Status: {Status} - Client: {ClientId}",
-                    LogRedaction.SanitizeText(dl.Id), LogRedaction.SanitizeText(dl.Title), dl.Status, LogRedaction.SanitizeText(dl.DownloadClientId));
+                logger.LogDebug("Active download: {Id} - Status: {Status} - Client: {ClientId}",
+                    LogRedaction.SanitizeText(dl.Id), dl.Status, LogRedaction.SanitizeText(dl.DownloadClientId));
             }
 
             // Filter download with active client configuration

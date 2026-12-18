@@ -49,7 +49,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
 
             try
             {
-                logger.LogInformation("Calling NZBGet append via XML-RPC for '{Title}'", LogRedaction.SanitizeText(submission.Title));
+                logger.LogInformation("Calling NZBGet append via XML-RPC");
                 var appendResult = await xmlRpcClient.CallAsync(client, "append",
                     nzbFileName,
                     nzbContentBase64,
@@ -70,7 +70,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
                     throw new DownloadClientSubmissionException("NZBGet rejected the prepared NZB.");
                 }
 
-                logger.LogInformation("NZBGet XML-RPC queued '{Title}' with ID {QueueId}", LogRedaction.SanitizeText(submission.Title), queueId);
+                logger.LogInformation("NZBGet XML-RPC queued with ID {QueueId}", queueId);
                 return new DownloadClientSubmissionResult(queueId.ToString(CultureInfo.InvariantCulture));
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)

@@ -51,19 +51,19 @@ namespace Listenarr.Infrastructure.Downloads.Submission
 
             if (searchResult.IndexerId == null)
             {
-                _logger.LogWarning("TryPrepareMyAnonamouseTorrentAsync: No IndexerId for '{Title}' - skipping", searchResult.Title);
+                _logger.LogWarning("TryPrepareMyAnonamouseTorrentAsync: No IndexerId - skipping");
                 return;
             }
 
             if (string.IsNullOrEmpty(searchResult.TorrentUrl))
             {
-                _logger.LogDebug("Skipping MyAnonamouse cache: no TorrentUrl for '{Title}'", LogRedaction.SanitizeText(searchResult.Title));
+                _logger.LogDebug("Skipping MyAnonamouse cache: no TorrentUrl");
                 return;
             }
 
             if (searchResult.TorrentFileContent != null && searchResult.TorrentFileContent.Length > 0)
             {
-                _logger.LogDebug("MyAnonamouse torrent already cached for '{Title}'", searchResult.Title);
+                _logger.LogDebug("MyAnonamouse torrent already cached");
                 return;
             }
 
@@ -72,7 +72,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 var indexer = await _indexerRepository.GetByIdAsync(searchResult.IndexerId.Value);
                 if (indexer == null)
                 {
-                    _logger.LogWarning("Unable to cache MyAnonamouse torrent for '{Title}': indexer configuration not found", searchResult.Title);
+                    _logger.LogWarning("Unable to cache MyAnonamouse torrent: indexer configuration not found");
                     return;
                 }
 
@@ -98,7 +98,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 var mamId = MyAnonamouseHelper.TryGetMamId(indexer.AdditionalSettings);
                 if (string.IsNullOrEmpty(mamId))
                 {
-                    _logger.LogWarning("Unable to cache MyAnonamouse torrent for '{Title}': mam_id missing from indexer {IndexerName}", searchResult.Title, indexer.Name);
+                    _logger.LogWarning("Unable to cache MyAnonamouse torrent: mam_id missing from indexer {IndexerName}", indexer.Name);
                     return;
                 }
 
@@ -123,7 +123,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     {
                         if (response.Headers.Location == null)
                         {
-                            _logger.LogWarning("MyAnonamouse torrent download redirect without Location header for '{Title}'", searchResult.Title);
+                            _logger.LogWarning("MyAnonamouse torrent download redirect without Location header");
                             response.Dispose();
                             return;
                         }
@@ -140,13 +140,13 @@ namespace Listenarr.Infrastructure.Downloads.Submission
 
                 if (response == null)
                 {
-                    _logger.LogWarning("Failed to download MyAnonamouse torrent for '{Title}': no response", searchResult.Title);
+                    _logger.LogWarning("Failed to download MyAnonamouse torrent: no response");
                     return;
                 }
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("MyAnonamouse torrent download failed for '{Title}' with status {Status}", searchResult.Title, response.StatusCode);
+                    _logger.LogWarning("MyAnonamouse torrent download failed with status {Status}", response.StatusCode);
                     response.Dispose();
                     return;
                 }
@@ -154,7 +154,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 var torrentBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
                 if (torrentBytes == null || torrentBytes.Length == 0)
                 {
-                    _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned empty payload", searchResult.Title);
+                    _logger.LogWarning("MyAnonamouse torrent download returned empty payload");
                     response.Dispose();
                     return;
                 }
@@ -162,7 +162,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 var looksLikeTorrent = LooksLikeTorrent(torrentBytes);
                 if (!looksLikeTorrent)
                 {
-                    _logger.LogDebug("Factory client returned non-torrent payload for '{Title}', retrying with authenticated MAM client", searchResult.Title);
+                    _logger.LogDebug("Factory client returned non-torrent payload, retrying with authenticated MAM client");
                     response.Dispose();
                     response = null;
 
@@ -197,7 +197,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                             looksLikeTorrent = torrentBytes != null && torrentBytes.Length > 0 && LooksLikeTorrent(torrentBytes);
                             if (looksLikeTorrent)
                             {
-                                _logger.LogInformation("Authenticated MAM client successfully downloaded torrent for '{Title}' ({Bytes} bytes)", searchResult.Title, torrentBytes!.Length);
+                                _logger.LogInformation("Authenticated MAM client successfully downloaded torrent ({Bytes} bytes)", torrentBytes!.Length);
                             }
                         }
                     }
@@ -212,11 +212,11 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     var snippet = System.Text.Encoding.UTF8.GetString((torrentBytes ?? Array.Empty<byte>()).Take(Math.Min(512, torrentBytes?.Length ?? 0)).ToArray());
                     if (Regex.IsMatch(snippet, "Unrecognized host|PassKey|Pass Key|Unrecognized", RegexOptions.IgnoreCase))
                     {
-                        _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned an authorization error page from tracker: {Snippet}", searchResult.Title, "<omitted>");
+                        _logger.LogWarning("MyAnonamouse torrent download returned an authorization error page from tracker: {Snippet}", "<omitted>");
                     }
                     else
                     {
-                        _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned unexpected non-torrent payload (content omitted): {Snippet}", searchResult.Title, "<omitted>");
+                        _logger.LogWarning("MyAnonamouse torrent download returned unexpected non-torrent payload (content omitted): {Snippet}", "<omitted>");
                     }
 
                     response?.Dispose();
@@ -234,14 +234,14 @@ namespace Listenarr.Infrastructure.Downloads.Submission
 
                 searchResult.TorrentFileContent = torrentBytes;
                 searchResult.TorrentFileName = response != null ? MyAnonamouseHelper.ResolveTorrentFileName(response, searchResult.TorrentUrl) : "myanonamouse.torrent";
-                _logger.LogInformation("Cached MyAnonamouse torrent for '{Title}' ({Bytes} bytes)", searchResult.Title, torrentBytes.Length);
+                _logger.LogInformation("Cached MyAnonamouse torrent ({Bytes} bytes)", torrentBytes.Length);
 
                 CachePreparedTorrent(searchResult.Title, torrentBytes, searchResult.TorrentFileName, downloadId);
                 response?.Dispose();
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning("Failed to cache MyAnonamouse torrent for '{Title}' ({ExceptionType})", searchResult.Title, ex.GetType().Name);
+                _logger.LogWarning("Failed to cache MyAnonamouse torrent ({ExceptionType})", ex.GetType().Name);
             }
         }
 
@@ -330,7 +330,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     if (replaced != null && replaced.Length > 0)
                     {
                         torrentBytes = replaced;
-                        _logger.LogInformation("Rewrote torrent tracker host for '{Title}'", LogRedaction.SanitizeText(title));
+                        _logger.LogInformation("Rewrote torrent tracker host");
                         ascii = System.Text.Encoding.ASCII.GetString(torrentBytes);
                     }
                 }
@@ -350,7 +350,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                         if (replaced != null && replaced.Length > 0)
                         {
                             torrentBytes = replaced;
-                            _logger.LogInformation("Rewrote torrent IP host for '{Title}'", LogRedaction.SanitizeText(title));
+                            _logger.LogInformation("Rewrote torrent IP host");
                         }
                     }
                 }
@@ -435,7 +435,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
 
                 if (modified)
                 {
-                    _logger.LogInformation("Appended mam_id to MyAnonamouse announce URLs for '{Title}' - count={Count}", title, updatedAnnounces.Count);
+                    _logger.LogInformation("Appended mam_id to MyAnonamouse announce URLs - count={Count}", updatedAnnounces.Count);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)

@@ -99,7 +99,6 @@ namespace Listenarr.Api.Features.Downloads
                 }
 
                 var candidate = _downloadReferenceService.Read(request.DownloadReference);
-                _logger.LogInformation("Title: {Title}", LogRedaction.SanitizeText(candidate.Title));
                 _logger.LogInformation("Protocol: {Protocol}", candidate.SourceDescriptor.Protocol);
                 _logger.LogInformation("Source: {Source}", LogRedaction.SanitizeText(candidate.Source));
 

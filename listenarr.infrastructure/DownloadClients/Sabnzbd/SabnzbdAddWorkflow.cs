@@ -33,7 +33,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 if (!requestContext.HasApiKey)
                     throw new Exception("SABnzbd API key not configured");
 
-                logger.LogInformation("Sending prepared NZB to SABnzbd: {Title} from {Source}", LogRedaction.SanitizeText(usenet.Title), LogRedaction.SanitizeText(usenet.Source));
+                logger.LogInformation("Sending prepared NZB to SABnzbd from {Source}", LogRedaction.SanitizeText(usenet.Source));
 
                 var queryParams = SabnzbdAddRequestPlanner.BuildFileQueryParams(client, usenet.Title);
                 var requestUrl = requestBuilder.BuildUrl(requestContext, queryParams);
