@@ -63,6 +63,51 @@ namespace Listenarr.Tests.Features.Infrastructure.Repositories
             Assert.False(hasFileDto.wanted);
         }
 
+        [Theory]
+        [InlineData("B000000001", "With identifier")]
+        [InlineData(" b000000001 ", "With identifier")]
+        [InlineData("B000000002", "Asin column only")]
+        [InlineData("B000000003", null)]
+        [InlineData("B000000009", null)]
+        public async Task GetByAsinAsync_MatchesAsin_WithoutNullComparisonWarning(string asin, string? expectedTitle)
+        {
+            await using var connection = new SqliteConnection("Filename=:memory:");
+            await connection.OpenAsync();
+            var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseSqlite(connection)
+                .ConfigureWarnings(warnings => warnings.Throw(
+                    CoreEventId.PossibleUnintendedCollectionNavigationNullComparisonWarning))
+                .Options;
+            await using (var seed = new ListenArrDbContext(options))
+            {
+                await seed.Database.EnsureCreatedAsync();
+                var withIdentifier = new AudiobookBuilder().WithTitle("With identifier").Build();
+                var asinColumnOnly = new AudiobookBuilder().WithTitle("Asin column only").WithAsin("B000000002").Build();
+                seed.Audiobooks.AddRange(withIdentifier, asinColumnOnly);
+                await seed.SaveChangesAsync();
+                seed.AudiobookExternalIdentifiers.Add(new AudiobookExternalIdentifier
+                {
+                    AudiobookId = withIdentifier.Id,
+                    Type = AudiobookExternalIdentifierType.Asin,
+                    ValueRaw = "B000000001",
+                    ValueNormalized = "B000000001"
+                });
+                seed.AudiobookExternalIdentifiers.Add(new AudiobookExternalIdentifier
+                {
+                    AudiobookId = withIdentifier.Id,
+                    Type = AudiobookExternalIdentifierType.Isbn,
+                    ValueRaw = "B000000003",
+                    ValueNormalized = "B000000003"
+                });
+                await seed.SaveChangesAsync();
+            }
+
+            await using var db = new ListenArrDbContext(options);
+            var result = await new AudiobookRepository(db).GetByAsinAsync(asin);
+
+            Assert.Equal(expectedTitle, result?.Title);
+        }
+
         [Fact]
         public async Task GetAsinRegions_GivesEachAsinsRegion_PrimaryFirst()
         {

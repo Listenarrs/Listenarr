@@ -102,9 +102,9 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                 .Include(a => a.ExternalIdentifiers)
                 .FirstOrDefaultAsync(a =>
                     (a.Asin != null && a.Asin.ToUpper() == normalizedAsin) ||
-                    (a.ExternalIdentifiers != null && a.ExternalIdentifiers.Any(i =>
+                    a.ExternalIdentifiers!.Any(i =>
                         i.Type == AudiobookExternalIdentifierType.Asin &&
-                        i.ValueNormalized == normalizedAsin)));
+                        i.ValueNormalized == normalizedAsin));
         }
 
         public async Task<Audiobook?> GetByIsbnAsync(string isbn)
