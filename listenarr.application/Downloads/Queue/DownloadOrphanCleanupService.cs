@@ -109,9 +109,8 @@ namespace Listenarr.Application.Downloads.Queue
                 {
                     missingExternalIdCount++;
                     logger.LogInformation(
-                        "Removing unreconcilable active download {DownloadId} '{Title}' for client {ClientName}: no external client ID is stored, so it cannot be monitored or reconciled",
+                        "Removing unreconcilable active download {DownloadId} for client {ClientName}: no external client ID is stored, so it cannot be monitored or reconciled",
                         download.Id,
-                        download.Title,
                         client.Name);
                 }
                 else
@@ -119,9 +118,8 @@ namespace Listenarr.Application.Downloads.Queue
                     missingFromSnapshotCount++;
                     var externalId = candidate.ExternalIds.First();
                     logger.LogInformation(
-                        "Removing orphaned download {DownloadId} '{Title}' for client {ClientName}: external id {ExternalId} was not found in live queue snapshot",
+                        "Removing orphaned download {DownloadId} for client {ClientName}: external id {ExternalId} was not found in live queue snapshot",
                         download.Id,
-                        download.Title,
                         client.Name,
                         externalId);
                 }

@@ -35,8 +35,7 @@ namespace Listenarr.Application.Downloads.Common
             if (!string.IsNullOrWhiteSpace(magnetHash))
             {
                 _logger.LogInformation(
-                    "Using magnet hash fallback for download '{Title}' on client {ClientName}",
-                    LogRedaction.SanitizeText(searchResult.Title),
+                    "Using magnet hash fallback on client {ClientName}",
                     LogRedaction.SanitizeText(client.Name ?? client.Id));
                 return magnetHash;
             }

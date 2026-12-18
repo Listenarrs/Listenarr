@@ -37,7 +37,7 @@ namespace Listenarr.Application.Notifications.Diagnostics
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        System.Diagnostics.Debug.WriteLine($"NotificationService.AggressiveRedact regex replace failed: {ex.Message}");
+                        System.Diagnostics.Debug.WriteLine($"NotificationService.AggressiveRedact regex replace failed: {ex.GetType().Name}");
                     }
                 }
 
@@ -55,7 +55,7 @@ namespace Listenarr.Application.Notifications.Diagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogDebug(ex, "Could not read HTTP content for diagnostic logging");
+                logger.LogDebug("Could not read HTTP content for diagnostic logging ({ExceptionType})", ex.GetType().Name);
                 return string.Empty;
             }
         }

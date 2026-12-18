@@ -117,9 +117,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 _logger.LogDebug(
-                    ex,
-                    "Could not verify whether NZBGet item {Id} is absent after cleanup failure",
-                    LogRedaction.SanitizeText(originalId));
+                    "Could not verify whether NZBGet item {Id} is absent after cleanup failure. Failure={Failure}",
+                    LogRedaction.SanitizeText(originalId),
+                    ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

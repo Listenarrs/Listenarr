@@ -50,9 +50,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             {
                 result.OutputPath = storage;
                 logger.LogDebug(
-                    "Resolved SABnzbd content path for {NzoId}: {ContentPath}",
-                    item.DownloadId,
-                    storage);
+                    "Resolved SABnzbd content path for {NzoId}",
+                    item.DownloadId);
             }
 
             return result;
@@ -81,7 +80,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             if (!string.IsNullOrWhiteSpace(storage))
             {
                 result.ContentPath = storage;
-                logger.LogDebug($"Resolved SABnzbd content path for {queueItem.Id}: {result.ContentPath}");
+                logger.LogDebug("Resolved SABnzbd content path for {NzoId}", queueItem.Id);
             }
 
             return result;
