@@ -122,15 +122,15 @@ namespace Listenarr.Application.Downloads.Processing
             if (!IsValidTransition(currentState, newState))
             {
                 logger.LogWarning(
-                    "Invalid state transition rejected: {DownloadId} cannot transition from {CurrentState} to {NewState}",
-                    downloadId, currentState, newState);
+                    "Invalid state transition rejected: cannot transition from {CurrentState} to {NewState}",
+                    currentState, newState);
                 return false;
             }
 
             // Log the transition
             logger.LogInformation(
-                "State transition: {DownloadId} {CurrentState} → {NewState} (Event: {EventType})",
-                downloadId, currentState, newState, eventType);
+                "State transition: {CurrentState} → {NewState} (Event: {EventType})",
+                currentState, newState, eventType);
 
             // Record in history
             try
@@ -159,9 +159,9 @@ namespace Listenarr.Application.Downloads.Processing
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex,
-                    "Failed to record state transition for {DownloadId}: {CurrentState} → {NewState}",
-                    downloadId, currentState, newState);
+                logger.LogError(
+                    "Failed to record state transition: {CurrentState} → {NewState}. Failure={Failure}",
+                    currentState, newState, ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

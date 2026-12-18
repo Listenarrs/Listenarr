@@ -161,7 +161,7 @@ public class DownloadsController : ControllerBase
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            _logger.LogError(ex, "Error retrieving download {DownloadId}", LogRedaction.SanitizeText(id));
+            _logger.LogError("Error retrieving download. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             return StatusCode(500, new { error = "Failed to retrieve download", message = ex.Message });
         }
     }
@@ -229,7 +229,7 @@ public class DownloadsController : ControllerBase
             // The download must be ImportPending before its job runs, or the processor rejects it as not ready.
             await _downloadProcessingJobService.RequeueAsync(current);
 
-            _logger.LogInformation("Reset blocked import {DownloadId} back to ImportPending", LogRedaction.SanitizeText(id));
+            _logger.LogInformation("Reset blocked import back to ImportPending");
             return Ok(new
             {
                 message = "Import retry queued",
@@ -239,7 +239,7 @@ public class DownloadsController : ControllerBase
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            _logger.LogError(ex, "Error retrying blocked import {DownloadId}", id);
+            _logger.LogError("Error retrying blocked import. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             return StatusCode(500, new { error = "Failed to retry blocked import", message = ex.Message });
         }
     }
@@ -301,12 +301,12 @@ public class DownloadsController : ControllerBase
 
             await _downloadRepository.RemoveAsync(id);
 
-            _logger.LogInformation("Deleted download record {DownloadId}", LogRedaction.SanitizeText(id));
+            _logger.LogInformation("Deleted download record");
             return Ok(new { message = "Download deleted successfully", id });
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            _logger.LogError(ex, "Error deleting download {DownloadId}", LogRedaction.SanitizeText(id));
+            _logger.LogError("Error deleting download. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             return StatusCode(500, new { error = "Failed to delete download", message = ex.Message });
         }
     }

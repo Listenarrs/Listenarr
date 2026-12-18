@@ -48,17 +48,17 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                 var response = await _rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "torrent-remove");
                 if (response.TryGetProperty("result", out var resultProp) && string.Equals(resultProp.GetString(), "success", StringComparison.OrdinalIgnoreCase))
                 {
-                    _logger.LogInformation("Removed torrent {Id} from Transmission (deleteFiles={DeleteFiles})", LogRedaction.SanitizeText(id), deleteFiles);
+                    _logger.LogInformation("Removed torrent from Transmission (deleteFiles={DeleteFiles})", deleteFiles);
                     return true;
                 }
 
                 // Remote RPC results can contain credentials; report only the known failure outcome.
-                _logger.LogWarning("Transmission failed to remove torrent {Id}: RPC reported failure", LogRedaction.SanitizeText(id));
+                _logger.LogWarning("Transmission failed to remove torrent: RPC reported failure");
                 return false;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError("Error removing torrent {Id} from Transmission Failure={Failure}", LogRedaction.SanitizeText(id), ExceptionLogDiagnostics.Describe(ex));
+                _logger.LogError("Error removing torrent from Transmission Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

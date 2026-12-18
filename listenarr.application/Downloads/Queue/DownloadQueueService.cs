@@ -72,7 +72,7 @@ namespace Listenarr.Application.Downloads.Queue
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogDebug(ex, "Failed to load application settings while building queue (non-fatal)");
+                    logger.LogDebug("Failed to load application settings while building queue (non-fatal). Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                     return null;
                 }
             });
@@ -337,7 +337,7 @@ namespace Listenarr.Application.Downloads.Queue
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogWarning(ex, "Error while appending completed external downloads to queue (non-fatal)");
+                    logger.LogWarning("Error while appending completed external downloads to queue (non-fatal). Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
             }
 

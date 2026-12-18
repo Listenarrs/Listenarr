@@ -83,7 +83,7 @@ namespace Listenarr.Infrastructure.Downloads.Cleanup
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogDebug(ex, "Failed to load client configurations for deferred removal");
+                logger.LogDebug("Failed to load client configurations for deferred removal. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return;
             }
 
@@ -228,8 +228,8 @@ namespace Listenarr.Infrastructure.Downloads.Cleanup
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        logger.LogDebug(ex, "Deferred removal: Primary client {ClientName} removal failed for {DownloadId}",
-                            clientConfig.Name, download.Id);
+                        logger.LogDebug("Deferred removal: Primary client {ClientName} removal failed for {DownloadId}. Failure={Failure}",
+                            clientConfig.Name, download.Id, ExceptionLogDiagnostics.Describe(ex));
                     }
 
                     // If the primary client did not remove a torrent, try other enabled torrent
@@ -262,8 +262,8 @@ namespace Listenarr.Infrastructure.Downloads.Cleanup
                             }
                             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                             {
-                                logger.LogDebug(ex, "Deferred removal: Cross-client removal from {ClientName} failed for {DownloadId}",
-                                    altClient.Name, download.Id);
+                                logger.LogDebug("Deferred removal: Cross-client removal from {ClientName} failed for {DownloadId}. Failure={Failure}",
+                                    altClient.Name, download.Id, ExceptionLogDiagnostics.Describe(ex));
                             }
                         }
                     }
@@ -317,7 +317,7 @@ namespace Listenarr.Infrastructure.Downloads.Cleanup
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogDebug(ex, "Error processing deferred removal for {DownloadId}", download.Id);
+                    logger.LogDebug("Error processing deferred removal for {DownloadId}. Failure={Failure}", download.Id, ExceptionLogDiagnostics.Describe(ex));
                 }
             }
         }

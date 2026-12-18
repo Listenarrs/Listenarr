@@ -53,7 +53,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             if (string.IsNullOrEmpty(downloadDir) || string.IsNullOrEmpty(name))
             {
-                logger.LogWarning("Missing downloadDir or name for torrent {TorrentId}", item.DownloadId);
+                logger.LogWarning("Transmission torrent is missing downloadDir or name");
                 return result;
             }
 
@@ -62,8 +62,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             result.OutputPath = localContentPath;
 
             logger.LogDebug(
-                "Resolved Transmission content path for {TorrentId}",
-                item.DownloadId);
+                "Resolved Transmission content path");
 
             return result;
         }
@@ -97,7 +96,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             if ((string.IsNullOrEmpty(downloadDir) || string.IsNullOrEmpty(name)) && string.IsNullOrWhiteSpace(resolvedExistingContentPath))
             {
-                logger.LogWarning("Missing downloadDir or name for torrent {TorrentId}", queueItem.Id);
+                logger.LogWarning("Transmission torrent is missing downloadDir or name");
                 return result;
             }
 
@@ -115,8 +114,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
 
             logger.LogDebug(
-                "Resolved Transmission content path for {TorrentId}",
-                queueItem.Id);
+                "Resolved Transmission content path");
 
             return result;
         }
@@ -148,14 +146,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                     !args.TryGetProperty("torrents", out var torrents) ||
                     torrents.ValueKind != JsonValueKind.Array)
                 {
-                    logger.LogWarning("Failed to query Transmission for torrent {TorrentId}", torrentId);
+                    logger.LogWarning("Failed to query Transmission for torrent");
                     return null;
                 }
 
                 var torrent = torrents.EnumerateArray().FirstOrDefault();
                 if (torrent.ValueKind == JsonValueKind.Undefined)
                 {
-                    logger.LogWarning("Torrent {TorrentId} not found in Transmission", torrentId);
+                    logger.LogWarning("Torrent not found in Transmission");
                     return null;
                 }
 
@@ -163,7 +161,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning("Error resolving import item for Transmission torrent {TorrentId} Failure={Failure}", torrentId, ExceptionLogDiagnostics.Describe(ex));
+                logger.LogWarning("Error resolving import item for Transmission torrent. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }
