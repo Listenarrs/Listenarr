@@ -334,7 +334,6 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             infoUrlField,
                             fileNameField,
                             title,
-                            id ?? string.Empty,
                             _mamDebugIndex,
                             logger);
 

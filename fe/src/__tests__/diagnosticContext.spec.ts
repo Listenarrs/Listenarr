@@ -53,6 +53,34 @@ describe('credential-safe browser diagnostics', () => {
     errorTracking.clearErrors()
   })
 
+  it('projects API failures at the console boundary while retaining their response body', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { apiService } = await vi.importActual<typeof import('@/services/api')>('@/services/api')
+    const { logger } = await vi.importActual<typeof import('@/utils/logger')>('@/utils/logger')
+    const api = apiService as unknown as {
+      request<T>(endpoint: string, options: RequestInit): Promise<T>
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(secret, { status: 502 })),
+    )
+    const failure = await api.request('/indexers', { method: 'GET' }).catch((err) => err)
+    expect(failure.body).toBe(secret)
+    expect(failure.status).toBe(502)
+    logger.warn('Indexer request failed', failure)
+    logger.error('Indexer request failed', Object.assign(new Error(secret), { body: secret }))
+    expect(warn.mock.calls).toContainEqual([
+      '[WARN] Indexer request failed',
+      { category: 'Error', statusCode: 502 },
+    ])
+    expect(error.mock.calls).toContainEqual([
+      '[ERROR] Indexer request failed',
+      { category: 'Error' },
+    ])
+    expect(JSON.stringify([warn.mock.calls, error.mock.calls])).not.toContain(secret)
+  })
+
   it('does not throw or invoke arbitrary accessors when projecting failures', () => {
     const revoked = Proxy.revocable(new Error(secret), {})
     revoked.revoke()

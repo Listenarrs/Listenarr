@@ -668,8 +668,8 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
             {
                 new
                 {
-                    id = 1,
-                    title = "audit",
+                    id = "remote-id-" + Capability,
+                    title = "remote-title-" + Capability,
                     dl = Key,
                     grabs = Capability,
                     files = Capability,
@@ -680,17 +680,19 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
             }
         });
 
-        MyAnonamouseResponseParser.Parse(json, indexer, logs);
+        Assert.Single(MyAnonamouseResponseParser.Parse(json, indexer, logs));
 
-        logs.AssertNoCredentials(Capability);
+        logs.AssertNoCredentials(Key, Capability);
     }
 
     [Fact]
     public async Task TorznabProvider_DoesNotLogRawRemoteAttributeOrCommentsValues()
     {
         var logs = new CredentialLogRecorder<TorznabNewznabSearchProvider>();
-        var xml = "<rss xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel><item><title>audit</title><guid>1</guid>" +
+        var magnet = "magnet:?xt=urn:btih:01234567890123456789012345678901234567&tr=" + Uri.EscapeDataString("https://tracker.example/announce?passkey=" + Capability);
+        var xml = "<rss xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel><item><title>" + Capability + "</title><guid>" + Capability + "</guid>" +
             "<comments>https://" + Capability + ".example.com/comments</comments>" +
+            "<torznab:attr name=\"magneturl\" value=\"" + magnet.Replace("&", "&amp;") + "\"/>" +
             "<torznab:attr name=\"size\" value=\"" + Capability + "\"/>" +
             "<torznab:attr name=\"custom\" value=\"" + Capability + "\"/>" +
             "<enclosure url=\"https://tracker.example.com/get\" length=\"1\" type=\"application/x-bittorrent\"/>" +
@@ -704,7 +706,10 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
 
         var results = await new TorznabNewznabSearchProvider(http, logs).SearchAsync(indexer, "audit");
 
-        Assert.Single(results);
+        var result = Assert.Single(results);
+        Assert.Equal(magnet, result.MagnetLink);
+        Assert.Equal(1, result.Size);
+        Assert.Equal(Capability, result.Title);
         logs.AssertNoCredentials(Key, Capability);
     }
 
@@ -712,7 +717,9 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     public async Task ApplicationTorznabParser_DoesNotLogRawRemoteAttributeValues()
     {
         var logs = new CredentialLogRecorder<Listenarr.Application.Search.Indexers.Torznab.TorznabResponseParser>();
-        var xml = "<rss xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel><item><title>audit</title><guid>1</guid>" +
+        var magnet = "magnet:?xt=urn:btih:01234567890123456789012345678901234567&tr=" + Uri.EscapeDataString("https://tracker.example/announce?passkey=" + Capability);
+        var xml = "<rss xmlns:torznab=\"http://torznab.com/schemas/2015/feed\"><channel><item><title>" + Capability + "</title><guid>" + Capability + "</guid>" +
+            "<torznab:attr name=\"magneturl\" value=\"" + magnet.Replace("&", "&amp;") + "\"/>" +
             "<torznab:attr name=\"size\" value=\"" + Capability + "\"/>" +
             "<enclosure url=\"https://tracker.example.com/get\" length=\"1\" type=\"application/x-bittorrent\"/>" +
             "</item></channel></rss>";
@@ -722,7 +729,10 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
 
         var results = await parser.ParseAsync(xml, new IndexerBuilder().WithName("audit").WithUrl("https://tracker.example.com").Build());
 
-        Assert.Single(results);
+        var result = Assert.Single(results);
+        Assert.Equal(magnet, result.MagnetLink);
+        Assert.Equal(1, result.Size);
+        Assert.Equal(Capability, result.Title);
         logs.AssertNoCredentials(Key, Capability);
     }
 

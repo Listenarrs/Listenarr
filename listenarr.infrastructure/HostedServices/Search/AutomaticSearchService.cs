@@ -385,8 +385,8 @@ namespace Listenarr.Infrastructure.HostedServices.Search
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Failed to queue download for audiobook '{Title}'",
-                    audiobook.Title);
+                _logger.LogError("Failed to queue download for audiobook {AudiobookId}. Failure={Failure}",
+                    audiobook.Id, ExceptionLogDiagnostics.Describe(ex));
             }
 
             return downloadsQueued;
