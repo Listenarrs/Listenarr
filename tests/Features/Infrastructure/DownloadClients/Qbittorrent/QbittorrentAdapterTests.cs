@@ -918,9 +918,11 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
         }
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public async Task MalformedTorrentHash_DoesNotLogCredential(bool queue)
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        public async Task CredentialBearingHash_DoesNotLogCredential(bool queue, bool readable)
         {
             const string secret = "synthetic-qbit-private-tracker-passkey";
             var logs = new RecordingLoggerProvider();
@@ -928,7 +930,7 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
                 .WithSingleton<ILoggerProvider>(logs)
                 .WithMocks(RecordingLoggerProvider.CaptureEveryLevel));
             var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
-            apiMock.InfoResponseOverride = QueueWithMalformedMiddleTorrent("\"600\"")
+            apiMock.InfoResponseOverride = QueueWithMalformedMiddleTorrent(readable ? "600" : "\"600\"")
                 .Replace("bbbb2222", "https://tracker.example/announce?passkey=" + secret);
             var gateway = (DownloadClientGateway)_provider.GetRequiredService<IDownloadClientGateway>();
             var adapter = (QbittorrentAdapter)gateway.ResolveAdapter(_client);
@@ -936,15 +938,17 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
             if (queue)
             {
                 var items = await adapter.GetQueueAsync(_client);
-                Assert.Equal(2, items.Count);
+                Assert.Equal(readable ? 3 : 2, items.Count);
+                Assert.Equal(readable, items.Any(item => item.Id.Contains(secret, StringComparison.Ordinal)));
             }
             else
             {
                 var items = await adapter.GetItemsAsync(_client);
-                Assert.Equal(2, items.Count);
+                Assert.Equal(readable ? 3 : 2, items.Count);
+                Assert.Equal(readable, items.Any(item => item.DownloadId.Contains(secret, StringComparison.Ordinal)));
             }
 
-            Assert.NotEmpty(logs.EntriesContaining("Skipping unreadable qBittorrent torrent"));
+            Assert.Equal(!readable, logs.EntriesContaining("Skipping unreadable qBittorrent torrent").Any());
             Assert.Empty(logs.EntriesContaining(secret));
         }
 

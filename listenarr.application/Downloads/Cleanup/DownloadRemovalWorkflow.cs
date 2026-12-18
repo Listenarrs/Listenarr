@@ -22,10 +22,11 @@ namespace Listenarr.Application.Downloads.Cleanup
     {
         public async Task<bool> RemoveAsync(string downloadId, string? downloadClientId = null, bool force = false)
         {
+            Download? downloadRecord = null;
+            var diagnosticId = "[external identifier omitted]";
             try
             {
                 bool removedFromClient = false;
-                Download? downloadRecord = null;
 
                 // Try to find by direct ID match first
                 downloadRecord = await _downloadRepository.FindAsync(downloadId);
@@ -59,10 +60,12 @@ namespace Listenarr.Application.Downloads.Cleanup
                     }
                 }
 
+                diagnosticId = downloadRecord?.Id ?? "[external identifier omitted]";
+
                 // If force=true, skip client removal and just remove from database
                 if (force)
                 {
-                    _logger.LogWarning("Force removal requested for {DownloadId}, skipping client removal", downloadId);
+                    _logger.LogWarning("Force removal requested for {DownloadId}, skipping client removal", diagnosticId);
                     removedFromClient = true;
                 }
                 else if (downloadClientId == null)
@@ -87,7 +90,7 @@ namespace Listenarr.Application.Downloads.Cleanup
                     var client = await _configurationService.GetDownloadClientConfigurationAsync(downloadClientId);
                     if (client != null && !client.IsEnabled)
                     {
-                        _logger.LogInformation("Skipping removal of {DownloadId} from disabled client {ClientName}", downloadId, client.Name);
+                        _logger.LogInformation("Skipping removal of {DownloadId} from disabled client {ClientName}", diagnosticId, client.Name);
                     }
                     else if (client != null)
                     {
@@ -103,7 +106,7 @@ namespace Listenarr.Application.Downloads.Cleanup
                             {
                                 // DDL downloads don't have an external client to remove from
                                 removedFromClient = true;
-                                _logger.LogInformation("Download {DownloadId} is DDL, skipping external client removal", downloadId);
+                                _logger.LogInformation("Download {DownloadId} is DDL, skipping external client removal", diagnosticId);
                             }
                             else if (!string.IsNullOrEmpty(downloadRecord.DownloadClientId))
                             {
@@ -111,7 +114,7 @@ namespace Listenarr.Application.Downloads.Cleanup
                                 var recordClient = await _configurationService.GetDownloadClientConfigurationAsync(downloadRecord.DownloadClientId);
                                 if (recordClient != null && !recordClient.IsEnabled)
                                 {
-                                    _logger.LogInformation("Skipping removal of {DownloadId} from disabled client {ClientName}", downloadId, recordClient.Name);
+                                    _logger.LogInformation("Skipping removal of {DownloadId} from disabled client {ClientName}", diagnosticId, recordClient.Name);
                                     removedFromClient = true; // Treat as success so DB record is cleaned up
                                 }
                                 else if (recordClient != null)
@@ -124,7 +127,7 @@ namespace Listenarr.Application.Downloads.Cleanup
                                     // Client no longer exists, just remove from database
                                     removedFromClient = true;
                                     _logger.LogWarning("Download client {ClientId} not found for download {DownloadId}, removing from database only",
-                                        downloadRecord.DownloadClientId, downloadId);
+                                        downloadRecord.DownloadClientId, diagnosticId);
                                 }
                             }
                         }
@@ -133,8 +136,8 @@ namespace Listenarr.Application.Downloads.Cleanup
                             // Download not in database and invalid client ID provided
                             // This could be an external queue item with a bad client ID reference
                             // Try all enabled clients to find and remove it
-                            _logger.LogWarning("Invalid client ID {ClientId} and download {DownloadId} not in database, trying all clients",
-                                downloadClientId, downloadId);
+                            _logger.LogWarning("Invalid client ID and download {DownloadId} not in database, trying all clients",
+                                diagnosticId);
 
                             var downloadClients = await _configurationService.GetDownloadClientConfigurationsAsync();
                             var enabledClients = downloadClients.Where(c => c.IsEnabled).ToList();
@@ -145,7 +148,7 @@ namespace Listenarr.Application.Downloads.Cleanup
                                 if (removedFromClient)
                                 {
                                     downloadClientId = tryClient.Id;
-                                    _logger.LogInformation("Successfully removed {DownloadId} from client {ClientName}", downloadId, tryClient.Name);
+                                    _logger.LogInformation("Successfully removed {DownloadId} from client {ClientName}", diagnosticId, tryClient.Name);
                                     break;
                                 }
                             }
@@ -153,11 +156,11 @@ namespace Listenarr.Application.Downloads.Cleanup
                             // If still not removed but not in any queue, consider it success
                             if (!removedFromClient)
                             {
-                                _logger.LogInformation("Could not remove {DownloadId} from any client, verifying it's not in any queue", downloadId);
+                                _logger.LogInformation("Could not remove {DownloadId} from any client, verifying it's not in any queue", diagnosticId);
                                 var currentQueue = await _downloadQueueService.GetQueueAsync();
                                 if (!currentQueue.Any(q => q.Id.Equals(downloadId, StringComparison.OrdinalIgnoreCase)))
                                 {
-                                    _logger.LogInformation("Download {DownloadId} not found in any queue, treating as successfully removed", downloadId);
+                                    _logger.LogInformation("Download {DownloadId} not found in any queue, treating as successfully removed", diagnosticId);
                                     removedFromClient = true;
                                 }
                             }
@@ -177,7 +180,7 @@ namespace Listenarr.Application.Downloads.Cleanup
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError("Error removing from queue: {DownloadId} Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(ex));
+                _logger.LogError("Error removing from queue: {DownloadId} Failure={Failure}", diagnosticId, ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }
@@ -185,6 +188,7 @@ namespace Listenarr.Application.Downloads.Cleanup
 
         private async Task<bool> RemoveFromClientAsync(DownloadClientConfiguration client, string downloadId, Download? downloadRecord = null)
         {
+            var diagnosticId = downloadRecord?.Id ?? "[external identifier omitted]";
             try
             {
                 if (client == null) return false;
@@ -204,8 +208,8 @@ namespace Listenarr.Application.Downloads.Cleanup
                         if (!string.IsNullOrEmpty(hash))
                         {
                             clientItemId = hash;
-                            _logger.LogDebug("RemoveFromClientAsync: Using torrent hash {Hash} instead of download ID for {ClientType} removal",
-                                hash, client.Type);
+                            _logger.LogDebug("RemoveFromClientAsync: Using torrent hash instead of download ID for {ClientType} removal",
+                                client.Type);
                         }
                     }
                     else if (downloadRecord.Metadata.TryGetValue("ClientDownloadId", out var clientIdObj))
@@ -214,8 +218,8 @@ namespace Listenarr.Application.Downloads.Cleanup
                         if (!string.IsNullOrEmpty(resolvedId))
                         {
                             clientItemId = resolvedId;
-                            _logger.LogDebug("RemoveFromClientAsync: Using client-specific ID {ClientId} for {ClientType} removal",
-                                resolvedId, client.Type);
+                            _logger.LogDebug("RemoveFromClientAsync: Using client-specific ID for {ClientType} removal",
+                                client.Type);
                         }
                     }
                 }
@@ -227,13 +231,13 @@ namespace Listenarr.Application.Downloads.Cleanup
                         var removed = await _clientGateway.RemoveAsync(client, clientItemId, false);
                         if (removed)
                         {
-                            _logger.LogInformation("Successfully removed {DownloadId} from client {ClientName}", downloadId, client.Name ?? client.Id);
+                            _logger.LogInformation("Successfully removed {DownloadId} from client {ClientName}", diagnosticId, client.Name ?? client.Id);
                             return true;
                         }
 
                         // If removal returned false, verify if the item is still in the client's queue
                         // If it's not in the queue, consider removal successful (item already gone)
-                        _logger.LogWarning("Client reported removal failed for {DownloadId}, checking if item still exists in queue", downloadId);
+                        _logger.LogWarning("Client reported removal failed for {DownloadId}, checking if item still exists in queue", diagnosticId);
                         try
                         {
                             var queue = await _clientGateway.GetQueueAsync(client);
@@ -241,23 +245,23 @@ namespace Listenarr.Application.Downloads.Cleanup
 
                             if (!stillExists)
                             {
-                                _logger.LogInformation("Item {DownloadId} no longer in {ClientName} queue, treating removal as successful", downloadId, client.Name ?? client.Id);
+                                _logger.LogInformation("Item {DownloadId} no longer in {ClientName} queue, treating removal as successful", diagnosticId, client.Name ?? client.Id);
                                 return true;
                             }
 
-                            _logger.LogWarning("Item {DownloadId} still exists in {ClientName} queue after removal attempt", downloadId, client.Name ?? client.Id);
+                            _logger.LogWarning("Item {DownloadId} still exists in {ClientName} queue after removal attempt", diagnosticId, client.Name ?? client.Id);
                             return false;
                         }
                         catch (Exception queueEx) when (queueEx is not OperationCanceledException && queueEx is not OutOfMemoryException && queueEx is not StackOverflowException)
                         {
-                            _logger.LogWarning("Failed to verify queue status for {DownloadId} on {ClientName}, assuming removal failed Failure={Failure}", downloadId, client.Name ?? client.Id, ExceptionLogDiagnostics.Describe(queueEx));
+                            _logger.LogWarning("Failed to verify queue status for {DownloadId} on {ClientName}, assuming removal failed Failure={Failure}", diagnosticId, client.Name ?? client.Id, ExceptionLogDiagnostics.Describe(queueEx));
                             return false;
                         }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
                         _logger.LogWarning("RemoveFromClientAsync: Exception removing {DownloadId} from {Client} Failure={Failure}",
-                            LogRedaction.SanitizeText(downloadId), LogRedaction.SanitizeText(client.Name ?? client.Id), ExceptionLogDiagnostics.Describe(ex));
+                            diagnosticId, LogRedaction.SanitizeText(client.Name ?? client.Id), ExceptionLogDiagnostics.Describe(ex));
 
                         // Check if item still exists in queue - if not, consider removal successful
                         try
@@ -268,13 +272,13 @@ namespace Listenarr.Application.Downloads.Cleanup
                             if (!stillExists)
                             {
                                 _logger.LogInformation("After exception, item {DownloadId} not found in {ClientName} queue, treating as successfully removed",
-                                    downloadId, client.Name ?? client.Id);
+                                    diagnosticId, client.Name ?? client.Id);
                                 return true;
                             }
                         }
                         catch (Exception queueEx) when (queueEx is not OperationCanceledException && queueEx is not OutOfMemoryException && queueEx is not StackOverflowException)
                         {
-                            _logger.LogDebug("Failed to verify queue after exception for {DownloadId} Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(queueEx));
+                            _logger.LogDebug("Failed to verify queue after exception for {DownloadId} Failure={Failure}", diagnosticId, ExceptionLogDiagnostics.Describe(queueEx));
                         }
 
                         return false;

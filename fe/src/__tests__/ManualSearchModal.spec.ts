@@ -172,6 +172,54 @@ describe('ManualSearchModal.vue', () => {
     },
   )
 
+  it.each([
+    [
+      409,
+      JSON.stringify({ message: 'The download client already holds this release.' }),
+      'The download client already holds this release.',
+    ],
+    [
+      409,
+      JSON.stringify({ message: 'A download for this audiobook is already active' }),
+      'A download for this audiobook is already active',
+    ],
+    [
+      410,
+      JSON.stringify({ message: 'Unable to use download reference' }),
+      'The download reference is invalid or expired. Run the search again.',
+    ],
+    [
+      409,
+      JSON.stringify({
+        message: 'The download client already holds this release. synthetic-proxy-credential',
+      }),
+      'API error: 409',
+    ],
+    [409, 'synthetic-proxy-credential', 'API error: 409'],
+    [
+      502,
+      JSON.stringify({ message: 'The download client already holds this release.' }),
+      'API error: 502',
+    ],
+  ])('returns only approved download errors for HTTP %i', async (status, body, expected) => {
+    const { apiService: actualApi } =
+      await vi.importActual<typeof import('@/services/api')>('@/services/api')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body, { status })),
+    )
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(
+      actualApi.sendToDownloadClient({
+        id: 'fixture',
+        title: 'Fixture',
+        downloadReference: 'fixture',
+      } as Parameters<typeof actualApi.sendToDownloadClient>[0]),
+    ).rejects.toMatchObject({ message: expected, status })
+    expect(JSON.stringify(consoleWarn.mock.calls)).not.toContain('synthetic-proxy-credential')
+  })
+
   it('uses details page for Usenet title links instead of direct NZB', async () => {
     const wrapper = mount(ManualSearchModal, {
       props: { isOpen: true, audiobook: null },
