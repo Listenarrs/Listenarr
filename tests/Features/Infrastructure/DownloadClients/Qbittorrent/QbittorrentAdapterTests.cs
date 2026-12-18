@@ -917,6 +917,37 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
             Assert.All(skips, entry => Assert.Equal(LogLevel.Debug, entry.Level));
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task MalformedTorrentHash_DoesNotLogCredential(bool queue)
+        {
+            const string secret = "synthetic-qbit-private-tracker-passkey";
+            var logs = new RecordingLoggerProvider();
+            Init(builder => builder
+                .WithSingleton<ILoggerProvider>(logs)
+                .WithMocks(RecordingLoggerProvider.CaptureEveryLevel));
+            var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
+            apiMock.InfoResponseOverride = QueueWithMalformedMiddleTorrent("\"600\"")
+                .Replace("bbbb2222", "https://tracker.example/announce?passkey=" + secret);
+            var gateway = (DownloadClientGateway)_provider.GetRequiredService<IDownloadClientGateway>();
+            var adapter = (QbittorrentAdapter)gateway.ResolveAdapter(_client);
+
+            if (queue)
+            {
+                var items = await adapter.GetQueueAsync(_client);
+                Assert.Equal(2, items.Count);
+            }
+            else
+            {
+                var items = await adapter.GetItemsAsync(_client);
+                Assert.Equal(2, items.Count);
+            }
+
+            Assert.NotEmpty(logs.EntriesContaining("Skipping unreadable qBittorrent torrent"));
+            Assert.Empty(logs.EntriesContaining(secret));
+        }
+
         // The hash is read out of the client's own JSON and then interpolated into the files
         // query. The loop above now checks the token form of that value, so leaving the same
         // value undefended one line later is the odd place to stop. With no escaping, a hash
