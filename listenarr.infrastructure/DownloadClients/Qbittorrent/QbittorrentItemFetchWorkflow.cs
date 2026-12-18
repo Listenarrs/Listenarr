@@ -26,11 +26,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             var items = new List<DownloadClientItem>();
             if (client == null) return items;
 
-            var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
-            var categoryFilter = QBittorrentHelpers.BuildCategoryParameter(client.Settings, "&");
-
             try
             {
+                var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
+                var categoryFilter = QBittorrentHelpers.BuildCategoryParameter(client.Settings, "&");
                 using var httpClient = httpClientFactory.CreateClient(clientType);
                 try
                 {

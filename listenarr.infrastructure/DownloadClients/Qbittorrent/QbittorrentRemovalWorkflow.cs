@@ -34,10 +34,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             ArgumentNullException.ThrowIfNull(client);
             if (string.IsNullOrEmpty(id)) throw new ArgumentNullException(nameof(id));
 
-            var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
-
             try
             {
+                var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
                 using var httpClient = _httpClientFactory.CreateClient(_clientType);
                 using var loginData = QbittorrentCookieSession.CreateLoginContent(client);
 

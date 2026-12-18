@@ -32,10 +32,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             // Cleared whenever the client may hold torrents that did not make it into items.
             var isComplete = true;
 
-            var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
-
             try
             {
+                var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
                 using var httpClient = httpClientFactory.CreateClient(clientType);
                 try
                 {

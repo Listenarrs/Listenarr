@@ -177,7 +177,7 @@ namespace Listenarr.Application.Downloads.Cleanup
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error removing from queue: {DownloadId}", downloadId);
+                _logger.LogError("Error removing from queue: {DownloadId} Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }
@@ -250,14 +250,14 @@ namespace Listenarr.Application.Downloads.Cleanup
                         }
                         catch (Exception queueEx) when (queueEx is not OperationCanceledException && queueEx is not OutOfMemoryException && queueEx is not StackOverflowException)
                         {
-                            _logger.LogWarning(queueEx, "Failed to verify queue status for {DownloadId} on {ClientName}, assuming removal failed", downloadId, client.Name ?? client.Id);
+                            _logger.LogWarning("Failed to verify queue status for {DownloadId} on {ClientName}, assuming removal failed Failure={Failure}", downloadId, client.Name ?? client.Id, ExceptionLogDiagnostics.Describe(queueEx));
                             return false;
                         }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogWarning(ex, "RemoveFromClientAsync: Exception removing {DownloadId} from {Client}: {Message}",
-                            LogRedaction.SanitizeText(downloadId), LogRedaction.SanitizeText(client.Name ?? client.Id), ex.Message);
+                        _logger.LogWarning("RemoveFromClientAsync: Exception removing {DownloadId} from {Client} Failure={Failure}",
+                            LogRedaction.SanitizeText(downloadId), LogRedaction.SanitizeText(client.Name ?? client.Id), ExceptionLogDiagnostics.Describe(ex));
 
                         // Check if item still exists in queue - if not, consider removal successful
                         try
@@ -274,7 +274,7 @@ namespace Listenarr.Application.Downloads.Cleanup
                         }
                         catch (Exception queueEx) when (queueEx is not OperationCanceledException && queueEx is not OutOfMemoryException && queueEx is not StackOverflowException)
                         {
-                            _logger.LogDebug(queueEx, "Failed to verify queue after exception for {DownloadId}", downloadId);
+                            _logger.LogDebug("Failed to verify queue after exception for {DownloadId} Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(queueEx));
                         }
 
                         return false;
@@ -286,7 +286,7 @@ namespace Listenarr.Application.Downloads.Cleanup
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "RemoveFromClientAsync fallback failed for client {Client}", client.Name ?? client.Id);
+                _logger.LogWarning("RemoveFromClientAsync fallback failed for client {Client} Failure={Failure}", client.Name ?? client.Id, ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }
