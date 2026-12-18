@@ -16,7 +16,6 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
             string? infoUrlField,
             string? fileNameField,
             string title,
-            string id,
             int debugIndex,
             ILogger logger)
         {
@@ -126,7 +125,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
             }
             catch (Exception exLink) when (exLink is not OperationCanceledException && exLink is not OutOfMemoryException && exLink is not StackOverflowException)
             {
-                logger.LogDebug(exLink, "Failed to detect links for MyAnonamouse item {Id}", id);
+                logger.LogDebug("Failed to detect links for MyAnonamouse item #{Index}. Failure={Failure}", debugIndex, ExceptionLogDiagnostics.Describe(exLink));
             }
         }
     }
