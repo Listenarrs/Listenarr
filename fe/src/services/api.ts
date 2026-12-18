@@ -103,6 +103,29 @@ const buildApiRequestUrl = (endpoint: string): string => {
 
 type ErrorWithStatus = Error & { status?: number; body?: string; retryAfter?: number }
 
+// Only fixed, endpoint-specific application messages may become Error.message.
+function apiResponseError(endpoint: string, status: number, body: string): ErrorWithStatus {
+  let message = `API error: ${status}`
+  if (endpoint === '/download/send') {
+    try {
+      const detail: unknown = JSON.parse(body)?.message
+      if (status === 409 && detail === 'The download client already holds this release.') {
+        message = 'The download client already holds this release.'
+      } else if (status === 409 && detail === 'A download for this audiobook is already active') {
+        message = 'A download for this audiobook is already active'
+      } else if (
+        (status === 400 || status === 410) &&
+        detail === 'Unable to use download reference'
+      ) {
+        message = 'The download reference is invalid or expired. Run the search again.'
+      }
+    } catch {
+      // Unexpected response formats retain the generic status message.
+    }
+  }
+  return Object.assign(new Error(message), { status, body })
+}
+
 class ApiService {
   private antiforgeryToken: string | null = null
   private antiforgeryTokenSession: string | null = null
@@ -279,25 +302,16 @@ class ApiService {
         }
 
         if (!resp.ok) {
-          const err: ErrorWithStatus = new Error(`API error: ${resp.status}`)
-          err.status = resp.status
-          err.body = text
-          throw err
+          throw apiResponseError(endpoint, resp.status, text)
         }
       } else {
-        const err: ErrorWithStatus = new Error(`API error: ${resp.status}`)
-        err.status = resp.status
-        err.body = text
-        throw err
+        throw apiResponseError(endpoint, resp.status, text)
       }
     }
 
     if (!resp.ok) {
       const text = await resp.text().catch(() => '')
-      const err: ErrorWithStatus = new Error(`API error: ${resp.status}`)
-      err.status = resp.status
-      err.body = text
-      throw err
+      throw apiResponseError(endpoint, resp.status, text)
     }
 
     // Try to parse JSON, fallback to text if not JSON

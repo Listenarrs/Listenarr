@@ -140,8 +140,8 @@ namespace Listenarr.Application.Downloads.Processing
                 if (match != null && !string.IsNullOrEmpty(match.DownloadId))
                 {
                     _logger.LogInformation(
-                        "✅ Hash retrieval successful (retry {RetryCount}): DownloadId={DownloadId}",
-                        query.RetryCount + 1, match.DownloadId);
+                        "Hash retrieval successful (retry {RetryCount})",
+                        query.RetryCount + 1);
 
                     // Record successful retrieval in history
                     await _historyRepository.AddAsync(new DownloadHistory

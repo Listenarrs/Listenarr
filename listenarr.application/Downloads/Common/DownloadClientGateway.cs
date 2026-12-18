@@ -225,9 +225,8 @@ namespace Listenarr.Application.Downloads.Common
                 }
 
                 logger.LogDebug(
-                    "Found matching download client item for {DownloadId} (ExternalId: {ExternalId}, Status: {Status}, Progress: {Progress:F2})",
+                    "Found matching download client item for {DownloadId} (Status: {Status}, Progress: {Progress:F2})",
                     download.Id,
-                    item.Id,
                     item.Status,
                     item.Progress);
 

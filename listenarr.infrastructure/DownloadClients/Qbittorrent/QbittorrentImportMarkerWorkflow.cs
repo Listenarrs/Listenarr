@@ -53,16 +53,16 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 using var resp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/setCategory", DiagnosticHttpRoute.QbittorrentSetCategory, client, ct, setCategoryData);
                 if (resp.IsSuccessStatusCode)
                 {
-                    logger.LogInformation("Marked torrent {Hash} as imported (category: {Category}) in qBittorrent", downloadId, postImportCategory);
+                    logger.LogInformation("Marked torrent as imported in qBittorrent");
                     return true;
                 }
 
-                logger.LogWarning("Failed to mark torrent {Hash} as imported in qBittorrent: {StatusCode}", downloadId, resp.StatusCode);
+                logger.LogWarning("Failed to mark torrent as imported in qBittorrent: {StatusCode}", resp.StatusCode);
                 return false;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning("Error marking torrent {Hash} as imported in qBittorrent Failure={Failure}", downloadId, ExceptionLogDiagnostics.Describe(ex));
+                logger.LogWarning("Error marking torrent as imported in qBittorrent Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

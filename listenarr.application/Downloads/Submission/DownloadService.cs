@@ -251,7 +251,7 @@ namespace Listenarr.Application.Downloads.Submission
             {
                 DownloadClientMetadataUpdater.ApplyClientSpecificId(downloadToUpdate, downloadClient, submissionResult.ExternalId);
                 await UpdateAsync(downloadToUpdate);
-                logger.LogInformation("Updated download {DownloadId} with client-specific ID: {ClientId}", downloadId, submissionResult.ExternalId);
+                logger.LogInformation("Updated download {DownloadId} with client-specific ID", downloadId);
             }
 
             // Record history only after the external client accepted the download.
