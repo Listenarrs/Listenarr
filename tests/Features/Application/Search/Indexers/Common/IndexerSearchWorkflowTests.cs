@@ -9,7 +9,8 @@ namespace Listenarr.Tests.Features.Application.Search.Indexers.Common
     {
         private static IndexerSearchWorkflow CreateWorkflow(
             IEnumerable<Indexer> enabledIndexers,
-            IEnumerable<IIndexerSearchProvider> providers)
+            IEnumerable<IIndexerSearchProvider> providers,
+            ILogger<IndexerSearchWorkflow>? logger = null)
         {
             var indexerRepository = new Mock<IIndexerRepository>();
             indexerRepository
@@ -25,7 +26,7 @@ namespace Listenarr.Tests.Features.Application.Search.Indexers.Common
                 indexerRepository.Object,
                 providers,
                 additionalSettingsParser,
-                Mock.Of<ILogger<IndexerSearchWorkflow>>());
+                logger ?? Mock.Of<ILogger<IndexerSearchWorkflow>>());
         }
 
         [Fact]
@@ -87,6 +88,24 @@ namespace Listenarr.Tests.Features.Application.Search.Indexers.Common
 
             // Then: the timeouts are contained and the search returns an empty list, not an exception
             Assert.Empty(results);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SearchIndexersAsync_DoesNotLogProviderExceptionCredentials(bool timeout)
+        {
+            const string secret = "synthetic-provider-credential";
+            var logs = new CredentialLogRecorder<IndexerSearchWorkflow>();
+            var indexer = new IndexerBuilder().WithName("audit").WithImplementation("Torznab").Build();
+            var provider = new FakeSearchProvider("Torznab", () => throw (timeout
+                ? new TaskCanceledException(secret)
+                : new HttpRequestException(secret, new Exception(secret))));
+            var workflow = CreateWorkflow(new[] { indexer }, new[] { provider }, logs);
+
+            Assert.Empty(await workflow.SearchIndexersAsync("audit"));
+            Assert.Contains(logs.Lines, line => line.Contains(timeout ? "TaskCanceledException" : "HttpRequestException"));
+            logs.AssertNoCredentials(secret);
         }
 
         private sealed class FakeSearchProvider : IIndexerSearchProvider

@@ -20,7 +20,23 @@
  * Logs are only output in development mode by default
  */
 
+import { diagnosticFailure } from '@/services/diagnosticContext'
+
 const isDev = import.meta.env.DEV
+
+function diagnosticArgument(value: unknown): unknown {
+  try {
+    if (
+      value instanceof Error ||
+      (typeof DOMException !== 'undefined' && value instanceof DOMException)
+    )
+      return diagnosticFailure(value)
+  } catch {
+    // A revoked or hostile proxy cannot be inspected safely.
+    return diagnosticFailure(value)
+  }
+  return value
+}
 
 export const logger = {
   /**
@@ -28,7 +44,7 @@ export const logger = {
    */
   debug: (message: string, ...args: unknown[]) => {
     if (isDev) {
-      console.log(`[DEBUG] ${message}`, ...args)
+      console.log(`[DEBUG] ${message}`, ...args.map(diagnosticArgument))
     }
   },
 
@@ -37,7 +53,7 @@ export const logger = {
    */
   info: (message: string, ...args: unknown[]) => {
     if (isDev) {
-      console.info(`[INFO] ${message}`, ...args)
+      console.info(`[INFO] ${message}`, ...args.map(diagnosticArgument))
     }
   },
 
@@ -45,14 +61,14 @@ export const logger = {
    * Log warnings
    */
   warn: (message: string, ...args: unknown[]) => {
-    console.warn(`[WARN] ${message}`, ...args)
+    console.warn(`[WARN] ${message}`, ...args.map(diagnosticArgument))
   },
 
   /**
    * Log errors
    */
   error: (message: string, ...args: unknown[]) => {
-    console.error(`[ERROR] ${message}`, ...args)
+    console.error(`[ERROR] ${message}`, ...args.map(diagnosticArgument))
   },
 
   /**
@@ -60,7 +76,7 @@ export const logger = {
    */
   log: (category: string, message: string, ...args: unknown[]) => {
     if (isDev) {
-      console.log(`[${category}] ${message}`, ...args)
+      console.log(`[${category}] ${message}`, ...args.map(diagnosticArgument))
     }
   },
 }
