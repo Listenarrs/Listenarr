@@ -166,9 +166,8 @@ namespace Listenarr.Application.Downloads.Queue
                                 if (!string.IsNullOrEmpty(queueItem.Id) && allKnownClientItemIds.Contains(queueItem.Id))
                                 {
                                     logger.LogDebug(
-                                        "Queue item {QueueId} '{Title}' has known client ID from a tracked download and will be suppressed to avoid duplication",
-                                        queueItem.Id,
-                                        queueItem.Title);
+                                        "Queue item {QueueId} has known client ID from a tracked download and will be suppressed to avoid duplication",
+                                        queueItem.Id);
                                     continue;
                                 }
 
@@ -180,17 +179,15 @@ namespace Listenarr.Application.Downloads.Queue
                                 if (includeCompletedExternal && IsUnmatchedCompletedExternalDisplayCandidate(queueItem))
                                 {
                                     logger.LogDebug(
-                                        "Queue item {QueueId} '{Title}' from client {ClientName} is completed, not tracked by Listenarr, and will be handled by completed external display",
+                                        "Queue item {QueueId} from client {ClientName} is completed, not tracked by Listenarr, and will be handled by completed external display",
                                         queueItem.Id,
-                                        queueItem.Title,
                                         client.Name ?? client.Id);
                                 }
                                 else
                                 {
                                     logger.LogDebug(
-                                        "Queue item {QueueId} '{Title}' from client {ClientName} is not tracked by Listenarr and will be hidden from Activity",
+                                        "Queue item {QueueId} from client {ClientName} is not tracked by Listenarr and will be hidden from Activity",
                                         queueItem.Id,
-                                        queueItem.Title,
                                         client.Name ?? client.Id);
                                 }
 

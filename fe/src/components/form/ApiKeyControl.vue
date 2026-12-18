@@ -77,8 +77,8 @@ async function onCopy() {
     setTimeout(() => {
       copySuccess.value = false
     }, 2000)
-  } catch (e) {
-    console.error('Clipboard write failed', e)
+  } catch {
+    console.error('Clipboard write failed')
   }
 }
 

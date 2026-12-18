@@ -38,8 +38,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             if (!string.IsNullOrWhiteSpace(result.OutputPath))
             {
                 logger.LogDebug(
-                    "NZBGet output path {OutputPath} for {Id} does not exist; resolving from history",
-                    result.OutputPath,
+                    "NZBGet output path for {Id} does not exist; resolving from history",
                     item.DownloadId);
             }
 
@@ -66,9 +65,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             result.OutputPath = outputPath;
 
             logger.LogDebug(
-                "Resolved NZBGet content path for {Id}: {ContentPath}",
-                item.DownloadId,
-                outputPath);
+                "Resolved NZBGet content path for {Id}",
+                item.DownloadId);
 
             return result;
         }
@@ -88,8 +86,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             if (!string.IsNullOrWhiteSpace(result.ContentPath))
             {
                 logger.LogDebug(
-                    "NZBGet content path {ContentPath} for {NzbId} does not exist; resolving from history",
-                    result.ContentPath,
+                    "NZBGet content path for {NzbId} does not exist; resolving from history",
                     queueItem.Id);
             }
 
@@ -117,9 +114,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             result.ContentPath = contentPath;
 
             logger.LogDebug(
-                "Resolved NZBGet content path for {NzbId}: {ContentPath}",
-                queueItem.Id,
-                contentPath);
+                "Resolved NZBGet content path for {NzbId}",
+                queueItem.Id);
 
             return result;
         }

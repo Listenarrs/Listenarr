@@ -279,13 +279,13 @@ class ApiService {
         }
 
         if (!resp.ok) {
-          const err: ErrorWithStatus = new Error(`API error: ${resp.status} ${text}`)
+          const err: ErrorWithStatus = new Error(`API error: ${resp.status}`)
           err.status = resp.status
           err.body = text
           throw err
         }
       } else {
-        const err: ErrorWithStatus = new Error(`API error: ${resp.status} ${text}`)
+        const err: ErrorWithStatus = new Error(`API error: ${resp.status}`)
         err.status = resp.status
         err.body = text
         throw err
@@ -294,7 +294,7 @@ class ApiService {
 
     if (!resp.ok) {
       const text = await resp.text().catch(() => '')
-      const err: ErrorWithStatus = new Error(`API error: ${resp.status} ${text}`)
+      const err: ErrorWithStatus = new Error(`API error: ${resp.status}`)
       err.status = resp.status
       err.body = text
       throw err
@@ -2040,11 +2040,6 @@ class ApiService {
         const detail = body?.message || body?.error
         if (detail) {
           message = detail
-        }
-      } else {
-        const text = await resp.text().catch(() => '')
-        if (text) {
-          message = `API error: ${resp.status} ${text}`
         }
       }
 

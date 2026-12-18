@@ -54,7 +54,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                         var torrentId = TransmissionRequestPlanner.ExtractTorrentIdentifier(added);
                         if (string.IsNullOrWhiteSpace(torrentId))
                             throw new DownloadClientSubmissionException("Transmission did not return a verified torrent identifier.");
-                        logger.LogInformation("Transmission successfully added torrent '{Title}' with id/hash: {Id}", LogRedaction.SanitizeText(torrent.Title), LogRedaction.SanitizeText(torrentId));
+                        logger.LogInformation("Transmission successfully added torrent with id/hash: {Id}", LogRedaction.SanitizeText(torrentId));
                         return new DownloadClientSubmissionResult(torrentId, torrent.InfoHash);
                     }
 
@@ -63,7 +63,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                         var existingId = TransmissionRequestPlanner.ExtractTorrentIdentifier(duplicate);
                         if (string.IsNullOrWhiteSpace(existingId))
                             throw new DownloadClientSubmissionException("Transmission did not return a verified duplicate torrent identifier.");
-                        logger.LogInformation("Transmission reported duplicate torrent for '{Title}' with id/hash {Id}", LogRedaction.SanitizeText(torrent.Title), LogRedaction.SanitizeText(existingId));
+                        logger.LogInformation("Transmission reported duplicate torrent with id/hash {Id}", LogRedaction.SanitizeText(existingId));
                         return new DownloadClientSubmissionResult(existingId, torrent.InfoHash, WasDuplicate: true);
                     }
                 }

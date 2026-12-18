@@ -30,37 +30,36 @@ namespace Listenarr.Application.Downloads.Submission
 
             if (!string.IsNullOrWhiteSpace(result.NzbUrl))
             {
-                logger.LogDebug("Result identified as Usenet from NzbUrl: {Title}", result.Title);
+                logger.LogDebug("Result identified as Usenet from NzbUrl");
                 return EffectiveDownloadType.Usenet;
             }
 
             if (!string.IsNullOrWhiteSpace(result.MagnetLink))
             {
-                logger.LogDebug("Result identified as Torrent from MagnetLink: {Title}", result.Title);
+                logger.LogDebug("Result identified as Torrent from MagnetLink");
                 return EffectiveDownloadType.Torrent;
             }
 
             if (result.TorrentFileContent != null && result.TorrentFileContent.Length > 0)
             {
-                logger.LogDebug("Result identified as Torrent from cached torrent bytes: {Title}", result.Title);
+                logger.LogDebug("Result identified as Torrent from cached torrent bytes");
                 return EffectiveDownloadType.Torrent;
             }
 
             if (await IsTrustedDirectDownloadAsync(result))
             {
-                logger.LogDebug("Result identified as trusted DDL from configured Internet Archive indexer: {Title}", result.Title);
+                logger.LogDebug("Result identified as trusted DDL from configured Internet Archive indexer");
                 return EffectiveDownloadType.DirectDownload;
             }
 
             if (DownloadClientUriBuilder.TryParseHttpOrHttpsAbsoluteUri(result.TorrentUrl, out _))
             {
-                logger.LogDebug("Result identified as Torrent from TorrentUrl: {Title}", result.Title);
+                logger.LogDebug("Result identified as Torrent from TorrentUrl");
                 return EffectiveDownloadType.Torrent;
             }
 
             logger.LogWarning(
-                "Unable to derive effective download type for '{Title}'. Incoming DownloadType '{DownloadType}' was ignored because no trusted download target was present.",
-                result.Title,
+                "Unable to derive effective download type. Incoming DownloadType '{DownloadType}' was ignored because no trusted download target was present.",
                 result.DownloadType ?? "(null)");
 
             return EffectiveDownloadType.Unknown;
@@ -70,25 +69,25 @@ namespace Listenarr.Application.Downloads.Submission
         {
             if (!string.IsNullOrEmpty(result.NzbUrl))
             {
-                logger.LogDebug("Result identified as NZB (has NzbUrl): {Title}", result.Title);
+                logger.LogDebug("Result identified as NZB (has NzbUrl)");
                 return false;
             }
 
             if (result.TorrentFileContent != null && result.TorrentFileContent.Length > 0)
             {
-                logger.LogDebug("Result identified as Torrent (has cached torrent bytes): {Title}", result.Title);
+                logger.LogDebug("Result identified as Torrent (has cached torrent bytes)");
                 return true;
             }
 
             if (!string.IsNullOrEmpty(result.MagnetLink) ||
                 DownloadClientUriBuilder.TryParseHttpOrHttpsAbsoluteUri(result.TorrentUrl, out _))
             {
-                logger.LogDebug("Result identified as Torrent (has MagnetLink or TorrentUrl): {Title}", result.Title);
+                logger.LogDebug("Result identified as Torrent (has MagnetLink or TorrentUrl)");
                 return true;
             }
 
-            logger.LogWarning("Unable to determine result type for '{Title}' from source '{Source}'. No MagnetLink, TorrentUrl, or NzbUrl found. Defaulting to NZB.",
-                result.Title, result.Source);
+            logger.LogWarning("Unable to determine result type from source '{Source}'. No MagnetLink, TorrentUrl, or NzbUrl found. Defaulting to NZB.",
+                LogRedaction.SanitizeText(result.Source));
             return false;
         }
 
@@ -129,8 +128,7 @@ namespace Listenarr.Application.Downloads.Submission
                 if (indexer == null || !indexer.IsEnabled)
                 {
                     logger.LogDebug(
-                        "Direct-download validation rejected '{Title}': indexer {IndexerId} was missing or disabled",
-                        result.Title,
+                        "Direct-download validation rejected: indexer {IndexerId} was missing or disabled",
                         indexerId);
                     return false;
                 }
@@ -138,8 +136,7 @@ namespace Listenarr.Application.Downloads.Submission
                 if (!string.Equals(indexer.Implementation, "InternetArchive", StringComparison.OrdinalIgnoreCase))
                 {
                     logger.LogDebug(
-                        "Direct-download validation rejected '{Title}': indexer {IndexerId} implementation was {Implementation}",
-                        result.Title,
+                        "Direct-download validation rejected: indexer {IndexerId} implementation was {Implementation}",
                         indexerId,
                         indexer.Implementation);
                     return false;
@@ -149,9 +146,7 @@ namespace Listenarr.Application.Downloads.Submission
                     !IsTrustedArchiveOrgHost(indexerUri))
                 {
                     logger.LogDebug(
-                        "Direct-download validation rejected '{Title}': configured indexer URL '{IndexerUrl}' is not a trusted archive.org host",
-                        result.Title,
-                        indexer.Url);
+                        "Direct-download validation rejected: configured indexer URL is not a trusted archive.org host");
                     return false;
                 }
 
@@ -160,10 +155,9 @@ namespace Listenarr.Application.Downloads.Submission
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 logger.LogWarning(
-                    ex,
-                    "Failed to validate direct-download route for '{Title}' against configured indexer {IndexerId}",
-                    result.Title,
-                    indexerId);
+                    "Failed to validate direct-download route against configured indexer {IndexerId}. Failure={Failure}",
+                    indexerId,
+                    ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

@@ -174,7 +174,7 @@ namespace Listenarr.Api.Features.Identity
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 _logger.LogError("Error during logout ({ExceptionType}) ApiKeyAuth={ApiKeyAuth}", ex.GetType().Name, apiKeyAuth);
-                return StatusCode(500, new { message = "Error during logout", error = ex.Message });
+                return StatusCode(500, new { message = "Error during logout" });
             }
         }
 

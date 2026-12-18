@@ -70,7 +70,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error retrieving system info");
+                _logger.LogError("Error retrieving system info ({ExceptionType})", ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to retrieve system information" });
             }
         }
@@ -88,7 +88,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error retrieving storage info");
+                _logger.LogError("Error retrieving storage info ({ExceptionType})", ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to retrieve storage information" });
             }
         }
@@ -106,7 +106,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error retrieving service health");
+                _logger.LogError("Error retrieving service health ({ExceptionType})", ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to retrieve service health" });
             }
         }

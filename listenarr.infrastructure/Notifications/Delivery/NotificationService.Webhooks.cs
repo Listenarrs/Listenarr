@@ -36,7 +36,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                     var (payloadObj, attachment) = await _payloadBuilder.CreateDiscordPayloadWithAttachmentAsync(
                         trigger, data, payloadContext.BaseUrl, _httpClient, _requestContextAccessor,
                         logInfo: msg => _logger.LogInformation(msg),
-                        logDebug: (ex, msg) => _logger.LogDebug(ex, msg),
+                        logDebug: (ex, msg) => _logger.LogDebug("{Message} ({ExceptionType})", msg, ex.GetType().Name),
                         apiVersion: payloadContext.ApiVersion
                     );
 

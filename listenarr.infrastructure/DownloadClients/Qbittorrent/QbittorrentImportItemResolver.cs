@@ -33,7 +33,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
 
             if (!string.IsNullOrEmpty(result.OutputPath))
             {
-                logger.LogDebug("Using existing OutputPath for import: {Path}", result.OutputPath);
+                logger.LogDebug("Using existing OutputPath for import");
                 return result;
             }
 
@@ -52,7 +52,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
 
             result.OutputPath = outputPath;
-            logger.LogInformation("Resolved import path for {Hash}: {Path}", hash, result.OutputPath);
+            logger.LogInformation("Resolved import path for {Hash}", hash);
             return result;
         }
 
@@ -74,7 +74,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     resolvedExistingContentPath = localPath;
                 }
 
-                logger.LogDebug("Using existing ContentPath for import: {Path}", result.ContentPath);
+                logger.LogDebug("Using existing ContentPath for import");
             }
 
             var hash = download.Metadata?.GetValueOrDefault("TorrentHash")?.ToString();
@@ -109,7 +109,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 result.ContentPath = outputPath;
             }
 
-            logger.LogInformation("Resolved import path for {Hash}: {Path}", hash, result.ContentPath);
+            logger.LogInformation("Resolved import path for {Hash}", hash);
             return result;
         }
 

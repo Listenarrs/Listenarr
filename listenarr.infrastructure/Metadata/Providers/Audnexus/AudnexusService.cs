@@ -92,8 +92,8 @@ namespace Listenarr.Infrastructure.Metadata.Providers.Audnexus
 
                 if (result != null)
                 {
-                    _logger.LogInformation("Successfully fetched metadata for ASIN {Asin} from Audnexus. Title: {Title}",
-                        LogRedaction.SanitizeText(asin), LogRedaction.SanitizeText(result.Title ?? "null"));
+                    _logger.LogInformation("Successfully fetched metadata for ASIN {Asin} from Audnexus",
+                        LogRedaction.SanitizeText(asin));
                 }
                 else
                 {

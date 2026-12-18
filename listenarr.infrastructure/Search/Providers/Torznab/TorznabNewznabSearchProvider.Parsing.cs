@@ -86,11 +86,11 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                 if (parsedSize > 0)
                                 {
                                     result.Size = parsedSize;
-                                    _logger.LogDebug("Parsed size for {Title}: {Size} bytes from indexer {Indexer}", result.Title, parsedSize, indexer.Name);
+                                    _logger.LogDebug("Parsed size: {Size} bytes from indexer {Indexer}", parsedSize, indexer.Name);
                                 }
                                 else
                                 {
-                                    _logger.LogWarning("Failed to parse size value for result '{Title}' from indexer {Indexer}", result.Title, indexer.Name);
+                                    _logger.LogWarning("Failed to parse size value for result from indexer {Indexer}", indexer.Name);
                                 }
                                 break;
                             case "seeders":
@@ -209,7 +209,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                 if (!string.IsNullOrEmpty(av) && int.TryParse(av, out var g2))
                                 {
                                     result.Grabs = g2;
-                                    _logger.LogDebug("Set grabs from alternate attr '{Alt}' for {Title}: {Grabs}", alt, result.Title, g2);
+                                    _logger.LogDebug("Set grabs from alternate attr '{Alt}': {Grabs}", alt, g2);
                                     break;
                                 }
                             }
@@ -227,7 +227,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                     try
                                     {
                                         var commentsPageUrl = new Uri(commentsUri.GetLeftPart(UriPartial.Path));
-                                        _logger.LogDebug("Fetching comments page to extract grabs for {Title}", result.Title);
+                                        _logger.LogDebug("Fetching comments page to extract grabs");
                                         using var resp = await _httpClient.GetAsync(commentsPageUrl);
                                         if (resp.IsSuccessStatusCode)
                                         {
@@ -246,13 +246,13 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                             if (m.Success && int.TryParse(m.Groups[1].Value, out var scrapedComments))
                                             {
                                                 result.Grabs = scrapedComments;
-                                                _logger.LogDebug("Scraped comments count for {Title}: {Grabs}", result.Title, scrapedComments);
+                                                _logger.LogDebug("Scraped comments count: {Grabs}", scrapedComments);
                                             }
                                         }
                                     }
                                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                                     {
-                                        _logger.LogDebug("Failed to scrape comments page for {Title} ({ExceptionType})", result.Title, ex.GetType().Name);
+                                        _logger.LogDebug("Failed to scrape comments page ({ExceptionType})", ex.GetType().Name);
                                     }
                                 }
                                 else
@@ -261,7 +261,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                                     if (int.TryParse(commentsVal, out var commVal))
                                     {
                                         result.Grabs = commVal;
-                                        _logger.LogDebug("Set grabs from <comments> element for {Title}: {Grabs}", result.Title, commVal);
+                                        _logger.LogDebug("Set grabs from <comments> element: {Grabs}", commVal);
                                     }
                                 }
                             }
@@ -293,7 +293,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                             if (parsedLen > 0)
                             {
                                 result.Size = parsedLen;
-                                _logger.LogDebug("Set size from enclosure length for {Title}: {Size} bytes", result.Title, parsedLen);
+                                _logger.LogDebug("Set size from enclosure length: {Size} bytes", parsedLen);
                             }
                         }
                     }
@@ -397,8 +397,8 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                     if (!result.Leechers.HasValue && peersValue.HasValue && result.Seeders.HasValue)
                     {
                         result.Leechers = Math.Max(0, peersValue.Value - result.Seeders.Value);
-                        _logger.LogDebug("Calculated leechers for {Title}: peers={Peers} - seeders={Seeders} = {Leechers}",
-                            result.Title, peersValue.Value, result.Seeders.Value, result.Leechers.Value);
+                        _logger.LogDebug("Calculated leechers: peers={Peers} - seeders={Seeders} = {Leechers}",
+                            peersValue.Value, result.Seeders.Value, result.Leechers.Value);
                     }
 
                     // Only add results that have a valid download link
@@ -420,7 +420,7 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                     }
                     else
                     {
-                        _logger.LogWarning("Skipping result '{Title}' - no download link found", result.Title);
+                        _logger.LogWarning("Skipping result - no download link found");
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)

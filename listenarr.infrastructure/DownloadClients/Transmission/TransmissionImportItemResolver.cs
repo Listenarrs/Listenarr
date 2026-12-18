@@ -62,9 +62,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             result.OutputPath = localContentPath;
 
             logger.LogDebug(
-                "Resolved Transmission content path for {TorrentId}: {ContentPath}",
-                item.DownloadId,
-                localContentPath);
+                "Resolved Transmission content path for {TorrentId}",
+                item.DownloadId);
 
             return result;
         }
@@ -116,9 +115,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
 
             logger.LogDebug(
-                "Resolved Transmission content path for {TorrentId}: {ContentPath}",
-                queueItem.Id,
-                localContentPath);
+                "Resolved Transmission content path for {TorrentId}",
+                queueItem.Id);
 
             return result;
         }
