@@ -1,3 +1,4 @@
+using System.Text;
 using Listenarr.Domain.SystemDiagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Listenarr.Tests.Common;
@@ -9,28 +10,28 @@ namespace Listenarr.Tests.Features.Api.Features.SystemDiagnostics;
 public sealed class SystemLogExportTests : BaseTests
 {
     [Fact]
-    public void DownloadLogs_PreservesStoredLogBytesWithoutAddresses()
+    public async Task DownloadLogs_PreservesStoredLogBytesWithoutAddresses()
     {
         var service = new Mock<ISystemService>();
-        var fs = new Mock<IFileSystem>();
+        var fs = CreateFileSystem();
         const string path = "listenarr-current.log";
         var bytes = System.Text.Encoding.UTF8.GetBytes("[DBG] HTTP Pipeline completed Status=200 DurationMs=12\n[INF] historical entry\n");
         service.Setup(s => s.GetLogFilePath()).Returns(path);
         fs.Setup(s => s.FileExists(path)).Returns(true);
-        fs.Setup(s => s.ReadAllBytes(path)).Returns(bytes);
+        fs.Setup(s => s.OpenSharedRead(path)).Returns(() => new MemoryStream(bytes, writable: false));
         var controller = new SystemController(service.Object, Mock.Of<ISystemReadinessService>(),
             Mock.Of<ILogger<SystemController>>(), fs.Object);
 
-        var result = Assert.IsType<FileContentResult>(controller.DownloadLogs());
-        Assert.Equal(bytes, result.FileContents);
-        Assert.Equal("text/plain", result.ContentType);
+        var exported = await ReadExportAsync(controller);
+        Assert.Equal(bytes, exported);
+        fs.Verify(f => f.ReadAllBytes(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
-    public void ViewerAndFallbackExport_RetainSafeDiagnosticDetails()
+    public async Task ViewerAndFallbackExport_RetainSafeDiagnosticDetails()
     {
         var service = new Mock<ISystemService>();
-        var fs = new Mock<IFileSystem>();
+        var fs = CreateFileSystem();
         var entries = new List<LogEntry>
         {
             new() { Timestamp = DateTime.UtcNow, Level = "Debug", Message = "HTTP Pipeline completed Status=200 DurationMs=12", Source = "HTTP" }
@@ -41,14 +42,13 @@ public sealed class SystemLogExportTests : BaseTests
             Mock.Of<ILogger<SystemController>>(), fs.Object);
 
         Assert.Equal(entries, Assert.IsType<OkObjectResult>(controller.GetLogs().Result).Value);
-        var result = Assert.IsType<FileContentResult>(controller.DownloadLogs());
-        Assert.Contains(entries[0].Message, System.Text.Encoding.UTF8.GetString(result.FileContents));
+        Assert.Contains(entries[0].Message, System.Text.Encoding.UTF8.GetString(await ReadExportAsync(controller)));
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void DownloadLogs_AnonymizesAddressesConsistentlyWithoutChangingViewerOrStoredLogs(bool storedFile)
+    public async Task DownloadLogs_AnonymizesAddressesConsistentlyWithoutChangingViewerOrStoredLogs(bool storedFile)
     {
         const string raw = """
             [DBG] [Listenarr.Infrastructure.DownloadClients.Deluge.DelugeAdapter] Operation=Deluge.auth.login Destination=http://Media-Server.local:8080/json
@@ -69,7 +69,7 @@ public sealed class SystemLogExportTests : BaseTests
             """;
         var bytes = System.Text.Encoding.UTF8.GetBytes(raw);
         var service = new Mock<ISystemService>();
-        var fs = new Mock<IFileSystem>();
+        var fs = CreateFileSystem();
         const string path = "listenarr-current.log";
         var entries = raw.Split('\n').Select(message => new LogEntry
         {
@@ -82,12 +82,12 @@ public sealed class SystemLogExportTests : BaseTests
         service.Setup(s => s.GetLogFilePath()).Returns(path);
         service.Setup(s => s.GetRecentLogs(It.IsAny<int>())).Returns(entries);
         fs.Setup(s => s.FileExists(path)).Returns(storedFile);
-        fs.Setup(s => s.ReadAllBytes(path)).Returns(bytes);
+        fs.Setup(s => s.OpenSharedRead(path)).Returns(() => new MemoryStream(bytes, writable: false));
         var controller = new SystemController(service.Object, Mock.Of<ISystemReadinessService>(),
             Mock.Of<ILogger<SystemController>>(), fs.Object);
 
         var exported = System.Text.Encoding.UTF8.GetString(
-            Assert.IsType<FileContentResult>(controller.DownloadLogs()).FileContents);
+            await ReadExportAsync(controller));
         Assert.Contains("http://[HOST-1]:8080/json", exported);
         Assert.Contains("https://[HOST-1]:443/api", exported);
         Assert.Contains("[HOST-1] connection failed", exported);
@@ -117,49 +117,49 @@ public sealed class SystemLogExportTests : BaseTests
     }
 
     [Fact]
-    public void DownloadLogs_RetainsAliasesAcrossLargeLogChunks()
+    public async Task DownloadLogs_RetainsAliasesAcrossLargeLogChunks()
     {
         const string first = "Destination=http://first.local:8080/api\n";
         const string last = "Destination=http://second.local:6789/api\nDestination=http://first.local:9091/api\n";
         var raw = first + string.Concat(Enumerable.Repeat("Ordinary log message without a network address\n", 12000)) + last;
         var service = new Mock<ISystemService>();
-        var fs = new Mock<IFileSystem>();
+        var fs = CreateFileSystem();
         const string path = "listenarr-current.log";
         service.Setup(s => s.GetLogFilePath()).Returns(path);
         fs.Setup(s => s.FileExists(path)).Returns(true);
-        fs.Setup(s => s.ReadAllBytes(path)).Returns(System.Text.Encoding.UTF8.GetBytes(raw));
+        fs.Setup(s => s.OpenSharedRead(path)).Returns(() => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(raw), writable: false));
         var controller = new SystemController(service.Object, Mock.Of<ISystemReadinessService>(),
             Mock.Of<ILogger<SystemController>>(), fs.Object);
 
-        var exported = System.Text.Encoding.UTF8.GetString(Assert.IsType<FileContentResult>(controller.DownloadLogs()).FileContents);
+        var exported = System.Text.Encoding.UTF8.GetString(await ReadExportAsync(controller));
         Assert.StartsWith("Destination=http://[HOST-1]:8080/api\n", exported);
         Assert.EndsWith("Destination=http://[HOST-2]:6789/api\nDestination=http://[HOST-1]:9091/api\n", exported);
         Assert.DoesNotContain("first.local", exported);
         Assert.DoesNotContain("second.local", exported);
     }
     [Fact]
-    public void DownloadLogs_StartsFreshAliasMapForEveryExport()
+    public async Task DownloadLogs_StartsFreshAliasMapForEveryExport()
     {
         var service = new Mock<ISystemService>();
-        var fs = new Mock<IFileSystem>();
+        var fs = CreateFileSystem();
         const string path = "listenarr-current.log";
         service.Setup(s => s.GetLogFilePath()).Returns(path);
         fs.Setup(s => s.FileExists(path)).Returns(true);
-        fs.SetupSequence(s => s.ReadAllBytes(path))
-            .Returns(System.Text.Encoding.UTF8.GetBytes("http://first.local/api http://second.local:8080/api"))
-            .Returns(System.Text.Encoding.UTF8.GetBytes("http://second.local:8080/api http://first.local/api"));
+        fs.SetupSequence(s => s.OpenSharedRead(path))
+            .Returns(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("http://first.local/api http://second.local:8080/api"), writable: false))
+            .Returns(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("http://second.local:8080/api http://first.local/api"), writable: false));
         var controller = new SystemController(service.Object, Mock.Of<ISystemReadinessService>(),
             Mock.Of<ILogger<SystemController>>(), fs.Object);
 
-        var first = System.Text.Encoding.UTF8.GetString(Assert.IsType<FileContentResult>(controller.DownloadLogs()).FileContents);
-        var second = System.Text.Encoding.UTF8.GetString(Assert.IsType<FileContentResult>(controller.DownloadLogs()).FileContents);
+        var first = System.Text.Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        var second = System.Text.Encoding.UTF8.GetString(await ReadExportAsync(controller));
         Assert.Equal("http://[HOST-1]/api http://[HOST-2]:8080/api", first);
         Assert.Equal("http://[HOST-1]:8080/api http://[HOST-2]/api", second);
     }
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void LogReadFailure_DoesNotExposeExceptionMessage(bool export)
+    public async Task LogReadFailure_DoesNotExposeExceptionMessage(bool export)
     {
         const string secret = "synthetic-log-access-error-credential";
         var service = new Mock<ISystemService>();
@@ -169,9 +169,188 @@ public sealed class SystemLogExportTests : BaseTests
         var controller = new SystemController(service.Object, Mock.Of<ISystemReadinessService>(),
             logs, Mock.Of<IFileSystem>());
 
-        var result = export ? controller.DownloadLogs() : controller.GetLogs().Result;
+        var result = export ? await controller.DownloadLogs() : controller.GetLogs().Result;
         Assert.Equal(500, Assert.IsType<ObjectResult>(result).StatusCode);
         logs.AssertNoCredentials(secret);
         Assert.Contains(logs.Lines, line => line.Contains("IOException", StringComparison.Ordinal));
+    }
+    [Fact]
+    public async Task DownloadLogs_StreamsAcrossByteBoundariesAndPreservesExactFormatting()
+    {
+        const string header = "\uFEFFearly.example.com connection failed\r\n";
+        var padding = new string('x', 64 * 1024 - Encoding.UTF8.GetByteCount(header) - 1);
+        var raw = header + padding + "é\nDestination=http://early.example.com:8080/api\r\nDestination=http://second.local:6789/api";
+        var expected = raw.Replace("early.example.com", "[HOST-1]", StringComparison.Ordinal)
+            .Replace("second.local", "[HOST-2]", StringComparison.Ordinal);
+        var input = new SnapshotFixture(raw);
+        var output = new MemoryStream();
+        var (controller, fs) = CreateStreamingController(input, output);
+
+        var result = Assert.IsType<FileStreamResult>(await controller.DownloadLogs());
+        Assert.Same(output, result.FileStream);
+        Assert.False(input.CanRead);
+        Assert.True(output.CanRead);
+        Assert.Equal(2L * Encoding.UTF8.GetByteCount(raw), input.BytesRead);
+        Assert.InRange(input.LargestRead, 1, 64 * 1024);
+        fs.Verify(f => f.ReadAllBytes(It.IsAny<string>()), Times.Never);
+        await using (result.FileStream)
+        {
+            Assert.Equal(expected, Encoding.UTF8.GetString(output.ToArray()));
+            Assert.Equal(0, output.Position);
+        }
+        Assert.False(output.CanRead);
+    }
+
+    [Fact]
+    public async Task DownloadLogs_IgnoresAppendAfterSnapshotLengthIsCaptured()
+    {
+        const string original = "Destination=http://first.local:8080/api\r\n";
+        var input = new SnapshotFixture(original, stream =>
+        {
+            stream.Position = stream.Length;
+            stream.Write(Encoding.UTF8.GetBytes("Destination=http://later.local:9091/api\n"));
+        });
+        var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal("Destination=http://[HOST-1]:8080/api\r\n", exported);
+        Assert.Equal(2L * Encoding.UTF8.GetByteCount(original), input.BytesRead);
+        Assert.False(input.CanRead);
+        Assert.False(output.CanRead);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DownloadLogs_ChangedOrTruncatedSnapshotFailsClosedAndDisposesStagingStream(bool truncate)
+    {
+        const string original = "Destination=http://first.local/api diagnostic=before\n";
+        var input = new SnapshotFixture(original, stream =>
+        {
+            if (truncate) stream.SetLength(stream.Length - 1);
+            else
+            {
+                stream.Position = 0;
+                stream.Write(Encoding.UTF8.GetBytes(original.Replace("before", "after!", StringComparison.Ordinal)));
+            }
+        });
+        var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var result = Assert.IsType<ObjectResult>(await controller.DownloadLogs());
+        Assert.Equal(500, result.StatusCode);
+        Assert.False(input.CanRead);
+        Assert.False(output.CanRead);
+    }
+
+    [Fact]
+    public async Task DownloadLogs_CancellationDisposesInputAndStagingStream()
+    {
+        var input = new SnapshotFixture("http://first.local/api");
+        var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => controller.DownloadLogs(cancellation.Token));
+        Assert.False(input.CanRead);
+        Assert.False(output.CanRead);
+    }
+
+    [Fact]
+    public async Task DownloadLogs_ProductionTemporaryFileIsDeletedWhenResultIsDisposed()
+    {
+        var service = new Mock<ISystemService>();
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, "Destination=http://local-fixture:8080/api\n");
+            service.Setup(s => s.GetLogFilePath()).Returns(path);
+            var controller = new SystemController(service.Object, Mock.Of<ISystemReadinessService>(),
+                Mock.Of<ILogger<SystemController>>(), new LocalFileSystem());
+
+            var result = Assert.IsType<FileStreamResult>(await controller.DownloadLogs());
+            var stream = Assert.IsType<FileStream>(result.FileStream);
+            var tempPath = stream.Name;
+            await using (stream)
+            {
+                Assert.NotEqual(path, tempPath);
+                using var reader = new StreamReader(stream, leaveOpen: true);
+                Assert.Equal("Destination=http://[HOST-1]:8080/api\n", await reader.ReadToEndAsync());
+            }
+            Assert.False(File.Exists(tempPath));
+            Assert.Equal("Destination=http://local-fixture:8080/api\n", await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static (SystemController Controller, Mock<IFileSystem> FileSystem) CreateStreamingController(Stream input, Stream output)
+    {
+        var service = new Mock<ISystemService>();
+        const string path = "listenarr-current.log";
+        service.Setup(s => s.GetLogFilePath()).Returns(path);
+        var fs = CreateFileSystem();
+        fs.Setup(f => f.FileExists(path)).Returns(true);
+        fs.Setup(f => f.OpenSharedRead(path)).Returns(input);
+        fs.Setup(f => f.CreateTemporaryStream()).Returns(output);
+        return (new SystemController(service.Object, Mock.Of<ISystemReadinessService>(),
+            Mock.Of<ILogger<SystemController>>(), fs.Object), fs);
+    }
+
+    private sealed class SnapshotFixture : MemoryStream
+    {
+        private readonly Action<MemoryStream>? _onRewind;
+        private bool _rewound;
+        internal long BytesRead { get; private set; }
+        internal int LargestRead { get; private set; }
+
+        internal SnapshotFixture(string raw, Action<MemoryStream>? onRewind = null)
+        {
+            Write(Encoding.UTF8.GetBytes(raw));
+            base.Position = 0;
+            _onRewind = onRewind;
+        }
+
+        public override long Position
+        {
+            get => base.Position;
+            set
+            {
+                if (value == 0 && base.Position > 0 && !_rewound)
+                {
+                    _rewound = true;
+                    _onRewind?.Invoke(this);
+                }
+                base.Position = value;
+            }
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            LargestRead = Math.Max(LargestRead, buffer.Length);
+            int count = await base.ReadAsync(buffer, cancellationToken);
+            BytesRead += count;
+            return count;
+        }
+    }
+    private static Mock<IFileSystem> CreateFileSystem()
+    {
+        var fs = new Mock<IFileSystem>();
+        fs.Setup(f => f.CreateTemporaryStream()).Returns(() => new MemoryStream());
+        return fs;
+    }
+
+    private static async Task<byte[]> ReadExportAsync(SystemController controller)
+    {
+        var result = Assert.IsType<FileStreamResult>(await controller.DownloadLogs());
+        Assert.Equal("text/plain", result.ContentType);
+        await using var input = result.FileStream;
+        using var output = new MemoryStream();
+        await input.CopyToAsync(output);
+        return output.ToArray();
     }
 }

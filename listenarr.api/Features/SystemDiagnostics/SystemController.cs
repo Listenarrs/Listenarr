@@ -155,54 +155,61 @@ namespace Listenarr.Api.Features.SystemDiagnostics
         /// Download the current log file with numbered host aliases as a text file attachment.
         /// </summary>
         [HttpGet("logs/download")]
-        public ActionResult DownloadLogs()
+        public async Task<ActionResult> DownloadLogs(CancellationToken cancellationToken = default)
         {
+            Stream? output = null;
             try
             {
                 var logFilePath = _systemService.GetLogFilePath();
-
-                // Anonymize only the exported copy; the viewer and stored file retain the original entries.
-                if (_fileSystem.FileExists(logFilePath))
+                // The anonymizer reads the captured log incrementally. Only the verified,
+                // sanitized staging stream is returned; MVC owns its disposal after download.
+                await using (var input = _fileSystem.FileExists(logFilePath)
+                    ? _fileSystem.OpenSharedRead(logFilePath)
+                    : CreateFallbackLogStream())
                 {
-                    var storedContent = System.Text.Encoding.UTF8.GetString(_fileSystem.ReadAllBytes(logFilePath));
-                    var fileBytes = System.Text.Encoding.UTF8.GetBytes(LogRedaction.AnonymizeNetworkAddressesForExport(storedContent));
-                    var fileName = $"listenarr-logs-{DateTime.UtcNow:yyyy-MM-dd-HHmmss}.log";
-                    return File(fileBytes, "text/plain", fileName);
+                    output = _fileSystem.CreateTemporaryStream();
+                    await LogRedaction.AnonymizeNetworkAddressesForExportAsync(input, output, cancellationToken);
                 }
 
-                // If no log file exists, generate one from current logs
-                var logs = _systemService.GetRecentLogs(1000); // Get up to 1000 logs
-                var logContent = new System.Text.StringBuilder();
-
-                logContent.AppendLine($"Listenarr Log Export - {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
-                logContent.AppendLine("==========================================");
-                logContent.AppendLine();
-
-                foreach (var log in logs)
-                {
-                    var timestamp = log.Timestamp.ToString("yyyy-MM-dd HH:mm:ss");
-                    logContent.AppendLine($"[{timestamp}] [{log.Level}] {log.Message}");
-                    if (!string.IsNullOrEmpty(log.Source))
-                    {
-                        logContent.AppendLine($"  Source: {log.Source}");
-                    }
-                    if (!string.IsNullOrEmpty(log.Exception))
-                    {
-                        logContent.AppendLine($"  Exception: {log.Exception}");
-                    }
-                    logContent.AppendLine();
-                }
-
-                var generatedBytes = System.Text.Encoding.UTF8.GetBytes(LogRedaction.AnonymizeNetworkAddressesForExport(logContent.ToString()));
-                var generatedFileName = $"listenarr-logs-{DateTime.UtcNow:yyyy-MM-dd-HHmmss}.log";
-
-                return File(generatedBytes, "text/plain", generatedFileName);
+                output.Position = 0;
+                var fileName = $"listenarr-logs-{DateTime.UtcNow:yyyy-MM-dd-HHmmss}.log";
+                var result = File(output, "text/plain", fileName);
+                output = null;
+                return result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 _logger.LogError("Error downloading logs ({ExceptionType})", ex.GetType().Name);
                 return StatusCode(500, new { error = "Failed to download logs" });
             }
+            finally
+            {
+                if (output != null) await output.DisposeAsync();
+            }
+        }
+
+        private Stream CreateFallbackLogStream()
+        {
+            // The fallback is limited to the recent in-memory entries. No raw log copy
+            // is written to disk when a rolling log is unavailable.
+            var logs = _systemService.GetRecentLogs(1000);
+            var logContent = new System.Text.StringBuilder();
+            logContent.AppendLine($"Listenarr Log Export - {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC");
+            logContent.AppendLine("==========================================");
+            logContent.AppendLine();
+
+            foreach (var log in logs)
+            {
+                var timestamp = log.Timestamp.ToString("yyyy-MM-dd HH:mm:ss");
+                logContent.AppendLine($"[{timestamp}] [{log.Level}] {log.Message}");
+                if (!string.IsNullOrEmpty(log.Source))
+                    logContent.AppendLine($"  Source: {log.Source}");
+                if (!string.IsNullOrEmpty(log.Exception))
+                    logContent.AppendLine($"  Exception: {log.Exception}");
+                logContent.AppendLine();
+            }
+
+            return new MemoryStream(System.Text.Encoding.UTF8.GetBytes(logContent.ToString()), writable: false);
         }
     }
 }
