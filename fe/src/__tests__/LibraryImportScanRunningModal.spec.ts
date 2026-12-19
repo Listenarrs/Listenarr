@@ -68,7 +68,6 @@ describe('LibraryImportScanRunningModal', () => {
     ['canceled', 'Canceled'],
     ['replaced', 'Replaced'],
     ['expired', 'Expired'],
-    ['invalid', 'No longer known to the server'],
   ] as const)('says the scan is %s as it goes', async (status, shown) => {
     const wrapper = mountModal(status)
 
@@ -91,7 +90,6 @@ describe('LibraryImportScanRunningModal', () => {
     ['canceled', 'Show the folder'],
     ['replaced', 'Show the folder'],
     ['expired', 'Show the folder'],
-    ['invalid', 'Show the folder'],
   ] as const)('says the scan has ended once it is %s, and offers what it left', (status, offer) => {
     const wrapper = mountModal(status)
 

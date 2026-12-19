@@ -1312,5 +1312,21 @@ describe('App.vue activity badge', () => {
 
       expect(scanItem(w).text()).toContain('Scanning root folder for unmatched files')
     })
+
+    it("starts the tab's job events when nobody is signed in and the server asks for no sign-in", async () => {
+      vi.doMock('@/stores/auth', () => ({
+        useAuthStore: () =>
+          reactive({
+            user: { authenticated: false },
+            loadCurrentUser: vi.fn(async () => undefined),
+            logout: vi.fn(async () => undefined),
+          }),
+      }))
+
+      await mountApp()
+      vi.doUnmock('@/stores/auth')
+
+      expect(scanJobsMock.store!.startSyncing).toHaveBeenCalledOnce()
+    })
   })
 })

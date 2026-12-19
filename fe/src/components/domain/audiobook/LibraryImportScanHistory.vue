@@ -103,7 +103,11 @@ import { SCAN_HISTORY_SHOWN, type LibraryImportScanTask } from '@/stores/library
 import { libraryImportScanJobEntryId, type JobEntry } from '@/stores/jobs'
 import JobPhaseTag from '@/components/ui/JobPhaseTag.vue'
 import JobOriginTag from '@/components/ui/JobOriginTag.vue'
-import { describeScanFailure, SCAN_CANCELED_ELSEWHERE } from '@/utils/libraryImportScanFailure'
+import {
+  describeScanFailure,
+  SCAN_CANCELED_ELSEWHERE,
+  SCAN_CANCELED_OTHER_TAB,
+} from '@/utils/libraryImportScanFailure'
 import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
 
@@ -147,7 +151,6 @@ function isActive(historyScanTask: LibraryImportScanTask): boolean {
 const GONE_RESULTS: Partial<Record<LibraryImportScanTask['status'], string>> = {
   replaced: 'Replaced by a newer scan',
   expired: 'Results expired',
-  invalid: 'No longer known to the server',
 }
 
 const FROM_ANOTHER_BROWSER = 'from another browser'
@@ -173,8 +176,10 @@ function resultOf(historyScanTask: LibraryImportScanTask): string {
     return `${GONE_RESULTS.replaced} ${FROM_ANOTHER_BROWSER}`
   const gone = GONE_RESULTS[historyScanTask.status]
   if (gone) return gone
-  return historyScanTask.errorReason === SCAN_CANCELED_ELSEWHERE
-    ? 'Canceled from another browser'
+  if (historyScanTask.errorReason === SCAN_CANCELED_ELSEWHERE)
+    return 'Canceled from another browser'
+  return historyScanTask.errorReason === SCAN_CANCELED_OTHER_TAB
+    ? 'Canceled from another tab'
     : 'Canceled'
 }
 

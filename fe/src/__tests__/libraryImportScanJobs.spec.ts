@@ -261,7 +261,106 @@ describe('the scans of a tab, from the server events', () => {
     await vi.waitFor(() => expect(t.jobs.jobOf('scan-a')).toBeDefined())
 
     expect(t.queries.map((query) => query.query)).toEqual(['list'])
-    expect(t.jobs.jobOf('scan-a')).toMatchObject({ status: 'done', rootFolderId: 1 })
+    // The event spoke of it: it is news, whatever the list says of when it was found
+    expect(t.jobs.jobOf('scan-a')).toMatchObject({
+      status: 'done',
+      rootFolderId: 1,
+      foundAtOpen: false,
+    })
+  })
+
+  it('keeps a scan it already knows as it is when the list it learnt another scan from is older', async () => {
+    const t = setUp()
+    t.jobs.applyEvent(queued(0, {}, { jobExternalId: 'known' }))
+    t.jobs.applyEvent(event(8, { status: 'Completed', count: 4 }, { jobExternalId: 'known' }))
+    t.answers.query.set('list', () => ({
+      jobs: [
+        listed('known', {
+          status: 'Processing',
+          completedAt: null,
+          itemCount: null,
+          eventId: `${BOOT}-3`,
+        }),
+        listed('scan-b', { eventId: `${BOOT}-9` }),
+      ],
+      latestEventId: `${BOOT}-9`,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    }))
+
+    t.jobs.applyEvent(event(9, { status: 'Completed', count: 2 }, { jobExternalId: 'scan-b' }))
+    await vi.waitFor(() => expect(t.jobs.jobOf('scan-b')).toBeDefined())
+
+    expect(t.jobs.jobOf('known')).toMatchObject({ status: 'done', itemCount: 4 })
+  })
+
+  it('applies the event that made it learn a scan when the list is older than the event', async () => {
+    const t = setUp()
+    t.answers.query.set('list', () => ({
+      jobs: [
+        {
+          jobExternalId: 'scan-a',
+          rootFolderPath: '/incoming',
+          status: 'Processing',
+          enqueuedAt: '2026-12-14T09:00:00Z',
+          eventId: `${BOOT}-4`,
+          origin: other,
+          joinedBy: [],
+          acknowledgedBy: null,
+          lastChangeBy: null,
+        },
+      ],
+      latestEventId: `${BOOT}-4`,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    }))
+
+    t.jobs.applyEvent(event(5, { status: 'Completed', count: 2 }))
+    await vi.waitFor(() => expect(t.jobs.jobOf('scan-a')?.status).toBe('done'))
+
+    expect(t.jobs.jobOf('scan-a')).toMatchObject({ itemCount: 2, eventId: `${BOOT}-5` })
+  })
+
+  it('counts the scan as news when the list is as new as the event that made it learn the scan', async () => {
+    const t = setUp()
+    t.answers.query.set('list', () => ({
+      jobs: [
+        {
+          jobExternalId: 'scan-a',
+          rootFolderPath: '/incoming',
+          status: 'Completed',
+          enqueuedAt: '2026-12-14T09:00:00Z',
+          eventId: `${BOOT}-5`,
+          origin: other,
+          joinedBy: [],
+          acknowledgedBy: null,
+          lastChangeBy: null,
+        },
+      ],
+      latestEventId: `${BOOT}-5`,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    }))
+
+    t.jobs.applyEvent(event(5, { status: 'Completed', count: 2 }))
+    await vi.waitFor(() => expect(t.jobs.jobOf('scan-a')).toBeDefined())
+
+    expect(t.jobs.jobOf('scan-a')!.foundAtOpen).toBe(false)
+  })
+
+  it('asks the list once, and no more, when it does not hold the scan the event spoke of', async () => {
+    const t = setUp()
+    t.answers.query.set('list', () => ({
+      jobs: [],
+      latestEventId: null,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    }))
+
+    t.jobs.applyEvent(event(5, { status: 'Completed', count: 2 }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    expect(t.queries.map((query) => query.query)).toEqual(['list'])
   })
 
   it('remembers the job it waited behind once the worker takes it', () => {
@@ -395,7 +494,30 @@ describe('the scans of a tab, fetched from scratch', () => {
     const reloaded = setUp()
     reloaded.answers.query.set('list', () => listAnswer([]))
     await reloaded.jobs.resync()
-    expect(reloaded.jobs.jobOf('scan-a')).toMatchObject({ status: 'done', itemCount: 3 })
+    // The server dropped it (a restart, an expiry): its results are gone, and the history says so
+    expect(reloaded.jobs.jobOf('scan-a')).toMatchObject({ status: 'expired', itemCount: 3 })
+  })
+
+  it('keeps a failed or canceled scan it saw end as it ended, though the server dropped it', async () => {
+    const first = setUp()
+    first.jobs.applyEvent(queued(0, {}, { jobExternalId: 'failed-one' }))
+    first.jobs.applyEvent(
+      event(
+        1,
+        { status: 'Failed', error: 'x', errorReason: 'scan-failed' },
+        { jobExternalId: 'failed-one' },
+      ),
+    )
+    first.jobs.applyEvent(queued(2, {}, { jobExternalId: 'canceled-one' }))
+    first.jobs.applyEvent(
+      event(3, { status: 'Canceled', canceled: true }, { jobExternalId: 'canceled-one' }),
+    )
+    first.answers.query.set('list', () => listAnswer([]))
+
+    await first.jobs.resync()
+
+    expect(first.jobs.jobOf('failed-one')!.status).toBe('failed')
+    expect(first.jobs.jobOf('canceled-one')!.status).toBe('canceled')
   })
 
   it('keeps the ten newest scans it saw end, no more', async () => {
@@ -473,6 +595,17 @@ describe('the commands of a tab', () => {
       })
     })
 
+    it('sends the scan id the page made when it is given one, to know the scan while it starts', async () => {
+      const t = setUp()
+      t.answers.command.set('start', () => startAnswer({ jobExternalId: 'made-by-page' }))
+
+      await t.jobs.start(1, 'made-by-page')
+
+      expect(t.commands).toEqual([
+        { command: 'start', payload: { rootFolderId: 1, jobExternalId: 'made-by-page' } },
+      ])
+    })
+
     it('waits behind the job ahead of it when the server queued the scan', async () => {
       const t = setUp()
       t.answers.command.set('start', () =>
@@ -506,6 +639,35 @@ describe('the commands of a tab', () => {
       expect(joined).toMatchObject({ outcome: 'joined', job: { jobExternalId: 'their-scan' } })
       expect(t.jobs.jobOf('new-job-1')).toBeUndefined()
       expect(t.jobs.jobOf('their-scan')).toMatchObject({ origin: other, joinedBy: [own] })
+    })
+
+    it('adds this browser to the scan it joined that the tab already knew from the server', async () => {
+      const t = setUp()
+      t.jobs.applyEvent(
+        queued(3, { status: 'Processing' }, { jobExternalId: 'their-scan', origin: other }),
+      )
+      t.answers.command.set('start', () =>
+        startAnswer({
+          jobExternalId: 'their-scan',
+          outcome: 'joined',
+          eventId: `${BOOT}-4`,
+          origin: other,
+          joinedBy: [own],
+        }),
+      )
+
+      await t.jobs.start(1)
+
+      expect(t.jobs.jobOf('their-scan')).toMatchObject({ joinedBy: [own], eventId: `${BOOT}-4` })
+    })
+
+    it('lists the scan it learnt last first, when two started at the same moment', () => {
+      const t = setUp()
+
+      t.jobs.applyEvent(queued(0, {}, { jobExternalId: 'first' }))
+      t.jobs.applyEvent(queued(1, {}, { jobExternalId: 'second' }))
+
+      expect(t.jobs.jobs.map((job) => job.jobExternalId)).toEqual(['second', 'first'])
     })
 
     it('keeps the newer state an event gave the scan before the answer came', async () => {
@@ -641,6 +803,47 @@ describe('the commands of a tab', () => {
 
       expect(t.commands).toEqual([{ command: 'acknowledge', payload: { jobExternalId: 'scan-a' } }])
       expect(t.jobs.jobOf('scan-a')).toMatchObject({ acknowledgedBy: own, status: 'queued' })
+    })
+  })
+
+  describe('what a scan waited behind, once the user answered', () => {
+    const behind = { rootFolderPath: '/archive', startedAt: '2026-12-14T09:59:00Z' }
+
+    it('is kept from the answer to Queue my scan, for the Jobs page to say what it waited for', async () => {
+      const t = setUp()
+      t.jobs.applyEvent(queued(0, { blockedBy: behind }))
+      t.answers.command.set('acknowledge', () => ({
+        jobExternalId: 'scan-a',
+        status: 'Queued',
+        eventId: `${BOOT}-1`,
+        origin: own,
+        joinedBy: [],
+        acknowledgedBy: own,
+        lastChangeBy: own,
+      }))
+
+      await t.jobs.acknowledge('scan-a')
+
+      expect(t.jobs.jobOf('scan-a')!.waitedBehind).toBe('/archive')
+    })
+
+    it('is kept from the event that says another tab answered', () => {
+      const t = setUp()
+      t.jobs.applyEvent(queued(0, { blockedBy: behind }))
+
+      t.jobs.applyEvent(
+        event(1, { status: 'Queued', blockedBy: behind, acknowledgedBy: ownOtherTab }),
+      )
+
+      expect(t.jobs.jobOf('scan-a')!.waitedBehind).toBe('/archive')
+    })
+
+    it('is not set while nobody answered and the scan stays queued', () => {
+      const t = setUp()
+
+      t.jobs.applyEvent(queued(0, { blockedBy: behind }))
+
+      expect(t.jobs.jobOf('scan-a')!.waitedBehind).toBeNull()
     })
   })
 

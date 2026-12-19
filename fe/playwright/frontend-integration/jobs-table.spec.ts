@@ -25,7 +25,6 @@ import {
   openLibraryImport,
   pauseClock,
   runUntil,
-  SCAN_POLL_MS,
   signedIn,
   startScan,
   stubScanFolders,
@@ -48,14 +47,14 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
   }) => {
     await page.clock.install()
     await openLibraryImport(page, api)
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     const table = page.getByTestId('jobs-table')
     const frame = page.getByTestId('jobs-frame')
     const empty = await settledBox(frame)
 
     // Many jobs, as the server lists them
     await serverJobs(api, MANY_JOBS, 0)
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await expect(page.getByTestId('job-row')).toHaveCount(MANY_JOBS)
 
     const manyJobs = await settledBox(frame)
@@ -93,10 +92,9 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await startScan(page, api, 'scan-a')
     scan.finish([])
-    await page.clock.runFor(SCAN_POLL_MS)
     await waitForScanStatus(page, 'done', jobEnd)
 
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
 
     const table = page.getByTestId('jobs-table')
     expect(await table.evaluate((grid) => getComputedStyle(grid).overflowY)).toBe('scroll')
@@ -106,7 +104,7 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
 
   // The Jobs page, freshly mounted: the first time a page load, then by leaving it and coming back in
   // the app (the page asks the server again as it mounts), which costs a fraction of a load
-  async function showJobsPage(page: Page) {
+  async function showJobsPage(page: Page, api: ApiStubs) {
     if (page.url().includes('/jobs')) {
       await page.evaluate(() => {
         history.pushState({}, '', '/activity')
@@ -117,12 +115,12 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
         history.pushState({}, '', '/jobs')
         window.dispatchEvent(new PopStateEvent('popstate'))
       })
-    } else await page.goto('/jobs')
+    } else await api.gotoSynced(page, '/jobs')
   }
 
   // The frame's box and the footer's place, measured on the Jobs page in each of its states
-  async function measureJobsPage(page: Page) {
-    await showJobsPage(page)
+  async function measureJobsPage(page: Page, api: ApiStubs) {
+    await showJobsPage(page, api)
     await expect(page.getByTestId('jobs-frame')).toBeVisible()
     const frame = await settledBox(page.getByTestId('jobs-frame'))
     const footer = await settledBox(page.getByTestId('jobs-footer'))
@@ -160,17 +158,17 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
       await openLibraryImport(page, api)
       const measures: Record<string, Awaited<ReturnType<typeof measureJobsPage>>> = {}
 
-      measures['no job'] = await measureJobsPage(page)
+      measures['no job'] = await measureJobsPage(page, api)
       await serverJobs(api, 0, 1)
-      measures['in progress only'] = await measureJobsPage(page)
+      measures['in progress only'] = await measureJobsPage(page, api)
       await api
         .stubLibraryImportScanJob(incoming.id, 'listed-finished', {
           startedElsewhere: true,
         })
         .then((scan) => scan.finish([]))
-      measures['in progress and finished'] = await measureJobsPage(page)
+      measures['in progress and finished'] = await measureJobsPage(page, api)
       await serverJobs(api, MANY_JOBS + MANY_MORE_JOBS, 0, 100)
-      measures['thirty jobs'] = await measureJobsPage(page)
+      measures['thirty jobs'] = await measureJobsPage(page, api)
       // Every state really was loaded: 1 running, 1 finished, and 30 more
       await expect(page.getByTestId('jobs-count')).toHaveText('32 jobs')
 
@@ -191,7 +189,7 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
     await page.clock.install()
     await openLibraryImport(page, api)
     await page.setViewportSize({ width: 1280, height: 700 })
-    const small = await measureJobsPage(page)
+    const small = await measureJobsPage(page, api)
 
     await page.setViewportSize({ width: 1280, height: 900 })
 
@@ -204,7 +202,7 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
   async function openJobsWithOneFinished(page: Page, api: ApiStubs) {
     await page.clock.install()
     await serverJobs(api, 1, 0)
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await expect(page.getByTestId('job-row')).toHaveCount(1)
     await pauseClock(page)
     // The table as each batch of changes leaves it: the rows present, and the classes of the new one
@@ -294,7 +292,7 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
   }) => {
     await page.clock.install()
     await serverJobs(api, 1, 0)
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
 
     const footer = page.getByTestId('jobs-footer')
     await expect(footer.getByTestId('jobs-count')).toHaveText('1 job')
@@ -320,9 +318,8 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
       await openLibraryImport(page, api)
       await startScan(page, api, 'scan-a')
       scan.finish([incomingBook])
-      await page.clock.runFor(SCAN_POLL_MS)
       await waitForScanStatus(page, 'done', jobEnd)
-      await page.goto('/jobs')
+      await api.gotoSynced(page, '/jobs')
       await expect(page.getByTestId('job-row')).toHaveCount(1)
 
       const widths = await page.evaluate(() => {

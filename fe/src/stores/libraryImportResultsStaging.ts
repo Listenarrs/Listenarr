@@ -17,7 +17,6 @@
  */
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
-import { withScanStateLock } from '@/utils/libraryImportScanStorage'
 import {
   isOwnResultsArea,
   isWaitingElsewhere,
@@ -106,10 +105,7 @@ export function installResultsStaging(
     return scanHistory.value
       .filter(
         (scan) =>
-          scan.startedElsewhere &&
-          scan.status === 'done' &&
-          scan.rootFolderId === folderId &&
-          finishedAfterShown(scan),
+          scan.status === 'done' && scan.rootFolderId === folderId && finishedAfterShown(scan),
       )
       .sort((left, right) => Date.parse(right.finishedAt!) - Date.parse(left.finishedAt!))[0]
   }
@@ -255,8 +251,7 @@ export function installResultsStaging(
     folderId: number,
     mode: 'plain' | 'staged' | 'replay',
     change: StagedChange | null,
-    // The change waited for Start Matching: the scans are read fresh first, another tab may have
-    // changed them meanwhile
+    // The change waited for Start Matching: it is checked again first, the scans may have changed
     freshRead = false,
   ) {
     const mine = ++flightSeq
@@ -267,13 +262,7 @@ export function installResultsStaging(
       activeFlight !== mine || core.disposed || context.rootFolderId.value !== folderId
     try {
       if (freshRead) {
-        // Nothing is awaited under the lock
-        const stillWanted = await withScanStateLock(() => {
-          if (core.disposed) return false
-          core.syncSharedState()
-          return !!pending.value && _pendingStillWanted(pending.value)
-        })
-        if (outdated()) return
+        const stillWanted = !core.disposed && !!pending.value && _pendingStillWanted(pending.value)
         if (!stillWanted) {
           pending.value = null
           return

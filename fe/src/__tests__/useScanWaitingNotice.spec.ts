@@ -55,6 +55,7 @@ describe('the toast of a Library Import scan that waits for the user', () => {
     libraryImportStore.scanTask = null
     libraryImportStore.waitingAnsweredFor = null
     toasts().splice(0)
+    sessionStorage.clear()
   })
   afterEach(() => {
     wrapper?.unmount()
@@ -96,6 +97,29 @@ describe('the toast of a Library Import scan that waits for the user', () => {
       message: 'A Library Import scan needs your attention',
       link: { to: { name: 'library-import', query: { rootFolder: '7' } } },
     })
+  })
+
+  it('says nothing of a scan it already told before this tab was reloaded, and remembers what it told', async () => {
+    await mountApp('/jobs')
+    libraryImportStore.scanTask = waitingScan()
+    libraryImportStore.waitingAnsweredFor = 'job-1'
+    await flushPromises()
+    expect(toasts()).toHaveLength(1)
+    expect(JSON.parse(sessionStorage.getItem('listenarr.scanWaitingNotice.notified')!)).toEqual([
+      'job-1',
+    ])
+
+    // The tab reloads: its session is the same, so it is still the one that started the scan
+    wrapper?.unmount()
+    toasts().splice(0)
+    libraryImportStore.scanTask = null
+    libraryImportStore.waitingAnsweredFor = null
+    await mountApp('/jobs')
+    libraryImportStore.scanTask = waitingScan()
+    libraryImportStore.waitingAnsweredFor = 'job-1'
+    await flushPromises()
+
+    expect(toasts()).toHaveLength(0)
   })
 
   it('leaves the modal of Library Import to say it, with no toast', async () => {

@@ -28,6 +28,8 @@ import {
   resetHarness,
   serverSays,
   completed,
+  own,
+  scanEnds,
 } from './support/libraryImportScanHarness'
 import {
   anotherBrowserCompletes,
@@ -51,8 +53,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -188,6 +194,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       }))
       savedResults('/srv/1/C.mp3', NEWER_AT)
       await store.triggerScan(1)
+      scanEnds('own-1', undefined, own)
       await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
 
       showTab()

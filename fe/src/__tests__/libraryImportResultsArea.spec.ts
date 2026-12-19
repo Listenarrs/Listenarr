@@ -81,25 +81,13 @@ describe('the state of the results area', () => {
     expect(state).toEqual({ kind: 'empty', scanId: null, at: FINISHED_MS })
   })
 
-  it.each(['expired', 'invalid'] as const)(
+  it.each(['expired'] as const)(
     'says the results are gone for a %s scan with no rows',
     (status) => {
       const state = resultsAreaOf(inputs({ scans: [scan({ status })] }))
       expect(state).toEqual({ kind: 'gone', scanId: null, at: null })
     },
   )
-
-  it('keeps the rows when the latest scan turned invalid: the server is asked first', () => {
-    const state = resultsAreaOf(
-      inputs({
-        rowCount: 2,
-        resultsLoaded: true,
-        rowsScannedAt: FINISHED_AT,
-        scans: [scan({ status: 'invalid' })],
-      }),
-    )
-    expect(state.kind).toBe('rows')
-  })
 
   it('says the results are gone for the folder whose rows were cleared', () => {
     expect(resultsAreaOf(inputs({ goneFolderId: 1 })).kind).toBe('gone')
@@ -270,6 +258,16 @@ describe('what the results area says', () => {
       )
     })
 
+    it("says a scan canceled from another tab of this browser as another tab's, not the user's own", () => {
+      const state = { kind: 'canceled', scanId: 'job-1', at: null } as const
+      const canceled = scan({ status: 'canceled', errorReason: 'canceled-other-tab' })
+
+      expect(isOwnResultsArea(state, [canceled])).toBe(false)
+      expect(resultsAreaReveal(state, folderName, [canceled], 0)?.text).toBe(
+        'Canceled from another tab',
+      )
+    })
+
     it.each(['none', 'scanning'] as const)('has nothing to say of %s', (kind) => {
       expect(resultsAreaReveal({ kind, scanId: null, at: null }, folderName, [], 0)).toBeNull()
     })
@@ -298,11 +296,6 @@ describe('what a scan that ended says', () => {
     [{ status: 'canceled' }, 'Scan canceled', 'warning'],
     [
       { status: 'replaced' },
-      'Results no longer available: the server no longer has them',
-      'warning',
-    ],
-    [
-      { status: 'invalid' },
       'Results no longer available: the server no longer has them',
       'warning',
     ],

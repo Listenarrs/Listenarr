@@ -15,61 +15,193 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { installScanCancels } from '@/stores/libraryImportScanCancels'
-import { installScanChecks } from '@/stores/libraryImportScanChecks'
-import { installScanElsewhere } from '@/stores/libraryImportScanElsewhere'
 import { installResultsStaging } from '@/stores/libraryImportResultsStaging'
 import { installResultsGone } from '@/stores/libraryImportResultsGone'
 import { installSeenResults } from '@/stores/libraryImportSeenResults'
-import { installScanHistory } from '@/stores/libraryImportScanHistory'
-import { installScanStarts } from '@/stores/libraryImportScanStarts'
 import { computed, onScopeDispose, ref } from 'vue'
-import { followUnmatchedScanJob } from '@/services/unmatchedScanJob'
+import { useHiddenKeys } from '@/composables/useHiddenKeys'
+import { getBrowserId, getSessionId } from '@/services/jobEvents/jobEventIdentity'
+import { ScanStartRefused, type ScanJob } from '@/stores/libraryImportScanJobs'
 import { useRootFoldersStore } from '@/stores/rootFolders'
-import type { UnmatchedFilesResponse } from '@/types'
-import { type ScanServerState, endedScanPatch } from '@/utils/libraryImportScanServerState'
+import { useScanJobsStore } from '@/stores/scanJobs'
+import { ERASED_JOBS_STORAGE_KEY } from '@/utils/jobDisplay'
+import { canceledFrom, isStarterTab, scanTag } from '@/utils/libraryImportScanJobActors'
+import {
+  SCAN_CANCELED_ELSEWHERE,
+  SCAN_CANCELED_HERE,
+  SCAN_CANCELED_OTHER_TAB,
+} from '@/utils/libraryImportScanFailure'
 import { announceSettledScan } from '@/utils/libraryImportScanNotices'
 import {
-  loadScanHistory,
-  loadScanTask,
-  saveScanTask,
-  withScanStateLock,
-} from '@/utils/libraryImportScanStorage'
-import {
   isActiveScanStatus,
-  isFollowedScanStatus,
   type LibraryImportScanTask,
   SCAN_END_UNREADABLE_MESSAGE,
-  type ScanTaskStatus,
+  START_FAILED_MESSAGE,
+  UNMATCHED_SCAN_FOLDER_INACCESSIBLE,
+  UNMATCHED_SCAN_START_UNANSWERED,
 } from '@/utils/libraryImportScanTask'
 import { logger } from '@/utils/logger'
-
-// A done scan turns one of these when the server no longer holds its results as the rows show them
-const SCAN_RESULTS_DROPPED_STATUSES: ScanTaskStatus[] = ['replaced', 'expired', 'invalid']
+import { randomUuid } from '@/utils/uuid'
 
 export type { ScanTaskContext, ScanTaskCore } from '@/stores/libraryImportScanTaskTypes'
 import type { ScanTaskContext, ScanTaskCore } from '@/stores/libraryImportScanTaskTypes'
 
-// The scans of this browser (shared by its tabs), for the libraryImport store: started, followed,
-// canceled, kept in step with the server, and their history. Split over a few modules that share
-// one core
+// The server's refusal that has no words the page can show in place of its own
+const START_REFUSED_REASON = 'start-failed'
+// The reason of a failed scan the server gave none for
+const SCAN_FAILED_REASON = 'scan-failed'
+
+// A start the page sent that the server has not answered yet
+interface StartingScan {
+  jobExternalId: string
+  rootFolderId: number
+  startedAt: string
+  // The user canceled meanwhile: the cancel goes once the server answers which scan it is
+  cancelRequested: boolean
+}
+
+// The scans of this browser's tab, for the libraryImport store: views of the tab's scan model (the
+// server's events and answers), started, canceled and answered through it. The current scan is this
+// browser's latest own scan (started or joined by any of its tabs): every tab of the browser shows the
+// same one; the history holds the others. Nothing is kept or synced here: the server is the truth
 export function createScanTasks(context: ScanTaskContext) {
-  const { rootFolderId, resultsLoaded, loadFolder, showScanResults } = context
+  const scanJobs = useScanJobsStore()
+  const rootFolders = useRootFoldersStore()
+  const erased = useHiddenKeys(ERASED_JOBS_STORAGE_KEY)
+  const own = () => ({ browserId: getBrowserId(), sessionId: getSessionId() })
 
-  // One scan runs at a time. It belongs to the folder it was started on, whatever folder the page
-  // shows meanwhile: its results are written to that folder's rows only, and only while it is shown
-  // (the server keeps them for when it is shown again)
-  const scanTask = ref<LibraryImportScanTask | null>(null)
+  // What only this tab knows: its start waiting for an answer, a start that ended failed (the server
+  // made no scan of it), and the scans whose results could not be read
+  const starting = ref<StartingScan | null>(null)
+  const failedStart = ref<LibraryImportScanTask | null>(null)
+  const unreadable = ref<string[]>([])
+  // The scans whose results are on their way to the rows: they are running for the page until then
+  const awaitingResults = ref<string[]>([])
+  // When the server says the scan finished, from its results: the rows carry that time, so the page can
+  // tell the rows are this scan's
+  const finishedByResults = ref<Record<string, string>>({})
 
-  // The scans that came before it, newest first (each one ended: one scan runs at a time)
-  const scanHistory = ref<LibraryImportScanTask[]>([])
+  function folderLabels(folderId: number) {
+    const folder = rootFolders.folders.find((rootFolder) => rootFolder.id === folderId)
+    return {
+      folderName: folder ? folder.name || folder.path : null,
+      folderPath: folder ? folder.path : null,
+    }
+  }
+
+  const tagOf = (job: ScanJob) => scanTag(job, own())
+  const isActiveJob = (job: ScanJob) => job.status === 'queued' || job.status === 'running'
+
+  // Whose cancel ended the scan: this tab's (or the server's own), another tab's of this browser, or
+  // another browser's
+  function canceledReasonOf(job: ScanJob) {
+    const from = canceledFrom(job.lastChangeBy, own())
+    if (from === 'another browser') return SCAN_CANCELED_ELSEWHERE
+    return from === 'another tab' ? SCAN_CANCELED_OTHER_TAB : SCAN_CANCELED_HERE
+  }
+
+  // Why the scan ended without results: the server's reason (a failure with none is a plain failure), or
+  // whose cancel it was
+  function errorReasonOf(job: ScanJob) {
+    if (job.status === 'canceled') return canceledReasonOf(job)
+    return job.status === 'failed' ? (job.errorReason ?? SCAN_FAILED_REASON) : job.errorReason
+  }
+
+  function taskOf(job: ScanJob): LibraryImportScanTask {
+    const tag = tagOf(job)
+    const active = isActiveJob(job)
+    const status = unreadable.value.includes(job.jobExternalId)
+      ? 'failed'
+      : job.canceling
+        ? 'canceling'
+        : awaitingResults.value.includes(job.jobExternalId)
+          ? 'running'
+          : job.status
+    // It waits for the user: queued behind another job, nobody answered, and this browser started it
+    // (a scan that joined another browser's waits for nobody)
+    const waiting =
+      job.status === 'queued' && job.blockedBy && !job.acknowledgedBy && !job.canceling
+        ? tag === 'This browser'
+        : false
+    return {
+      jobExternalId: job.jobExternalId,
+      rootFolderId: job.rootFolderId,
+      ...folderLabels(job.rootFolderId),
+      status,
+      startedAt: job.startedAt,
+      finishedAt: finishedByResults.value[job.jobExternalId] ?? job.finishedAt,
+      error: unreadable.value.includes(job.jobExternalId) ? SCAN_END_UNREADABLE_MESSAGE : job.error,
+      errorReason: errorReasonOf(job),
+      itemCount: job.itemCount,
+      ...(job.replacedBy ? { replacedBy: job.replacedBy } : {}),
+      ...(tag === 'Joined' ? { joined: true } : {}),
+      ...(job.waitedBehind ? { waitedBehind: job.waitedBehind } : {}),
+      ...(tag === 'Another browser' ? { startedElsewhere: true } : {}),
+      ...(job.foundAtOpen ? { foundAtOpenActive: active } : {}),
+      ...(waiting
+        ? { waitingForUser: { reason: 'queued' as const, blockedBy: job.blockedBy! } }
+        : {}),
+      ...(job.settledAutomatically ? { resolvedAutomatically: 'started-after-wait' as const } : {}),
+    }
+  }
+
+  // The scans the user did not erase, newest started first (the model's order)
+  const shownJobs = computed(() =>
+    scanJobs.jobs.filter((job) => !erased.keys.value.includes(job.jobExternalId)),
+  )
+  // This browser's own latest scan, started or joined by any of its tabs
+  const currentJob = computed(() => shownJobs.value.find((job) => tagOf(job) !== 'Another browser'))
+
+  // The page shows its own start (on its way, or refused) in place of the scan of the model, which then
+  // goes to the history
+  const startShown = computed(
+    () =>
+      !!starting.value ||
+      (!!failedStart.value &&
+        (!currentJob.value ||
+          Date.parse(failedStart.value.startedAt) >= Date.parse(currentJob.value.startedAt))),
+  )
+  const currentShown = computed(() => (startShown.value ? null : currentJob.value))
+
+  const scanTask = computed<LibraryImportScanTask | null>(() => {
+    if (starting.value) {
+      const { jobExternalId, rootFolderId, startedAt, cancelRequested } = starting.value
+      return {
+        jobExternalId,
+        rootFolderId,
+        ...folderLabels(rootFolderId),
+        status: cancelRequested ? 'canceling' : 'starting',
+        startedAt,
+        finishedAt: null,
+        error: null,
+        itemCount: null,
+      }
+    }
+    const current = currentJob.value
+    if (
+      failedStart.value &&
+      (!current || Date.parse(failedStart.value.startedAt) >= Date.parse(current.startedAt))
+    )
+      return failedStart.value
+    return current ? taskOf(current) : null
+  })
+
+  // The scans that came before it, and those of other browsers, newest first
+  const scanHistory = computed(() =>
+    shownJobs.value
+      .filter((job) => job.jobExternalId !== currentShown.value?.jobExternalId)
+      .map(taskOf),
+  )
 
   const scanTaskActive = computed(() => isActiveScanStatus(scanTask.value?.status))
 
-  // The scan this tab's own start answer put in waiting for the user (joined or queued): only this
-  // tab tells the user so beyond the page itself (a toast, once). Never saved: another tab, or this
-  // one after a reload, finds the scan waiting without having been the one answered
-  const waitingAnsweredFor = ref<string | null>(null)
+  // The scan this tab's own start answer put in waiting (joined or queued): only this tab tells the
+  // user so beyond the page itself (a toast, once). The server says which tab started it
+  const waitingAnsweredFor = computed(() => {
+    const waiting = scanTask.value
+    const job = waiting ? scanJobs.jobOf(waiting.jobExternalId) : undefined
+    return waiting?.waitingForUser && job && isStarterTab(job, own()) ? waiting.jobExternalId : null
+  })
 
   // Another browser's scan of the folder shown is running (or being canceled): the folder reads
   // "Scanning…" like a joined scan, though the scan is in the history, not the page's current one
@@ -77,315 +209,204 @@ export function createScanTasks(context: ScanTaskContext) {
     scanHistory.value.some(
       (historyScanTask) =>
         historyScanTask.startedElsewhere &&
-        historyScanTask.rootFolderId === rootFolderId.value &&
+        historyScanTask.rootFolderId === context.rootFolderId.value &&
         isActiveScanStatus(historyScanTask.status),
     ),
   )
 
   const scanStatus = computed<'idle' | 'scanning' | 'done'>(() => {
-    if (scanTaskActive.value && scanTask.value?.rootFolderId === rootFolderId.value)
+    if (scanTaskActive.value && scanTask.value?.rootFolderId === context.rootFolderId.value)
       return 'scanning'
     if (elsewhereScanning.value) return 'scanning'
-    return resultsLoaded.value ? 'done' : 'idle'
+    return context.resultsLoaded.value ? 'done' : 'idle'
   })
-
-  // The scans as every tab of the browser has them now: another tab may have started, ended,
-  // canceled or erased one. This tab follows the current scan, whichever tab started it, and stops
-  // following one another tab ended
-  function _syncSharedState() {
-    const savedScanTask = loadScanTask()
-    // What this tab had of each scan, to see which ones another tab moved on meanwhile
-    const statusesBefore = new Map(
-      [scanTask.value, ...scanHistory.value].map((keptScanTask) => [
-        keptScanTask?.jobExternalId,
-        keptScanTask?.status,
-      ]),
-    )
-    // One entry per scan: the current one is never also in the history
-    scanHistory.value = loadScanHistory().filter(
-      (historyScanTask) => historyScanTask.jobExternalId !== savedScanTask?.jobExternalId,
-    )
-    // Only the tab that heard the server say it reloads the folder otherwise: the others show its
-    // older rows until they hear it here. A done scan another tab found replaced, expired or
-    // invalid: the server dropped or replaced its results. A scan of another browser another tab saw
-    // end: its results are newer than the rows shown
-    let elsewhereScanEnded = false
-    for (const keptScanTask of [savedScanTask, ...scanHistory.value]) {
-      if (!keptScanTask) continue
-      const before = statusesBefore.get(keptScanTask.jobExternalId)
-      if (
-        keptScanTask.startedElsewhere &&
-        keptScanTask.status === 'done' &&
-        before !== 'done' &&
-        // Never seen here: another tab learnt it already done (a list, a reconnection), unless this
-        // is the page opening on it, which is no news
-        (before !== undefined || keptScanTask.foundAtOpenActive === undefined)
-      )
-        elsewhereScanEnded = true
-      if (
-        before === 'done' &&
-        SCAN_RESULTS_DROPPED_STATUSES.includes(keptScanTask.status) &&
-        rootFolderId.value === keptScanTask.rootFolderId &&
-        !core.folderIsBeingScanned(keptScanTask.rootFolderId, savedScanTask)
-      )
-        void core.recheckShownFolder({ replaced: keptScanTask.status === 'replaced' })
-    }
-    const shownScanTask = scanTask.value
-    if (savedScanTask?.jobExternalId !== shownScanTask?.jobExternalId) {
-      // Another scan is the current one now (or none): what this tab still has on its way for the
-      // previous one is ignored
-      core.stopFollowingScan?.()
-      core.stopFollowingScan = null
-      ++core.scanSequence
-      scanTask.value = savedScanTask
-      // A scan of the folder shown already done (this tab missed the steps in between): its
-      // results loaded
-      if (
-        shownScanTask &&
-        savedScanTask?.status === 'done' &&
-        rootFolderId.value === savedScanTask.rootFolderId
-      )
-        void loadFolder(savedScanTask.rootFolderId)
-      if (isFollowedScanStatus(savedScanTask?.status)) _followScan(savedScanTask!.jobExternalId)
-      // Its start on its way from another tab, which may close before the answer: picked up here
-      // if it is still starting in a few seconds
-      else if (savedScanTask?.status === 'starting') core.retryStartLater(savedScanTask)
-    } else if (savedScanTask && shownScanTask) {
-      scanTask.value = savedScanTask
-      // Its start answered in another tab: followed here too
-      if (isFollowedScanStatus(savedScanTask.status) && !core.stopFollowingScan)
-        _followScan(savedScanTask.jobExternalId)
-      // Over in another tab, or its cancel on its way from there (the server's state is for that
-      // tab's cancel to say): not followed here any more
-      if (core.stopFollowingScan && !isFollowedScanStatus(savedScanTask.status)) {
-        core.stopFollowingScan()
-        core.stopFollowingScan = null
-      }
-      // Done in another tab (it ended there, or its cancel came too late): its results loaded when
-      // its folder is shown
-      if (
-        savedScanTask.status === 'done' &&
-        shownScanTask.status !== 'done' &&
-        rootFolderId.value === savedScanTask.rootFolderId
-      )
-        void loadFolder(savedScanTask.rootFolderId)
-    }
-    core.followElsewhereScans()
-    if (elsewhereScanEnded) core.noticeNewerResults()
-  }
-
-  // Under the lock, on the scans read fresh
-  function _patchScan(jobExternalId: string, patch: Partial<LibraryImportScanTask>) {
-    if (scanTask.value?.jobExternalId === jobExternalId) {
-      _setTask({ ...scanTask.value, ...patch })
-      return
-    }
-    if (
-      scanHistory.value.some((historyScanTask) => historyScanTask.jobExternalId === jobExternalId)
-    )
-      core.saveHistory(
-        scanHistory.value.map((historyScanTask) =>
-          historyScanTask.jobExternalId === jobExternalId
-            ? { ...historyScanTask, ...patch }
-            : historyScanTask,
-        ),
-      )
-  }
-
-  // One follower at a time: a scan followed again (its start answered here and in another tab) stops
-  // the previous one
-  function _followScan(jobExternalId: string) {
-    if (core.disposed || core.signedOut) return
-    core.stopFollowingScan?.()
-    core.stopFollowingScan = followUnmatchedScanJob(jobExternalId, (scanState) => {
-      // Applied under the lock, from the scans read fresh: another tab may have ended it first (a
-      // cancel there is this browser's), and its ending stands. The follower stays set until then,
-      // so a change heard meanwhile doesn't start a second one
-      void withScanStateLock(() => _applyFollowedState(jobExternalId, scanState)).catch(
-        (followError) => {
-          // An answer the page can't read: the scan ends failed, rather than running for good
-          logger.debug('[libraryImport] Failed to apply how the scan ended:', followError)
-          // Not by a store gone: the scan is another tab's to follow
-          if (core.disposed) return
-          void withScanStateLock(() => {
-            _syncSharedState()
-            if (scanTask.value?.jobExternalId !== jobExternalId || !scanTaskActive.value) return
-            _endTask('failed', SCAN_END_UNREADABLE_MESSAGE, 'scan-failed')
-          })
-        },
-      )
-    })
-  }
-
-  // What a scan that waits for the job ahead of it becomes when it moves on (read from the server's
-  // states): the user did not decide, so the page settles it. A scan that joined another browser's
-  // waits for nobody: it ends as that scan ends
-  function _settleWaiting(
-    waitingScanTask: LibraryImportScanTask,
-    scanState: ScanServerState,
-  ): Partial<LibraryImportScanTask> {
-    const waiting = waitingScanTask.waitingForUser
-    if (!waiting) return {}
-    if (scanState.kind === 'queued') {
-      // The job ahead of a queued scan may change while it waits: the page names the current one
-      const { blockedBy } = scanState
-      return blockedBy ? { waitingForUser: { ...waiting, blockedBy } } : {}
-    }
-    // Its turn came: the job ahead of it is over, and this one runs
-    const started = scanState.kind === 'running' || scanState.kind === 'completed'
-    return started
-      ? {
-          waitingForUser: undefined,
-          waitedBehind: waiting.blockedBy.rootFolderPath,
-          resolvedAutomatically: 'started-after-wait',
-        }
-      : { waitingForUser: undefined }
-  }
-
-  // Under the lock: what a followed scan's state does to the scan
-  function _applyFollowedState(jobExternalId: string, scanState: ScanServerState) {
-    // Disposed while it waited for the lock: it writes nothing, the scan is another tab's to follow
-    if (core.disposed) return
-    _syncSharedState()
-    const followedScanTask = scanTask.value
-    if (
-      followedScanTask?.jobExternalId !== jobExternalId ||
-      !isFollowedScanStatus(followedScanTask.status)
-    )
-      return
-    const ended = scanState.kind !== 'queued' && scanState.kind !== 'running'
-    if (ended) core.stopFollowingScan = null
-    const settling = _settleWaiting(followedScanTask, scanState)
-    // Told once it did settle: results that cannot be read end the scan failed, not settled
-    const announce = () => {
-      // Library Import showing the folder says it itself, with the wheel of its scan
-      const seenHere = core.isSeen() && context.rootFolderId.value === followedScanTask.rootFolderId
-      if (settling.resolvedAutomatically && !seenHere)
-        announceSettledScan(followedScanTask.folderName, settling.resolvedAutomatically)
-    }
-    if (scanState.kind === 'queued' || scanState.kind === 'running') {
-      _setTask({ ...followedScanTask, ...settling, status: scanState.kind })
-      announce()
-      return
-    }
-    if (scanState.kind === 'completed') _applyScanResults(scanState.response, settling)
-    else {
-      const endedAt = new Date().toISOString()
-      _setTask({
-        ...followedScanTask,
-        ...settling,
-        ...endedScanPatch(scanState, false, endedAt),
-      })
-    }
-    announce()
-  }
-
-  // The rows first: an answer they can't be built from throws before the scan is saved done (it
-  // ends failed instead, never done without rows)
-  function _applyScanResults(
-    unmatchedResults: UnmatchedFilesResponse,
-    details: Partial<LibraryImportScanTask> = {},
-  ) {
-    const finishedScanTask = scanTask.value!
-    const finishedAt = unmatchedResults.completedAt ?? new Date().toISOString()
-    const itemCount = unmatchedResults.items.length
-    showScanResults(finishedScanTask.rootFolderId, unmatchedResults, finishedAt)
-    _setTask({
-      ...finishedScanTask,
-      ...details,
-      status: 'done',
-      error: null,
-      errorReason: null,
-      finishedAt,
-      itemCount,
-    })
-  }
-
-  function _endTask(
-    status: 'failed' | 'canceled',
-    error: string | null = null,
-    errorReason: string | null = null,
-    details: Partial<LibraryImportScanTask> = {},
-  ) {
-    if (!scanTask.value) return
-    _setTask({
-      ...scanTask.value,
-      ...details,
-      status,
-      error,
-      errorReason,
-      finishedAt: new Date().toISOString(),
-    })
-  }
-
-  // How a scan names its folder (kept: the folder may be renamed or removed later)
-  function _folderLabels(
-    folderId: number,
-  ): Pick<LibraryImportScanTask, 'folderName' | 'folderPath'> {
-    const folder = useRootFoldersStore().folders.find((rootFolder) => rootFolder.id === folderId)
-    return {
-      folderName: folder ? folder.name || folder.path : null,
-      folderPath: folder ? folder.path : null,
-    }
-  }
-
-  // A scan kept in this browser, current or earlier, by its external id
-  function _scanOf(jobExternalId: string): LibraryImportScanTask | undefined {
-    return [...(scanTask.value ? [scanTask.value] : []), ...scanHistory.value].find(
-      (keptScanTask) => keptScanTask.jobExternalId === jobExternalId,
-    )
-  }
-
-  // The current scan erased: none until the next one
-  function _clearTask() {
-    scanTask.value = null
-    saveScanTask(null)
-  }
-
-  // A scan that is over waits for nobody, whichever way it ended: the flag is dropped here, where
-  // every scan is set, so no end can leave a modal, a Jobs row or a history line waiting
-  function _setTask(scanTaskToSave: LibraryImportScanTask) {
-    const savedScanTask =
-      scanTaskToSave.waitingForUser && !isActiveScanStatus(scanTaskToSave.status)
-        ? { ...scanTaskToSave, waitingForUser: undefined }
-        : scanTaskToSave
-    scanTask.value = savedScanTask
-    saveScanTask(savedScanTask)
-  }
 
   const core = {
     context,
+    scanJobs,
     scanTask,
     scanHistory,
-    scanTaskActive,
-    waitingAnsweredFor,
-    scanSequence: 0,
-    stopFollowingScan: null,
     disposed: false,
-    signedOut: false,
+    folderIsBeingScanned: (folderId: number, task: LibraryImportScanTask | null = scanTask.value) =>
+      task?.rootFolderId === folderId && isActiveScanStatus(task.status),
+    folderLabels,
   } as ScanTaskCore
-  core.syncSharedState = _syncSharedState
-  core.setTask = _setTask
-  core.patchScan = _patchScan
-  core.endTask = _endTask
-  core.applyScanResults = _applyScanResults
-  core.scanOf = _scanOf
-  core.clearTask = _clearTask
-  core.followScan = _followScan
-  core.folderLabels = _folderLabels
-  core.folderIsBeingScanned = (folderId, task = scanTask.value) =>
-    task?.rootFolderId === folderId && isActiveScanStatus(task.status)
-  onScopeDispose(() => {
-    core.disposed = true
-    core.stopFollowingScan?.()
-    core.stopFollowingScan = null
-  })
 
-  installScanElsewhere(core)
+  // ─── Starting and canceling ──────────────────────────────────────────────
+
+  // Scans a folder and shows it. One scan at a time for this browser: while its scan runs, nothing
+  // starts (the page says a scan is already running). Another browser's scan does not stop it: the
+  // server queues the start behind it, or joins it
+  async function triggerScan(folderId: number): Promise<boolean> {
+    if (scanTaskActive.value) {
+      if (scanTask.value?.rootFolderId === folderId) context.showFolder(folderId)
+      return false
+    }
+    context.showFolder(folderId)
+    failedStart.value = null
+    const jobExternalId = randomUuid()
+    const startedAt = new Date().toISOString()
+    starting.value = { jobExternalId, rootFolderId: folderId, startedAt, cancelRequested: false }
+    try {
+      const { outcome, job } = await scanJobs.start(folderId, jobExternalId)
+      // A start that joined another browser's scan made none of its own: that scan runs on
+      if (starting.value?.cancelRequested && outcome !== 'joined')
+        void scanJobs.cancel(job.jobExternalId).catch(logCancelFailure)
+    } catch (startError) {
+      failedStart.value = failedStartOf(jobExternalId, folderId, startedAt, startError)
+    } finally {
+      starting.value = null
+    }
+    return true
+  }
+
+  function failedStartOf(
+    jobExternalId: string,
+    folderId: number,
+    startedAt: string,
+    startError: unknown,
+  ): LibraryImportScanTask {
+    const base = {
+      jobExternalId,
+      rootFolderId: folderId,
+      ...folderLabels(folderId),
+      status: 'failed' as const,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      itemCount: null,
+    }
+    if (startError instanceof ScanStartRefused) {
+      return {
+        ...base,
+        error: startError.message || START_FAILED_MESSAGE,
+        errorReason:
+          startError.code === 'root_folder_scan_unavailable'
+            ? UNMATCHED_SCAN_FOLDER_INACCESSIBLE
+            : START_REFUSED_REASON,
+        startRefused: true,
+      }
+    }
+    // No answer after the service tried again: the server may still have got the start, so it is told
+    // the page gave up, and the scan ends failed there too
+    scanJobs
+      .fail(jobExternalId, UNMATCHED_SCAN_START_UNANSWERED)
+      .catch((failError) =>
+        logger.debug(
+          '[libraryImport] Failed to tell the server the start went unanswered:',
+          failError,
+        ),
+      )
+    return { ...base, error: null, errorReason: UNMATCHED_SCAN_START_UNANSWERED }
+  }
+
+  const logCancelFailure = (cancelError: unknown) =>
+    logger.debug('[libraryImport] Failed to cancel the scan:', cancelError)
+
+  // Stops a scan on the server: it is canceling until the server's event says how it ended
+  async function cancelScan(jobExternalId?: string) {
+    const target = jobExternalId ?? scanTask.value?.jobExternalId
+    if (!target) return
+    if (starting.value?.jobExternalId === target) {
+      starting.value.cancelRequested = true
+      return
+    }
+    const job = scanJobs.jobOf(target)
+    if (!job || !isActiveJob(job) || job.canceling) return
+    await scanJobs.cancel(target).catch(logCancelFailure)
+  }
+
+  // The user answered "Queue my scan": the server records it, and the next event tells every tab
+  async function stopWaitingForUser(jobExternalId: string) {
+    await scanJobs
+      .acknowledge(jobExternalId)
+      .catch((answerError) =>
+        logger.debug('[libraryImport] Failed to answer the wait:', answerError),
+      )
+  }
+
+  // ─── What a change of a scan does to the rows ────────────────────────────
+
   const seen = installSeenResults(core)
   const { resultsArea, resultsContent, resultsReveal, resultsGoneFolderId, resultsBeingApplied } =
     installResultsStaging(core, seen)
   installResultsGone(core, resultsBeingApplied)
+
+  // The scan's results are asked only by a tab that shows its folder: the others have nothing to
+  // write them to (the server keeps them for when it is shown)
+  async function writeResults(job: ScanJob): Promise<boolean> {
+    try {
+      const response = await scanJobs.results(job.jobExternalId)
+      const finishedAt = response.completedAt ?? new Date().toISOString()
+      finishedByResults.value = { ...finishedByResults.value, [job.jobExternalId]: finishedAt }
+      context.showScanResults(job.rootFolderId, response, finishedAt)
+      return true
+    } catch (resultsError) {
+      logger.debug('[libraryImport] Failed to read the results of a scan:', resultsError)
+      unreadable.value = [...unreadable.value, job.jobExternalId]
+      return false
+    }
+  }
+
+  async function ownScanEnded(job: ScanJob) {
+    if (context.rootFolderId.value !== job.rootFolderId) return
+    // Running for the page until its rows are there: it never shows done without them
+    awaitingResults.value = [...awaitingResults.value, job.jobExternalId]
+    await writeResults(job)
+    awaitingResults.value = awaitingResults.value.filter((id) => id !== job.jobExternalId)
+  }
+
+  // Another browser's scan (or another tab's, not the current one) completed: the folder's saved
+  // results are the newer ones. The staging loads them once the user can be shown the change, or at
+  // once when nobody sees the page; Start Matching's rows are left alone until it ends
+  function otherScanEnded() {
+    core.noticeNewerResults()
+  }
+
+  const stopListening = [
+    scanJobs.onChange(({ job, before }) => {
+      const wasDone = before?.status === 'done'
+      if (job.status === 'done' && !wasDone && !job.foundAtOpen) {
+        if (job.jobExternalId === currentJob.value?.jobExternalId) void ownScanEnded(job)
+        else otherScanEnded()
+      }
+      // The server dropped the results the rows may come from: it says whether it still has them
+      const droppedStatus = job.status === 'replaced' || job.status === 'expired'
+      if (
+        wasDone &&
+        droppedStatus &&
+        context.rootFolderId.value === job.rootFolderId &&
+        !core.folderIsBeingScanned(job.rootFolderId)
+      )
+        void core.recheckShownFolder({ replaced: job.status === 'replaced' })
+      // Started by itself once the job ahead ended, nobody having answered: only the tab that started
+      // the scan says so, and not when Library Import shows the folder (its wheel says it)
+      if (
+        job.settledAutomatically &&
+        before &&
+        !before.settledAutomatically &&
+        isStarterTab(job, own()) &&
+        !(core.isSeen() && context.rootFolderId.value === job.rootFolderId)
+      )
+        announceSettledScan(folderLabels(job.rootFolderId).folderName, 'started-after-wait')
+    }),
+    // The scans are as the server has them after a reconnection or a restart: the rows shown too
+    scanJobs.onResynced((first) => {
+      // The first fetch is the tab opening: the folder's results were just asked
+      if (first) return
+      // What the server holds may be newer than the rows shown: a scan that ended meanwhile, or none left
+      void core.recheckShownFolder()
+      core.noticeNewerResults()
+    }),
+  ]
+  const shown = () => {
+    if (!document.hidden) void core.recheckShownFolder()
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', shown)
+  onScopeDispose(() => {
+    core.disposed = true
+    stopListening.forEach((stop) => stop())
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', shown)
+  })
 
   return {
     resultsArea,
@@ -400,9 +421,8 @@ export function createScanTasks(context: ScanTaskContext) {
     scanStatus,
     elsewhereScanning,
     waitingAnsweredFor,
-    ...installScanStarts(core),
-    ...installScanCancels(core),
-    ...installScanChecks(core),
-    ...installScanHistory(core),
+    triggerScan,
+    cancelScan,
+    stopWaitingForUser,
   }
 }

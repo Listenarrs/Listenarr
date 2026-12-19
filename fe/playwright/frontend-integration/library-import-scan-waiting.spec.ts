@@ -24,21 +24,19 @@ import {
   jobEnd,
   openLibraryImport,
   queueScanBehindArchive,
-  SCAN_POLL_MS,
   signedIn,
   stubScanFolders,
   toast,
   waitForScanStatus,
   waitingModal,
-  cogButton,
-  runUntil,
   pauseClock,
+  cogButton,
 } from './support/library-import-scan-helpers.js'
 
 // A Library Import scan that waits for the user: it is queued behind another browser's scan of
 // another folder. Left alone, the page settles it by itself once the other scan ends, and says so.
 // (A start that joins another browser's scan of its folder waits for nobody: see the scan tasks
-// spec.) The page's clock moves the 5 s poll.
+// spec.) The server's events reach the page at once.
 const behindArchive = { rootFolderPath: '/archive', startedAt: '2026-01-01T00:00:00Z' }
 
 // Scan on Incoming while another browser scans Archive: the start is queued, and the page is left for
@@ -79,7 +77,7 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
     }) => {
       await queueScanBehindArchive(page, api)
       const otherTab = await page.context().newPage()
-      await otherTab.goto(`/library-import?rootFolder=${incoming.id}`)
+      await api.gotoSynced(otherTab, `/library-import?rootFolder=${incoming.id}`)
       await expect(waitingModal(otherTab)).toBeVisible()
 
       await page.getByTestId(button).click()
@@ -122,16 +120,16 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
   }) => {
     await startQueuedAndLeaveForJobs(page, api)
     await expect(attentionToast(page)).toBeVisible(jobEnd)
-    const askedBeforeReload = api.calls('getLibraryImportScanStatus-queued').length
+    const listedBeforeReload = api.calls('getLibraryImportScanJobs').length
 
     await page.reload()
 
     await expect(page.getByTestId('job-row')).toContainText('Waiting for you')
-    // The reloaded page restored the scan and asked the server about it: past the point where a
+    // The reloaded page asked the server for its jobs and got the scan back: past the point where a
     // toast for a restored scan would have been raised
     await expect
-      .poll(() => api.calls('getLibraryImportScanStatus-queued').length)
-      .toBeGreaterThan(askedBeforeReload)
+      .poll(() => api.calls('getLibraryImportScanJobs').length)
+      .toBeGreaterThan(listedBeforeReload)
     await expect(toast(page)).toHaveCount(0)
   })
 
@@ -144,7 +142,7 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
     await expect(attentionToast(page)).toBeVisible(jobEnd)
 
     const otherTab = await page.context().newPage()
-    await otherTab.goto(`/library-import?rootFolder=${incoming.id}`)
+    await api.gotoSynced(otherTab, `/library-import?rootFolder=${incoming.id}`)
     await otherTab.getByTestId('waiting-decide').click()
 
     await expect(attentionToast(page)).toHaveCount(0)
@@ -164,12 +162,16 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       // The job is still in progress, and the page says it waits for the user
       await expect(page.getByTestId('job-row')).toContainText('Waiting for you')
 
+      // The toast stays while the clock is held
       await pauseClock(page)
       scan.run()
       // Not on Library Import: a toast says it started by itself
-      await runUntil(page, toast(page).filter({ hasText: 'started after the other scan' }))
-      await waitForScanStatus(page, 'running')
-      await expect(toast(page).filter({ hasText: 'started after the other scan' })).toBeVisible()
+      await expect(toast(page).filter({ hasText: 'started after the other scan' })).toBeVisible(
+        jobEnd,
+      )
+      // The Jobs page lists the scan as running now, and says why it started
+      await expect(page.getByTestId('job-row')).toContainText('Settled automatically')
+      await expect(page.getByTestId('job-row')).not.toContainText('Waiting for you')
     })
 
     test("leads to the scan's folder, where its wheel says it started, with no toast", async ({
@@ -186,7 +188,6 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       await expect(waitingModal(page).getByRole('button', { name: 'Queue my scan' })).toBeVisible()
 
       scan.run()
-      await page.clock.runFor(SCAN_POLL_MS)
       await expect(waitingModal(page)).toHaveCount(0)
       await waitForScanStatus(page, 'running')
       // On Library Import the wheel says it; nothing else does

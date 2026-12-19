@@ -29,6 +29,7 @@ import {
   httpError,
   newStore,
   resetHarness,
+  serverSays,
   scanEnds,
   unmatchedFile,
 } from './support/libraryImportScanHarness'
@@ -48,8 +49,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -173,6 +178,12 @@ describe('the results area, when another folder is shown', () => {
           errorReason: 'folder-unavailable',
         }),
       ])
+      serverSays((jobExternalId) => ({
+        jobExternalId,
+        status: 'Failed',
+        errorReason: 'folder-unavailable',
+        items: [],
+      }))
       scanEnds('elsewhere-1')
       await vi.waitFor(() => expect(store.scanHistory).toHaveLength(1))
       const reveals = revealsPlayed(store)

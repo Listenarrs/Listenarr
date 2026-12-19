@@ -16,31 +16,34 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, getActivePinia, setActivePinia } from 'pinia'
-import { START_RETRY_MS } from '@/utils/libraryImportScanTask'
+import { getActivePinia } from 'pinia'
 import {
-  completed,
+  canceledEvent,
+  completedEvent,
   disposeStores,
-  getUnmatchedScanStatus,
-  httpError,
   newStore,
-  queued,
+  ownOtherTab,
+  queuedEvent,
   resetHarness,
-  running,
-  savedTask,
-  scanEnds,
-  scanUnmatchedFiles,
-  serverSays,
-  twoTabs,
+  runningEvent,
+  scanEvent,
+  sentCommands,
+  server,
+  serverPushes,
+  startAnswer,
 } from './support/libraryImportScanHarness'
 
 vi.mock(
-  '@/services/api',
-  async () => (await import('./support/libraryImportScanHarness')).apiModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
+)
+vi.mock(
+  '@/services/api',
+  async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -55,24 +58,13 @@ const NEXT_BLOCKED_BY = { rootFolderPath: '/srv/third', startedAt: '2026-10-21T1
 
 // The server's answer to the click: the page's own job behind another folder's (queued)
 async function waitingStore() {
-  scanUnmatchedFiles.mockResolvedValueOnce({
-    jobExternalId: 'job-1',
-    outcome: 'queued',
-    blockedBy: BLOCKED_BY,
-  })
+  server.commandAnswers.set('start', () =>
+    startAnswer('job-1', { outcome: 'queued', blockedBy: BLOCKED_BY }),
+  )
   const store = await newStore()
   await store.triggerScan(1)
   return store
 }
-
-const endedAs =
-  (status: string, extra: object = {}) =>
-  (jobExternalId: string) => ({
-    jobExternalId,
-    status,
-    items: [],
-    ...extra,
-  })
 
 describe('a Library Import scan that waits for another job', () => {
   beforeEach(resetHarness)
@@ -80,168 +72,141 @@ describe('a Library Import scan that waits for another job', () => {
 
   describe('the job ahead of it in the queue', () => {
     it.each([
-      ['starts running', running],
-      ['finishes before it is seen running', (id: string) => completed(id, '/srv/1/A.mp3')],
-    ])('says the page settled it when its turn came and it %s', async (_, answer) => {
-      serverSays(queued)
+      ['starts running', () => runningEvent('job-1', { settledAutomatically: true })],
+      [
+        'finishes before it is seen running',
+        () => completedEvent('job-1', 1, { settledAutomatically: true }),
+      ],
+    ])('says the server settled it when its turn came and it %s', async (_, endEvent) => {
       const store = await waitingStore()
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
       expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' })
 
-      serverSays(answer)
-      scanEnds('job-1')
+      serverPushes(endEvent())
 
-      await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeUndefined())
+      expect(store.scanTask?.waitingForUser).toBeUndefined()
       expect(store.scanTask?.resolvedAutomatically).toBe('started-after-wait')
     })
 
     it('keeps what it waited behind once its turn came', async () => {
-      serverSays(queued)
       const store = await waitingStore()
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
 
-      serverSays(running)
-      scanEnds('job-1')
+      serverPushes(runningEvent('job-1'))
 
-      await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeUndefined())
+      expect(store.scanTask?.waitingForUser).toBeUndefined()
       expect(store.scanTask?.waitedBehind).toBe(BLOCKED_BY.rootFolderPath)
     })
 
     it('stops waiting without a word when it ends without ever running', async () => {
-      serverSays(queued)
       const store = await waitingStore()
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
 
-      serverSays(endedAs('Canceled'))
-      scanEnds('job-1')
+      serverPushes(canceledEvent('job-1'))
 
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('canceled'))
+      expect(store.scanTask?.status).toBe('canceled')
       expect(store.scanTask?.waitingForUser).toBeUndefined()
       expect(store.scanTask?.resolvedAutomatically).toBeUndefined()
     })
 
-    it('names the job ahead of it as the server says now, saved for every tab, while it stays queued', async () => {
-      serverSays(queued)
+    it('names the job ahead of it as the server says now, while it stays queued', async () => {
       const store = await waitingStore()
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
 
-      serverSays((jobExternalId) => ({ ...queued(jobExternalId), blockedBy: NEXT_BLOCKED_BY }))
-      scanEnds('job-1')
+      serverPushes(scanEvent('job-1', { status: 'Queued', blockedBy: NEXT_BLOCKED_BY }))
 
-      await vi.waitFor(() =>
-        expect(store.scanTask?.waitingForUser?.blockedBy).toEqual(NEXT_BLOCKED_BY),
-      )
-      expect(savedTask().waitingForUser).toEqual({ reason: 'queued', blockedBy: NEXT_BLOCKED_BY })
+      expect(store.scanTask?.waitingForUser?.blockedBy).toEqual(NEXT_BLOCKED_BY)
     })
 
     it('stays waiting while it is queued', async () => {
-      serverSays(queued)
       const store = await waitingStore()
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
 
-      scanEnds('job-1')
-      await Promise.resolve()
+      serverPushes(scanEvent('job-1', { status: 'Queued', blockedBy: BLOCKED_BY }))
 
       expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' })
     })
   })
 
-  // The toast "needs your attention" is for the tab whose start was answered, once: another tab,
-  // or this one after a reload, only shows the scan
-  describe('the tab that got the answer', () => {
-    it('is the only one that knows the scan was put in waiting', async () => {
-      serverSays(queued)
-      scanUnmatchedFiles.mockResolvedValueOnce({
-        jobExternalId: 'job-1',
-        outcome: 'queued',
-        blockedBy: BLOCKED_BY,
-      })
-      const { firstTab, secondTab } = await twoTabs()
+  // The toast "needs your attention" is for the tab whose start the server recorded, once: another tab
+  // of the browser only shows the scan, waiting like the first
+  describe('the tab that started it', () => {
+    it('knows the scan was put in waiting', async () => {
+      const store = await waitingStore()
 
-      await firstTab.triggerScan(1)
-      secondTab.checkScanResults()
-
-      expect(firstTab.waitingAnsweredFor).toBe(firstTab.scanTask?.jobExternalId)
-      expect(secondTab.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' })
-      expect(secondTab.waitingAnsweredFor).toBeNull()
+      expect(store.waitingAnsweredFor).toBe('job-1')
     })
 
-    it('is no tab after a reload', async () => {
-      serverSays(queued)
-      const closedTab = await waitingStore()
-      closedTab.$dispose()
-      setActivePinia(createPinia())
-
-      const reloaded = await newStore()
-      reloaded.checkScanResults()
-
-      expect(reloaded.scanTask?.waitingForUser).toBeDefined()
-      expect(reloaded.waitingAnsweredFor).toBeNull()
-    })
-
-    it('knows a scan its start did not answer at once, found waiting by the follow-up question', async () => {
-      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
-      scanUnmatchedFiles.mockRejectedValueOnce(httpError(503))
-      getUnmatchedScanStatus.mockResolvedValue({
-        jobExternalId: 'job-1',
-        status: 'Queued',
-        blockedBy: BLOCKED_BY,
-      })
+    it('is not a tab that only found the scan waiting: another tab of the browser started it', async () => {
       const store = await newStore()
-      await store.triggerScan(1)
 
-      await vi.advanceTimersByTimeAsync(START_RETRY_MS)
+      serverPushes(queuedEvent('job-1', { blockedBy: BLOCKED_BY }, { origin: ownOtherTab }))
 
-      await vi.waitFor(() =>
-        expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' }),
-      )
+      expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' })
+      expect(store.waitingAnsweredFor).toBeNull()
+    })
+
+    it('is the same tab after a reload: the server remembers which tab started the scan', async () => {
+      const store = await newStore()
+
+      serverPushes(queuedEvent('job-1', { blockedBy: BLOCKED_BY }))
+
       expect(store.waitingAnsweredFor).toBe('job-1')
     })
   })
 
-  // Queue my scan: the user decided, so the page settles nothing for them afterwards
+  // Queue my scan: the user decided, so the server settles nothing for them afterwards
   describe('once the user decided', () => {
-    it('forgets that the scan waits, saved for every tab', async () => {
-      serverSays(queued)
+    const answered = () =>
+      startAnswer('job-1', { acknowledgedBy: { browserId: 'browser-own', sessionId: 'tab-own' } })
+
+    it('tells the server, and forgets that the scan waits once it answers', async () => {
       const store = await waitingStore()
+      server.commandAnswers.set('acknowledge', () => ({ ...answered(), status: 'Queued' }))
 
       await store.stopWaitingForUser('job-1')
 
+      expect(sentCommands('acknowledge')).toEqual([{ jobExternalId: 'job-1' }])
       expect(store.scanTask?.waitingForUser).toBeUndefined()
-      expect(savedTask()?.waitingForUser).toBeUndefined()
-      expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1' })
+      expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'queued' })
+    })
+
+    it('forgets that the scan waits when another tab answered', async () => {
+      const store = await waitingStore()
+
+      serverPushes(
+        scanEvent('job-1', {
+          status: 'Queued',
+          blockedBy: BLOCKED_BY,
+          acknowledgedBy: ownOtherTab,
+        }),
+      )
+
+      expect(store.scanTask?.waitingForUser).toBeUndefined()
     })
 
     it('keeps what it waits behind, for the Jobs page to say what it waited for', async () => {
-      serverSays(queued)
       const store = await waitingStore()
+      server.commandAnswers.set('acknowledge', () => ({ ...answered(), status: 'Queued' }))
 
       await store.stopWaitingForUser('job-1')
 
       expect(store.scanTask?.waitedBehind).toBe(BLOCKED_BY.rootFolderPath)
-      expect(savedTask()?.waitedBehind).toBe(BLOCKED_BY.rootFolderPath)
-    })
-
-    it('leaves another scan alone', async () => {
-      serverSays(queued)
-      const store = await waitingStore()
-
-      await store.stopWaitingForUser('an-earlier-scan')
-
-      expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' })
     })
 
     it('settles nothing when the job ahead of a queued scan starts it', async () => {
-      serverSays(queued)
       const store = await waitingStore()
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
+      server.commandAnswers.set('acknowledge', () => ({ ...answered(), status: 'Queued' }))
       await store.stopWaitingForUser('job-1')
 
-      serverSays(running)
-      scanEnds('job-1')
+      serverPushes(runningEvent('job-1', { acknowledgedBy: ownOtherTab }))
 
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
+      expect(store.scanTask?.status).toBe('running')
       expect(store.scanTask?.resolvedAutomatically).toBeUndefined()
+    })
+
+    it('does not break when the server cannot be reached: the scan goes on waiting', async () => {
+      const store = await waitingStore()
+      server.commandAnswers.delete('acknowledge')
+
+      await store.stopWaitingForUser('job-1')
+
+      expect(store.scanTask?.waitingForUser).toMatchObject({ reason: 'queued' })
     })
   })
 })

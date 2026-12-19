@@ -30,8 +30,6 @@ import {
   waitForScanStatus,
 } from './support/library-import-scan-helpers.js'
 
-const SCAN_POLL_MS = 5_000
-
 // What the user watches on the results area is not news in the cog
 test.describe('the cog and a scan of the folder shown on Library Import (API-stubbed)', () => {
   test.beforeEach(async ({ api }) => stubScanFolders(api))
@@ -49,7 +47,6 @@ test.describe('the cog and a scan of the folder shown on Library Import (API-stu
     await expect(cogButton(page)).toHaveAccessibleName('Jobs')
 
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
     await waitForScanStatus(page, 'done', jobEnd)
     await expect(cogButton(page)).toHaveAccessibleName('Jobs')
   })
@@ -68,7 +65,6 @@ test.describe('the cog and a scan of the folder shown on Library Import (API-stu
     await expect(cogButton(page)).toHaveAccessibleName('Jobs, 1 unread')
 
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
     await waitForScanStatus(page, 'done', jobEnd)
     await expect(cogButton(page)).toHaveAccessibleName('Jobs, 1 unread')
 

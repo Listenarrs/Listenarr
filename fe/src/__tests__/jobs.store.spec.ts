@@ -135,6 +135,12 @@ describe('the job log, from the scans the server tells', () => {
       expect(useJobsStore().jobs[0]!.status).toBe('queued')
     })
 
+    it('is a plain queued job when the scan is queued behind nothing', () => {
+      scanJobs.jobs = [scan({ status: 'queued', blockedBy: null })]
+
+      expect(useJobsStore().jobs[0]!.status).toBe('queued')
+    })
+
     it('is a plain queued job for a scan another browser started: it waits for nobody here', () => {
       scanJobs.jobs = [scan({ status: 'queued', blockedBy, origin: other })]
 
@@ -463,6 +469,15 @@ describe('the job log, from the scans the server tells', () => {
       ])
     })
 
+    it('forgets what it erased of a scan the tab no longer knows, so the list does not grow for good', () => {
+      useHiddenKeys(ERASED_JOBS_STORAGE_KEY).hide(['gone-scan'])
+      scanJobs.jobs = staleScans()
+
+      useJobsStore().dismiss('library-import-scan-old-1')
+
+      expect(JSON.parse(sessionStorage.getItem('listenarr.jobs.erased')!)).toEqual(['old-1'])
+    })
+
     it('remembers what was erased after a reload of the tab', () => {
       scanJobs.jobs = staleScans()
       useJobsStore().dismiss('library-import-scan-old-1')
@@ -506,6 +521,17 @@ describe('the job log, from the scans the server tells', () => {
         menu: 'listenarr.jobs.notifications.hidden',
         keys: [`${ENDED}:done`],
       })
+    })
+
+    it('forgets what it hid of a job no longer in the log', () => {
+      useHiddenKeys(HIDDEN_NOTIFICATIONS_STORAGE_KEY).hide(['gone-job:done'])
+      scanJobs.jobs = endedAndRunning()
+
+      useJobsStore().dismissNotification(ENDED)
+
+      expect(JSON.parse(sessionStorage.getItem(HIDDEN_NOTIFICATIONS_STORAGE_KEY)!)).toEqual([
+        `${ENDED}:done`,
+      ])
     })
 
     it('hides a running job, which goes on, until it ends', () => {

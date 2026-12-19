@@ -27,7 +27,6 @@ import {
   jobEnd,
   openHistory,
   openLibraryImport,
-  SCAN_POLL_MS,
   scanningWheel,
   scanRunningModal,
   startScan,
@@ -54,7 +53,7 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await openHistory(page)
     await expect(historyLines(page)).toHaveCount(1)
     await expect(historyLines(page).first()).toContainText('Incoming')
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await expect(page.getByTestId('job-row')).toContainText('Scan of Incoming finished')
     await expect(page.getByTestId('job-row')).toContainText('1 unmatched book')
     await expect(page.getByTestId('job-action')).toHaveAccessibleName('See job results')
@@ -72,7 +71,7 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
 
     await openHistory(page)
     await expect(historyLines(page).getByTestId('origin-tag')).toHaveText('Another browser')
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     const row = page.getByTestId('job-row')
     await expect(row.locator('.col-source')).toHaveText('Another browser')
     await expect(row).toContainText('Started by another browser')
@@ -103,7 +102,6 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     // loads once the user is shown the change
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedFinished')
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
 
     await expect(scanningWheel(page)).toHaveCount(0)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
@@ -119,7 +117,6 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     first.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
@@ -151,7 +148,7 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await openLibraryImport(page, api)
     await expect(scanningWheel(page)).toBeVisible(jobEnd)
     const jobsTab = await page.context().newPage()
-    await jobsTab.goto('/jobs')
+    await api.gotoSynced(jobsTab, '/jobs')
 
     await jobsTab.getByTestId('job-cancel').click()
     const question = jobsTab.getByTestId('cancel-joined-modal')

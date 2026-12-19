@@ -490,10 +490,9 @@ onMounted(async () => {
   if (pageLeft) return
   loadColumnWidths()
 
-  // The browser's saved scans (running, finished, failed or canceled), restored before anything
-  // reads the scan: a tab opened while another folder is scanned would otherwise find none, and
-  // open on the default folder or start a second scan
-  await store.checkScanResults()
+  // The server's scans, fetched before anything reads the scan: a tab opened while another folder is
+  // scanned would otherwise find none, and open on the default folder or start a second scan
+  await store.scansSynced()
   if (pageLeft) return
 
   // A folder asked for in the address ("Scan for unmatched files" in Settings > Root Folders, a

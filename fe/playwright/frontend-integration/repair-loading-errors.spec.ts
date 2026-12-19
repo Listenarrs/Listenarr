@@ -1,4 +1,10 @@
-import { audiobookFixture, expect, libraryAudiobookFixture, test, LIBRARY_PATH } from '../support/test.js'
+import {
+  audiobookFixture,
+  expect,
+  libraryAudiobookFixture,
+  test,
+  LIBRARY_PATH,
+} from '../support/test.js'
 
 const temporaryId = 201
 const deletedId = 202
@@ -38,7 +44,9 @@ test.describe('Repair Books loading errors (API-stubbed)', () => {
       { statusCode: 503, body: { message: 'Temporary library read failure' } },
       { statusCode: 200, body: temporaryBook },
     ])
-    await api.stubAudiobookReplies(deletedId, [{ statusCode: 404, body: { message: 'Audiobook not found' } }])
+    await api.stubAudiobookReplies(deletedId, [
+      { statusCode: 404, body: { message: 'Audiobook not found' } },
+    ])
     await api.stubAudiobookReplies(availableId, [
       {
         statusCode: 200,
@@ -83,7 +91,9 @@ test.describe('Repair Books loading errors (API-stubbed)', () => {
     await api.wait('getAudiobook')
 
     await expect(temporaryRow.locator('[data-testid="repair-load-error"]')).toHaveCount(0)
-    await expect(temporaryRow.locator('[data-testid="match-title"]')).toHaveValue('Temporary Load Failure')
+    await expect(temporaryRow.locator('[data-testid="match-title"]')).toHaveValue(
+      'Temporary Load Failure',
+    )
     await expect(deletedRow.locator('[data-testid="repair-load-error"]')).toHaveCount(1)
     await expect.poll(() => api.calls('getAudiobook').length).toBe(4)
   })

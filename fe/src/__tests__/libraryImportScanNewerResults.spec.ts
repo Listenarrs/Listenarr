@@ -33,6 +33,12 @@ import {
   getUnmatchedJobs,
   scanEnds,
   unmatchedFile,
+  reconnect,
+  otherBrowser,
+  own,
+  runningEvent,
+  scanEvent,
+  serverPushes,
 } from './support/libraryImportScanHarness'
 import {
   anotherBrowserCompletes,
@@ -58,8 +64,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -159,6 +169,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
         const store = await pageShowingFolder1()
         getUnmatchedJobs.mockResolvedValue([listedJob({ status })])
         savedResults('/srv/1/B.mp3', NEWER_AT)
+        serverSays((jobExternalId) => ({ jobExternalId, status, items: [] }))
 
         scanEnds('elsewhere-1')
 
@@ -201,7 +212,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       useRootFoldersStore().folders = [{ id: 1, name: 'Folder 1', path: '/srv/1' }] as never
       store.setPageShown(true)
       await store.initFromRootFolder(1)
-      await store.checkScanResults()
+      await reconnect()
       await flushPromises()
 
       await ends(store)
@@ -220,6 +231,25 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       expect(reveals).toEqual([])
     })
 
+    it('leaves the rows alone for a finished scan the list holds beside the scan an event made it learn', async () => {
+      const store = await pageShowingFolder1()
+      // The tab learns a running scan from the list, which also holds one that finished before: found
+      // there, not news
+      getUnmatchedJobs.mockResolvedValue([
+        listedJob({ jobExternalId: 'finished-before' }),
+        listedJob({ jobExternalId: 'live', status: 'Processing', completedAt: null }),
+      ])
+
+      // An event with too little to make the scan from
+      serverPushes(runningEvent('live', {}, { origin: otherBrowser }))
+      await flushPromises()
+
+      expect(store.scanHistory.map((scan) => scan.jobExternalId)).toContain('finished-before')
+      // Asked once, for the scan the event spoke of (it dropped the folder's results): none for the older one
+      expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1)
+      expect(store.resultsReveal.revealing).toBe(false)
+    })
+
     it('leaves the rows alone for a scan found when the page opened', async () => {
       getUnmatchedJobs.mockResolvedValue([listedJob()])
       // The rows shown are older than the job: the folder's own load, after the restore, brings
@@ -231,7 +261,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await store.initFromRootFolder(1)
       getSavedUnmatchedFiles.mockClear()
 
-      await store.checkScanResults()
+      await reconnect()
       await flushPromises()
 
       expect(store.scanHistory).toHaveLength(1)
@@ -346,13 +376,13 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('done'))
       // What the server holds for the folder now is not newer than what the page showed
       savedResults('/srv/1/A.mp3', SHOWN_AT)
-      serverSays((jobExternalId) => ({
-        jobExternalId,
-        status: 'Replaced',
-        replacedBy: 'newer',
-        items: [],
-      }))
-      scanEnds('newer')
+      serverPushes(
+        scanEvent(
+          'elsewhere-1',
+          { status: 'Replaced', replacedBy: 'newer' },
+          { origin: otherBrowser },
+        ),
+      )
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('replaced'))
       await flushPromises()
       getSavedUnmatchedFiles.mockClear()
@@ -432,6 +462,7 @@ describe('the results of a scan another browser ran on the folder shown', () => 
       serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/C.mp3'))
 
       await store.triggerScan(1)
+      scanEnds('own-1', undefined, own)
 
       await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
       expect(paths(store)).toEqual(['/srv/1/C.mp3'])

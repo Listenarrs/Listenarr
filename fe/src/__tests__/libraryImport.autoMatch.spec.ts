@@ -23,6 +23,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { SearchResult } from '@/types'
 import type { LibraryImportItem } from '@/stores/libraryImport'
+import { server } from './support/libraryImportScanHarness'
+
+// What the server says the folder's saved results are
+const savedResultsAre = (answer: unknown) => server.queryAnswers.set('folderResults', () => answer)
 
 const advancedSearch = vi.fn()
 const getAudibleMetadata = vi.fn()
@@ -33,13 +37,17 @@ vi.mock('@/services/api', () => ({
     advancedSearch,
     getAudibleMetadata,
     getApplicationSettings,
-    getSavedUnmatchedFiles: vi.fn(),
   },
 }))
 
-vi.mock('@/services/signalr', () => ({
-  signalRService: { onUnmatchedScanComplete: vi.fn(() => () => {}) },
-}))
+vi.mock(
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
+)
 
 vi.mock('@/utils/logger', () => ({ logger: { debug: vi.fn() } }))
 
@@ -643,7 +651,6 @@ describe('library import automatic matching (issue #1237)', () => {
 
   it('restores confidence without storing full candidate pools, and invalidates it after changed audio', async () => {
     const { useLibraryImportStore } = await import('@/stores/libraryImport')
-    const { apiService } = await import('@/services/api')
     const store = useLibraryImportStore()
     const book = scannedBook('Book', 'Book', 'An Author')
     store.rootFolderId = 1
@@ -662,13 +669,13 @@ describe('library import automatic matching (issue #1237)', () => {
       format: 'MP3',
       durationSeconds: 36000,
     }
-    vi.mocked(apiService.getSavedUnmatchedFiles).mockResolvedValue({ items: [scan] })
+    savedResultsAre({ items: [scan] })
     setActivePinia(createPinia())
     const restored = useLibraryImportStore()
     await restored.initFromRootFolder(1)
     expect(restored.items[book.id]?.selected).toBe(true)
     expect(restored.items[book.id]?.matchAssessment?.confidence).toBeCloseTo(1)
-    vi.mocked(apiService.getSavedUnmatchedFiles).mockResolvedValue({
+    savedResultsAre({
       items: [{ ...scan, durationSeconds: 18000 }],
     })
     await restored.initFromRootFolder(1)
@@ -678,13 +685,12 @@ describe('library import automatic matching (issue #1237)', () => {
 
   it('ranks again after a rescan supplies previously missing duration evidence', async () => {
     const { useLibraryImportStore } = await import('@/stores/libraryImport')
-    const { apiService } = await import('@/services/api')
     const store = useLibraryImportStore()
     const book = { ...scannedBook('Book', 'Book', 'An Author'), detectedDurationSeconds: undefined }
     store.rootFolderId = 1
     const row = await matchOne(book, [result('B00TEST001', 'Book', 'An Author')])
     expect(row.matchAssessment?.decision).toBe('low-confidence')
-    vi.mocked(apiService.getSavedUnmatchedFiles).mockResolvedValue({
+    savedResultsAre({
       items: [
         {
           fullPath: book.id,
@@ -709,14 +715,13 @@ describe('library import automatic matching (issue #1237)', () => {
 
   it('invalidates a saved automatic choice when a one-second rescan change crosses the threshold', async () => {
     const { useLibraryImportStore } = await import('@/stores/libraryImport')
-    const { apiService } = await import('@/services/api')
     const store = useLibraryImportStore()
     const book = scannedBook('Book', 'Book', 'An Author')
     store.rootFolderId = 1
     const candidate = { ...result('B00TEST001', 'Book', 'An Author'), runtime: 36145 / 60 }
     const row = await matchOne(book, [candidate])
     expect(row.selected).toBe(true)
-    vi.mocked(apiService.getSavedUnmatchedFiles).mockResolvedValue({
+    savedResultsAre({
       items: [
         {
           fullPath: book.id,

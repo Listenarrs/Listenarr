@@ -37,12 +37,15 @@ import {
   scanEnds,
   scanUnmatchedFiles,
   serverSays,
+  own,
+  otherBrowser,
 } from './support/libraryImportScanHarness'
 import {
   hideTab,
   listedJob,
   NEWER_AT,
   pageShowingFolder1,
+  pushListedJob,
   paths,
   REVEAL_MS,
   revealOff,
@@ -59,8 +62,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -76,12 +83,17 @@ const reveal = (store: Store) => {
   const { revealing, revealText, revealTone } = store.resultsReveal
   return revealing ? { text: revealText, tone: revealTone } : null
 }
+// The scans the page knows: its current one, then the history
+const allScans = (store: Store) => [
+  ...(store.scanTask ? [store.scanTask] : []),
+  ...store.scanHistory,
+]
 const wheel = (store: Store) =>
   store.resultsReveal.pending ? (store.resultsReveal.pendingText ?? '') : null
 
 const elsewhere = (extra: Record<string, unknown> = {}) => {
   getUnmatchedJobs.mockResolvedValue([listedJob(extra)])
-  scanEnds('elsewhere-1')
+  pushListedJob(listedJob(extra))
 }
 
 describe('the results area reveals what happened to it', () => {
@@ -128,7 +140,6 @@ describe('the results area reveals what happened to it', () => {
           items: saved.items ? [{ ...(await oneFile()) }] : [],
           lastScannedAt: NEWER_AT,
         })
-      serverSays((jobExternalId) => ({ jobExternalId, status: 'Failed', items: [] }))
 
       elsewhere(job)
 
@@ -143,7 +154,7 @@ describe('the results area reveals what happened to it', () => {
       // The server restarted: it has nothing for the folder
       getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
 
-      reconnect()
+      await reconnect()
 
       await vi.waitFor(() =>
         expect(reveal(store)).toEqual({
@@ -180,7 +191,7 @@ describe('the results area reveals what happened to it', () => {
       }))
       getUnmatchedJobs.mockResolvedValue([listedJob()])
       savedResults('/srv/1/B.mp3', NEWER_AT)
-      scanEnds('elsewhere-1')
+      pushListedJob(listedJob())
       await vi.waitFor(() => expect(reveal(store)).not.toBeNull())
       stop()
 
@@ -234,7 +245,7 @@ describe('the results area reveals what happened to it', () => {
       getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: NEWER_AT })
       serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/B.mp3', '/srv/1/C.mp3'))
 
-      scanEnds('own-1')
+      scanEnds('own-1', undefined, own)
 
       await vi.waitFor(() =>
         expect(reveal(store)).toEqual({ text: 'Found 2 unmatched files', tone: 'success' }),
@@ -248,7 +259,7 @@ describe('the results area reveals what happened to it', () => {
       await ownScan(store)
       serverSays((jobExternalId) => completed(jobExternalId))
 
-      scanEnds('own-1')
+      scanEnds('own-1', undefined, own)
 
       await vi.waitFor(() =>
         expect(reveal(store)).toEqual({ text: 'All files are in your library', tone: 'success' }),
@@ -266,7 +277,7 @@ describe('the results area reveals what happened to it', () => {
         items: [],
       }))
 
-      scanEnds('own-1')
+      scanEnds('own-1', undefined, own)
 
       await vi.waitFor(() =>
         expect(reveal(store)).toEqual({
@@ -293,7 +304,8 @@ describe('the results area reveals what happened to it', () => {
       scanUnmatchedFiles.mockResolvedValueOnce({
         jobExternalId: 'other-job',
         outcome: 'joined',
-        blockedBy: { rootFolderPath: '/srv/1', startedAt: '2026-10-21T10:30:00Z' },
+        origin: otherBrowser,
+        joinedBy: [own],
       })
 
       await store.triggerScan(1)
@@ -313,6 +325,20 @@ describe('the results area reveals what happened to it', () => {
         finishedAt: SHOWN_AT,
         itemCount: 1,
       })
+    // What the server lists once the new scan started and the previous one was replaced by it
+    const listedPrevious = (itemCount = 1) => ({
+      ...listedJob({
+        jobExternalId: 'job-old',
+        status: 'Replaced',
+        enqueuedAt: '2026-10-21T09:00:00Z',
+        completedAt: SHOWN_AT,
+        itemCount,
+      }),
+      origin: own,
+      replacedBy: 'elsewhere-1',
+    })
+    const serverLists = (...jobs: object[]) => getUnmatchedJobs.mockResolvedValue(jobs)
+    const listedRunning = () => listedJob({ status: 'Processing', completedAt: null })
     const started = () => jobStarts('elsewhere-1', 'Processing')
     const replaced = () => jobChanges('job-old', 'Replaced', 'elsewhere-1')
     // The server dropped the folder's saved results when the new scan started
@@ -330,11 +356,12 @@ describe('the results area reveals what happened to it', () => {
 
       serverReplacedResults()
       for (const event of events) event()
-      reconnect()
+      serverLists(listedRunning(), listedPrevious())
+      await reconnect()
 
       await vi.waitFor(() => expect(wheel(store)).toBe('Another browser is scanning Folder 1…'))
       await vi.waitFor(() =>
-        expect(store.scanHistory.some((s) => s.status === 'replaced')).toBe(true),
+        expect(allScans(store).some((scan) => scan.status === 'replaced')).toBe(true),
       )
       expect(store.resultsContent?.kind).toBe('rows')
       expect(paths(store)).toEqual(['/srv/1/A.mp3'])
@@ -347,11 +374,12 @@ describe('the results area reveals what happened to it', () => {
 
       serverReplacedResults()
       for (const event of events) event()
-      reconnect()
+      serverLists(listedRunning(), listedPrevious(0))
+      await reconnect()
 
       await vi.waitFor(() => expect(wheel(store)).toBe('Another browser is scanning Folder 1…'))
       await vi.waitFor(() =>
-        expect(store.scanHistory.some((s) => s.status === 'replaced')).toBe(true),
+        expect(allScans(store).some((scan) => scan.status === 'replaced')).toBe(true),
       )
       expect(store.resultsContent?.kind).toBe('empty')
     })
@@ -365,10 +393,16 @@ describe('the results area reveals what happened to it', () => {
 
       serverReplacedResults()
       replaced()
-      reconnect()
+      serverLists(listedPrevious(), {
+        ...listedRunning(),
+        jobExternalId: 'own-1',
+        origin: own,
+        enqueuedAt: '2026-10-21T10:10:00Z',
+      })
+      await reconnect()
 
       await vi.waitFor(() =>
-        expect(store.scanHistory.some((s) => s.status === 'replaced')).toBe(true),
+        expect(allScans(store).some((scan) => scan.status === 'replaced')).toBe(true),
       )
       await flushPromises()
       expect(wheel(store)).toBe('Scanning Folder 1…')
@@ -384,10 +418,11 @@ describe('the results area reveals what happened to it', () => {
       started()
       replaced()
       await vi.waitFor(() =>
-        expect(store.scanHistory.some((s) => s.status === 'replaced')).toBe(true),
+        expect(allScans(store).some((scan) => scan.status === 'replaced')).toBe(true),
       )
       showTab()
-      reconnect()
+      serverLists(listedRunning(), listedPrevious())
+      await reconnect()
       await flushPromises()
 
       expect(wheel(store)).toBe('Another browser is scanning Folder 1…')

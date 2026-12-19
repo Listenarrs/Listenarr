@@ -25,14 +25,20 @@ export interface ScanFailureDescription {
   description: string
 }
 
-// Why a scan ended canceled: by this browser (any of its tabs), or by another one (the server
-// reported it canceled while this browser followed it)
+// Why a scan ended canceled: by this tab, by another tab of this browser, or by another browser (the
+// server's event says whose cancel it was)
 export const SCAN_CANCELED_HERE = 'canceled-here'
+export const SCAN_CANCELED_OTHER_TAB = 'canceled-other-tab'
 export const SCAN_CANCELED_ELSEWHERE = 'canceled-elsewhere'
 
 const CANCELED_HERE: ScanFailureDescription = {
   reason: 'Scan canceled',
   description: 'You canceled this scan. Scan again to see the results of this folder.',
+}
+const CANCELED_OTHER_TAB: ScanFailureDescription = {
+  reason: 'Scan canceled from another tab',
+  description:
+    'This scan was canceled from another tab. Scan again to see the results of this folder.',
 }
 const CANCELED_ELSEWHERE: ScanFailureDescription = {
   reason: 'Scan canceled from another browser',
@@ -69,8 +75,10 @@ export function describeScanFailure(
   task: Pick<LibraryImportScanTask, 'error' | 'errorReason'> &
     Partial<Pick<LibraryImportScanTask, 'status' | 'startRefused'>>,
 ): ScanFailureDescription {
-  if (task.status === 'canceled')
-    return task.errorReason === SCAN_CANCELED_ELSEWHERE ? CANCELED_ELSEWHERE : CANCELED_HERE
+  if (task.status === 'canceled') {
+    if (task.errorReason === SCAN_CANCELED_ELSEWHERE) return CANCELED_ELSEWHERE
+    return task.errorReason === SCAN_CANCELED_OTHER_TAB ? CANCELED_OTHER_TAB : CANCELED_HERE
+  }
   if (task.errorReason === 'start-failed')
     return { reason: 'Scan could not start', description: task.error ?? 'The request failed.' }
   if (task.errorReason === UNMATCHED_SCAN_START_UNANSWERED)

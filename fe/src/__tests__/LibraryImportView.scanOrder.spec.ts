@@ -18,6 +18,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { OTHER_ORIGIN, scanJob, scanJobsFake } from './support/scanJobsFake'
 
 vi.mock('vue-router', async () => {
   const { reactive } = await import('vue')
@@ -26,6 +27,11 @@ vi.mock('vue-router', async () => {
     useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   }
 })
+vi.mock('@/stores/scanJobs', async () => (await import('./support/scanJobsFake')).scanJobsModule)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/scanJobsFake')).identityModule,
+)
 
 import LibraryImportView from '@/views/library/LibraryImportView.vue'
 import LibraryImportScanHistory from '@/components/domain/audiobook/LibraryImportScanHistory.vue'
@@ -36,28 +42,26 @@ import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import type { RootFolder, SystemReadiness } from '@/types'
 import type { LibraryImportScanTask } from '@/stores/libraryImport'
 
-// Two browsers on the same folder: this one's own last scan (11:06 PM) turned invalid with a server
-// restart; the other browser scanned the folder later (11:41 PM) and found nothing
+// Two browsers on the same folder: this one's own last scan (11:06 PM) expired with a server restart; the
+// other browser scanned the folder later (11:41 PM) and found nothing
 const scan = (
   jobExternalId: string,
   startedAt: string,
-  extra: Partial<LibraryImportScanTask> = {},
-): LibraryImportScanTask => ({
-  jobExternalId,
-  rootFolderId: 2,
-  folderName: 'Folder 2',
-  folderPath: '/srv/2',
-  errorReason: null,
-  status: 'done',
-  startedAt,
-  finishedAt: startedAt,
-  error: null,
-  itemCount: 0,
-  ...extra,
-})
-const ownInvalid = () => scan('own', '2026-12-11T23:06:00Z', { status: 'invalid', itemCount: 4 })
+  extra: Parameters<typeof scanJob>[0] = {},
+) =>
+  scanJob({
+    jobExternalId,
+    rootFolderId: 2,
+    rootFolderPath: '/srv/2',
+    status: 'done',
+    startedAt,
+    finishedAt: startedAt,
+    itemCount: 0,
+    ...extra,
+  })
+const ownExpired = () => scan('own', '2026-12-11T23:06:00Z', { status: 'expired', itemCount: 4 })
 const foreignDone = () =>
-  scan('foreign', '2026-12-11T23:41:00Z', { startedElsewhere: true, itemCount: 0 })
+  scan('foreign', '2026-12-11T23:41:00Z', { origin: OTHER_ORIGIN, itemCount: 0 })
 
 function mountView() {
   const pinia = createPinia()
@@ -80,27 +84,26 @@ function mountView() {
   return { wrapper, store }
 }
 
+const historyIds = (wrapper: ReturnType<typeof mountView>['wrapper']) =>
+  wrapper
+    .findComponent(LibraryImportScanHistory)
+    .props('scans')
+    .map((s: LibraryImportScanTask) => s.jobExternalId)
+
 describe('the scans of a folder, newest started first, whichever browser ran them', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    localStorage.clear()
     sessionStorage.clear()
+    scanJobsFake.jobs = []
   })
 
   async function ownOlderThanForeign() {
     const view = mountView()
     await flushPromises()
-    view.store.scanTask = ownInvalid()
-    view.store.scanHistory = [foreignDone()]
+    scanJobsFake.jobs = [foreignDone(), ownExpired()]
     await flushPromises()
     return view
   }
-
-  it('takes the newer scan of another browser as the folder’s latest, over this browser’s older one', async () => {
-    const { store } = await ownOlderThanForeign()
-
-    expect(store.latestScanOf(2)?.jobExternalId).toBe('foreign')
-  })
 
   it('says all files are in the library, not that the results are gone', async () => {
     const { wrapper } = await ownOlderThanForeign()
@@ -112,29 +115,19 @@ describe('the scans of a folder, newest started first, whichever browser ran the
   it('lists the scans newest first in the history', async () => {
     const { wrapper } = await ownOlderThanForeign()
 
-    expect(
-      wrapper
-        .findComponent(LibraryImportScanHistory)
-        .props('scans')
-        .map((s: LibraryImportScanTask) => s.jobExternalId),
-    ).toEqual(['foreign', 'own'])
+    expect(historyIds(wrapper)).toEqual(['foreign', 'own'])
   })
 
   it('keeps this browser’s newer scan first, and the current scan first when they started together', async () => {
-    const { wrapper, store } = mountView()
+    const { wrapper } = mountView()
     await flushPromises()
-    store.scanTask = scan('own', '2026-12-11T23:41:00Z')
-    store.scanHistory = [
-      scan('same-time', '2026-12-11T23:41:00Z', { startedElsewhere: true }),
-      scan('older', '2026-12-11T23:06:00Z', { startedElsewhere: true }),
+    scanJobsFake.jobs = [
+      scan('own', '2026-12-11T23:41:00Z'),
+      scan('same-time', '2026-12-11T23:41:00Z', { origin: OTHER_ORIGIN }),
+      scan('older', '2026-12-11T23:06:00Z', { origin: OTHER_ORIGIN }),
     ]
     await flushPromises()
 
-    expect(
-      wrapper
-        .findComponent(LibraryImportScanHistory)
-        .props('scans')
-        .map((s: LibraryImportScanTask) => s.jobExternalId),
-    ).toEqual(['own', 'same-time', 'older'])
+    expect(historyIds(wrapper)).toEqual(['own', 'same-time', 'older'])
   })
 })

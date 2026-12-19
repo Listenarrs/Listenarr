@@ -96,7 +96,6 @@ const STATUS_LABELS: Record<LibraryImportScanTask['status'], string> = {
   canceled: 'Canceled',
   replaced: 'Replaced',
   expired: 'Expired',
-  invalid: 'No longer known to the server',
 }
 
 const statusLabel = computed(() => STATUS_LABELS[props.scanTask.status])

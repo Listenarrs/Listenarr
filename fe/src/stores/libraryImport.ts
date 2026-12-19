@@ -17,6 +17,7 @@
  */
 import { defineStore } from 'pinia'
 import { createScanTasks } from '@/stores/libraryImportScanTasks'
+import { useScanJobsStore } from '@/stores/scanJobs'
 import { ref, computed } from 'vue'
 import { apiService } from '@/services/api'
 import { getApiValidationError } from '@/services/apiErrors'
@@ -238,6 +239,7 @@ function restoreImportItem(
 }
 
 export const useLibraryImportStore = defineStore('libraryImport', () => {
+  const scanJobs = useScanJobsStore()
   const items = ref<Record<string, LibraryImportItem>>({})
   const lookupQueue = ref<string[]>([])
   const isProcessing = ref(false)
@@ -305,7 +307,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     const load = _showFolder(id)
     if (user) loadingLoad.value = load
     try {
-      const saved = await apiService.getSavedUnmatchedFiles(id)
+      const saved = await scanJobs.folderResults(id)
       if (load !== currentLoad) return
       lastScannedAt.value = saved.lastScannedAt ?? null
       scanWarnings.value = saved.warnings ?? []
@@ -369,10 +371,6 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     triggerScan,
     cancelScan,
     stopWaitingForUser,
-    dismissScan,
-    deleteScans,
-    latestScanOf,
-    checkScanResults,
   } = createScanTasks({
     rootFolderId,
     resultsLoaded,
@@ -854,15 +852,13 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
     matchedCount,
     // The scan this tab's start answer put in waiting (not saved)
     waitingAnsweredFor,
+    // Resolves once the tab has the server's scans (a page that reads them waits for it)
+    scansSynced: scanJobs.whenSynced,
     // Actions
     initFromRootFolder,
     triggerScan,
     cancelScan,
     stopWaitingForUser,
-    dismissScan,
-    deleteScans,
-    latestScanOf,
-    checkScanResults,
     startProcessing,
     stopProcessing,
     processNext,

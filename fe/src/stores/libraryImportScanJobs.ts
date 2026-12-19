@@ -243,6 +243,12 @@ export function createScanJobs(deps: ScanJobsDeps) {
     }
   }
 
+  // A scan the user answered no longer waits for the user: what it waited behind is kept, so the Jobs
+  // page can still say it
+  function noteWaitedBehind(job: ScanJob) {
+    if (job.acknowledgedBy && job.blockedBy) job.waitedBehind = job.blockedBy.rootFolderPath
+  }
+
   function applyTo(job: ScanJob, event: JobEventEnvelope) {
     const { payload } = event
     const status = STATUS_OF_SERVER[textOf(payload.status) ?? '']
@@ -267,6 +273,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
     job.origin = event.origin ?? job.origin
     job.joinedBy = originsOf(payload.joinedBy)
     job.acknowledgedBy = (payload.acknowledgedBy as JobEventOrigin | null) ?? null
+    noteWaitedBehind(job)
     job.lastChangeBy = event.lastChangeBy
     job.eventId = event.eventId
     job.lastChangeOwn = isOwnChange(event.triggeredBy, deps.own())
@@ -280,7 +287,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
     const job = known ?? jobOfEvent(event)
     if (!job) {
       // Too little to make the scan from: the list has all of it
-      if (!known && !isUnknownFolder(event)) void learn()
+      if (!known && !isUnknownFolder(event)) void learn(event)
       return
     }
     applyTo(job, event)
@@ -295,15 +302,20 @@ export function createScanJobs(deps: ScanJobsDeps) {
     return !!rootFolderPath && !deps.folderOfPath(rootFolderPath)
   }
 
-  // Asks the server for its scans and adds those this tab does not have
-  async function learn() {
+  // Asks the server for its scans and adds those this tab does not have. A scan an event spoke of is
+  // news, not something found when the page opened; the event is applied after, if it is newer than
+  // the list
+  async function learn(event: JobEventEnvelope) {
     const answer = (await deps.query('list', {})) as { jobs?: Array<Record<string, unknown>> }
     for (const listed of answer.jobs ?? []) {
       const job = jobOfListed(listed)
       if (!job || state.byId[job.jobExternalId]) continue
+      if (job.jobExternalId === event.jobExternalId) job.foundAtOpen = false
       state.byId[job.jobExternalId] = job
       announce(state.byId[job.jobExternalId]!, null, null)
     }
+    // Applied only when the list had the scan: it would ask the list again for ever otherwise
+    if (state.byId[event.jobExternalId!]) applyEvent(event)
   }
 
   // The whole state again, as a new browser asks for it: the server's list, plus the scans this tab saw
@@ -323,6 +335,10 @@ export function createScanJobs(deps: ScanJobsDeps) {
       job.canceling = state.byId[job.jobExternalId]?.canceling ?? false
       fresh[job.jobExternalId] = job
     }
+    // A scan this tab saw finish that the server no longer lists lost its results with it
+    const listedIds = new Set((answer.jobs ?? []).map((listed) => textOf(listed.jobExternalId)))
+    for (const job of Object.values(fresh))
+      if (job.status === 'done' && !listedIds.has(job.jobExternalId)) job.status = 'expired'
     state.byId = fresh
     return {
       latestEventId: answer.latestEventId,
@@ -348,6 +364,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
     job.origin = (answer.origin as JobEventOrigin | null) ?? job.origin
     job.joinedBy = originsOf(answer.joinedBy)
     job.acknowledgedBy = (answer.acknowledgedBy as JobEventOrigin | null) ?? null
+    noteWaitedBehind(job)
     job.lastChangeBy = (answer.lastChangeBy as JobEventOrigin | null) ?? null
     job.eventId = eventId ?? job.eventId
     job.lastChangeOwn = true
@@ -362,14 +379,15 @@ export function createScanJobs(deps: ScanJobsDeps) {
     'job_ended',
   ]
 
-  async function start(rootFolderId: number) {
+  // The page may make the scan's id itself, to show the scan while its start is on its way
+  async function start(rootFolderId: number, jobExternalIdMade: string = deps.newJobId()) {
     const folder = deps.folderOfId(rootFolderId)
     if (!folder) throw new ScanStartRefused('root_folder_not_found', 'Root folder not found')
     let answer: Record<string, unknown>
     try {
       answer = (await deps.command('start', {
         rootFolderId,
-        jobExternalId: deps.newJobId(),
+        jobExternalId: jobExternalIdMade,
       })) as Record<string, unknown>
     } catch (error) {
       const { code } = error as { code?: string }
@@ -409,9 +427,10 @@ export function createScanJobs(deps: ScanJobsDeps) {
       }
       state.byId[jobExternalId] = job
       job = state.byId[jobExternalId]!
-      // The answer to a start says who started it and where the events stand; the state is the outcome's
-      applyAnswer(job, { ...answer, status: undefined })
     }
+    // The answer says who started the scan, who joined it and where the events stand (an event that
+    // came first and is newer stands); the state is the outcome's
+    applyAnswer(job, { ...answer, status: undefined })
     return { outcome, job }
   }
 
@@ -445,9 +464,10 @@ export function createScanJobs(deps: ScanJobsDeps) {
   }
   return {
     get jobs(): ScanJob[] {
-      return Object.values(state.byId).sort(
-        (left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt),
-      )
+      // Newest started first; two that started at the same moment, the one learnt last first
+      return Object.values(state.byId)
+        .reverse()
+        .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))
     },
     jobOf: (id: string): ScanJob | undefined => state.byId[id],
     applyEvent,

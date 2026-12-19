@@ -18,17 +18,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { useToast } from '@/services/toastService'
-import { useRootFoldersStore } from '@/stores/rootFolders'
 import {
   disposeStores,
   newStore,
-  queued,
+  canceledEvent,
+  getRootFolders,
+  ownOtherTab,
+  queuedEvent,
   resetHarness,
-  running,
-  scanEnds,
-  scanUnmatchedFiles,
-  serverSays,
-  twoTabs,
+  runningEvent,
+  server,
+  serverPushes,
+  startAnswer,
+  own,
 } from './support/libraryImportScanHarness'
 
 vi.mock(
@@ -36,8 +38,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -50,25 +56,23 @@ const FOLDER_NAME = 'Audiobooks A'
 
 const toastMessages = () => useToast().toasts.map((toast) => toast.message)
 
-// The job ahead of a queued scan still holds it: the server answers queued until the test says more
+// The job ahead of a queued scan still holds it: the server answered the start queued
 async function waitingStore() {
-  serverSays(queued)
-  useRootFoldersStore().folders = [{ id: 1, name: FOLDER_NAME, path: '/srv/1' }] as never
-  scanUnmatchedFiles.mockResolvedValueOnce({
-    jobExternalId: 'job-1',
-    outcome: 'queued',
-    blockedBy: BLOCKED_BY,
-  })
+  getRootFolders.mockResolvedValue([
+    { id: 1, name: FOLDER_NAME, path: '/srv/1' },
+    { id: 2, name: 'Audiobooks B', path: '/srv/2' },
+  ])
+  server.commandAnswers.set('start', () =>
+    startAnswer('job-1', { outcome: 'queued', blockedBy: BLOCKED_BY }),
+  )
   const store = await newStore()
   await store.triggerScan(1)
   return store
 }
 
-const endedAs = (status: string) => (jobExternalId: string) => ({
-  jobExternalId,
-  status,
-  items: [],
-})
+// The server started the scan by itself once the job ahead of it ended
+const settledByServer = () =>
+  serverPushes(runningEvent('job-1', { settledAutomatically: true }, { origin: own }))
 
 // The page tells the user, with a toast, how a scan it settled by itself ended up: the one
 // exception to the rule of no toast for a scan
@@ -81,10 +85,9 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
 
   it('says so when the page runs the scan after the job ahead of it in the queue', async () => {
     const store = await waitingStore()
-    await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeDefined())
-    serverSays(running)
+    expect(store.scanTask?.waitingForUser).toBeDefined()
 
-    scanEnds('job-1')
+    settledByServer()
 
     await vi.waitFor(() =>
       expect(toastMessages()).toEqual([
@@ -98,10 +101,9 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
     const store = await waitingStore()
     store.setPageShown(true)
     await store.initFromRootFolder(1)
-    await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeDefined())
-    serverSays(running)
+    expect(store.scanTask?.waitingForUser).toBeDefined()
 
-    scanEnds('job-1')
+    settledByServer()
 
     await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
     expect(store.resultsReveal.pendingText).toBe('Scanning Audiobooks A…')
@@ -110,16 +112,11 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
 
   it("says so when Library Import shows another folder than the scan's", async () => {
     const store = await waitingStore()
-    useRootFoldersStore().folders = [
-      { id: 1, name: FOLDER_NAME, path: '/srv/1' },
-      { id: 2, name: 'Audiobooks B', path: '/srv/2' },
-    ] as never
     store.setPageShown(true)
     await store.initFromRootFolder(2)
-    await vi.waitFor(() => expect(store.scanTask?.waitingForUser).toBeDefined())
-    serverSays(running)
+    expect(store.scanTask?.waitingForUser).toBeDefined()
 
-    scanEnds('job-1')
+    settledByServer()
 
     await vi.waitFor(() =>
       expect(toastMessages()).toEqual([
@@ -130,11 +127,9 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
 
   it('says nothing when the user queued the scan', async () => {
     const store = await waitingStore()
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
     await store.stopWaitingForUser('job-1')
 
-    serverSays(running)
-    scanEnds('job-1')
+    serverPushes(runningEvent('job-1', { acknowledgedBy: own }, { origin: own }))
 
     await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
     expect(toastMessages()).toEqual([])
@@ -142,32 +137,21 @@ describe('the toast of a Library Import scan the page settled by itself', () => 
 
   it('says nothing when a queued scan ends without ever running', async () => {
     const store = await waitingStore()
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
 
-    serverSays(endedAs('Canceled'))
-    scanEnds('job-1')
+    serverPushes(canceledEvent('job-1', { origin: own }))
 
     await vi.waitFor(() => expect(store.scanTask?.status).toBe('canceled'))
     expect(toastMessages()).toEqual([])
   })
 
-  it('says it once, in the tab that settled the scan, not in every tab', async () => {
-    useRootFoldersStore().folders = [{ id: 1, name: FOLDER_NAME, path: '/srv/1' }] as never
-    const { firstTab, secondTab } = await twoTabs()
-    serverSays(queued)
-    scanUnmatchedFiles.mockResolvedValueOnce({
-      jobExternalId: 'job-1',
-      outcome: 'queued',
-      blockedBy: BLOCKED_BY,
-    })
-    await firstTab.triggerScan(1)
-    secondTab.checkScanResults()
-    serverSays(running)
+  it('says it once, in the tab that started the scan, not in the other tabs of the browser', async () => {
+    getRootFolders.mockResolvedValue([{ id: 1, name: FOLDER_NAME, path: '/srv/1' }])
+    const store = await newStore()
+    serverPushes(queuedEvent('job-1', { blockedBy: BLOCKED_BY }, { origin: ownOtherTab }))
 
-    scanEnds('job-1')
+    serverPushes(runningEvent('job-1', { settledAutomatically: true }, { origin: ownOtherTab }))
 
-    await vi.waitFor(() => expect(firstTab.scanTask?.status).toBe('running'))
-    await vi.waitFor(() => expect(secondTab.scanTask?.status).toBe('running'))
-    expect(toastMessages()).toHaveLength(1)
+    expect(store.scanTask?.status).toBe('running')
+    expect(toastMessages()).toEqual([])
   })
 })

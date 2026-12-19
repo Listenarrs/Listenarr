@@ -20,7 +20,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { watch } from 'vue'
 import { expect, vi } from 'vitest'
-import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useToast } from '@/services/toastService'
 import { resultsReveal } from '@/utils/resultsReveal'
 import {
@@ -35,6 +34,13 @@ import {
   scanEnds,
   serverSays,
   unmatchedFile,
+  canceledEvent,
+  completedEvent,
+  failedEvent,
+  otherBrowser,
+  queuedEvent,
+  runningEvent,
+  serverPushes,
 } from './libraryImportScanHarness'
 
 // The reveal of the results area plays in these specs, on the page clock: the line is readable for
@@ -68,6 +74,32 @@ export function listedJob(extra: Record<string, unknown> = {}) {
   }
 }
 
+// The server tells the event of a job another browser ran, as the job is listed (its status says which)
+export function pushListedJob(job: ReturnType<typeof listedJob>) {
+  const origin = { origin: otherBrowser }
+  const start = { rootFolderPath: job.rootFolderPath, startedAt: job.enqueuedAt }
+  const id = job.jobExternalId
+  if (job.status === 'Failed')
+    serverPushes(
+      failedEvent(
+        id,
+        {
+          error: null,
+          errorReason: (job as { errorReason?: string }).errorReason ?? null,
+          ...start,
+        },
+        origin,
+      ),
+    )
+  else if (job.status === 'Canceled')
+    serverPushes(
+      canceledEvent(id, { ...origin, triggeredBy: otherBrowser, lastChangeBy: otherBrowser }),
+    )
+  else if (job.status === 'Queued') serverPushes(queuedEvent(id, start, origin))
+  else if (job.status === 'Processing') serverPushes(runningEvent(id, start, origin))
+  else serverPushes(completedEvent(id, job.itemCount as number, start, origin))
+}
+
 export const savedResults = (fullPath: string, lastScannedAt: string) =>
   getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile(fullPath)], lastScannedAt })
 
@@ -85,24 +117,21 @@ export async function pageShowingFolder1({
     getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
   else savedResults('/srv/1/A.mp3', SHOWN_AT)
   const store = await newStore()
-  useRootFoldersStore().folders = [
-    { id: 1, name: 'Folder 1', path: '/srv/1' },
-    { id: 2, name: 'Folder 2', path: '/srv/2' },
-  ] as never
   store.setPageShown(true)
   await store.initFromRootFolder(1)
   beforeCheck?.(store)
-  await store.checkScanResults()
+  // The scans the server holds, fetched as the tab does when it opens
+  await reconnect()
   await flushPromises()
   getUnmatchedJobs.mockClear()
   return store
 }
 
-// Another browser's scan of folder 1 completes: the page hears the end, and lists the jobs
+// Another browser's scan of folder 1 completes: the page hears the end, and the list says what it is
 export function anotherBrowserCompletes() {
   getUnmatchedJobs.mockResolvedValue([listedJob()])
   savedResults('/srv/1/B.mp3', NEWER_AT)
-  scanEnds('elsewhere-1')
+  pushListedJob(listedJob())
 }
 
 // Start Matching on the rows shown, held until the test lets its search end
@@ -150,8 +179,7 @@ export function revealsPlayed(store: Awaited<ReturnType<typeof newStore>>) {
 export async function followedScanCompletes(store: Awaited<ReturnType<typeof newStore>>) {
   serverSays(running)
   getUnmatchedJobs.mockResolvedValue([listedJob({ status: 'Processing', completedAt: null })])
-  reconnect()
-  reconnect()
+  await reconnect()
   await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
   serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/B.mp3'))
   savedResults('/srv/1/B.mp3', NEWER_AT)
@@ -167,3 +195,8 @@ export function showTab() {
 export const paths = (store: Awaited<ReturnType<typeof newStore>>) =>
   store.itemList.map((item) => item.fullPath)
 export const toastMessages = () => useToast().toasts.map((toast) => toast.message)
+
+// Another browser's scan of folder 1 that runs, as the server says it
+export function jobStartsOf(jobExternalId: string) {
+  pushListedJob(listedJob({ jobExternalId, status: 'Processing', completedAt: null }))
+}

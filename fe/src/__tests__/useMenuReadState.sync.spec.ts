@@ -103,4 +103,23 @@ describe('what the user read, told to the other tabs of the browser', () => {
 
     expect(read.unreadCount([item('job-1'), item('job-2')])).toBe(1)
   })
+
+  it('reads nothing of what another tab dismissed: only what it read counts', () => {
+    const key = newKey()
+    const read = useMenuReadState(key)
+
+    channel.hear({ kind: 'NotificationsDismissed', menu: key, keys: ['job-1\nScan finished'] })
+
+    expect(read.unreadCount([item('job-1')])).toBe(1)
+  })
+
+  it('keeps what it read itself when another tab tells what it read', () => {
+    const key = newKey()
+    const read = useMenuReadState(key)
+    read.markRead([item('job-1')])
+
+    channel.hear({ kind: 'NotificationsRead', menu: key, keys: ['job-2\nScan finished'] })
+
+    expect(read.unreadCount([item('job-1'), item('job-2')])).toBe(0)
+  })
 })

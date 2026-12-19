@@ -24,6 +24,13 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
 
+vi.mock('@/stores/scanJobs', async () => (await import('./support/scanJobsFake')).scanJobsModule)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/scanJobsFake')).identityModule,
+)
+
+import { scanJob, scanJobsFake } from './support/scanJobsFake'
 import LibraryImportView from '@/views/library/LibraryImportView.vue'
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useRootFoldersStore } from '@/stores/rootFolders'
@@ -31,16 +38,8 @@ import { useConfigurationStore } from '@/stores/configuration'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import type { RootFolder, SystemReadiness } from '@/types'
 
-const runningScan = () => ({
-  jobExternalId: 'job-1',
-  rootFolderId: 2,
-  folderName: 'Folder 2',
-  status: 'running' as const,
-  startedAt: '2026-10-21T10:00:00Z',
-  finishedAt: null,
-  error: null,
-  itemCount: null,
-})
+const runningScan = () =>
+  scanJob({ jobExternalId: 'job-1', rootFolderId: 2, rootFolderPath: '/srv/2' })
 
 async function mountShowingRows() {
   const pinia = createPinia()
@@ -51,7 +50,6 @@ async function mountShowingRows() {
   useConfigurationStore().loadApplicationSettings = vi.fn().mockResolvedValue(undefined)
   useFilesystemReadinessStore().readiness = { filesystemReady: true } as unknown as SystemReadiness
   const store = useLibraryImportStore()
-  store.checkScanResults = vi.fn().mockResolvedValue(undefined)
   store.initFromRootFolder = vi.fn(async (rootFolderId: number) => {
     store.rootFolderId = rootFolderId
     store.items = {
@@ -84,6 +82,7 @@ async function mountShowingRows() {
 describe('LibraryImportView while newer scan results are loaded', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    scanJobsFake.jobs = []
     sessionStorage.clear()
     localStorage.clear()
   })
@@ -100,9 +99,9 @@ describe('LibraryImportView while newer scan results are loaded', () => {
 
   // The old Scanning panel, spinner and fade are gone: the rows stay, greyed out under the wheel
   it('greys the rows out under a wheel with its line while a scan runs', async () => {
-    const { wrapper, store } = await mountShowingRows()
+    const { wrapper } = await mountShowingRows()
 
-    store.scanTask = runningScan()
+    scanJobsFake.jobs = [runningScan()]
     await flushPromises()
 
     expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe(
@@ -126,7 +125,7 @@ describe('LibraryImportView while newer scan results are loaded', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(false)
 
-    store.scanTask = runningScan()
+    scanJobsFake.jobs = [runningScan()]
     await flushPromises()
 
     expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe(

@@ -20,30 +20,40 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { useToast } from '@/services/toastService'
 import {
-  completed,
+  completedEvent,
   disposeStores,
-  getUnmatchedScanStatus,
-  httpError,
+  failedEvent,
+  getUnmatchedResults,
   newStore,
-  queued,
+  otherBrowser,
+  own,
+  reconnect,
   resetHarness,
-  running,
+  resultsOf,
+  runningEvent,
   saveTask,
   savedScan,
-  savedTask,
-  scanEnds,
+  scanEvent,
   scanUnmatchedFiles,
-  serverSays,
+  serverPushes,
 } from './support/libraryImportScanHarness'
-import { pageShowingFolder1, toastMessages } from './support/libraryImportNewerResultsHelpers'
+import {
+  jobStartsOf,
+  pageShowingFolder1,
+  toastMessages,
+} from './support/libraryImportNewerResultsHelpers'
 
 vi.mock(
   '@/services/api',
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -51,9 +61,10 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).loggerModule,
 )
 
-const endedAs =
-  (status: string, extra: object = {}) =>
-  (jobExternalId: string) => ({ jobExternalId, status, items: [], ...extra })
+// What the server says of the scan another browser ran that this browser joined: its origin, and this
+// browser among those who joined it
+const joinedBy = { origin: otherBrowser }
+const joiners = { joinedBy: [own] }
 
 describe('a Library Import start answered joined', () => {
   beforeEach(() => {
@@ -65,14 +76,38 @@ describe('a Library Import start answered joined', () => {
   // The server answers the click with the scan of the folder another browser started
   async function joinedStore() {
     const store = await pageShowingFolder1()
+    jobStartsOf('other-job')
     scanUnmatchedFiles.mockResolvedValueOnce({
       jobExternalId: 'other-job',
       outcome: 'joined',
-      blockedBy: { rootFolderPath: '/srv/1', startedAt: '2026-10-21T10:30:00Z' },
+      origin: otherBrowser,
+      joinedBy: [own],
     })
     await store.triggerScan(1)
     return store
   }
+
+  it('follows the scan it joined, not the refusal of the start before it, though the refusal is newer', async () => {
+    const store = await pageShowingFolder1()
+    scanUnmatchedFiles.mockRejectedValueOnce(
+      Object.assign(new Error('The folder is not readable'), {
+        code: 'root_folder_scan_unavailable',
+      }),
+    )
+    await store.triggerScan(1)
+    expect(store.scanTask?.status).toBe('failed')
+    jobStartsOf('other-job')
+    scanUnmatchedFiles.mockResolvedValueOnce({
+      jobExternalId: 'other-job',
+      outcome: 'joined',
+      origin: otherBrowser,
+      joinedBy: [own],
+    })
+
+    await store.triggerScan(1)
+
+    expect(store.scanTask).toMatchObject({ jobExternalId: 'other-job', status: 'running' })
+  })
 
   it('follows the scan at once, with nothing to decide', async () => {
     const store = await joinedStore()
@@ -83,7 +118,6 @@ describe('a Library Import start answered joined', () => {
       joined: true,
     })
     expect(store.scanTask?.waitingForUser).toBeUndefined()
-    expect(savedTask()?.waitingForUser).toBeUndefined()
     expect(store.waitingAnsweredFor).toBeNull()
     expect(store.scanTaskActive).toBe(true)
   })
@@ -104,9 +138,10 @@ describe('a Library Import start answered joined', () => {
     closedTab.$dispose()
     useToast().toasts.splice(0)
     setActivePinia(createPinia())
+    saveTask(savedScan({ jobExternalId: 'other-job', joined: true, startedElsewhere: true }))
 
     const reloaded = await newStore()
-    reloaded.checkScanResults()
+    await reconnect()
     await flushPromises()
 
     expect(reloaded.scanTask).toMatchObject({ jobExternalId: 'other-job', joined: true })
@@ -115,75 +150,71 @@ describe('a Library Import start answered joined', () => {
 
   it('takes its results at its end, and says nothing was settled', async () => {
     const store = await joinedStore()
+    getUnmatchedResults.mockResolvedValue(resultsOf('/srv/1/B.mp3'))
 
-    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/B.mp3'))
-    scanEnds('other-job')
+    serverPushes(completedEvent('other-job', 1, joiners, joinedBy))
+    await flushPromises()
 
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+    expect(store.scanTask?.status).toBe('done')
     expect(store.scanTask?.resolvedAutomatically).toBeUndefined()
     expect(Object.keys(store.items)).toEqual(['/srv/1/B.mp3'])
   })
 
   it.each([
-    ['Failed', 'failed', { errorReason: 'folder-changed' }],
-    ['Canceled', 'canceled', {}],
-    ['Replaced', 'replaced', {}],
-    ['Expired', 'expired', {}],
-  ])(
-    'ends %s as the joined scan ended, with no scan of its own',
-    async (serverStatus, status, extra) => {
-      const store = await joinedStore()
-      serverSays(endedAs(serverStatus, extra))
-
-      scanEnds('other-job')
-
-      await vi.waitFor(() => expect(store.scanTask?.status).toBe(status))
-      expect(store.scanTask?.jobExternalId).toBe('other-job')
-      expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
-      expect(store.scanTask?.resolvedAutomatically).toBeUndefined()
-    },
-  )
-
-  it('turns invalid, with no scan of its own, when the server no longer knows it', async () => {
+    [
+      'failed',
+      () => failedEvent('other-job', { errorReason: 'folder-changed', ...joiners }, joinedBy),
+    ],
+    ['canceled', () => scanEvent('other-job', { status: 'Canceled', ...joiners }, joinedBy)],
+    ['replaced', () => scanEvent('other-job', { status: 'Replaced', ...joiners }, joinedBy)],
+    ['expired', () => scanEvent('other-job', { status: 'Expired', ...joiners }, joinedBy)],
+  ])('ends %s as the joined scan ended, with no scan of its own', async (status, event) => {
     const store = await joinedStore()
-    getUnmatchedScanStatus.mockRejectedValue(httpError(404))
 
-    scanEnds('other-job')
+    serverPushes(event())
 
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('invalid'))
+    expect(store.scanTask?.status).toBe(status)
+    expect(store.scanTask?.jobExternalId).toBe('other-job')
     expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
+    expect(store.scanTask?.resolvedAutomatically).toBeUndefined()
   })
 
   // Its rows can't be built: it ends failed
   it('ends failed when the results of the joined scan cannot be read', async () => {
     const store = await joinedStore()
-    serverSays((jobExternalId) => ({ jobExternalId, status: 'Completed', items: [null] }))
+    getUnmatchedResults.mockResolvedValue({ status: 'Completed', items: [null] })
 
-    scanEnds('other-job')
+    serverPushes(completedEvent('other-job', 1, joiners, joinedBy))
+    await flushPromises()
 
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
+    expect(store.scanTask?.status).toBe('failed')
   })
 
   it('follows the joined scan from queued to running', async () => {
-    serverSays(queued)
     const store = await joinedStore()
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
+    serverPushes(scanEvent('other-job', { status: 'Queued', ...joiners }, joinedBy))
+    expect(store.scanTask?.status).toBe('queued')
 
-    serverSays(running)
-    scanEnds('other-job')
+    serverPushes(runningEvent('other-job', joiners, joinedBy))
 
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
+    expect(store.scanTask?.status).toBe('running')
     expect(store.scanTask?.waitingForUser).toBeUndefined()
   })
 
-  it('keeps no id of its own: the scan found saved by another tab is just the joined one', async () => {
-    saveTask(savedScan({ jobExternalId: 'other-job', joined: true }))
-    serverSays(endedAs('Failed'))
+  it('keeps no id of its own: the scan the server lists as joined is just the joined one', async () => {
+    saveTask(
+      savedScan({
+        jobExternalId: 'other-job',
+        joined: true,
+        startedElsewhere: true,
+        status: 'failed',
+      }),
+    )
     const store = await newStore()
 
-    store.checkScanResults()
+    await reconnect()
 
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('failed'))
+    expect(store.scanTask).toMatchObject({ jobExternalId: 'other-job', status: 'failed' })
     expect(scanUnmatchedFiles).not.toHaveBeenCalled()
   })
 })

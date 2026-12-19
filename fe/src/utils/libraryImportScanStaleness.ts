@@ -25,7 +25,7 @@ export interface StalenessOfScan {
 }
 
 // The server's states that mean the job's results are gone for good
-const GONE_STATUSES: readonly ScanTaskStatus[] = ['replaced', 'expired', 'invalid']
+const GONE_STATUSES: readonly ScanTaskStatus[] = ['replaced', 'expired']
 // An older scan with these ends has no results to lose: a newer scan of its folder supersedes it
 const SUPERSEDABLE_STATUSES: readonly ScanTaskStatus[] = ['failed', 'canceled']
 

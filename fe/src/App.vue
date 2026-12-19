@@ -1353,14 +1353,16 @@ onMounted(async () => {
   // Log session state after authentication attempt
   logSessionState('App Mount - After Auth Load')
 
+  // The scans of the session reach the cog and the Jobs page from the server's job events, from any page:
+  // once a user is signed in, or at once when the server asks nobody to sign in
+  await refreshAuthPresentationFromStartupConfig()
+  if (auth.user.authenticated || !authEnabled.value) scanJobsStore.startSyncing()
+
   // If authenticated, load protected resources and enable real-time updates
   if (auth.user.authenticated) {
     // Keep durable move jobs globally visible so the notification dropdown can
     // show progress even when the Activity page is not mounted.
     moveJobsStore.start()
-    // The scans of the session reach the cog and the Jobs page from the server's job events, from any page
-    scanJobsStore.startSyncing()
-
     // Hydrate the app once, then keep it current from SignalR updates.
     await Promise.all([downloadsStore.loadDownloads(), syncLibrarySnapshot()])
 

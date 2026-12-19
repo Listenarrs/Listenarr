@@ -7,7 +7,8 @@ import { downloadFixture, expect, settingsFixture, test } from '../support/test.
  */
 
 /** The form row (label, input, help button, preview) of a naming pattern. */
-const patternRow = (page: Page, label: string) => page.locator('label', { hasText: label }).locator('..')
+const patternRow = (page: Page, label: string) =>
+  page.locator('label', { hasText: label }).locator('..')
 
 const recentFolders = (page: Page, folders: string[]) =>
   page.addInitScript(
@@ -31,7 +32,10 @@ test.describe('File Naming Patterns integration', () => {
   })
 
   test.describe('Settings UI - Pattern Configuration', () => {
-    test('should display separate inputs for single-file and multi-file patterns', async ({ page, api }) => {
+    test('should display separate inputs for single-file and multi-file patterns', async ({
+      page,
+      api,
+    }) => {
       await page.goto('/settings#general')
       await api.wait('getSettings')
 
@@ -40,7 +44,9 @@ test.describe('File Naming Patterns integration', () => {
       await expect(page.locator('label', { hasText: 'Multi-File Naming Pattern' })).toBeVisible()
 
       // Verify inputs have correct initial values
-      await expect(patternRow(page, 'Single File Naming Pattern').locator('input')).toHaveValue('{Title}')
+      await expect(patternRow(page, 'Single File Naming Pattern').locator('input')).toHaveValue(
+        '{Title}',
+      )
 
       await expect(patternRow(page, 'Multi-File Naming Pattern').locator('input')).toHaveValue(
         '{Title}-{DiskNumber:00}',
@@ -124,7 +130,9 @@ test.describe('File Naming Patterns integration', () => {
       await api.wait('getSettings')
 
       // Click help button
-      await patternRow(page, 'Single File Naming Pattern').locator('button[title="View pattern help"]').click()
+      await patternRow(page, 'Single File Naming Pattern')
+        .locator('button[title="View pattern help"]')
+        .click()
 
       // Verify modal opens
       const modal = page.locator('.modal-content')
@@ -153,14 +161,19 @@ test.describe('File Naming Patterns integration', () => {
         ],
         'previewSingleFile',
       )
-      await api.stubManualImport({ importedCount: 1, totalCount: 1, results: [] }, 'importSingleFile')
+      await api.stubManualImport(
+        { importedCount: 1, totalCount: 1, results: [] },
+        'importSingleFile',
+      )
 
       await recentFolders(page, ['/incoming/single'])
       await page.goto('/wanted')
       await page.locator('button', { hasText: 'Manual Import' }).click()
       await page.locator('button.recent-item', { hasText: '/incoming/single' }).click()
       await api.wait('validateManualImportFolder')
-      await expect(page.locator('.top-path input[aria-label="Path"]')).toHaveValue('/incoming/single')
+      await expect(page.locator('.top-path input[aria-label="Path"]')).toHaveValue(
+        '/incoming/single',
+      )
       await page.locator('button', { hasText: 'Interactive Import' }).click()
       const preview = await api.wait('previewSingleFile')
       expect(new URL(preview.request.url).searchParams.get('path')).toBe('/incoming/single')
@@ -180,7 +193,10 @@ test.describe('File Naming Patterns integration', () => {
       await expect(page.getByText('Manual Import - Select Folder')).toHaveCount(0)
     })
 
-    test('should interactively import multiple selected files from the same folder', async ({ page, api }) => {
+    test('should interactively import multiple selected files from the same folder', async ({
+      page,
+      api,
+    }) => {
       const sourceFiles = [
         {
           relativePath: 'The Way of Kings-01.m4b',
@@ -205,14 +221,19 @@ test.describe('File Naming Patterns integration', () => {
         })),
         'previewMultiFile',
       )
-      await api.stubManualImport({ importedCount: 3, totalCount: 3, results: [] }, 'importMultiFile')
+      await api.stubManualImport(
+        { importedCount: 3, totalCount: 3, results: [] },
+        'importMultiFile',
+      )
 
       await recentFolders(page, ['/incoming/multi'])
       await page.goto('/wanted')
       await page.locator('button', { hasText: 'Manual Import' }).click()
       await page.locator('button.recent-item', { hasText: '/incoming/multi' }).click()
       await api.wait('validateManualImportFolder')
-      await expect(page.locator('.top-path input[aria-label="Path"]')).toHaveValue('/incoming/multi')
+      await expect(page.locator('.top-path input[aria-label="Path"]')).toHaveValue(
+        '/incoming/multi',
+      )
       await page.locator('button', { hasText: 'Interactive Import' }).click()
       const preview = await api.wait('previewMultiFile')
       expect(new URL(preview.request.url).searchParams.get('path')).toBe('/incoming/multi')
@@ -259,8 +280,13 @@ test.describe('File Naming Patterns integration', () => {
         metadata: {},
       })
 
-    test('renders the completed single-file download and its final-folder action', async ({ page, api }) => {
-      await api.stubDownloads([completedDownload('1', 'The Hobbit', '/audiobooks/J.R.R. Tolkien/The Hobbit.m4b')])
+    test('renders the completed single-file download and its final-folder action', async ({
+      page,
+      api,
+    }) => {
+      await api.stubDownloads([
+        completedDownload('1', 'The Hobbit', '/audiobooks/J.R.R. Tolkien/The Hobbit.m4b'),
+      ])
 
       await page.goto('/downloads')
       await api.wait('getDownloads')
@@ -275,7 +301,10 @@ test.describe('File Naming Patterns integration', () => {
       )
     })
 
-    test('renders the completed multi-file download and its final-folder action', async ({ page, api }) => {
+    test('renders the completed multi-file download and its final-folder action', async ({
+      page,
+      api,
+    }) => {
       await api.stubDownloads([
         completedDownload(
           '2',
@@ -327,7 +356,9 @@ test.describe('File Naming Patterns integration', () => {
       await api.wait('getSettings')
 
       // Change to use chapter numbers
-      await patternRow(page, 'Multi-File Naming Pattern').locator('input').fill('{Title}-Ch{ChapterNumber:00}')
+      await patternRow(page, 'Multi-File Naming Pattern')
+        .locator('input')
+        .fill('{Title}-Ch{ChapterNumber:00}')
 
       // Should show proper preview without warning
       const preview = page.locator('.pattern-preview').nth(2).locator('code')
@@ -347,14 +378,19 @@ test.describe('File Naming Patterns integration', () => {
         'unexpectedSingleFilePreview',
         '**/api/v1/library/manual-import/preview*',
       )
-      await api.stubManualImport({ importedCount: 1, totalCount: 1, results: [] }, 'startAutomaticSingleImport')
+      await api.stubManualImport(
+        { importedCount: 1, totalCount: 1, results: [] },
+        'startAutomaticSingleImport',
+      )
 
       await recentFolders(page, ['/incoming/automatic-single'])
       await page.goto('/wanted')
       await page.locator('button', { hasText: 'Manual Import' }).click()
       await page.locator('button.recent-item', { hasText: '/incoming/automatic-single' }).click()
       await api.wait('validateAutomaticSingleFolder')
-      await expect(page.locator('.top-path input[aria-label="Path"]')).toHaveValue('/incoming/automatic-single')
+      await expect(page.locator('.top-path input[aria-label="Path"]')).toHaveValue(
+        '/incoming/automatic-single',
+      )
       const automaticImport = page.locator('button', { hasText: 'Automatic Import' })
       await expect(automaticImport).toBeEnabled()
       await automaticImport.click()
@@ -375,14 +411,19 @@ test.describe('File Naming Patterns integration', () => {
         'unexpectedMultiFilePreview',
         '**/api/v1/library/manual-import/preview*',
       )
-      await api.stubManualImport({ importedCount: 3, totalCount: 3, results: [] }, 'startAutomaticMultiImport')
+      await api.stubManualImport(
+        { importedCount: 3, totalCount: 3, results: [] },
+        'startAutomaticMultiImport',
+      )
 
       await recentFolders(page, ['/incoming/automatic-multi'])
       await page.goto('/wanted')
       await page.locator('button', { hasText: 'Manual Import' }).click()
       await page.locator('button.recent-item', { hasText: '/incoming/automatic-multi' }).click()
       await api.wait('validateAutomaticMultiFolder')
-      await expect(page.locator('.top-path input[aria-label="Path"]')).toHaveValue('/incoming/automatic-multi')
+      await expect(page.locator('.top-path input[aria-label="Path"]')).toHaveValue(
+        '/incoming/automatic-multi',
+      )
       const automaticImport = page.locator('button', { hasText: 'Automatic Import' })
       await expect(automaticImport).toBeEnabled()
       await automaticImport.click()

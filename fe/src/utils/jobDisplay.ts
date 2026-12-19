@@ -130,6 +130,8 @@ export function toMenuItem(jobEntry: JobEntry): HeaderMenuItem {
 
 // Where the jobs read in the cog are kept: the Jobs page marks them read too
 export const JOBS_MENU_READ_STORAGE_KEY = 'listenarr.jobs.read'
+// The scans the user erased from the job log (Dismiss, Clear stale): hidden here and in the scan history
+export const ERASED_JOBS_STORAGE_KEY = 'listenarr.jobs.erased'
 
 export function toMenuSections(jobs: JobEntry[]): HeaderMenuSection[] {
   return groupJobsByPhase(jobs).map((group) => ({

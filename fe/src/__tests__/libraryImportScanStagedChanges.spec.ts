@@ -20,10 +20,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
 import { watch } from 'vue'
 import { useToast } from '@/services/toastService'
+import { useHiddenKeys } from '@/composables/useHiddenKeys'
+import { ERASED_JOBS_STORAGE_KEY } from '@/utils/jobDisplay'
 import {
   deferred,
   disposeStores,
-  HISTORY_KEY,
+  otherBrowser,
+  runningEvent,
+  serverPushes,
   getSavedUnmatchedFiles,
   getUnmatchedJobs,
   nextJobExternalIds,
@@ -31,7 +35,6 @@ import {
   reconnect,
   resetHarness,
   running,
-  scanEnds,
   serverSays,
   unmatchedFile,
 } from './support/libraryImportScanHarness'
@@ -42,6 +45,7 @@ import {
   matchingHeld,
   NEWER_AT,
   pageShowingFolder1,
+  pushListedJob,
   paths,
   REVEAL_MS,
   revealOff,
@@ -57,8 +61,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -71,7 +79,7 @@ type Store = Awaited<ReturnType<typeof pageShowingFolder1>>
 // Another browser's scan of folder 1 as the server lists it
 const elsewhere = (extra: Record<string, unknown> = {}) => {
   getUnmatchedJobs.mockResolvedValue([listedJob(extra)])
-  scanEnds('elsewhere-1')
+  pushListedJob(listedJob(extra))
 }
 
 // What the user sees of a change he did not cause: the new state, with the reveal's line over it for
@@ -96,6 +104,8 @@ async function expectWheel(store: Store, line: string) {
 describe('every change of the results area the user did not cause', () => {
   beforeEach(() => {
     resetHarness()
+    // What the user erased is kept for the life of the tab: none in a new test
+    useHiddenKeys(ERASED_JOBS_STORAGE_KEY).keys.value = []
     useToast().toasts.splice(0)
     revealOn()
     // The page clock: the reveal and its wait are driven by the test
@@ -165,11 +175,9 @@ describe('every change of the results area the user did not cause', () => {
       expect(store.resultsReveal.revealing).toBe(false)
       expect(toastMessages()).toEqual([])
 
-      serverSays(running)
-      // Its follower hears it runs: the clock only moves as far as that
-      await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'), {
-        timeout: 30_000,
-      })
+      // The server says its turn came
+      serverPushes(runningEvent('elsewhere-1', {}, { origin: otherBrowser }))
+      await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('running'))
       await expectWheel(store, 'Another browser is scanning Folder 1…')
     })
 
@@ -234,8 +242,8 @@ describe('every change of the results area the user did not cause', () => {
       const search = await matchingHeld(store)
       anotherBrowserCompletes()
       await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('done'))
-      // Another tab erased it from the browser's saved scans (this tab has not heard yet)
-      localStorage.setItem(HISTORY_KEY, '[]')
+      // The user erased it from the job log (it is no longer in the history)
+      useHiddenKeys(ERASED_JOBS_STORAGE_KEY).hide(['elsewhere-1'])
       getSavedUnmatchedFiles.mockClear()
 
       search.resolve([])
@@ -257,7 +265,7 @@ describe('every change of the results area the user did not cause', () => {
         listedJob({ jobExternalId: 'elsewhere-1', status: 'Failed' }),
         listedJob({ jobExternalId: 'elsewhere-2', enqueuedAt: '2026-10-21T10:02:00Z' }),
       ])
-      scanEnds('elsewhere-2')
+      pushListedJob(listedJob({ jobExternalId: 'elsewhere-2', enqueuedAt: '2026-10-21T10:02:00Z' }))
       await vi.waitFor(() => expect(store.resultsArea?.kind).toBe('rows'))
       expect(toastMessages()).toEqual([])
 
@@ -356,7 +364,13 @@ describe('every change of the results area the user did not cause', () => {
         }),
       ])
       savedResults('/srv/1/C.mp3', newestAt)
-      scanEnds('elsewhere-2')
+      pushListedJob(
+        listedJob({
+          jobExternalId: 'elsewhere-2',
+          enqueuedAt: '2026-10-21T10:02:00Z',
+          completedAt: newestAt,
+        }),
+      )
       await vi.waitFor(() => expect(store.scanHistory).toHaveLength(2))
       firstLoad.resolve({ items: [unmatchedFile('/srv/1/B.mp3')], lastScannedAt: NEWER_AT })
 

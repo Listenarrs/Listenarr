@@ -26,7 +26,6 @@ import {
   openLibraryImport,
   pauseClock,
   runUntil,
-  SCAN_POLL_MS,
   signedIn,
   startScan,
   stubScanFolders,
@@ -57,7 +56,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await pauseClock(page)
     const row = page.getByTestId('job-row')
 
@@ -99,10 +98,9 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
     await waitForScanStatus(page, 'done', jobEnd)
 
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
 
     await expect(page.getByRole('progressbar', { name: /: done$/ })).toBeVisible()
     await expect(page.getByTestId('job-change-line')).toHaveCount(0)
@@ -116,7 +114,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await pauseClock(page)
     await cogButton(page).click()
     const menu = page.getByTestId('jobs-menu')
@@ -149,7 +147,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await pauseClock(page)
     await cogButton(page).click()
     const menu = page.getByTestId('jobs-menu')
@@ -174,7 +172,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await pauseClock(page)
     scan.finish([incomingBook])
     await runUntil(page, page.getByTestId('job-change-line'))
@@ -196,12 +194,12 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await pauseClock(page)
     const cancelBox = (await page.getByTestId('job-cancel').boundingBox())!
 
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS + SLOT_MS + REVEAL_MS)
+    await page.clock.runFor(SLOT_MS + REVEAL_MS)
     const actionRow = page.getByTestId('job-row')
     const actionBox = (await actionRow.getByTestId('job-action').boundingBox())!
 
@@ -221,7 +219,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
 
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
 
     const tag = page.getByTestId('job-row').locator('.col-source [data-testid="origin-tag"]')
     await expect(tag).toHaveText('This browser')
@@ -240,7 +238,7 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     await pauseClock(page)
     await cogButton(page).click()
     const menu = page.getByTestId('jobs-menu')

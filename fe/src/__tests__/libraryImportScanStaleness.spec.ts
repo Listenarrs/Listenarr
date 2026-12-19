@@ -27,7 +27,7 @@ const scan = (jobExternalId: string, rootFolderId: number, status: ScanTaskStatu
 
 describe('staleScanIds', () => {
   // The server says it: these jobs have no results to show any more
-  it.each(['replaced', 'expired', 'invalid'] as const)(
+  it.each(['replaced', 'expired'] as const)(
     'takes a %s scan for stale, even the latest of its folder',
     (status) => {
       expect([...staleScanIds([scan('a1', 1, status), scan('b1', 2)])]).toEqual(['a1'])
@@ -84,7 +84,7 @@ describe('clearableScan', () => {
     expect(clearableScan(scan('a', 1, 'canceling'))).toBe(false)
   })
 
-  it.each(['done', 'failed', 'canceled', 'replaced', 'expired', 'invalid', 'running'] as const)(
+  it.each(['done', 'failed', 'canceled', 'replaced', 'expired', 'running'] as const)(
     'lets a %s scan go',
     (status) => {
       expect(clearableScan(scan('a', 1, status))).toBe(true)

@@ -22,8 +22,6 @@ import {
   incomingBook,
   openLibraryImport,
   pauseClock,
-  SCAN_POLL_MS,
-  SCAN_ROUND_MS,
   signedIn,
   startScan,
   stubScanFolders,
@@ -55,7 +53,6 @@ test.describe('Library Import scans the server dropped, found at the page round 
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([])
-    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
     await pauseClock(page)
 
@@ -81,7 +78,6 @@ test.describe('Library Import scans the server dropped, found at the page round 
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
     await pauseClock(page)
 
@@ -104,14 +100,12 @@ test.describe('Library Import scans the server dropped, found at the page round 
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([])
-    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
-    await page.goto('/jobs')
+    await api.gotoSynced(page, '/jobs')
     const row = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     await expect(row.getByTestId('job-action')).toBeEnabled()
 
     scan.replace('another-browser-scan')
-    await page.clock.runFor(SCAN_ROUND_MS)
 
     await expect(row.getByTestId('job-action')).toBeDisabled()
     await expect(row.locator('.job-action-wrap')).toHaveAttribute(

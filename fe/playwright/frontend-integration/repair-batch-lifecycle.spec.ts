@@ -112,7 +112,12 @@ async function prepareBatchRepair(
   await expect(page.locator(`[data-testid="repair-row-${secondAudiobookId}"]`)).toHaveCount(1)
 }
 
-async function chooseMatch(page: Page, api: ApiStubs, audiobookId: number, match: typeof firstMatch) {
+async function chooseMatch(
+  page: Page,
+  api: ApiStubs,
+  audiobookId: number,
+  match: typeof firstMatch,
+) {
   const row = page.locator(`[data-testid="repair-row-${audiobookId}"]`)
   await row.locator('[data-testid="match-asin"]').clear()
   await row.locator('[data-testid="match-title"]').fill(match.title)
@@ -164,7 +169,9 @@ test.describe('Repair Books batch lifecycle (API-stubbed)', () => {
     await expect(first.locator('[data-testid="repair-result-include"]')).toBeEnabled()
     await expect(first.locator('[data-testid="repair-result-include"]')).toBeChecked()
     await expect(second).toHaveAttribute('data-result-state', 'warning')
-    await expect(second.locator('[data-testid="repair-result-message"]')).toContainText('metadata rescan failed')
+    await expect(second.locator('[data-testid="repair-result-message"]')).toContainText(
+      'metadata rescan failed',
+    )
     await expect(second.locator('[data-testid="repair-result-include"]')).toBeDisabled()
     await expect(second.locator('[data-testid="repair-result-include"]')).not.toBeChecked()
     await expect(second.locator('[data-testid="repair-result-retry"]')).toBeVisible()
@@ -184,7 +191,10 @@ test.describe('Repair Books batch lifecycle (API-stubbed)', () => {
     await expect.poll(() => api.calls('rescanAudiobookMetadata').length).toBe(3)
   })
 
-  test('finishes the in-flight repair after cancel and never sends the queued repair', async ({ page, api }) => {
+  test('finishes the in-flight repair after cancel and never sends the queued repair', async ({
+    page,
+    api,
+  }) => {
     await prepareBatchRepair(page, api, [{ ...firstRescanSuccess, delay: 2500 }])
     await chooseMatch(page, api, firstAudiobookId, firstMatch)
     await chooseMatch(page, api, secondAudiobookId, secondMatch)
@@ -199,7 +209,9 @@ test.describe('Repair Books batch lifecycle (API-stubbed)', () => {
 
     await expect(first).toHaveAttribute('data-result-state', 'done')
     await expect(second).toHaveAttribute('data-result-state', 'skipped')
-    await expect(second.locator('[data-testid="repair-result-message"]')).toContainText('Canceled: not repaired')
+    await expect(second.locator('[data-testid="repair-result-message"]')).toContainText(
+      'Canceled: not repaired',
+    )
     await expect(second.locator('[data-testid="repair-result-include"]')).toBeDisabled()
     await expect(organize).toBeEnabled()
     await expect(organize).toContainText('Organize 1')

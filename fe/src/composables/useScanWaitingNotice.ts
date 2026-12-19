@@ -25,16 +25,36 @@ const ATTENTION_NOTICE_MS = 15_000
 const ATTENTION_NOTICE_TITLE = 'Library Import'
 const ATTENTION_NOTICE_MESSAGE = 'A Library Import scan needs your attention'
 const ATTENTION_NOTICE_LINK_LABEL = 'Review the scan'
+// The scans this tab told the user about, kept with the tab's session: a reload keeps the session, so
+// the tab is still the one that started the scan, and must not tell the user a second time
+const NOTIFIED_SCANS_KEY = 'listenarr.scanWaitingNotice.notified'
+
+function readNotifiedScans(): Set<string> {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(NOTIFIED_SCANS_KEY) ?? '[]')
+    return new Set(Array.isArray(kept) ? kept.filter((id) => typeof id === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function keepNotifiedScans(notified: Set<string>) {
+  try {
+    sessionStorage.setItem(NOTIFIED_SCANS_KEY, JSON.stringify([...notified]))
+  } catch {
+    // Storage refused: the tab tells again after a reload, which is harmless
+  }
+}
 
 // A scan this tab started waits for the user (it is queued behind another job), and the user is not
 // on Library Import, whose modal says so there: a toast that leads to the scan's folder, where the
-// modal asks. Once per scan in this tab; never in a tab that only found the scan waiting (another
+// modal asks. Once per scan in this tab, reloads included; never in a tab that only found the scan waiting (another
 // tab's start, a reload), which have the Jobs page and the modal
 export function useScanWaitingNotice(): void {
   const store = useLibraryImportStore()
   const route = useRoute()
   const toast = useToast()
-  const notifiedScans = new Set<string>()
+  const notifiedScans = readNotifiedScans()
   // The toast still on screen: closed when the scan no longer needs the user, so its link does not
   // lead to a folder with no question left
   let shownToastId: string | null = null
@@ -54,6 +74,7 @@ export function useScanWaitingNotice(): void {
       if (!waitingScan) return
       if (notifiedScans.has(waitingScan.jobExternalId)) return
       notifiedScans.add(waitingScan.jobExternalId)
+      keepNotifiedScans(notifiedScans)
       shownToastId = toast.warning(
         ATTENTION_NOTICE_TITLE,
         ATTENTION_NOTICE_MESSAGE,

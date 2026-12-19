@@ -24,30 +24,45 @@ import {
   stubScanFolders,
 } from './support/library-import-scan-helpers.js'
 
-// Two browsers on the same folder. This one's own last scan, from an hour ago, turned invalid with a
+// Two browsers on the same folder. This one's own last scan, from an hour ago, expired with a
 // server restart; the other browser scanned the folder since and found nothing. The scans are
 // listed newest started first, whichever browser ran them, and the folder reads from the newest.
 test.describe('Library Import scans of two browsers on one folder (API-stubbed)', () => {
   test.beforeEach(async ({ api, page }) => {
     await stubScanFolders(api)
     const hourAgo = new Date(Date.now() - 3_600_000).toISOString()
+    // The scan this tab saw end an hour ago, which the server no longer holds: kept in the tab's session
     await page.addInitScript((startedAt) => {
-      const key = 'listenarr.libraryImport.scanTask.v2'
-      if (localStorage.getItem(key)) return
-      localStorage.setItem(
+      const key = 'listenarr.libraryImport.seenEndedScans'
+      if (sessionStorage.getItem(key)) return
+      sessionStorage.setItem(
         key,
-        JSON.stringify({
-          jobExternalId: 'own-old',
-          rootFolderId: 1,
-          folderName: 'Incoming',
-          folderPath: '/incoming',
-          status: 'invalid',
-          startedAt,
-          finishedAt: startedAt,
-          error: null,
-          errorReason: null,
-          itemCount: 1,
-        }),
+        JSON.stringify([
+          {
+            jobExternalId: 'own-old',
+            rootFolderId: 1,
+            rootFolderPath: '/incoming',
+            status: 'expired',
+            startedAt,
+            finishedAt: startedAt,
+            itemCount: 1,
+            warningCount: null,
+            error: null,
+            errorReason: null,
+            replacedBy: null,
+            blockedBy: null,
+            waitedBehind: null,
+            foundAtOpen: false,
+            settledAutomatically: false,
+            origin: null,
+            joinedBy: [],
+            acknowledgedBy: null,
+            lastChangeBy: null,
+            eventId: null,
+            lastChangeOwn: false,
+            canceling: false,
+          },
+        ]),
       )
     }, hourAgo)
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', {
@@ -67,7 +82,7 @@ test.describe('Library Import scans of two browsers on one folder (API-stubbed)'
     await openHistory(page)
     await expect(historyLines(page)).toHaveCount(2)
     await expect(historyLines(page).first()).toContainText('0 unmatched books')
-    await expect(historyLines(page).last()).toContainText('No longer known to the server')
+    await expect(historyLines(page).last()).toContainText('Results expired')
 
     await page.reload()
     await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()

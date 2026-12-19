@@ -16,34 +16,37 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
 import { getActivePinia } from 'pinia'
-import { withScanStateLock } from '@/utils/libraryImportScanStorage'
-import { SCAN_POLL_INTERVAL_MS } from '@/utils/libraryImportScanTask'
+import { flushPromises } from '@vue/test-utils'
 import {
-  completed,
+  canceledEvent,
+  completedEvent,
+  deferred,
   disposeStores,
+  failedEvent,
   getUnmatchedResults,
-  getUnmatchedScanStatus,
-  httpError,
   newStore,
-  queued,
+  queuedEvent,
   resetHarness,
-  running,
-  savedScan,
-  saveTask,
-  savedTask,
-  scanEnds,
-  serverSays,
+  resultsOf,
+  runningEvent,
+  sentCommands,
+  server,
+  serverPushes,
+  startAnswer,
 } from './support/libraryImportScanHarness'
 
 vi.mock(
-  '@/services/api',
-  async () => (await import('./support/libraryImportScanHarness')).apiModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
+)
+vi.mock(
+  '@/services/api',
+  async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -51,275 +54,140 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).loggerModule,
 )
 
-describe('a followed Library Import scan shows what the server says', () => {
+const startedStore = async () => {
+  const store = await newStore()
+  await store.triggerScan(1)
+  return store
+}
+
+describe('a followed Library Import scan shows what the server tells', () => {
   beforeEach(resetHarness)
   afterEach(() => disposeStores(getActivePinia()))
 
-  it('is queued while the server says it waits behind another job', async () => {
-    serverSays(queued)
+  it('is queued while the server says it waits behind another job, and running when its turn came', async () => {
     const store = await newStore()
-
+    server.commandAnswers.set('start', () =>
+      startAnswer('job-1', {
+        outcome: 'queued',
+        blockedBy: { rootFolderPath: '/srv/2', startedAt: '2026-10-21T09:00:00Z' },
+      }),
+    )
     await store.triggerScan(1)
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('queued'))
-
-    expect(store.scanTaskActive).toBe(true)
-  })
-
-  it('goes from queued to running when the server says its turn came', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-    serverSays(queued)
-    const store = await newStore()
-    await store.triggerScan(1)
-    await vi.advanceTimersByTimeAsync(0)
     expect(store.scanTask?.status).toBe('queued')
 
-    serverSays(running)
-    await vi.advanceTimersByTimeAsync(5_000)
+    serverPushes(runningEvent('job-1'))
 
     expect(store.scanTask?.status).toBe('running')
   })
 
-  // An event can be lost while SignalR looks connected: the page asks every 5 seconds anyway
-  it('asks the status every 5 seconds even while SignalR is connected', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-    const { signalR } = await import('./support/libraryImportScanHarness')
-    signalR.isConnected = true
-    const store = await newStore()
-    await store.triggerScan(1)
-    await vi.advanceTimersByTimeAsync(0)
-    getUnmatchedScanStatus.mockClear()
+  it('takes the results of a completed scan once, and shows it done once they are in the rows', async () => {
+    const store = await startedStore()
+    const results = deferred<unknown>()
+    getUnmatchedResults.mockReturnValue(results.promise)
 
-    await vi.advanceTimersByTimeAsync(15_000)
-
-    expect(getUnmatchedScanStatus).toHaveBeenCalledTimes(3)
-    expect(getUnmatchedResults).not.toHaveBeenCalled()
-  })
-
-  // The scan's end waits for the lock another tab holds, and the page is closed meanwhile
-  it('writes nothing of a scan end that was waiting for the lock once the store was disposed', async () => {
-    const store = await newStore()
-    await store.triggerScan(1)
-    await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalled())
-    let release!: () => void
-    const held = withScanStateLock(() => new Promise<void>((resolve) => (release = resolve)))
-    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
-    scanEnds('job-1')
-    await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalled())
+    serverPushes(completedEvent('job-1', 2))
     await flushPromises()
 
-    store.$dispose()
-    release()
-    await held
+    // Running for the page until its rows are there: never done without them
+    expect(store.scanTask?.status).toBe('running')
+    expect(store.itemList).toHaveLength(0)
+
+    results.resolve(resultsOf('/srv/1/A.mp3', '/srv/1/B.mp3'))
     await flushPromises()
 
-    expect(savedTask()).toMatchObject({ status: 'running' })
+    expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 2 })
+    expect(store.itemList.map((item) => item.fullPath)).toEqual(['/srv/1/A.mp3', '/srv/1/B.mp3'])
+    expect(server.queries.filter((query) => query.query === 'results')).toHaveLength(1)
   })
 
-  it('asks at once when its end event arrives', async () => {
-    const store = await newStore()
-    await store.triggerScan(1)
-    await vi.waitFor(() => expect(getUnmatchedScanStatus).toHaveBeenCalled())
+  it('asks for no results while another folder is shown: the server keeps them for when it is', async () => {
+    const store = await startedStore()
+    await store.initFromRootFolder(2)
 
-    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
-    scanEnds('job-1')
+    serverPushes(completedEvent('job-1', 2))
+    await flushPromises()
 
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-  })
-
-  it('takes the results of a completed scan once', async () => {
-    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
-    const store = await newStore()
-
-    await store.triggerScan(1)
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-
-    expect(store.scanTask).toMatchObject({
-      itemCount: 1,
-      error: null,
-    })
-    expect(Object.keys(store.items)).toEqual(['/srv/1/A.mp3'])
-    expect(getUnmatchedResults).toHaveBeenCalledTimes(1)
+    expect(server.queries.filter((query) => query.query === 'results')).toEqual([])
+    expect(store.scanTask).toMatchObject({ status: 'done', itemCount: 2 })
   })
 
   it('ends failed, with the server’s reason, when the server says it failed', async () => {
-    serverSays((jobExternalId) => ({
-      jobExternalId,
-      status: 'Failed',
-      error: 'The root folder is unavailable.',
-      errorReason: 'folder-changed',
-      items: [],
-    }))
-    const store = await newStore()
+    const store = await startedStore()
 
-    await store.triggerScan(1)
+    serverPushes(failedEvent('job-1', { error: 'Disk gone', errorReason: 'folder-inaccessible' }))
 
-    await vi.waitFor(() =>
-      expect(store.scanTask).toMatchObject({
-        status: 'failed',
-        error: 'The root folder is unavailable.',
-        errorReason: 'folder-changed',
-      }),
-    )
-    expect(store.scanTaskActive).toBe(false)
-  })
-
-  // Canceled by someone else: this browser's own cancel would be canceling, not followed
-  it('ends canceled from another browser when the server says it was canceled', async () => {
-    serverSays((jobExternalId) => ({ jobExternalId, status: 'Canceled', items: [] }))
-    const store = await newStore()
-
-    await store.triggerScan(1)
-
-    await vi.waitFor(() =>
-      expect(store.scanTask).toMatchObject({
-        status: 'canceled',
-        errorReason: 'canceled-elsewhere',
-      }),
-    )
-  })
-
-  it.each([
-    ['Replaced', { replacedBy: 'newer-job' }, { status: 'replaced', replacedBy: 'newer-job' }],
-    ['Expired', {}, { status: 'expired' }],
-  ])('turns the scan into what the server says when it is %s', async (status, more, expected) => {
-    serverSays((jobExternalId) => ({ jobExternalId, status, items: [], ...more }))
-    const store = await newStore()
-
-    await store.triggerScan(1)
-
-    await vi.waitFor(() => expect(store.scanTask).toMatchObject(expected))
-    expect(store.scanTaskActive).toBe(false)
-  })
-
-  // The status and the results are two requests: the server can drop the job between them, and the
-  // results then say so (no rows) instead of answering 404
-  it.each([
-    ['Replaced', { replacedBy: 'newer-job' }, { status: 'replaced', replacedBy: 'newer-job' }],
-    ['Expired', {}, { status: 'expired' }],
-    ['Canceled', {}, { status: 'canceled' }],
-    [
-      'Failed',
-      { errorReason: 'folder-changed' },
-      { status: 'failed', errorReason: 'folder-changed' },
-    ],
-  ])(
-    'takes the state its results say when they say %s after the status said Completed',
-    async (status, more, expected) => {
-      getUnmatchedScanStatus.mockImplementation(async (jobExternalId: string) => ({
-        jobExternalId,
-        status: 'Completed',
-      }))
-      getUnmatchedResults.mockImplementation(async (jobExternalId: string) => ({
-        jobExternalId,
-        status,
-        items: [],
-        ...more,
-      }))
-      const store = await newStore()
-
-      await store.triggerScan(1)
-
-      await vi.waitFor(() => expect(store.scanTask).toMatchObject(expected))
-      expect(store.scanTask?.itemCount).toBeNull()
-    },
-  )
-
-  it('turns the scan invalid when the server has no trace of it any more', async () => {
-    getUnmatchedScanStatus.mockRejectedValue(httpError(404))
-    const store = await newStore()
-
-    await store.triggerScan(1)
-
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('invalid'))
-    expect(store.scanTaskActive).toBe(false)
-  })
-
-  it('goes on asking after an error until the server answers', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-    getUnmatchedScanStatus.mockRejectedValueOnce(httpError(502))
-    const store = await newStore()
-    await store.triggerScan(1)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(store.scanTask?.status).toBe('running')
-
-    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
-    await vi.advanceTimersByTimeAsync(5_000)
-
-    expect(store.scanTask?.status).toBe('done')
-  })
-
-  // Its rows can't be built from the answer: the scan ends failed, not done without rows
-  it.each([
-    ['an item that is not a row', [null]],
-    ['no items at all', undefined],
-  ])('ends failed when the results of a completed scan have %s', async (_, items) => {
-    serverSays((jobExternalId) => ({ jobExternalId, status: 'Completed', items }))
-    const store = await newStore()
-
-    await store.triggerScan(1)
-
-    await vi.waitFor(() =>
-      expect(store.scanTask).toMatchObject({ status: 'failed', errorReason: 'scan-failed' }),
-    )
-  })
-
-  // A scan reloaded as running or queued is followed again, from the status
-  it.each(['running', 'queued'])('follows a saved %s scan after a reload', async (status) => {
-    saveTask(savedScan({ status }))
-    serverSays((jobExternalId) => completed(jobExternalId, '/srv/1/A.mp3'))
-    const store = await newStore()
-
-    store.checkScanResults()
-
-    await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
-    expect(savedTask()).toMatchObject({ status: 'done' })
-  })
-
-  describe('once the store is disposed', () => {
-    // The page is gone: a follower left polling would write into a scan another tab follows
-    it('stops asking the server about the scan it followed', async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
-      const store = await newStore()
-      await store.triggerScan(1)
-      await vi.advanceTimersByTimeAsync(SCAN_POLL_INTERVAL_MS)
-      expect(getUnmatchedScanStatus).toHaveBeenCalled()
-      store.$dispose()
-      getUnmatchedScanStatus.mockClear()
-
-      await vi.advanceTimersByTimeAsync(SCAN_POLL_INTERVAL_MS * 3)
-
-      expect(getUnmatchedScanStatus).not.toHaveBeenCalled()
-      expect(vi.getTimerCount()).toBe(0)
+    expect(store.scanTask).toMatchObject({
+      status: 'failed',
+      error: 'Disk gone',
+      errorReason: 'folder-inaccessible',
     })
+    expect(store.scanTaskActive).toBe(false)
+  })
 
-    // An answer the page can't read, heard just as the store goes: the scan is not ended failed by a
-    // page that is gone, the tab that follows it now reads the answer itself
-    it('does not end the scan failed over an answer it could not read', async () => {
-      const store = await newStore()
-      await store.triggerScan(1)
-      serverSays((jobExternalId) => ({ jobExternalId, status: 'Completed', items: [null] }))
-      vi.stubGlobal('navigator', {
-        ...navigator,
-        locks: {
-          request: async (_name: string, change: () => unknown) => {
-            try {
-              return await change()
-            } catch (unreadable) {
-              store.$dispose()
-              throw unreadable
-            }
-          },
+  it('ends canceled when the server says it was canceled', async () => {
+    const store = await startedStore()
+
+    serverPushes(canceledEvent('job-1'))
+
+    expect(store.scanTask?.status).toBe('canceled')
+  })
+
+  it('ends failed, saying so, when the results of a completed scan cannot be read', async () => {
+    const store = await startedStore()
+    getUnmatchedResults.mockRejectedValue(new Error('unreadable'))
+
+    serverPushes(completedEvent('job-1', 2))
+    await flushPromises()
+
+    expect(store.scanTask).toMatchObject({
+      status: 'failed',
+      error: 'The server sent an answer about this scan the page could not read.',
+    })
+  })
+
+  it('never asks the server about a scan by itself: its events say how it goes', async () => {
+    await startedStore()
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+
+    expect(server.queries.map((query) => query.query)).not.toContain('status')
+    expect(server.queries.filter((query) => query.query === 'list')).toHaveLength(0)
+  })
+
+  it('finds a scan the server says runs after a reload, from its list', async () => {
+    const store = await newStore()
+    server.queryAnswers.set('list', () => ({
+      jobs: [
+        {
+          jobExternalId: 'job-7',
+          rootFolderPath: '/srv/1',
+          status: 'Processing',
+          enqueuedAt: '2026-10-21T10:00:00Z',
+          eventId: '1765700000000-3',
+          origin: { browserId: 'browser-own', sessionId: 'tab-own' },
+          joinedBy: [],
+          acknowledgedBy: null,
+          lastChangeBy: null,
         },
-      })
-      try {
-        scanEnds('job-1')
-        await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalled())
-        await flushPromises()
+      ],
+      latestEventId: '1765700000000-3',
+      bootTimestamp: 1765700000000,
+      eventReplayLimit: 300,
+    }))
 
-        expect(savedTask()).toMatchObject({ jobExternalId: 'job-1', status: 'running' })
-      } finally {
-        vi.unstubAllGlobals()
-      }
-    })
+    await server.handler!.resync()
+
+    expect(store.scanTask).toMatchObject({ jobExternalId: 'job-7', status: 'running' })
+    expect(store.scanTaskActive).toBe(true)
+  })
+
+  it('shows a scan an earlier event of this page made, queued then running, as one scan', async () => {
+    const store = await newStore()
+
+    serverPushes(queuedEvent('job-1'), runningEvent('job-1'))
+
+    expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'running' })
+    expect(store.scanHistory).toHaveLength(0)
+    expect(sentCommands('start')).toHaveLength(0)
   })
 })

@@ -28,6 +28,8 @@ import {
   getSavedUnmatchedFiles,
   resetHarness,
   unmatchedFile,
+  runningEvent,
+  serverPushes,
 } from './support/libraryImportScanHarness'
 import {
   anotherBrowserCompletes,
@@ -44,8 +46,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -140,16 +146,10 @@ describe('the footer while the results area is being updated', () => {
     const { store, wrapper } = await footerOnFolder1()
     const search = await matchingHeld(store)
 
-    store.scanTask = {
-      jobExternalId: 'job-1',
-      rootFolderId: 1,
-      folderName: 'Folder 1',
-      status: 'running',
-      startedAt: '2026-10-21T10:00:00Z',
-      finishedAt: null,
-      error: null,
-      itemCount: null,
-    }
+    // The server says this browser's scan of the folder runs
+    serverPushes(
+      runningEvent('job-1', { rootFolderPath: '/srv/1', startedAt: '2026-10-21T10:00:00Z' }),
+    )
     await flushPromises()
 
     expect(store.resultsReveal.pending).toBe(true)

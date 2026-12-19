@@ -23,6 +23,7 @@ import { createScanJobs } from '@/stores/libraryImportScanJobs'
 import { useAuthStore } from '@/stores/auth'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { randomUuid } from '@/utils/uuid'
+import type { SavedUnmatchedResponse, UnmatchedFilesResponse } from '@/types'
 
 // The Library Import scans of this tab: the model fed by the tab's job event service. The service is
 // started by the app once the user is signed in (startSyncing)
@@ -65,11 +66,30 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
     await loadingFolders
   }
 
+  // Whether the scans were fetched at least once: the first fetch is the tab opening, the later ones
+  // follow a reconnection or a restart
+  let fetchedOnce = false
+  const resyncListeners = new Set<(first: boolean) => void>()
+  let markFirstSyncDone: () => void = () => undefined
+  const firstSyncDone = new Promise<void>((resolve) => {
+    markFirstSyncDone = resolve
+  })
+
   service.registerType(JOB_TYPE, {
     applyEvent: scanJobs.applyEvent,
     resync: async () => {
-      await ensureFolders()
-      return scanJobs.resync()
+      try {
+        await ensureFolders()
+        const answer = await scanJobs.resync()
+        // The scans are as the server has them: what shows its results asks about them too
+        const first = !fetchedOnce
+        fetchedOnce = true
+        resyncListeners.forEach((listener) => listener(first))
+        return answer
+      } finally {
+        // Answered or not: a page waiting for the first fetch goes on with what the tab has
+        markFirstSyncDone()
+      }
     },
   })
 
@@ -95,6 +115,17 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
     cancel: scanJobs.cancel,
     acknowledge: scanJobs.acknowledge,
     fail: scanJobs.fail,
+    // A folder's saved results and the latest scan of it, and the results of one scan
+    folderResults: (rootFolderId: number) =>
+      service.query(JOB_TYPE, 'folderResults', { rootFolderId }) as Promise<SavedUnmatchedResponse>,
+    results: (jobExternalId: string) =>
+      service.query(JOB_TYPE, 'results', { jobExternalId }) as Promise<UnmatchedFilesResponse>,
+    // Resolves once the scans were fetched for the first time (a page that reads them waits for it)
+    whenSynced: () => firstSyncDone,
+    onResynced: (listener: (first: boolean) => void) => {
+      resyncListeners.add(listener)
+      return () => resyncListeners.delete(listener)
+    },
     startSyncing: () => {
       wanted = true
       service.start()

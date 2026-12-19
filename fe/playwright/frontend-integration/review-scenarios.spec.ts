@@ -100,7 +100,10 @@ async function confirmRepair(page: Page) {
 }
 
 test.describe('Review scenarios (API-stubbed)', () => {
-  test('P01: retries a repeated repair after the rescan cooldown response', async ({ page, api }) => {
+  test('P01: retries a repeated repair after the rescan cooldown response', async ({
+    page,
+    api,
+  }) => {
     const successReply = {
       statusCode: 200,
       body: {
@@ -130,7 +133,9 @@ test.describe('Review scenarios (API-stubbed)', () => {
     await confirmRepair(page)
 
     await api.wait('rescanAudiobookMetadata')
-    await expect(repairResult(page).locator('[data-testid="repair-result-message"]')).toContainText('Waiting 1 s')
+    await expect(repairResult(page).locator('[data-testid="repair-result-message"]')).toContainText(
+      'Waiting 1 s',
+    )
     await api.wait('rescanAudiobookMetadata')
 
     await expect(repairResult(page)).toHaveAttribute('data-result-state', 'done')
@@ -145,7 +150,9 @@ test.describe('Review scenarios (API-stubbed)', () => {
     await prepareRepair(page, api, [{ ...successfulRescanReply, delay: 1000 }])
     await chooseDifferentMatch(page, api)
     await confirmRepair(page)
-    await expect(repairResult(page).locator('[data-testid="repair-result-message"]')).toContainText('Repairing')
+    await expect(repairResult(page).locator('[data-testid="repair-result-message"]')).toContainText(
+      'Repairing',
+    )
 
     await settingsLink(page).dispatchEvent('click')
     await expect(page.locator('.confirm-dialog')).toContainText('Leave while books are repaired?')
@@ -164,7 +171,9 @@ test.describe('Review scenarios (API-stubbed)', () => {
     api,
   }) => {
     await prepareRepair(page, api)
-    await api.stubAudiobookReplies(audiobookId, [{ statusCode: 503, body: { message: 'Readback timed out' } }])
+    await api.stubAudiobookReplies(audiobookId, [
+      { statusCode: 503, body: { message: 'Readback timed out' } },
+    ])
     await chooseDifferentMatch(page, api)
     await confirmRepair(page)
 
@@ -177,7 +186,10 @@ test.describe('Review scenarios (API-stubbed)', () => {
     await expect(repairResult(page).locator('[data-testid="repair-result-retry"]')).toHaveCount(0)
   })
 
-  test('P02: a slower closed selection cannot replace the books from the next load', async ({ page, api }) => {
+  test('P02: a slower closed selection cannot replace the books from the next load', async ({
+    page,
+    api,
+  }) => {
     const firstId = 402
     const secondId = 403
     const firstBook = audiobookFixture({
@@ -237,7 +249,10 @@ test.describe('Review scenarios (API-stubbed)', () => {
     await expect(repairRow(page, firstId)).toHaveCount(0)
   })
 
-  test('R02: repeated repairs replace the prior ASIN instead of accumulating leftovers', async ({ page, api }) => {
+  test('R02: repeated repairs replace the prior ASIN instead of accumulating leftovers', async ({
+    page,
+    api,
+  }) => {
     const firstTarget = repairSearchResultFixture({
       asin: 'B000000411',
       title: 'First Target',
@@ -258,7 +273,12 @@ test.describe('Review scenarios (API-stubbed)', () => {
       api,
       targets.map((target) => ({
         statusCode: 200,
-        body: { message: 'Metadata refreshed', audiobookId, asin: target.asin, region: target.region },
+        body: {
+          message: 'Metadata refreshed',
+          audiobookId,
+          asin: target.asin,
+          region: target.region,
+        },
       })),
       selectedMatch,
     )
@@ -276,13 +296,20 @@ test.describe('Review scenarios (API-stubbed)', () => {
       await api.wait('rescanAudiobookMetadata')
       await expect(repairResult(page)).toHaveAttribute('data-result-state', 'done')
 
-      const savedIdentifiers: RepairIdentifier[] = api.calls('saveAudiobookIdentifiers').at(-1)!.request.body
-        .identifiers
+      const savedIdentifiers: RepairIdentifier[] = api.calls('saveAudiobookIdentifiers').at(-1)!
+        .request.body.identifiers
       const asins = savedIdentifiers.filter((identifier) => identifier.type === 'Asin')
       expect(asins).toEqual([
-        { type: 'Asin', value: target.asin, region: target.region, isPrimary: true, source: 'Manual' },
+        {
+          type: 'Asin',
+          value: target.asin,
+          region: target.region,
+          isPrimary: true,
+          source: 'Manual',
+        },
       ])
-      if (index < targets.length - 1) await api.stubAudiobookIdentifiers(audiobookId, savedIdentifiers)
+      if (index < targets.length - 1)
+        await api.stubAudiobookIdentifiers(audiobookId, savedIdentifiers)
 
       if (index < targets.length - 1) {
         await page.locator('[data-testid="repair-cancel"]').click()
@@ -301,7 +328,10 @@ test.describe('Review scenarios (API-stubbed)', () => {
       { type: 'Asin', value: oldAsin, region: 'us', isPrimary: true, source: 'Imported' },
     ])
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-    await api.stubMetadata({ statusCode: 200, body: { metadata: { asin: oldAsin, title: audiobook.title } } })
+    await api.stubMetadata({
+      statusCode: 200,
+      body: { metadata: { asin: oldAsin, title: audiobook.title } },
+    })
     await api.stubSearch({ statusCode: 200, body: { results: [selectedMatch] } }, 'repairSearch')
     await api.stubRepairWrites(audiobookId)
 
@@ -355,7 +385,9 @@ test.describe('Review scenarios (API-stubbed)', () => {
     await confirmRepair(page)
     await api.wait('rescanAudiobookMetadata')
     await expect(
-      page.locator(`[data-testid="repair-result-${audiobookId}"] [data-testid="repair-result-message"]`),
+      page.locator(
+        `[data-testid="repair-result-${audiobookId}"] [data-testid="repair-result-message"]`,
+      ),
     ).toContainText('Waiting 1 s')
 
     await settingsLink(page).dispatchEvent('click')
@@ -422,7 +454,10 @@ test.describe('Review scenarios (API-stubbed)', () => {
     await api.stubSettings(settingsFixture({ outputPath: '/library', defaultSearchRegion: 'us' }))
     await api.stubLibrary([])
     await api.stubLibraryImportSavedResults(rootFolderId, [importItem])
-    await api.stubSearch(() => ({ statusCode: 200, body: [openLibraryResult] }), 'libraryImportSearch')
+    await api.stubSearch(
+      () => ({ statusCode: 200, body: [openLibraryResult] }),
+      'libraryImportSearch',
+    )
     await api.stubAddLibrary(
       audiobookFixture({
         id: importedAudiobookId,
@@ -440,7 +475,9 @@ test.describe('Review scenarios (API-stubbed)', () => {
     await page.locator('.import-row').locator('button[title="Search for a match"]').click()
     await api.wait('libraryImportSearch')
 
-    const result = page.locator('[data-testid="find-match-result"]', { hasText: openLibraryResult.title })
+    const result = page.locator('[data-testid="find-match-result"]', {
+      hasText: openLibraryResult.title,
+    })
     await expect(result.locator('.result-asin')).toHaveCount(0)
     await result.click()
     const confirm = page.locator('[data-testid="find-match-confirm"]')
@@ -460,7 +497,11 @@ test.describe('Review scenarios (API-stubbed)', () => {
     expect(addRequest.body.searchResult).not.toHaveProperty('asin')
     const { request: importRequest } = await api.wait('importManualFiles')
     expect(importRequest.body.items).toEqual([
-      { fullPath: importItem.fullPath, matchedAudiobookId: importedAudiobookId, expectedBasePath: basePath },
+      {
+        fullPath: importItem.fullPath,
+        matchedAudiobookId: importedAudiobookId,
+        expectedBasePath: basePath,
+      },
     ])
     await expect(page.getByText('Import complete').first()).toBeVisible()
   })

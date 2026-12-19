@@ -21,7 +21,10 @@ const libraryBook = (page: Page, title: string) =>
     .locator('.audiobook-item, .audiobook-list-item')
     .filter({ has: page.getByText(title, { exact: true }) })
 const confirmRepair = (page: Page, count: number) =>
-  page.locator('.confirm-dialog').locator('button', { hasText: `Repair ${count}` }).click()
+  page
+    .locator('.confirm-dialog')
+    .locator('button', { hasText: `Repair ${count}` })
+    .click()
 
 async function searchForRepairMatch(
   page: Page,
@@ -74,15 +77,21 @@ const identifierMatrixCases: {
       { type: 'Asin', value: 'B000000403', region: 'fr', isPrimary: false, source: 'Manual' },
     ],
     match: { asin: 'B000000403', title: 'French Record', region: 'fr' },
-    expected: [{ type: 'Asin', value: 'B000000403', region: 'fr', isPrimary: true, source: 'Manual' }],
+    expected: [
+      { type: 'Asin', value: 'B000000403', region: 'fr', isPrimary: true, source: 'Manual' },
+    ],
   },
   {
     name: 'changes only the region when the ASIN is already stored in another region',
     id: 403,
     oldAsin: 'B000000403',
-    identifiers: [{ type: 'Asin', value: 'B000000403', region: 'us', isPrimary: true, source: 'Manual' }],
+    identifiers: [
+      { type: 'Asin', value: 'B000000403', region: 'us', isPrimary: true, source: 'Manual' },
+    ],
     match: { asin: 'B000000403', title: 'French Record', region: 'fr' },
-    expected: [{ type: 'Asin', value: 'B000000403', region: 'fr', isPrimary: true, source: 'Manual' }],
+    expected: [
+      { type: 'Asin', value: 'B000000403', region: 'fr', isPrimary: true, source: 'Manual' },
+    ],
   },
   {
     name: 'keeps Manual ISBN and OpenLibrary identifiers while changing record',
@@ -91,13 +100,25 @@ const identifierMatrixCases: {
     identifiers: [
       { type: 'Asin', value: 'B000000405', region: 'us', isPrimary: true, source: 'Imported' },
       { type: 'Isbn', value: '9781039400740', region: null, isPrimary: true, source: 'Manual' },
-      { type: 'OpenLibraryId', value: 'OL7353617M', region: null, isPrimary: true, source: 'Manual' },
+      {
+        type: 'OpenLibraryId',
+        value: 'OL7353617M',
+        region: null,
+        isPrimary: true,
+        source: 'Manual',
+      },
     ],
     match: { asin: 'B000000403', title: 'French Record', region: 'fr' },
     expected: [
       { type: 'Asin', value: 'B000000403', region: 'fr', isPrimary: true, source: 'Manual' },
       { type: 'Isbn', value: '9781039400740', region: null, isPrimary: true, source: 'Manual' },
-      { type: 'OpenLibraryId', value: 'OL7353617M', region: null, isPrimary: true, source: 'Manual' },
+      {
+        type: 'OpenLibraryId',
+        value: 'OL7353617M',
+        region: null,
+        isPrimary: true,
+        source: 'Manual',
+      },
     ],
   },
 ]
@@ -106,11 +127,20 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
   identifierMatrixCases.forEach(({ name, id, oldAsin, identifiers, match, expected }) => {
     test(`C01: ${name}`, async ({ page, api }) => {
       const audiobook = audiobookFixture({ id, title: 'Identifier Matrix Book', asin: oldAsin })
-      const selectedMatch = repairSearchResultFixture({ ...match, authors: [{ name: 'Matrix Author' }] })
+      const selectedMatch = repairSearchResultFixture({
+        ...match,
+        authors: [{ name: 'Matrix Author' }],
+      })
       await api.stubRepairPage(id, audiobook, identifiers)
       await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-      await api.stubMetadata({ statusCode: 200, body: { metadata: { ...selectedMatch, runtimeMinutes: 600 } } })
-      await api.stubSearch({ statusCode: 200, body: { results: [selectedMatch] } }, 'coverageSearch')
+      await api.stubMetadata({
+        statusCode: 200,
+        body: { metadata: { ...selectedMatch, runtimeMinutes: 600 } },
+      })
+      await api.stubSearch(
+        { statusCode: 200, body: { results: [selectedMatch] } },
+        'coverageSearch',
+      )
       await api.stubRepairWrites(id)
 
       await page.goto(`/audiobooks/${id}`)
@@ -143,7 +173,12 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       authors: [{ name: 'Repeat Author' }],
       region: 'us',
     })
-    const audiobook = audiobookFixture({ id, title: 'Repeat Repair Book', authors: ['Repeat Author'], asin: oldAsin })
+    const audiobook = audiobookFixture({
+      id,
+      title: 'Repeat Repair Book',
+      authors: ['Repeat Author'],
+      asin: oldAsin,
+    })
     const rescanBooks = [firstMatch, secondMatch].map((match) =>
       audiobookFixture({ id, title: match.title, authors: ['Repeat Author'], asin: match.asin }),
     )
@@ -154,7 +189,10 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       rescanBooks,
     )
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-    await api.stubMetadata({ statusCode: 200, body: { metadata: { asin: oldAsin, title: audiobook.title } } })
+    await api.stubMetadata({
+      statusCode: 200,
+      body: { metadata: { asin: oldAsin, title: audiobook.title } },
+    })
     let searchIndex = 0
     const matches = [firstMatch, secondMatch]
     await api.stubSearch(
@@ -203,11 +241,19 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       const failOnce = [{ statusCode: 500, body: { message: `${name} failed` } }, {}]
       await api.stubRepairPage(
         id,
-        audiobookFixture({ id, title: 'Write Failure Book', authors: ['Retry Author'], asin: oldAsin }),
+        audiobookFixture({
+          id,
+          title: 'Write Failure Book',
+          authors: ['Retry Author'],
+          asin: oldAsin,
+        }),
         [{ type: 'Asin', value: oldAsin, region: 'us', isPrimary: true, source: 'Imported' }],
       )
       await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-      await api.stubMetadata({ statusCode: 200, body: { metadata: { asin: oldAsin, title: 'Write Failure Book' } } })
+      await api.stubMetadata({
+        statusCode: 200,
+        body: { metadata: { asin: oldAsin, title: 'Write Failure Book' } },
+      })
       await api.stubSearch({ statusCode: 200, body: { results: [match] } }, 'coverageSearch')
       await api.stubRepairWrites(id, { [stage]: failOnce })
 
@@ -229,7 +275,10 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     })
   })
 
-  test('C15: blocks a record selected on one repair card from another card', async ({ page, api }) => {
+  test('C15: blocks a record selected on one repair card from another card', async ({
+    page,
+    api,
+  }) => {
     const firstId = 415
     const secondId = 416
     const firstTitle = 'First Repair Card'
@@ -244,7 +293,9 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       { id: secondId, title: secondTitle, asin: 'B000000416' },
     ]
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-    await api.stubLibrary(books.map((book) => libraryAudiobookFixture({ ...book, authors: ['Shared Author'] })))
+    await api.stubLibrary(
+      books.map((book) => libraryAudiobookFixture({ ...book, authors: ['Shared Author'] })),
+    )
     for (const book of books) {
       await api.stubAudiobook(book.id, audiobookFixture({ ...book, authors: ['Shared Author'] }))
       await api.stubAudiobookIdentifiers(book.id, [
@@ -302,7 +353,9 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       { id: availableId, title: 'Available Book', asin: availableAsin },
     ]
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-    await api.stubLibrary(books.map((book) => libraryAudiobookFixture({ ...book, authors: ['Batch Author'] })))
+    await api.stubLibrary(
+      books.map((book) => libraryAudiobookFixture({ ...book, authors: ['Batch Author'] })),
+    )
     for (const book of books) {
       await api.stubAudiobook(book.id, audiobookFixture({ ...book, authors: ['Batch Author'] }))
       await api.stubAudiobookIdentifiers(book.id, [
@@ -351,11 +404,21 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       authors: [{ name: 'Repair Author' }],
       region: 'us',
     })
-    const audiobook = audiobookFixture({ id, title: 'Repair Book', authors: ['Repair Author'], asin: oldAsin })
-    const identifiers = [{ type: 'Asin', value: oldAsin, region: 'us', isPrimary: true, source: 'Imported' }]
+    const audiobook = audiobookFixture({
+      id,
+      title: 'Repair Book',
+      authors: ['Repair Author'],
+      asin: oldAsin,
+    })
+    const identifiers = [
+      { type: 'Asin', value: oldAsin, region: 'us', isPrimary: true, source: 'Imported' },
+    ]
     await api.stubRepairPage(id, audiobook, identifiers)
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-    await api.stubMetadata({ statusCode: 200, body: { metadata: { asin: oldAsin, title: audiobook.title } } })
+    await api.stubMetadata({
+      statusCode: 200,
+      body: { metadata: { asin: oldAsin, title: audiobook.title } },
+    })
     await api.stubSearch({ statusCode: 200, body: { results: [match] } }, 'rateLimitSearch')
     await api.stubRepairWrites(id, [
       { statusCode: 429, body: { message: 'Too many rescans', retryAfterSeconds: 600 } },
@@ -371,16 +434,19 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await api.wait('clearAudiobookMetadata')
     await api.wait('rescanAudiobookMetadata')
     await expect(repairResult(page, id)).toHaveAttribute('data-result-state', 'warning')
-    await expect(repairResult(page, id).locator('[data-testid="repair-result-message"]')).toContainText(
-      'too many rescans',
-    )
+    await expect(
+      repairResult(page, id).locator('[data-testid="repair-result-message"]'),
+    ).toContainText('too many rescans')
     const retry = repairResult(page, id).locator('[data-testid="repair-result-retry"]')
     await expect(retry).toBeVisible()
     await expect(retry).toBeEnabled()
     await expect.poll(() => api.calls('rescanAudiobookMetadata').length).toBe(1)
   })
 
-  test('C14: sends the selected region when repairing to a result from another region', async ({ page, api }) => {
+  test('C14: sends the selected region when repairing to a result from another region', async ({
+    page,
+    api,
+  }) => {
     const id = 314
     const oldAsin = 'B000000315'
     const match = repairSearchResultFixture({
@@ -399,7 +465,10 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       { type: 'Asin', value: oldAsin, region: 'us', isPrimary: true, source: 'Imported' },
     ])
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-    await api.stubMetadata({ statusCode: 200, body: { metadata: { asin: oldAsin, title: audiobook.title } } })
+    await api.stubMetadata({
+      statusCode: 200,
+      body: { metadata: { asin: oldAsin, title: audiobook.title } },
+    })
     await api.stubSearch({ statusCode: 200, body: { results: [match] } }, 'regionRepairSearch')
     await api.stubRepairWrites(id)
 
@@ -411,7 +480,9 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await repairRow(page, id).locator('[data-testid="match-region"]').selectOption('jp')
     const search = await api.wait('regionRepairSearch')
     expect(search.request.body).toMatchObject({ region: 'jp' })
-    const result = page.locator('[data-testid="find-match-result"]', { hasText: match.title }).first()
+    const result = page
+      .locator('[data-testid="find-match-result"]', { hasText: match.title })
+      .first()
     await expect(result).toBeVisible()
     await result.click()
     await page.locator('[data-testid="repair-confirm"]').click()
@@ -419,13 +490,18 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
 
     const save = await api.wait('saveAudiobookIdentifiers')
     expect(save.request.body).toEqual({
-      identifiers: [{ type: 'Asin', value: match.asin, region: 'jp', isPrimary: true, source: 'Manual' }],
+      identifiers: [
+        { type: 'Asin', value: match.asin, region: 'jp', isPrimary: true, source: 'Manual' },
+      ],
     })
     await expect(repairResult(page, id)).toHaveAttribute('data-result-state', 'done')
     await expect(repairResult(page, id)).toContainText(match.asin)
   })
 
-  test('C16: adds a searched title using metadata returned for the selected region', async ({ page, api }) => {
+  test('C16: adds a searched title using metadata returned for the selected region', async ({
+    page,
+    api,
+  }) => {
     const asin = 'B000000316'
     const metadata = {
       asin,
@@ -455,7 +531,11 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     }
     await api.stubIntegrationDefaults()
     await api.stubSettings(
-      settingsFixture({ defaultSearchRegion: 'fr', defaultSearchLanguage: 'french', outputPath: '/audiobooks' }),
+      settingsFixture({
+        defaultSearchRegion: 'fr',
+        defaultSearchLanguage: 'french',
+        outputPath: '/audiobooks',
+      }),
     )
     await api.stubRootFolders([rootFolderFixture({ id: 1, path: '/audiobooks', isDefault: true })])
     await api.stubSearch({ statusCode: 200, body: [result] }, 'addNewSearch')
@@ -466,7 +546,9 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       'Selected Author/Selected Series/The Selected Edition',
       '/audiobooks',
     )
-    await api.stubAddLibrary(audiobookFixture({ id: 316, title: metadata.title, authors: ['Selected Author'], asin }))
+    await api.stubAddLibrary(
+      audiobookFixture({ id: 316, title: metadata.title, authors: ['Selected Author'], asin }),
+    )
 
     await page.goto('/add-new')
     await page.locator('#unified-search-input').pressSequentially('The Selected Edition')
@@ -482,7 +564,10 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     const preview = await api.wait('previewLibraryPath')
     expect(preview.request.body).toMatchObject({ destinationRoot: '/audiobooks' })
     await expect(page.locator('.path-validation-error')).toHaveCount(0)
-    const addButton = page.locator('.modal-content').last().locator('button', { hasText: 'Add to Library' })
+    const addButton = page
+      .locator('.modal-content')
+      .last()
+      .locator('button', { hasText: 'Add to Library' })
     await expect(addButton).toBeEnabled()
     await addButton.click()
     const { request } = await api.wait('addAudiobookToLibrary')
@@ -497,7 +582,10 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await expect(page.locator('.modal-content')).toHaveCount(0)
   })
 
-  test('C17: keeps the repair dialog and its content within a small viewport', async ({ page, api }) => {
+  test('C17: keeps the repair dialog and its content within a small viewport', async ({
+    page,
+    api,
+  }) => {
     const id = 317
     const oldAsin = 'B000000317'
     const match = repairSearchResultFixture({ asin: 'B000000318', title: 'Small Screen Match' })
@@ -506,7 +594,10 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
       { type: 'Asin', value: oldAsin, region: 'us', isPrimary: true, source: 'Imported' },
     ])
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
-    await api.stubMetadata({ statusCode: 200, body: { metadata: { asin: oldAsin, title: audiobook.title } } })
+    await api.stubMetadata({
+      statusCode: 200,
+      body: { metadata: { asin: oldAsin, title: audiobook.title } },
+    })
     await api.stubSearch({ statusCode: 200, body: { results: [match] } }, 'smallScreenSearch')
     await api.stubRepairWrites(id)
 
@@ -530,11 +621,16 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await repairRow(page, id).locator('[data-testid="match-author"]').fill('Test Author')
     await repairRow(page, id).locator('[data-testid="match-search"]').click()
     await api.wait('smallScreenSearch')
-    await expect(page.locator('[data-testid="find-match-result"]', { hasText: match.title }).first()).toBeVisible()
+    await expect(
+      page.locator('[data-testid="find-match-result"]', { hasText: match.title }).first(),
+    ).toBeVisible()
     await expect(page.locator('[data-testid="repair-confirm"]')).toBeVisible()
   })
 
-  test('C19: marks a Find Match record as owned when another library book has files', async ({ page, api }) => {
+  test('C19: marks a Find Match record as owned when another library book has files', async ({
+    page,
+    api,
+  }) => {
     const imported = libraryImportUnmatchedFixture({
       fullPath: '/incoming/Author/Unmatched Book/Unmatched Book.m4b',
       relativePath: 'Author/Unmatched Book',
@@ -547,7 +643,13 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
     await api.stubRootFolders([rootFolderFixture({ id: 1 })])
     await api.stubLibrary([
-      libraryAudiobookFixture({ id: 319, title: 'Existing Book', asin: result.asin, asinRegion: 'us', fileCount: 2 }),
+      libraryAudiobookFixture({
+        id: 319,
+        title: 'Existing Book',
+        asin: result.asin,
+        asinRegion: 'us',
+        fileCount: 2,
+      }),
     ])
     await api.stubLibraryImportSavedResults(1, [imported])
     await api.stubSearch(() => ({ statusCode: 200, body: [result] }), 'libraryImportSearch')
@@ -557,7 +659,9 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await api.wait('getSettings')
     await api.wait('savedLibraryImportResults')
     await page.locator('.import-row').locator('button[title="Search for a match"]').click()
-    const ownedResult = page.locator('[data-testid="find-match-result"]', { hasText: result.title }).first()
+    const ownedResult = page
+      .locator('[data-testid="find-match-result"]', { hasText: result.title })
+      .first()
     await expect(ownedResult).toContainText('In use')
     await expect(ownedResult.locator('[data-testid="find-match-in-use"]')).toHaveAttribute(
       'title',
@@ -566,7 +670,10 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await expect(page.locator('[data-testid="find-match-confirm"]')).toBeDisabled()
   })
 
-  test('C19: does not mark a Find Match record as owned by a book without files', async ({ page, api }) => {
+  test('C19: does not mark a Find Match record as owned by a book without files', async ({
+    page,
+    api,
+  }) => {
     const imported = libraryImportUnmatchedFixture({
       fullPath: '/incoming/Author/Wanted Book/Wanted Book.m4b',
       relativePath: 'Author/Wanted Book',
@@ -579,7 +686,13 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await api.stubSettings(settingsFixture({ defaultSearchRegion: 'us' }))
     await api.stubRootFolders([rootFolderFixture({ id: 1 })])
     await api.stubLibrary([
-      libraryAudiobookFixture({ id: 320, title: 'Empty Book', asin: result.asin, asinRegion: 'us', fileCount: 0 }),
+      libraryAudiobookFixture({
+        id: 320,
+        title: 'Empty Book',
+        asin: result.asin,
+        asinRegion: 'us',
+        fileCount: 0,
+      }),
     ])
     await api.stubLibraryImportSavedResults(1, [imported])
     await api.stubSearch(() => ({ statusCode: 200, body: [result] }), 'libraryImportSearch')
@@ -589,7 +702,9 @@ test.describe('ported coverage scenarios (API-stubbed)', () => {
     await api.wait('getSettings')
     await api.wait('savedLibraryImportResults')
     await page.locator('.import-row').locator('button[title="Search for a match"]').click()
-    const wantedResult = page.locator('[data-testid="find-match-result"]', { hasText: result.title }).first()
+    const wantedResult = page
+      .locator('[data-testid="find-match-result"]', { hasText: result.title })
+      .first()
     await expect(wantedResult).not.toContainText('Empty Book')
     await wantedResult.click()
     await expect(page.locator('[data-testid="find-match-confirm"]')).toBeEnabled()

@@ -45,6 +45,15 @@ describe('describeScanFailure', () => {
     ).toContain('Check that it exists')
   })
 
+  it('says who canceled a scan: this browser, another tab of it, or another browser', () => {
+    const reasonOf = (errorReason: string) =>
+      describeScanFailure({ status: 'canceled', error: null, errorReason }).reason
+
+    expect(reasonOf('canceled-here')).toBe('Scan canceled')
+    expect(reasonOf('canceled-other-tab')).toBe('Scan canceled from another tab')
+    expect(reasonOf('canceled-elsewhere')).toBe('Scan canceled from another browser')
+  })
+
   // Five tries and no answer: the page gave up, and said so to the server
   it('says the server never answered a start the page gave up on', () => {
     expect(

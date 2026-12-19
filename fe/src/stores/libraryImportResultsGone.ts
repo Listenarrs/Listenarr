@@ -18,8 +18,6 @@
 import type { Ref } from 'vue'
 import type { ScanTaskCore } from '@/stores/libraryImportScanTasks'
 import { onScopeDispose, watch } from 'vue'
-import { apiService } from '@/services/api'
-import { withScanStateLock } from '@/utils/libraryImportScanStorage'
 import type { SavedUnmatchedResponse } from '@/types'
 import { logger } from '@/utils/logger'
 
@@ -76,21 +74,17 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
     asking = true
     const shownAt = context.lastScannedAt.value
     try {
-      const saved = await apiService.getSavedUnmatchedFiles(folderId)
-      await withScanStateLock(() => {
-        // Disposed while the server was asked, or the lock waited
-        if (core.disposed) return
-        core.syncSharedState()
-        // The rows asked about are still the ones shown, and nothing keeps them meanwhile
-        if (
-          context.rootFolderId.value !== folderId ||
-          context.lastScannedAt.value !== shownAt ||
-          core.folderIsBeingScanned(folderId) ||
-          context.matching.value
-        )
-          return
+      const saved = await core.scanJobs.folderResults(folderId)
+      // Disposed while the server was asked
+      if (core.disposed) return
+      // The rows asked about are still the ones shown, and nothing keeps them meanwhile
+      if (
+        context.rootFolderId.value === folderId &&
+        context.lastScannedAt.value === shownAt &&
+        !core.folderIsBeingScanned(folderId) &&
+        !context.matching.value
+      )
         _applyServerResults(folderId, shownAt, saved, options.replaced === true)
-      })
     } catch (askError) {
       // The rows stay: nothing is concluded from a server that does not answer
       logger.debug('[libraryImport] Failed to ask the server for the folder results:', askError)
@@ -105,7 +99,6 @@ export function installResultsGone(core: ScanTaskCore, resultsBeingApplied: Ref<
     }
   }
 
-  // Under the lock, the scans synced
   function _applyServerResults(
     folderId: number,
     shownAt: string | null,

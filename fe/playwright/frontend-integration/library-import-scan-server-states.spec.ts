@@ -24,8 +24,7 @@ import {
   jobEnd,
   openLibraryImport,
   pauseClock,
-  SCAN_ROUND_MS,
-  SCAN_POLL_MS,
+  runClockUntil,
   scanError,
   scanRunningModal,
   signedIn,
@@ -35,136 +34,126 @@ import {
   folderSelect,
 } from './support/library-import-scan-helpers.js'
 
-// What the server says about a scan job is what the page shows: a start it never answers, a job it
-// replaced or no longer knows, an id it already ended, and a scan of another folder running when a
-// tab opens. The page's clock moves the page's timers.
-const START_RETRY_MS = 5_000
-const START_MAX_TRIES = 5
-// The first wait before a cancel the server did not answer is sent again
-const CANCEL_RESEND_MS = 5_000
+// What the server says about a scan is what the page shows: a start it never answers, a start it
+// refuses, a scan it replaced or lost in a restart, and a scan of another folder running when a tab
+// opens. The page's clock moves the page's timers (the service sends a request again after 1, 2 and 4 s).
+const FIRST_RESEND_MS = 1_000
+const SECOND_RESEND_MS = 2_000
+const LAST_RESEND_MS = 4_000
 
 test.describe('Library Import scans as the server says (API-stubbed)', () => {
   test.beforeEach(async ({ api }) => stubScanFolders(api))
 
-  test('a start the server never answers fails after 5 tries, and the server is told once', async ({
+  test('a start the server never answers fails after its tries, and the server is told once', async ({
     page,
     api,
   }) => {
     await page.clock.install()
-    const scan = await api.stubLibraryImportScanJob(incoming.id, 'down')
-    scan.setUnreachable(true)
+    await api.stubLibraryImportScanJob(incoming.id, 'down')
     await openLibraryImport(page, api)
     // Each try is counted between two moves of the clock: it must not move by itself
     await pauseClock(page)
+    api.jobEvents.unreachable = true
 
     await page.getByTestId('scan-button').click()
-    await api.wait('startLibraryImportScan-down')
-    // The first try is the start; each later one asks about it after the wait
-    for (let askedTimes = 1; askedTimes < START_MAX_TRIES; askedTimes++) {
-      await page.clock.runFor(START_RETRY_MS)
-      await expect.poll(() => api.calls('getLibraryImportScanStatus-down').length).toBe(askedTimes)
+    await expect.poll(() => api.jobEvents.commandsReceived).toBeGreaterThan(0)
+    for (const wait of [FIRST_RESEND_MS, SECOND_RESEND_MS, LAST_RESEND_MS]) {
+      const tries = api.jobEvents.commandsReceived
+      await page.clock.runFor(wait)
+      await expect.poll(() => api.jobEvents.commandsReceived).toBeGreaterThan(tries)
     }
 
     await expect(scanError(page)).toContainText('did not answer the start of this scan')
+    // The server is back: it is told the page gave up, so a start that reaches it later is refused
+    api.jobEvents.unreachable = false
+    await runClockUntil(page, () => api.calls('failLibraryImportScan-down').length > 0)
     await api.wait('failLibraryImportScan-down')
-    expect(api.calls('failLibraryImportScan-down')[0]!.request.body).toEqual({
-      reason: 'start-unanswered',
-    })
-    // Over: nothing more is asked or sent
-    await page.clock.runFor(START_RETRY_MS * 4)
-    expect(api.calls('failLibraryImportScan-down')).toHaveLength(1)
-    expect(api.calls('getLibraryImportScanStatus-down')).toHaveLength(START_MAX_TRIES - 1)
+    expect(api.calls('failLibraryImportScan-down')[0]!.request.body.payload.reason).toBe(
+      'start-unanswered',
+    )
+    expect(api.calls('startLibraryImportScan-down')).toHaveLength(0)
     await expect(cancelScanButton(page)).toBeDisabled()
   })
 
-  // The start never reached the server: it knows nothing of the id, which the page learns from the 404
-  // of its question, and sends the start again
+  // The start never reached the server: the request is sent again, and the scan runs once it answers
   test('a start the server never received is sent again once it answers', async ({ page, api }) => {
     await page.clock.install()
-    const scan = await api.stubLibraryImportScanJob(incoming.id, 'lost')
-    scan.setUnreachable(true)
+    await api.stubLibraryImportScanJob(incoming.id, 'lost')
     await openLibraryImport(page, api)
+    await pauseClock(page)
+    api.jobEvents.unreachable = true
     await page.getByTestId('scan-button').click()
+    await expect.poll(() => api.jobEvents.commandsReceived).toBeGreaterThan(0)
+
+    api.jobEvents.unreachable = false
+    await runClockUntil(page, () => api.calls('startLibraryImportScan-lost').length > 0)
+
     await api.wait('startLibraryImportScan-lost')
-
-    scan.setUnreachable(false)
-    await page.clock.runFor(START_RETRY_MS)
-
-    await expect.poll(() => api.calls('startLibraryImportScan-lost').length).toBe(2)
     await waitForScanStatus(page, 'running')
     expect(api.calls('failLibraryImportScan-lost')).toHaveLength(0)
   })
 
-  // The cancel is saved before it is sent: the server not answering it leaves the scan canceling,
-  // blocked, until a later send gets its answer
+  // The cancel is shown at once: the server not answering it leaves the scan canceling, blocked, until
+  // the request is sent again and answered
   test('a cancel the server does not answer is sent again, and ends the scan once answered', async ({
     page,
     api,
   }) => {
     await page.clock.install()
-    const scan = await api.stubLibraryImportScanJob(incoming.id, 'cancel-down')
+    await api.stubLibraryImportScanJob(incoming.id, 'cancel-down')
     await openLibraryImport(page, api)
     await startScan(page, api, 'cancel-down')
-    scan.setUnreachable(true)
+    await pauseClock(page)
+    api.jobEvents.unreachable = true
 
     await cancelScanButton(page).click()
-    await api.wait('cancelLibraryImportScan-cancel-down')
+    await expect.poll(() => api.jobEvents.commandsReceived).toBeGreaterThan(0)
     await waitForScanStatus(page, 'canceling')
-    scan.setUnreachable(false)
-    await page.clock.runFor(CANCEL_RESEND_MS)
+    api.jobEvents.unreachable = false
+    await runClockUntil(page, () => api.calls('cancelLibraryImportScan-cancel-down').length > 0)
 
     await waitForScanStatus(page, 'canceled')
-    expect(api.calls('cancelLibraryImportScan-cancel-down')).toHaveLength(2)
+    expect(api.calls('cancelLibraryImportScan-cancel-down')).toHaveLength(1)
   })
 
-  // Canceled while its start is unanswered: the server did not know the id, and keeps it canceled
-  test('a scan canceled while its start is unanswered ends canceled, and its late start is refused', async ({
+  // Canceled while its start is unanswered: the cancel goes once the server answers which scan it is
+  test('a scan canceled while its start is unanswered is canceled once the start is answered', async ({
     page,
     api,
   }) => {
     await page.clock.install()
-    const scan = await api.stubLibraryImportScanJob(incoming.id, 'unanswered')
-    scan.setUnreachable(true)
+    await api.stubLibraryImportScanJob(incoming.id, 'unanswered')
     await openLibraryImport(page, api)
+    await pauseClock(page)
+    api.jobEvents.unreachable = true
     await page.getByTestId('scan-button').click()
-    await api.wait('startLibraryImportScan-unanswered')
-    scan.setUnreachable(false)
+    await expect.poll(() => api.jobEvents.commandsReceived).toBeGreaterThan(0)
 
     await cancelScanButton(page).click()
-    await api.wait('cancelLibraryImportScan-unanswered')
+    api.jobEvents.unreachable = false
+    await runClockUntil(page, () => api.calls('cancelLibraryImportScan-unanswered').length > 0)
 
+    await api.wait('cancelLibraryImportScan-unanswered')
     await waitForScanStatus(page, 'canceled')
     await expect(scanError(page)).toContainText('You canceled this scan')
-    // A start of the same id reaching the server now is refused as ended
-    const sentJobExternalId = api.calls('startLibraryImportScan-unanswered')[0]!.request.body
-      ?.jobExternalId
-    const lateStart = await page.evaluate(
-      async (jobExternalId) =>
-        (
-          await fetch('/api/v1/rootfolders/1/scan-unmatched', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ jobExternalId }),
-          })
-        ).status,
-      sentJobExternalId,
-    )
-    expect(lateStart).toBe(409)
   })
 
-  test('a start of an id the server already ended shows how it ended, and runs nothing', async ({
+  test("a start the server refuses shows the server's words, and runs nothing", async ({
     page,
     api,
   }) => {
-    await api.stubLibraryImportScanJob(incoming.id, 'ended', {
-      endedBeforeStart: { status: 'Canceled' },
+    await api.stubLibraryImportScanJob(incoming.id, 'refused', {
+      refuseStartWith: {
+        statusCode: 409,
+        code: 'root_folder_scan_unavailable',
+        message: 'This folder is not currently available.',
+      },
     })
     await openLibraryImport(page, api)
 
     await page.getByTestId('scan-button').click()
-    await api.wait('startLibraryImportScan-ended')
 
-    await expect(scanError(page)).toContainText('Scan canceled')
+    await expect(scanError(page)).toContainText('This folder is not currently available.')
     await expect(cancelScanButton(page)).toBeDisabled()
   })
 
@@ -175,7 +164,6 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
-    await page.clock.runFor(SCAN_POLL_MS)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
 
     // Another browser scanned the folder again: the server replaced this job, and the folder's saved
@@ -189,32 +177,30 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     })
     await api.stubLibraryImportSavedResults(incoming.id, [newerBook], 'savedNewer')
     scan.replace('another-browser-scan')
-    await page.clock.runFor(SCAN_ROUND_MS)
+    await page.clock.runFor(1_000)
 
     await expect(page.locator('.import-row', { hasText: 'Newer Book' })).toBeVisible(jobEnd)
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toHaveCount(0)
     await waitForScanStatus(page, 'replaced')
   })
 
-  test('a running scan the server no longer knows (a restart) turns invalid', async ({
+  // The server restarted: it holds no scan any more, and says so to the page that reconnects
+  test('a running scan the server lost in a restart is gone from the page once it reconnects', async ({
     page,
     api,
   }) => {
-    await page.clock.install()
-    const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
+    // The page reconnects after its own delay, then catches up
+    test.setTimeout(90_000)
+    await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
 
-    scan.forget()
-    await page.clock.runFor(SCAN_POLL_MS)
+    await api.jobEvents.restart()
 
-    await waitForScanStatus(page, 'invalid')
-    await expect(page.getByTestId('results-gone')).toBeVisible()
-    await expect(cancelScanButton(page)).toBeDisabled()
-    // The Jobs page does not say it finished: the server has no trace of it
-    await page.goto('/jobs')
-    await expect(page.getByTestId('job-row')).toContainText('no longer known to the server')
-    await expect(page.getByTestId('job-row')).not.toContainText('unmatched books')
+    await expect(page.locator('[data-scan-status="running"]')).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.getByTestId('scan-button')).toBeEnabled()
+    await api.gotoSynced(page, '/jobs')
+    await expect(page.getByTestId('job-row')).toHaveCount(0)
   })
 
   // A link of Settings opened in a tab of its own: the tab has no scan in memory when it opens, and
@@ -229,7 +215,7 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await startScan(page, api, 'scan-a')
 
     const newTab = await page.context().newPage()
-    await newTab.goto(`/library-import?rootFolder=${archive.id}&scan=1`)
+    await api.gotoSynced(newTab, `/library-import?rootFolder=${archive.id}&scan=1`)
 
     await expect(scanRunningModal(newTab)).toContainText('A scan is already running')
     await expect(scanRunningModal(newTab)).toContainText('Incoming')
@@ -243,7 +229,7 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await startScan(page, api, 'scan-b')
 
     const newTab = await page.context().newPage()
-    await newTab.goto('/library-import')
+    await api.gotoSynced(newTab, '/library-import')
 
     await expect(folderSelect(newTab)).toHaveValue(String(archive.id))
     await expect(newTab.getByTestId('results-reveal-pending')).toBeVisible()

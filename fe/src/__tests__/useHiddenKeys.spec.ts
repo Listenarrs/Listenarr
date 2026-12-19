@@ -104,4 +104,28 @@ describe('what the user hid, kept for the tab and told to the other tabs', () =>
 
     expect(channel.send).not.toHaveBeenCalled()
   })
+
+  it('hides nothing of what another tab read: only its dismissals count', () => {
+    const key = newKey()
+    const hidden = useHiddenKeys(key)
+
+    channel.hear({ kind: 'NotificationsRead', menu: key, keys: ['job-1:done'] })
+
+    expect(hidden.keys.value).toEqual([])
+  })
+
+  it('tells the other tabs only the keys that are new when it hides some known and some new', () => {
+    const key = newKey()
+    const hidden = useHiddenKeys(key)
+    hidden.hide(['job-1:done'])
+    channel.send.mockClear()
+
+    hidden.hide(['job-1:done', 'job-2:done'])
+
+    expect(channel.send).toHaveBeenCalledExactlyOnceWith({
+      kind: 'NotificationsDismissed',
+      menu: key,
+      keys: ['job-2:done'],
+    })
+  })
 })

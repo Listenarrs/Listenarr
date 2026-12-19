@@ -24,8 +24,6 @@ import {
   disposeStores,
   getSavedUnmatchedFiles,
   getUnmatchedJobs,
-  getUnmatchedScanStatus,
-  httpError,
   jobChanges,
   newStore,
   nextJobExternalIds,
@@ -36,6 +34,7 @@ import {
   savedScan,
   scanEnds,
   serverSays,
+  saveTask,
 } from './support/libraryImportScanHarness'
 import {
   hideTab,
@@ -59,8 +58,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -100,7 +103,7 @@ describe('rows shown while the server has no results for the folder', () => {
     const store = await pageShowingFolder1()
     serverHasNoResults()
 
-    reconnect()
+    await reconnect()
 
     await expectRowsCleared(store)
     expect(store.resultsArea?.kind).toBe('gone')
@@ -116,7 +119,7 @@ describe('rows shown while the server has no results for the folder', () => {
     expect(store.resultsArea?.kind).toBe('empty')
     serverHasNoResults()
 
-    reconnect()
+    await reconnect()
 
     await vi.waitFor(() => expect(store.resultsArea?.kind).toBe('gone'))
     expect(store.resultsReveal.revealText).toBe(GONE_LINE)
@@ -127,7 +130,7 @@ describe('rows shown while the server has no results for the folder', () => {
     const store = await pageShowingFolder1({ saved: 'never scanned' })
     expect(store.resultsArea?.kind).toBe('none')
 
-    reconnect()
+    await reconnect()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
@@ -150,7 +153,7 @@ describe('rows shown while the server has no results for the folder', () => {
     const search = await matchingHeld(store)
     serverHasNoResults()
 
-    reconnect()
+    await reconnect()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
 
@@ -171,7 +174,7 @@ describe('rows shown while the server has no results for the folder', () => {
     serverHasNoResults()
 
     jobChanges('old', 'Replaced')
-    await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('replaced'))
+    await vi.waitFor(() => expect(store.scanTask?.status).toBe('replaced'))
     search.resolve([])
     await flushPromises()
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
@@ -195,7 +198,7 @@ describe('rows shown while the server has no results for the folder', () => {
     ])
     const store = await pageShowingFolder1()
     serverHasNoResults()
-    reconnect()
+    await reconnect()
     await expectRowsCleared(store)
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
     getSavedUnmatchedFiles.mockClear()
@@ -221,7 +224,7 @@ describe('rows shown while the server has no results for the folder', () => {
     hideTab()
     serverHasNoResults()
 
-    reconnect()
+    await reconnect()
 
     await vi.waitFor(() => expect(paths(store)).toEqual([]))
     expect(store.resultsReveal.revealing).toBe(false)
@@ -244,7 +247,7 @@ describe('rows shown while the server has no results for the folder', () => {
     store.setPageShown(false)
     serverHasNoResults()
 
-    reconnect()
+    await reconnect()
     await vi.waitFor(() => expect(paths(store)).toEqual([]))
     expect(toastMessages()).toEqual([])
 
@@ -254,16 +257,14 @@ describe('rows shown while the server has no results for the folder', () => {
     expect(toastMessages()).toEqual([])
   })
 
-  it('asks again when the scan behind the rows turns invalid, and clears them', async () => {
+  it('asks again when the scan behind the rows expired, and clears them', async () => {
     saveHistory([savedScan({ status: 'done', finishedAt: SHOWN_AT, itemCount: 1 })])
     const store = await pageShowingFolder1()
     getSavedUnmatchedFiles.mockClear()
     serverHasNoResults()
-    getUnmatchedScanStatus.mockRejectedValue(httpError(404))
 
-    scanEnds('someone-else')
+    jobChanges('job-1', 'Expired')
 
-    await vi.waitFor(() => expect(store.scanHistory[0]?.status).toBe('invalid'))
     await expectRowsCleared(store)
     expect(store.resultsGoneFolderId).toBe(1)
   })
@@ -272,7 +273,7 @@ describe('rows shown while the server has no results for the folder', () => {
     const store = await pageShowingFolder1()
     getSavedUnmatchedFiles.mockClear()
 
-    reconnect()
+    await reconnect()
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1))
     await flushPromises()
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
@@ -289,7 +290,7 @@ describe('rows shown while the server has no results for the folder', () => {
     const store = await pageShowingFolder1()
     savedResults('/srv/1/B.mp3', NEWER_AT)
 
-    reconnect()
+    await reconnect()
 
     await vi.waitFor(() => expect(paths(store)).toEqual(['/srv/1/B.mp3']))
     expect(store.resultsGoneFolderId).toBeNull()
@@ -305,10 +306,12 @@ describe('rows shown while the server has no results for the folder', () => {
     serverSays(running)
     await store.triggerScan(1)
     await vi.waitFor(() => expect(store.scanTask?.status).toBe('running'))
+    // The server lists the scan it runs
+    saveTask(savedScan({ jobExternalId: 'own-1', status: 'running' }))
     getSavedUnmatchedFiles.mockClear()
     serverHasNoResults()
 
-    reconnect()
+    await reconnect()
     showTab()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
@@ -326,7 +329,7 @@ describe('rows shown while the server has no results for the folder', () => {
     const answer = deferred<{ items: never[]; lastScannedAt: null }>()
     getSavedUnmatchedFiles.mockReturnValueOnce(answer.promise)
 
-    reconnect()
+    await reconnect()
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1))
     getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: SHOWN_AT })
     await store.initFromRootFolder(2)
@@ -346,7 +349,7 @@ describe('rows shown while the server has no results for the folder', () => {
     getSavedUnmatchedFiles.mockClear()
     const answer = deferred<{ items: never[]; lastScannedAt: null }>()
     getSavedUnmatchedFiles.mockReturnValueOnce(answer.promise)
-    reconnect()
+    await reconnect()
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1))
     ;(getActivePinia() as unknown as { _s: Map<string, { $dispose(): void }> })._s.forEach(
       (piniaStore) => piniaStore.$dispose(),
@@ -366,7 +369,7 @@ describe('rows shown while the server has no results for the folder', () => {
     getSavedUnmatchedFiles.mockClear()
     const answer = deferred<{ items: never[]; lastScannedAt: null }>()
     getSavedUnmatchedFiles.mockReturnValueOnce(answer.promise)
-    reconnect()
+    await reconnect()
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1))
     nextJobExternalIds('own-1')
     serverSays(running)
@@ -385,7 +388,7 @@ describe('rows shown while the server has no results for the folder', () => {
     getSavedUnmatchedFiles.mockClear()
     const firstAnswer = deferred<{ items: unknown[]; lastScannedAt: string }>()
     getSavedUnmatchedFiles.mockReturnValueOnce(firstAnswer.promise)
-    reconnect()
+    await reconnect()
     await vi.waitFor(() => expect(getSavedUnmatchedFiles).toHaveBeenCalledTimes(1))
     // The server lost its results after the first question was asked
     serverHasNoResults()
@@ -402,7 +405,7 @@ describe('rows shown while the server has no results for the folder', () => {
     const store = await pageShowingFolder1()
     getSavedUnmatchedFiles.mockRejectedValue(new Error('Network error'))
 
-    reconnect()
+    await reconnect()
     await flushPromises()
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
 

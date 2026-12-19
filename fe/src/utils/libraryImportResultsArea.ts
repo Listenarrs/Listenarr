@@ -19,6 +19,7 @@ import {
   describeScanFailure,
   SCAN_CANCELED_ELSEWHERE,
   SCAN_CANCELED_HERE,
+  SCAN_CANCELED_OTHER_TAB,
 } from '@/utils/libraryImportScanFailure'
 import { isActiveScanStatus, type LibraryImportScanTask } from '@/utils/libraryImportScanTask'
 
@@ -62,7 +63,7 @@ export interface ResultsAreaInputs {
 }
 
 // The server's states for a scan whose results are gone
-const RESULTS_GONE_STATUSES = ['expired', 'invalid']
+const RESULTS_GONE_STATUSES = ['expired']
 
 const parsedTime = (isoString: string | null | undefined): number | null => {
   const time = Date.parse(isoString ?? '')
@@ -136,8 +137,11 @@ export function isOwnResultsArea(
   // The user canceled it himself, from this browser, whoever started the scan
   if (state.kind === 'canceled' && scan.errorReason === SCAN_CANCELED_HERE) return true
   if (scan.startedElsewhere) return false
-  // Canceled from another browser, though the scan is this browser's
-  return !(state.kind === 'canceled' && scan.errorReason === SCAN_CANCELED_ELSEWHERE)
+  // Canceled from another browser or another tab, though the scan is this browser's
+  return !(
+    state.kind === 'canceled' &&
+    (scan.errorReason === SCAN_CANCELED_ELSEWHERE || scan.errorReason === SCAN_CANCELED_OTHER_TAB)
+  )
 }
 
 // A scan of another browser that is not news: it still waits behind another job, or it was found
@@ -202,8 +206,14 @@ export function resultsAreaReveal(
         tone: 'warning',
         text: 'Results no longer available: the server no longer has them',
       }
-    case 'canceled':
-      return { tone: 'warning', text: own ? 'Scan canceled' : 'Canceled from another browser' }
+    case 'canceled': {
+      if (own) return { tone: 'warning', text: 'Scan canceled' }
+      const fromAnotherTab = scanBehind(state, scans)?.errorReason === SCAN_CANCELED_OTHER_TAB
+      return {
+        tone: 'warning',
+        text: fromAnotherTab ? 'Canceled from another tab' : 'Canceled from another browser',
+      }
+    }
     case 'failed': {
       const scan = scanBehind(state, scans)
       const reason = scan ? describeScanFailure(scan).reason : GENERIC_FAILURE_REASON

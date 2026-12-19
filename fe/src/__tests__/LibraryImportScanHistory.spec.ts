@@ -256,14 +256,16 @@ describe('LibraryImportScanHistory', () => {
     const wrapper = mountHistory([
       scan(1, 'canceled', { errorReason: 'canceled-here' }),
       scan(2, 'canceled', { errorReason: 'canceled-elsewhere' }),
+      scan(3, 'canceled', { errorReason: 'canceled-other-tab' }),
     ])
 
     await toggle(wrapper).trigger('click')
-    const [here, elsewhere] = lines(wrapper)
+    const [here, elsewhere, otherTab] = lines(wrapper)
 
     expect(here!.text()).toContain('Canceled')
     expect(here!.text()).not.toContain('another browser')
     expect(elsewhere!.text()).toContain('Canceled from another browser')
+    expect(otherTab!.text()).toContain('Canceled from another tab')
   })
 
   it('says the server never answered the start of a scan the page gave up on', async () => {
@@ -282,7 +284,6 @@ describe('LibraryImportScanHistory', () => {
   it.each([
     ['replaced', 'Replaced by a newer scan'],
     ['expired', 'Results expired'],
-    ['invalid', 'No longer known to the server'],
   ] as const)('says what became of a %s scan', async (status, said) => {
     const wrapper = mountHistory([scan(1, status, { itemCount: 4 })])
 

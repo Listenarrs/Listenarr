@@ -66,6 +66,11 @@ async function anotherBrowserFinished(page: Page, api: ApiStubs) {
 // The server may be slow: what the page asked while the user was away is waited for by what it
 // answered, not by time
 const SLOW_SERVER = { timeout: 30_000 }
+// A query of the job event service for a folder's saved results
+const asksFolderResults = (request: Request) =>
+  request.url().endsWith('/job-events/queries') &&
+  request.method() === 'POST' &&
+  JSON.parse(request.postData() ?? '{}').query === 'folderResults'
 const askServerAgain = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
@@ -77,16 +82,16 @@ const askServerAgain = (page: Page) =>
 // reveal), not as a return
 async function askAwayAndWaitForTheAnswers(page: Page) {
   const MIN_QUESTIONS = 2
-  const isFolderResults = (url: string) => new URL(url).pathname.endsWith('/unmatched')
+  const isFolderResults = (request: Request) => asksFolderResults(request)
   let asked = 0
   let open = 0
   const onRequest = (request: Request) => {
-    if (!isFolderResults(request.url())) return
+    if (!isFolderResults(request)) return
     asked++
     open++
   }
   const onEnd = (request: Request) => {
-    if (isFolderResults(request.url())) open--
+    if (isFolderResults(request)) open--
   }
   page.on('request', onRequest)
   page.on('requestfinished', onEnd)
@@ -236,8 +241,9 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await pauseClock(page)
     await anotherBrowserFinished(page, api)
     await askAwayAndWaitForTheAnswers(page)
-    await page.route(/\/unmatched$/, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, SLOW_LOAD_MS))
+    await page.route('**/api/v1/job-events/queries', async (route) => {
+      if (asksFolderResults(route.request()))
+        await new Promise((resolve) => setTimeout(resolve, SLOW_LOAD_MS))
       await route.fallback()
     })
 

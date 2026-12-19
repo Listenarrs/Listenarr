@@ -45,11 +45,6 @@ export function heldFolderList() {
   return { held, release }
 }
 export const signedIn = { authenticated: true, name: 'admin' }
-// How often a followed scan is asked about whatever SignalR does (SCAN_POLL_INTERVAL_MS)
-export const SCAN_POLL_MS = 5_000
-// How often the page lists the server's jobs and asks about the done scans it dropped, with no event
-// from the server (SCAN_ROUND_INTERVAL_MS): the stub server sends none
-export const SCAN_ROUND_MS = 30_000
 // The modal footer's side padding (2rem)
 export const PHONE_FOOTER_PADDING = 32
 
@@ -111,24 +106,14 @@ export async function pauseClock(page: Page) {
 }
 
 export async function openLibraryImport(page: Page, api: ApiStubs, folderId = incoming.id) {
-  await page.goto(`/library-import?rootFolder=${folderId}`)
+  await api.gotoSynced(page, `/library-import?rootFolder=${folderId}`)
   await api.wait('getRootFolders')
   await expect(folderSelect(page)).toHaveValue(String(folderId))
 }
 
-// The current scan's status, as the page saved it for every tab
+// The current scan's status, as the page shows it on the scan section
 export async function waitForScanStatus(page: Page, status: string, timeout?: { timeout: number }) {
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () =>
-            JSON.parse(localStorage.getItem('listenarr.libraryImport.scanTask.v2') ?? 'null')
-              ?.status,
-        ),
-      timeout,
-    )
-    .toBe(status)
+  await expect(page.locator(`[data-scan-status="${status}"]`).first()).toBeAttached(timeout)
 }
 
 export async function startScan(page: Page, api: ApiStubs, name: string) {
@@ -186,4 +171,16 @@ export async function runUntil(page: Page, locator: Locator) {
   await expect(locator.first(), 'nothing showed while the page clock ran').toBeAttached({
     timeout: 1_000,
   })
+}
+
+// Runs the paused page clock in small steps until the condition holds, as `runUntil` does for an element:
+// what the page waits for (a request sent again after its delay) comes once its timer exists, which the
+// page sets when the server's answer reaches it, in real time. Gives up after 30 s of real time.
+export async function runClockUntil(page: Page, condition: () => boolean, stepMs = 250) {
+  const giveUpAt = Date.now() + 30_000
+  while (!condition() && Date.now() < giveUpAt) {
+    await page.clock.runFor(stepMs)
+    await page.waitForTimeout(20)
+  }
+  expect(condition(), 'the condition never held while the page clock ran').toBe(true)
 }

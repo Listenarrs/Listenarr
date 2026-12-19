@@ -20,6 +20,7 @@ import { getActivePinia } from 'pinia'
 import {
   disposeStores,
   newStore,
+  reconnect,
   resetHarness,
   saveHistory,
   savedScan,
@@ -31,8 +32,12 @@ vi.mock(
   async () => (await import('./support/libraryImportScanHarness')).apiModule,
 )
 vi.mock(
-  '@/services/signalr',
-  async () => (await import('./support/libraryImportScanHarness')).signalRModule,
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
 )
 vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
 vi.mock(
@@ -56,6 +61,7 @@ describe('the history, in the order the scans started', () => {
       }),
     ])
     const store = await newStore()
+    await reconnect()
 
     await store.triggerScan(1)
 

@@ -183,4 +183,111 @@ describe('the scan jobs of the app', () => {
 
     expect(service.start).not.toHaveBeenCalled()
   })
+
+  it('does not load the root folders again when the page has them', async () => {
+    service.query.mockResolvedValue({
+      jobs: [],
+      latestEventId: null,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    })
+    useScanJobsStore()
+
+    await registeredHandler().resync()
+
+    expect(rootFolders.load).not.toHaveBeenCalled()
+  })
+
+  it('stops and starts again for a sign-out and a sign-in made in the same task', () => {
+    const store = useScanJobsStore()
+    store.startSyncing()
+    service.start.mockClear()
+
+    auth.user.authenticated = false
+    auth.user.authenticated = true
+
+    expect(service.stop).toHaveBeenCalledOnce()
+    expect(service.start).toHaveBeenCalledOnce()
+  })
+
+  it("asks the server for a folder's saved results and for a scan's results, through the service", async () => {
+    service.query.mockResolvedValueOnce({ items: [], lastScannedAt: null })
+    service.query.mockResolvedValueOnce({ status: 'Completed', items: [] })
+    const store = useScanJobsStore()
+
+    const saved = await store.folderResults(3)
+    const scan = await store.results('scan-a')
+
+    expect(service.query).toHaveBeenNthCalledWith(1, 'UnmatchedScan', 'folderResults', {
+      rootFolderId: 3,
+    })
+    expect(service.query).toHaveBeenNthCalledWith(2, 'UnmatchedScan', 'results', {
+      jobExternalId: 'scan-a',
+    })
+    expect(saved).toEqual({ items: [], lastScannedAt: null })
+    expect(scan).toEqual({ status: 'Completed', items: [] })
+  })
+
+  it('tells the stores that listen once a resync of the scans is done, and not when it failed', async () => {
+    const store = useScanJobsStore()
+    const resynced = vi.fn()
+    store.onResynced(resynced)
+    service.query.mockResolvedValueOnce({
+      jobs: [],
+      latestEventId: null,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    })
+
+    await registeredHandler().resync()
+    expect(resynced).toHaveBeenCalledOnce()
+
+    service.query.mockRejectedValueOnce(new Error('down'))
+    await expect(registeredHandler().resync()).rejects.toThrow('down')
+    expect(resynced).toHaveBeenCalledOnce()
+  })
+
+  it('tells the listeners whether a resync was the first one of the tab', async () => {
+    const store = useScanJobsStore()
+    const resynced = vi.fn()
+    store.onResynced(resynced)
+    service.query.mockResolvedValue({
+      jobs: [],
+      latestEventId: null,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    })
+
+    await registeredHandler().resync()
+    await registeredHandler().resync()
+
+    expect(resynced.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('says when the scans were fetched for the first time, whether or not the server answered', async () => {
+    const store = useScanJobsStore()
+    let synced = false
+    void store.whenSynced().then(() => (synced = true))
+    await Promise.resolve()
+    expect(synced).toBe(false)
+
+    service.query.mockRejectedValueOnce(new Error('down'))
+    await expect(registeredHandler().resync()).rejects.toThrow('down')
+    await Promise.resolve()
+
+    expect(synced).toBe(true)
+  })
+
+  it('has the scans synced already for whoever asks after the first fetch', async () => {
+    const store = useScanJobsStore()
+    service.query.mockResolvedValueOnce({
+      jobs: [],
+      latestEventId: null,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    })
+    await registeredHandler().resync()
+
+    await expect(store.whenSynced()).resolves.toBeUndefined()
+  })
 })

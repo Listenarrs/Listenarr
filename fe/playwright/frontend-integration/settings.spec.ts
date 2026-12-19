@@ -11,8 +11,9 @@ test.describe('Settings UI integration', () => {
     await page.goto('/settings#general')
     await api.wait('getSettings')
 
-    await expect(page.locator('input[placeholder="{Author}/{Series}/{Title}"]'))
-      .toHaveValue('{Author}/{Series}/{Title}')
+    await expect(page.locator('input[placeholder="{Author}/{Series}/{Title}"]')).toHaveValue(
+      '{Author}/{Series}/{Title}',
+    )
   })
 
   test('updates the folder naming pattern and completed-file action', async ({ page, api }) => {
@@ -21,7 +22,11 @@ test.describe('Settings UI integration', () => {
     await api.wait('getSettings')
 
     await page.locator('input[placeholder="{Author}/{Series}/{Title}"]').fill('{Author}/{Title}')
-    await page.getByText('Completed File Action').locator('..').locator('select').selectOption('copy')
+    await page
+      .getByText('Completed File Action')
+      .locator('..')
+      .locator('select')
+      .selectOption('copy')
     await page.getByText('Save Settings').click()
 
     const { request } = await api.wait('saveSettings')

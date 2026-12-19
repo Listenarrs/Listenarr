@@ -15,8 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('vue-router', async () => {
@@ -27,6 +27,13 @@ vi.mock('vue-router', async () => {
   }
 })
 
+vi.mock('@/stores/scanJobs', async () => (await import('./support/scanJobsFake')).scanJobsModule)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/scanJobsFake')).identityModule,
+)
+
+import { clearScans, setScanHistory, setScanTask } from './support/scanJobsFake'
 import LibraryImportView from '@/views/library/LibraryImportView.vue'
 import { useLibraryImportStore, type LibraryImportScanTask } from '@/stores/libraryImport'
 import { useRootFoldersStore } from '@/stores/rootFolders'
@@ -59,6 +66,10 @@ const scanOf = (
   ...extra,
 })
 
+// The pages a test mounted: they share the scan model of the spec, so none outlives its test
+const mountedPages: VueWrapper[] = []
+afterEach(() => mountedPages.splice(0).forEach((page) => page.unmount()))
+
 async function mountView() {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -76,6 +87,7 @@ async function mountView() {
       stubs: { RootFolderFormModal: true, LibraryImportFooter: true, teleport: true },
     },
   })
+  mountedPages.push(wrapper)
   await flushPromises()
   return { wrapper, store }
 }
@@ -83,16 +95,17 @@ async function mountView() {
 describe('LibraryImportView when a scan waits for the user', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearScans()
     sessionStorage.clear()
     localStorage.clear()
   })
 
   // The scan belongs to the browser: whichever folder the page shows, the question comes at once
   it('asks what to do at once, whichever folder it shows', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
 
-    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
+    setScanTask(scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU }))
     await flushPromises()
 
     expect(wrapper.get('[data-testid="waiting-modal"]').text()).toContain(
@@ -101,10 +114,10 @@ describe('LibraryImportView when a scan waits for the user', () => {
   })
 
   it('says in the folder status line that the scan waits for the choice of the user', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(3)
 
-    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
+    setScanTask(scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU }))
     await flushPromises()
 
     // The Jobs page's words
@@ -115,10 +128,10 @@ describe('LibraryImportView when a scan waits for the user', () => {
   })
 
   it('does not say it in the status line of another folder', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
 
-    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
+    setScanTask(scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU }))
     await flushPromises()
 
     expect(wrapper.get('[data-testid="results-header"]').text()).not.toContain('Waiting for you')
@@ -128,6 +141,7 @@ describe('LibraryImportView when a scan waits for the user', () => {
 describe('LibraryImportView when the user answers what a scan waits for', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearScans()
     sessionStorage.clear()
     localStorage.clear()
   })
@@ -137,7 +151,7 @@ describe('LibraryImportView when the user answers what a scan waits for', () => 
     const { wrapper, store } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
     store.stopWaitingForUser = vi.fn().mockResolvedValue(undefined)
-    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
+    setScanTask(scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU }))
     await flushPromises()
 
     await wrapper.get('[data-testid="waiting-decide"]').trigger('click')
@@ -152,7 +166,7 @@ describe('LibraryImportView when the user answers what a scan waits for', () => 
     const { wrapper, store } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
     vi.mocked(store.initFromRootFolder).mockClear()
-    store.scanTask = scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU })
+    setScanTask(scanOf(3, { status: 'queued', waitingForUser: WAITING_FOR_YOU }))
     await flushPromises()
 
     await wrapper.get('[data-testid="waiting-cancel"]').trigger('click')
@@ -165,18 +179,20 @@ describe('LibraryImportView when the user answers what a scan waits for', () => 
   // Scan met a scan starting (another tab's): the page said so. That start is then answered queued:
   // the question of the waiting modal replaces the notice of the running modal
   it('shows the question alone when the scan the running modal speaks of starts waiting', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
-    store.scanTask = scanOf(3, { status: 'starting' })
+    setScanTask(scanOf(3, { status: 'starting' }))
     await flushPromises()
     await wrapper.get('[data-testid="scan-button"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="scan-running-modal"]').exists()).toBe(true)
 
-    store.scanTask = scanOf(3, {
-      status: 'queued',
-      waitingForUser: WAITING_FOR_YOU,
-    })
+    setScanTask(
+      scanOf(3, {
+        status: 'queued',
+        waitingForUser: WAITING_FOR_YOU,
+      }),
+    )
     await flushPromises()
 
     expect(wrapper.find('[data-testid="scan-running-modal"]').exists()).toBe(false)
@@ -187,15 +203,16 @@ describe('LibraryImportView when the user answers what a scan waits for', () => 
 describe('LibraryImportView when a scan is being canceled', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearScans()
     sessionStorage.clear()
     localStorage.clear()
   })
 
   it('says it is canceling, with Cancel Scan disabled, until the server answers', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(3)
 
-    store.scanTask = scanOf(3, { status: 'canceling' })
+    setScanTask(scanOf(3, { status: 'canceling' }))
     await flushPromises()
 
     expect(wrapper.get('[data-testid="results-header"]').text()).toContain('Canceling…')
@@ -212,15 +229,16 @@ describe('LibraryImportView when a scan is being canceled', () => {
 describe('LibraryImportView when the scan running is of another folder', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearScans()
     sessionStorage.clear()
     localStorage.clear()
   })
 
   it('says why Cancel Scan is disabled: the scan is of another folder, to show first', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
 
-    store.scanTask = scanOf(3)
+    setScanTask(scanOf(3))
     await flushPromises()
 
     const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
@@ -231,10 +249,10 @@ describe('LibraryImportView when the scan running is of another folder', () => {
   })
 
   it('gives no reason on the folder being scanned, where Cancel Scan works', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(3)
 
-    store.scanTask = scanOf(3)
+    setScanTask(scanOf(3))
     await flushPromises()
 
     const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
@@ -244,10 +262,10 @@ describe('LibraryImportView when the scan running is of another folder', () => {
 
   // Another browser's scan, found in the server's list: in the history, not the page's current scan
   it('reads Scanning for a scan of the folder shown another browser started, and sends the cancel to Jobs', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(3)
 
-    store.scanHistory = [scanOf(3, { startedElsewhere: true })]
+    setScanHistory([scanOf(3, { startedElsewhere: true })])
     await flushPromises()
 
     expect(wrapper.get('[data-testid="results-reveal-pending-text"]').text()).toBe(
@@ -262,10 +280,10 @@ describe('LibraryImportView when the scan running is of another folder', () => {
   })
 
   it('does not read Scanning on another folder than the one the other browser scans', async () => {
-    const { wrapper, store } = await mountView()
+    const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)
 
-    store.scanHistory = [scanOf(3, { startedElsewhere: true })]
+    setScanHistory([scanOf(3, { startedElsewhere: true })])
     await flushPromises()
 
     expect(wrapper.find('[data-testid="results-reveal-pending"]').exists()).toBe(false)

@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { expect, test } from '../support/test.js'
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import {
   archive,
   folderSelect,
@@ -35,6 +35,9 @@ import {
 const REVEAL_MS = 500
 
 // The line over the area when it was answered, and the wheel while it waits
+// Which query of the job event service a request asks
+const queryOf = (request: Request) => JSON.parse(request.postData() ?? '{}').query as string
+
 const revealLine = (page: Page) => page.getByTestId('results-reveal-found')
 // A tab shown again: one of the moments the page asks the server about the folder shown
 const askServerAgain = (page: Page) =>
@@ -181,8 +184,8 @@ test.describe('Library Import changes of the results area the user did not cause
 
     let releaseSaved!: () => void
     const savedHeld = new Promise<void>((resolve) => (releaseSaved = resolve))
-    await page.route(`**/api/v1/rootfolders/${incoming.id}/unmatched`, async (route) => {
-      await savedHeld
+    await page.route('**/api/v1/job-events/queries', async (route) => {
+      if (queryOf(route.request()) === 'folderResults') await savedHeld
       await route.fallback()
     })
     await folderSelect(page).selectOption(String(incoming.id))
@@ -207,8 +210,9 @@ test.describe('Library Import changes of the results area the user did not cause
     await expect(revealLine(page)).toHaveCount(0)
   })
 
-  // A slow server answers the list of jobs after the folder was shown: what it brings is what the
-  // page opened to see (and may be joined by a Scan at once), not news
+  // A slow server answers the list of jobs while the folder is shown: the page waits for it before it
+  // shows the folder's saved results, and what it brings is what the page opened to see (and may be
+  // joined by a Scan at once), not news
   test('does not stage a scan from elsewhere that the late job list brings at the open', async ({
     page,
     api,
@@ -217,12 +221,14 @@ test.describe('Library Import changes of the results area the user did not cause
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook])
     let releaseList!: () => void
     const listHeld = new Promise<void>((resolve) => (releaseList = resolve))
-    await page.route('**/api/v1/rootfolders/unmatched-jobs', async (route) => {
-      await listHeld
+    await api.stubJobEventServer()
+    await page.route('**/api/v1/job-events/queries', async (route) => {
+      if (queryOf(route.request()) === 'list') await listHeld
       await route.fallback()
     })
-    await openLibraryImport(page, api)
-    await expect(page.getByText('Found Book', { exact: true })).toBeVisible()
+    // Not openLibraryImport: it waits for the list, which is held
+    await page.goto(`/library-import?rootFolder=${incoming.id}`)
+    await api.wait('getRootFolders')
     await pauseClock(page)
     // The other browser's scan started after the saved results were answered, so it dropped them on
     // the server meanwhile: the list that comes late is the first the page hears of it
@@ -244,7 +250,8 @@ test.describe('Library Import changes of the results area the user did not cause
     await expect(scanningWheel(page)).toBeVisible()
     expect(
       await page.evaluate(() => (window as unknown as { wheelLines: string[] }).wheelLines),
-    ).toEqual(['Another browser is scanning Incoming…'])
+      // The folder's load, held with the list, then the scan found: no wheel of a staged change between
+    ).toEqual(['Loading Incoming…', 'Another browser is scanning Incoming…'])
     await page.clock.runFor(REVEAL_MS)
     await expect(revealLine(page)).toHaveCount(0)
     await expect(toast(page)).toHaveCount(0)

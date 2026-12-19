@@ -23,7 +23,12 @@ import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useScanJobsStore } from '@/stores/scanJobs'
 import type { ScanJob } from '@/stores/libraryImportScanJobs'
 import { getBrowserId, getSessionId } from '@/services/jobEvents/jobEventIdentity'
-import { JOBS_MENU_READ_STORAGE_KEY, formatClockTime, toMenuItem } from '@/utils/jobDisplay'
+import {
+  ERASED_JOBS_STORAGE_KEY,
+  JOBS_MENU_READ_STORAGE_KEY,
+  formatClockTime,
+  toMenuItem,
+} from '@/utils/jobDisplay'
 import { useHiddenKeys } from '@/composables/useHiddenKeys'
 import { useMenuReadState } from '@/composables/useMenuReadState'
 import { describeScanFailure } from '@/utils/libraryImportScanFailure'
@@ -112,7 +117,7 @@ export interface JobAction {
 // dismissed from the job notifications (the header's cog; they stay in the job log), and the stale jobs
 // erased from the log (the Jobs page's Dismiss and Clear stale; the server knows nothing of it)
 export const HIDDEN_NOTIFICATIONS_STORAGE_KEY = 'listenarr.jobs.notifications.hidden'
-export const ERASED_JOBS_STORAGE_KEY = 'listenarr.jobs.erased'
+export { ERASED_JOBS_STORAGE_KEY }
 
 const STALE_SCAN_REASON =
   'Stale result: this scan was replaced by a more recent scan of the same folder'
