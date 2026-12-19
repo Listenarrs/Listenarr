@@ -40,6 +40,7 @@ import {
 const FIRST_RESEND_MS = 1_000
 const SECOND_RESEND_MS = 2_000
 const LAST_RESEND_MS = 4_000
+const RESEND_STEP_MS = 100
 
 test.describe('Library Import scans as the server says (API-stubbed)', () => {
   test.beforeEach(async ({ api }) => stubScanFolders(api))
@@ -59,8 +60,17 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await expect.poll(() => api.jobEvents.commandsReceived).toBeGreaterThan(0)
     for (const wait of [FIRST_RESEND_MS, SECOND_RESEND_MS, LAST_RESEND_MS]) {
       const tries = api.jobEvents.commandsReceived
-      await page.clock.runFor(wait)
-      await expect.poll(() => api.jobEvents.commandsReceived).toBeGreaterThan(tries)
+      // The page sets its resend timer when the refusal reaches it, in real time: the clock moves a step
+      // at a time until the try comes, and the try may not come before its delay has passed
+      let moved = 0
+      const giveUpAt = Date.now() + 15_000
+      while (api.jobEvents.commandsReceived === tries && Date.now() < giveUpAt) {
+        await page.clock.runFor(RESEND_STEP_MS)
+        moved += RESEND_STEP_MS
+        await page.waitForTimeout(20)
+      }
+      expect(api.jobEvents.commandsReceived).toBeGreaterThan(tries)
+      expect(moved).toBeGreaterThanOrEqual(wait - RESEND_STEP_MS)
     }
 
     await expect(scanError(page)).toContainText('did not answer the start of this scan')

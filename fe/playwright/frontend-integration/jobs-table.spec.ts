@@ -153,6 +153,8 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
       page,
       api,
     }) => {
+      // Four page loads with up to 32 jobs each: about 3 s here, ten times that on the shared runner
+      test.slow()
       await page.setViewportSize(viewport.size)
       await page.clock.install()
       await openLibraryImport(page, api)

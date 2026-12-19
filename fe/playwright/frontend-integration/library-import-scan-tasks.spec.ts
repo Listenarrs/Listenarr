@@ -721,6 +721,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     page,
     api,
   }) => {
+    // Four scans one after the other: about 3 s here, ten times that on the shared runner
+    test.slow()
     // The page clock: each scan's end is seen at the next status poll, without waiting for it
     await page.clock.install()
     // Signed in: the app's authenticated start restores the session's scans on any page
