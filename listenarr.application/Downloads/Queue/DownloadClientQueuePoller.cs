@@ -114,7 +114,7 @@ namespace Listenarr.Application.Downloads.Queue
                 DownloadQueueDiagnostics.TryIncrementMetric(metrics, "download.queue.client.poll.failure");
                 DownloadQueueDiagnostics.TryTimingMetric(metrics, "download.queue.client.poll.duration", stopwatch.Elapsed);
 
-                logger.LogWarning(ex, "Error getting queue snapshot from download client {ClientName}", client.Name ?? client.Id);
+                logger.LogWarning("Error getting queue snapshot from download client {ClientName} Failure={Failure}", client.Name ?? client.Id, ExceptionLogDiagnostics.Describe(ex));
                 return BuildUnavailableQueueResult(client, "error");
             }
         }

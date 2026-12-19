@@ -1006,7 +1006,7 @@ const checkDiscordBotRunning = async () => {
     } else {
       discordBotStatus.value = 'error'
     }
-    console.debug('checkDiscordBotRunning result:', resp, 'status:', discordBotStatus.value)
+    console.debug('checkDiscordBotRunning status:', discordBotStatus.value)
 
     // If we have an app id and token configured, also validate the token and guild membership
     if (settings.value?.discordApplicationId && settings.value?.discordBotToken) {
@@ -1021,19 +1021,19 @@ const checkDiscordBotRunning = async () => {
         } else {
           discordTokenValid.value = false
         }
-        console.debug('checkDiscordToken result:', tokenResp, 'valid:', discordTokenValid.value)
-      } catch (err) {
+        console.debug('checkDiscordToken valid:', discordTokenValid.value)
+      } catch {
         discordTokenValid.value = false
-        console.debug('checkDiscordToken error:', err)
+        console.debug('checkDiscordToken failed')
       }
     }
-  } catch (err) {
+  } catch {
     discordBotStatus.value = 'error'
-    errorTracking.captureException(err as Error, {
+    errorTracking.captureException(new Error('Discord bot status check failed'), {
       component: 'SettingsView',
       operation: 'checkDiscordBotRunning',
     })
-    console.debug('checkDiscordBotRunning error:', err)
+    console.debug('checkDiscordBotRunning failed')
     // don't surface a toast for polling errors to avoid noise
   }
 }
@@ -1057,12 +1057,12 @@ const testDiscordIntegration = async () => {
     } else {
       toast.error('Discord test failed', resp?.message || 'Discord test failed')
     }
-  } catch (err) {
-    errorTracking.captureException(err as Error, {
+  } catch {
+    errorTracking.captureException(new Error('Discord integration test failed'), {
       component: 'SettingsView',
       operation: 'testDiscordIntegration',
     })
-    const errorMessage = formatApiError(err)
+    const errorMessage = 'Unable to test Discord integration'
     toast.error('Test failed', errorMessage)
   } finally {
     testingDiscord.value = false
@@ -1110,7 +1110,7 @@ watch(
   ],
   () => {
     console.debug('Discord test button state check:', {
-      appId: settings.value?.discordApplicationId,
+      applicationIdPresent: !!settings.value?.discordApplicationId,
       tokenSet: !!settings.value?.discordBotToken,
       botStatus: discordBotStatus.value,
       tokenValid: discordTokenValid.value,
@@ -1302,8 +1302,8 @@ async function loadTabContents(tab: string) {
               const firstAdmin = adminUsers.value[0]
               if (firstAdmin) settings.value.adminUsername = firstAdmin.username
             }
-          } catch (e) {
-            logger.debug('Failed to load admin users', e)
+          } catch {
+            logger.debug('Failed to load admin users')
           }
 
           loaded.general = true

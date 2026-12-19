@@ -75,27 +75,27 @@ internal sealed class NzbgetConnectionTester(
         }
         catch (HttpRequestException httpEx) when (httpEx.StatusCode == HttpStatusCode.Unauthorized || httpEx.StatusCode == HttpStatusCode.Forbidden)
         {
-            logger.LogDebug(httpEx, "NZBGet authentication failed for client {ClientId}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type));
+            logger.LogDebug("NZBGet authentication failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type), ExceptionLogDiagnostics.Describe(httpEx));
             return (false, "NZBGet: Authentication failed (check username/password)");
         }
         catch (HttpRequestException httpEx)
         {
-            logger.LogDebug(httpEx, "NZBGet network error for client {ClientId}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type));
+            logger.LogDebug("NZBGet network error for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type), ExceptionLogDiagnostics.Describe(httpEx));
             return (false, $"NZBGet: network error ({httpEx.StatusCode?.ToString() ?? "unavailable"})");
         }
         catch (TaskCanceledException tce) when (ct.IsCancellationRequested)
         {
-            logger.LogDebug(tce, "NZBGet test canceled for client {ClientId}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type));
+            logger.LogDebug("NZBGet test canceled for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type), ExceptionLogDiagnostics.Describe(tce));
             return (false, "NZBGet: connection canceled");
         }
         catch (TaskCanceledException tce)
         {
-            logger.LogDebug(tce, "NZBGet test timed out for client {ClientId}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type));
+            logger.LogDebug("NZBGet test timed out for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type), ExceptionLogDiagnostics.Describe(tce));
             return (false, "NZBGet: connection timed out");
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            logger.LogDebug(ex, "NZBGet test failed for client {ClientId}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type));
+            logger.LogDebug("NZBGet test failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type), ExceptionLogDiagnostics.Describe(ex));
             return (false, "NZBGet: connection failed");
         }
     }

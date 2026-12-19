@@ -55,11 +55,11 @@ namespace Listenarr.Infrastructure.Downloads.Processing
             }
             catch (OperationCanceledException ex)
             {
-                logger.LogWarning(ex, "Download processing startup reset canceled/timed out; continuing");
+                logger.LogWarning("Download processing startup reset canceled/timed out; continuing. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Failed to reset stuck jobs on startup");
+                logger.LogError("Failed to reset stuck jobs on startup. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             while (!stoppingToken.IsCancellationRequested)
@@ -74,11 +74,11 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 }
                 catch (OperationCanceledException ex)
                 {
-                    logger.LogWarning(ex, "Download processing cycle canceled/timed out; continuing");
+                    logger.LogWarning("Download processing cycle canceled/timed out; continuing. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogError(ex, "Error processing download queue");
+                    logger.LogError("Error processing download queue. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
 
                 try
@@ -309,7 +309,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 catch (InvalidOperationException exception)
                 {
                     await FailImportAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                        correlationId, exception.Message, cancellationToken);
+                        correlationId, DescribeImportOperationFailure(exception), cancellationToken);
                     return;
                 }
                 catch (ApplicationConflictException exception)
@@ -428,7 +428,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
                     await ScheduleRetryAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                        correlationId, $"Unable to enqueue the post-import library scan: {exception.Message}", cancellationToken);
+                        correlationId, DescribePostImportFailure("Unable to enqueue the post-import library scan", exception), cancellationToken);
                     return;
                 }
                 job.SetCheckpoint("ScanEnqueued", scanJobId.ToString());
@@ -473,7 +473,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
             catch (InvalidOperationException exception)
             {
                 await ScheduleRetryAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                    correlationId, $"Unable to commit import finalization: {exception.Message}", cancellationToken);
+                    correlationId, DescribePostImportFailure("Unable to commit import finalization", exception), cancellationToken);
             }
         }
 

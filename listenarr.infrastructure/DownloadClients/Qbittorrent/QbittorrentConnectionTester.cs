@@ -40,7 +40,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
 
                 using var http = _httpClientFactory.CreateClient(_clientType);
-                using var resp = await http.GetAsync($"{baseUrl}/api/v2/app/version", ct);
+                using var resp = await HttpDiagnosticContext.SendQbittorrentAsync(http, HttpMethod.Get, $"{baseUrl}/api/v2/app/version", DiagnosticHttpRoute.QbittorrentVersion, client, ct);
                 if (resp.IsSuccessStatusCode)
                     return (true, "Successfully connected to qBittorrent.");
 
@@ -97,6 +97,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/v2/auth/login") { Content = content };
                     if (!string.IsNullOrEmpty(userAgent)) req.Headers.UserAgent.ParseAdd(userAgent);
                     req.Headers.Referrer = new Uri(baseUrl + "/");
+                    HttpDiagnosticContext.ForQbittorrent(DiagnosticHttpRoute.QbittorrentLogin, req.RequestUri!.OriginalString, [client.Username, client.Password]).Apply(req);
                     return await http.SendAsync(req, ct);
                 }
 
@@ -115,20 +116,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                         return await VerifyAuthenticatedConnectionAsync(client, baseUrl, http, loginResp, ct);
                     }
 
-                    var body = string.Empty;
-                    try { body = await loginResp.Content.ReadAsStringAsync(ct); }
-                    catch (Exception caughtEx_1) when (caughtEx_1 is not OperationCanceledException && caughtEx_1 is not OutOfMemoryException && caughtEx_1 is not StackOverflowException)
-                    {
-                        _logger.LogDebug("Suppressed non-fatal exception in catch block.");
-                    }
-                    var redacted = LogRedaction.RedactText(body, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { client.Password ?? string.Empty }));
-                    _logger.LogWarning("qBittorrent TestConnection: login failed with status {Status} for client {ClientId} - {Body}", loginResp.StatusCode, LogRedaction.SanitizeText(client.Id), redacted);
+                    // Authentication responses can contain arbitrary encodings of credentials.
+                    _logger.LogWarning("qBittorrent TestConnection: login failed with status {Status} for client {ClientId} (content omitted)", loginResp.StatusCode, LogRedaction.SanitizeText(client.Id));
                     return (false, "qBittorrent: Connection to download client successful but could not authenticate. Please check username/password.");
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "qBittorrent TestConnection login attempt failed");
+                _logger.LogDebug("qBittorrent TestConnection login attempt failed ({ExceptionType})", ex.GetType().Name);
                 return (false, "Connection failed: login attempt failed.");
             }
         }
@@ -153,10 +148,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "qBittorrent TestConnection: unable to inspect login response headers for client {ClientId}", LogRedaction.SanitizeText(client.Id));
+                _logger.LogDebug("qBittorrent TestConnection: unable to inspect login response headers for client {ClientId} ({ExceptionType})", LogRedaction.SanitizeText(client.Id), ex.GetType().Name);
             }
 
-            using var retry = await http.GetAsync($"{baseUrl}/api/v2/app/version", ct);
+            using var retry = await HttpDiagnosticContext.SendQbittorrentAsync(http, HttpMethod.Get, $"{baseUrl}/api/v2/app/version", DiagnosticHttpRoute.QbittorrentVersion, client, ct);
             if (retry.IsSuccessStatusCode)
                 return (true, "Successfully connected to qBittorrent.");
 
@@ -174,17 +169,17 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 using var local = QbittorrentCookieSession.CreateClient();
                 using var localLoginContent = QbittorrentCookieSession.CreateLoginContent(client);
 
-                using var localLogin = await local.PostAsync($"{baseUrl}/api/v2/auth/login", localLoginContent, ct);
+                using var localLogin = await HttpDiagnosticContext.SendQbittorrentAsync(local, HttpMethod.Post, $"{baseUrl}/api/v2/auth/login", DiagnosticHttpRoute.QbittorrentLogin, client, ct, localLoginContent);
                 if (localLogin.IsSuccessStatusCode)
                 {
-                    using var final = await local.GetAsync($"{baseUrl}/api/v2/app/version", ct);
+                    using var final = await HttpDiagnosticContext.SendQbittorrentAsync(local, HttpMethod.Get, $"{baseUrl}/api/v2/app/version", DiagnosticHttpRoute.QbittorrentVersion, client, ct);
                     if (final.IsSuccessStatusCode)
                         return (true, "Successfully connected to qBittorrent.");
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "qBittorrent TestConnection: fallback local login attempt failed for client {ClientId}", LogRedaction.SanitizeText(client.Id));
+                _logger.LogDebug("qBittorrent TestConnection: fallback local login attempt failed for client {ClientId} ({ExceptionType})", LogRedaction.SanitizeText(client.Id), ex.GetType().Name);
             }
 
             return (false, "Authentication Failed. Check your username and/or password.");

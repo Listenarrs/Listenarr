@@ -179,7 +179,7 @@ namespace Listenarr.Application.Downloads.Common
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
-                    logger.LogWarning(exception, "Client movement permission is unavailable for download {DownloadId}; sources will be retained", download.Id);
+                    logger.LogWarning("Client movement permission is unavailable for download {DownloadId}; sources will be retained. Failure={Failure}", download.Id, ExceptionLogDiagnostics.Describe(exception));
                 }
             }
 
@@ -225,14 +225,10 @@ namespace Listenarr.Application.Downloads.Common
                 }
 
                 logger.LogDebug(
-                    "Found matching download client item for {DownloadId}: {Title} (ExternalId: {ExternalId}, Status: {Status}, Progress: {Progress:F2}, LocalPath: {LocalPath}, ContentPath: {ContentPath})",
+                    "Found matching download client item for {DownloadId} (Status: {Status}, Progress: {Progress:F2})",
                     download.Id,
-                    item.Title,
-                    item.Id,
                     item.Status,
-                    item.Progress,
-                    item.LocalPath,
-                    item.ContentPath);
+                    item.Progress);
 
                 var hasReliableSize = item.Size > 0 && item.Downloaded >= 0;
                 var amountLeft = hasReliableSize
@@ -336,7 +332,7 @@ namespace Listenarr.Application.Downloads.Common
                         LogMissingSourceFiles(
                             client,
                             item,
-                            $"content path scanning failed with path {item.ContentPath}",
+                            "content path scanning failed",
                             exception);
                         item.SourceFiles = [];
                     }
@@ -385,9 +381,9 @@ namespace Listenarr.Application.Downloads.Common
             catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
             {
                 logger.LogDebug(
-                    exception,
-                    "Failed to resolve download source file semantics for {Path}",
-                    LogRedaction.SanitizeFilePath(boundary));
+                    "Failed to resolve download source file semantics for {Path}. Failure={Failure}",
+                    LogRedaction.SanitizeFilePath(boundary),
+                    ExceptionLogDiagnostics.Describe(exception));
                 return StringComparer.Ordinal;
             }
         }
@@ -421,11 +417,10 @@ namespace Listenarr.Application.Downloads.Common
             }
 
             logger.LogWarning(
-                exception,
-                "Download client {ClientId} reported no source files and {Reason} for item {Title}",
+                "Download client {ClientId} reported no source files and {Reason}. Failure={Failure}",
                 client.Id,
                 reason,
-                item.Title);
+                exception is null ? null : ExceptionLogDiagnostics.Describe(exception));
         }
 
         internal static bool IsImportSourceExpectedStatus(string? status)

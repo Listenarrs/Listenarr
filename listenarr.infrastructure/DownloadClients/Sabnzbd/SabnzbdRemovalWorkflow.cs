@@ -63,7 +63,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 try
                 {
-                    var queueResponse = await http.GetAsync(queueRemoveUrl, ct);
+                    var queueResponse = await HttpDiagnosticContext.GetSabnzbdAsync(http, queueRemoveUrl, "queue.delete", requestContext.ApiKey, ct);
                     if (queueResponse.IsSuccessStatusCode)
                     {
                         var queueContent = await queueResponse.Content.ReadAsStringAsync(ct);
@@ -76,7 +76,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 }
                 catch (Exception queueEx) when (queueEx is not OperationCanceledException && queueEx is not OutOfMemoryException && queueEx is not StackOverflowException)
                 {
-                    _logger.LogDebug(queueEx, "Could not remove {DownloadId} from SABnzbd queue (may not be in queue)", id);
+                    _logger.LogDebug("Could not remove item from SABnzbd queue (may not be in queue). Failure={Failure}", ExceptionLogDiagnostics.Describe(queueEx));
                 }
 
                 // Try to remove from history (for completed downloads)
@@ -92,7 +92,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
 
                 try
                 {
-                    var historyResponse = await http.GetAsync(historyRemoveUrl, ct);
+                    var historyResponse = await HttpDiagnosticContext.GetSabnzbdAsync(http, historyRemoveUrl, "history.delete", requestContext.ApiKey, ct);
                     if (historyResponse.IsSuccessStatusCode)
                     {
                         var historyContent = await historyResponse.Content.ReadAsStringAsync(ct);
@@ -105,25 +105,25 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 }
                 catch (Exception historyEx) when (historyEx is not OperationCanceledException && historyEx is not OutOfMemoryException && historyEx is not StackOverflowException)
                 {
-                    _logger.LogDebug(historyEx, "Could not remove {DownloadId} from SABnzbd history (may not be in history)", id);
+                    _logger.LogDebug("Could not remove item from SABnzbd history (may not be in history). Failure={Failure}", ExceptionLogDiagnostics.Describe(historyEx));
                 }
 
                 var success = removedFromQueue || removedFromHistory;
                 if (success)
                 {
-                    _logger.LogInformation("Removed {DownloadId} from SABnzbd (queue: {Queue}, history: {History}, deleteFiles: {DeleteFiles})",
-                        LogRedaction.SanitizeText(id), removedFromQueue, removedFromHistory, deleteFiles);
+                    _logger.LogInformation("Removed item from SABnzbd (queue: {Queue}, history: {History}, deleteFiles: {DeleteFiles})",
+                        removedFromQueue, removedFromHistory, deleteFiles);
                 }
                 else
                 {
-                    _logger.LogWarning("Failed to remove {DownloadId} from SABnzbd (not found in queue or history)", LogRedaction.SanitizeText(id));
+                    _logger.LogWarning("Failed to remove item from SABnzbd (not found in queue or history)");
                 }
 
                 return success;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error removing from SABnzbd: {DownloadId}", LogRedaction.SanitizeText(id));
+                _logger.LogError("Error removing item from SABnzbd. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

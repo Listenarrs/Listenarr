@@ -43,7 +43,7 @@ namespace Listenarr.Api.Features.Images
                     }
                     catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                     {
-                        _logger.LogDebug(ex, "Failed to lookup stored author ASIN for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
+                        _logger.LogDebug("Failed to lookup stored author ASIN for identifier {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                     }
 
                     // If we didn't find a cached author image via stored ASIN, fallback to Audible lookup by name
@@ -53,7 +53,7 @@ namespace Listenarr.Api.Features.Images
                         if (authorLookup != null && !string.IsNullOrWhiteSpace(authorLookup.Image) && (authorLookup.Image.StartsWith("http://") || authorLookup.Image.StartsWith("https://")))
                         {
                             addCandidateUrl(authorLookup.Image, "AudibleAuthor");
-                            _logger.LogInformation("Found author image from Audible for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(getCandidateUrl()));
+                            _logger.LogInformation("Found author image from Audible for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                         }
                     }
                 }
@@ -63,7 +63,7 @@ namespace Listenarr.Api.Features.Images
                 }
                 catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                 {
-                    _logger.LogDebug(ex, "Audible author lookup failed for {Identifier}", LogRedaction.SanitizeText(identifier));
+                    _logger.LogDebug("Audible author lookup failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                 }
 
                 // 2) Audnexus author search fallback
@@ -80,7 +80,7 @@ namespace Listenarr.Api.Features.Images
                                 if (authorResp != null && !string.IsNullOrWhiteSpace(authorResp.Image) && (authorResp.Image.StartsWith("http://") || authorResp.Image.StartsWith("https://")))
                                 {
                                     addCandidateUrl(authorResp.Image, "AudnexusAuthorByAsin");
-                                    _logger.LogInformation("Found author image from Audnexus (by ASIN) for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(getCandidateUrl()));
+                                    _logger.LogInformation("Found author image from Audnexus (by ASIN) for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                                 }
                             }
                             catch (OperationCanceledException)
@@ -89,7 +89,7 @@ namespace Listenarr.Api.Features.Images
                             }
                             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                             {
-                                _logger.LogDebug(ex, "Audnexus GetAuthorAsync failed for ASIN {Identifier}", LogRedaction.SanitizeText(identifier));
+                                _logger.LogDebug("Audnexus GetAuthorAsync failed for ASIN {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                             }
                         }
 
@@ -110,7 +110,7 @@ namespace Listenarr.Api.Features.Images
                                             if (authorResp != null && !string.IsNullOrWhiteSpace(authorResp.Image) && (authorResp.Image.StartsWith("http://") || authorResp.Image.StartsWith("https://")))
                                             {
                                                 addCandidateUrl(authorResp.Image, "AudnexusAuthorByStoredAsin");
-                                                _logger.LogInformation("Found author image from Audnexus by stored ASIN {Asin} for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(authorAsin), LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(getCandidateUrl()));
+                                                _logger.LogInformation("Found author image from Audnexus by stored ASIN {Asin} for identifier {Identifier}", LogRedaction.SanitizeText(authorAsin), LogRedaction.SanitizeText(identifier));
                                             }
                                         }
                                         catch (OperationCanceledException)
@@ -119,7 +119,7 @@ namespace Listenarr.Api.Features.Images
                                         }
                                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                                         {
-                                            _logger.LogDebug(ex, "Audnexus GetAuthorAsync failed for ASIN {Asin}", LogRedaction.SanitizeText(authorAsin));
+                                            _logger.LogDebug("Audnexus GetAuthorAsync failed for ASIN {Asin} ({ExceptionType})", LogRedaction.SanitizeText(authorAsin), ex.GetType().Name);
                                         }
                                     }
                                 }
@@ -130,7 +130,7 @@ namespace Listenarr.Api.Features.Images
                             }
                             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                             {
-                                _logger.LogDebug(ex, "Failed to lookup author ASINs in database for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
+                                _logger.LogDebug("Failed to lookup author ASINs in database for identifier {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                             }
 
                             // If still not found, fallback to searching by name
@@ -141,7 +141,7 @@ namespace Listenarr.Api.Features.Images
                                 if (first != null && !string.IsNullOrWhiteSpace(first.Image) && (first.Image.StartsWith("http://") || first.Image.StartsWith("https://")))
                                 {
                                     addCandidateUrl(first.Image, "AudnexusAuthorSearch");
-                                    _logger.LogInformation("Found author image from Audnexus (search) for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(getCandidateUrl()));
+                                    _logger.LogInformation("Found author image from Audnexus (search) for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                                 }
                             }
                         }
@@ -152,7 +152,7 @@ namespace Listenarr.Api.Features.Images
                     }
                     catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                     {
-                        _logger.LogDebug(ex, "Audnexus author search failed for {Identifier}", LogRedaction.SanitizeText(identifier));
+                        _logger.LogDebug("Audnexus author search failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                     }
                 }
             }

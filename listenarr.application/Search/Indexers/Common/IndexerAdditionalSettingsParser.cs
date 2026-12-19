@@ -64,7 +64,7 @@ public class IndexerAdditionalSettingsParser
         }
         catch (JsonException ex)
         {
-            _logger.LogWarning(ex, "Failed to parse AdditionalSettings JSON for MAM options");
+            _logger.LogWarning("Failed to parse AdditionalSettings JSON for MAM options. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             return null;
         }
     }

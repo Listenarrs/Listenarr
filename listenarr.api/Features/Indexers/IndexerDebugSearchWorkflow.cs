@@ -109,7 +109,7 @@ namespace Listenarr.Api.Features.Indexers
             }
             catch (JsonException ex)
             {
-                logger.LogDebug(ex, "Failed parsing AdditionalSettings JSON for indexer {Id} during debug search", id);
+                logger.LogDebug("Failed parsing AdditionalSettings JSON for indexer {Id} during debug search. Failure={Failure}", id, ExceptionLogDiagnostics.Describe(ex));
             }
 
             return mamId;
@@ -164,11 +164,11 @@ namespace Listenarr.Api.Features.Indexers
             }
             catch (UriFormatException ex)
             {
-                logger.LogDebug(ex, "Failed to add www host alias cookie for MyAnonamouse debug search request to {Host}", baseUri.Host);
+                logger.LogDebug("Failed to add www host alias cookie for MyAnonamouse debug search. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
             catch (System.Net.CookieException ex)
             {
-                logger.LogDebug(ex, "Failed to add www host alias cookie for MyAnonamouse debug search request to {Host}", baseUri.Host);
+                logger.LogDebug("Failed to add www host alias cookie for MyAnonamouse debug search. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             var handler = new HttpClientHandler { CookieContainer = cookieContainer, UseCookies = true };
@@ -205,23 +205,23 @@ namespace Listenarr.Api.Features.Indexers
             }
             catch (HttpRequestException ex)
             {
-                logger.LogDebug(ex, "Failed to evaluate local parsed search results for indexer {Id}", indexer.Id);
+                logger.LogDebug("Failed to evaluate local parsed search results for indexer {Id}. Failure={Failure}", indexer.Id, ExceptionLogDiagnostics.Describe(ex));
             }
             catch (TaskCanceledException ex)
             {
-                logger.LogDebug(ex, "Failed to evaluate local parsed search results for indexer {Id}", indexer.Id);
+                logger.LogDebug("Failed to evaluate local parsed search results for indexer {Id}. Failure={Failure}", indexer.Id, ExceptionLogDiagnostics.Describe(ex));
             }
             catch (JsonException ex)
             {
-                logger.LogDebug(ex, "Failed to evaluate local parsed search results for indexer {Id}", indexer.Id);
+                logger.LogDebug("Failed to evaluate local parsed search results for indexer {Id}. Failure={Failure}", indexer.Id, ExceptionLogDiagnostics.Describe(ex));
             }
             catch (UriFormatException ex)
             {
-                logger.LogDebug(ex, "Failed to evaluate local parsed search results for indexer {Id}", indexer.Id);
+                logger.LogDebug("Failed to evaluate local parsed search results for indexer {Id}. Failure={Failure}", indexer.Id, ExceptionLogDiagnostics.Describe(ex));
             }
             catch (InvalidOperationException ex)
             {
-                logger.LogDebug(ex, "Failed to evaluate local parsed search results for indexer {Id}", indexer.Id);
+                logger.LogDebug("Failed to evaluate local parsed search results for indexer {Id}. Failure={Failure}", indexer.Id, ExceptionLogDiagnostics.Describe(ex));
             }
 
             return new List<SearchResult>();
@@ -229,8 +229,8 @@ namespace Listenarr.Api.Features.Indexers
 
         private IndexerDebugSearchWorkflowResult BuildDebugFailure(int id, Exception ex)
         {
-            logger.LogWarning(ex, "MyAnonamouse debug search failed for indexer {Id}", id);
-            return IndexerDebugSearchWorkflowResult.BadRequest(new { success = false, error = ex.Message });
+            logger.LogWarning("MyAnonamouse debug search failed for indexer {Id}. Failure={Failure}", id, ExceptionLogDiagnostics.Describe(ex));
+            return IndexerDebugSearchWorkflowResult.BadRequest(new { success = false, error = "MyAnonamouse debug search failed. Check diagnostic logs for the failure category." });
         }
 
         private static void ApplyMamHeaders(HttpRequestHeaders headers)

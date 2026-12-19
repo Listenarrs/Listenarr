@@ -41,7 +41,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             try
             {
-                var response = await rpcClient.InvokeAsync(client, payload, ct);
+                var response = await rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "torrent-get");
                 if (!response.TryGetProperty("arguments", out var args) || !args.TryGetProperty("torrents", out var torrents) || torrents.ValueKind != JsonValueKind.Array)
                 {
                     return items;
@@ -70,13 +70,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        logger.LogDebug(ex, "Failed to map Transmission torrent entry (non-fatal)");
+                        logger.LogDebug("Failed to map Transmission torrent entry (non-fatal) Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                     }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Failed to retrieve Transmission items for client {ClientName}", LogRedaction.SanitizeText(client.Name ?? client.Id));
+                logger.LogWarning("Failed to retrieve Transmission items for client {ClientName} Failure={Failure}", LogRedaction.SanitizeText(client.Name ?? client.Id), ExceptionLogDiagnostics.Describe(ex));
             }
 
             return items;
@@ -93,7 +93,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             try
             {
                 var sessionPayload = new { method = "session-get", arguments = new { }, tag = 99 };
-                var sessionResp = await rpcClient.InvokeAsync(client, sessionPayload, ct);
+                var sessionResp = await rpcClient.InvokeAsync(client, sessionPayload, ct, diagnosticMethod: "session-get");
                 if (!sessionResp.TryGetProperty("arguments", out var sessionArgs)
                     || !(sessionArgs.TryGetProperty("seedRatioLimited", out var srl) || sessionArgs.TryGetProperty("seed_ratio_limited", out srl))
                     || !(sessionArgs.TryGetProperty("seedRatioLimit", out var srlv) || sessionArgs.TryGetProperty("seed_ratio_limit", out srlv))
@@ -109,7 +109,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogDebug(ex, "Failed to fetch Transmission session config for seed limit evaluation, will use conservative defaults");
+                logger.LogDebug("Failed to fetch Transmission session config for seed limit evaluation, will use conservative defaults Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
 

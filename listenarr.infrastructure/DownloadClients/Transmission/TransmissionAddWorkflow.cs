@@ -38,14 +38,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             try
             {
-                var response = await rpcClient.InvokeAsync(client, payload, ct);
-                logger.LogDebug("Transmission add torrent response: {Response}", response.GetRawText());
+                var response = await rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "torrent-add");
+                logger.LogDebug("Transmission add torrent response received");
 
                 if (!response.TryGetProperty("result", out var resultProp) ||
                     !string.Equals(resultProp.GetString(), "success", StringComparison.OrdinalIgnoreCase))
                 {
-                    var errorMsg = resultProp.ValueKind == JsonValueKind.String ? resultProp.GetString() : "Unknown error";
-                    throw new Exception($"Transmission RPC error: {errorMsg}");
+                    throw new Exception("Transmission RPC reported an error.");
                 }
 
                 if (response.TryGetProperty("arguments", out var args))
@@ -55,7 +54,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                         var torrentId = TransmissionRequestPlanner.ExtractTorrentIdentifier(added);
                         if (string.IsNullOrWhiteSpace(torrentId))
                             throw new DownloadClientSubmissionException("Transmission did not return a verified torrent identifier.");
-                        logger.LogInformation("Transmission successfully added torrent '{Title}' with id/hash: {Id}", LogRedaction.SanitizeText(torrent.Title), LogRedaction.SanitizeText(torrentId));
+                        logger.LogInformation("Transmission successfully added torrent");
                         return new DownloadClientSubmissionResult(torrentId, torrent.InfoHash);
                     }
 
@@ -64,7 +63,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                         var existingId = TransmissionRequestPlanner.ExtractTorrentIdentifier(duplicate);
                         if (string.IsNullOrWhiteSpace(existingId))
                             throw new DownloadClientSubmissionException("Transmission did not return a verified duplicate torrent identifier.");
-                        logger.LogInformation("Transmission reported duplicate torrent for '{Title}' with id/hash {Id}", LogRedaction.SanitizeText(torrent.Title), LogRedaction.SanitizeText(existingId));
+                        logger.LogInformation("Transmission reported duplicate torrent");
                         return new DownloadClientSubmissionResult(existingId, torrent.InfoHash, WasDuplicate: true);
                     }
                 }
@@ -73,7 +72,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Failed to add torrent to Transmission for client {ClientName}", LogRedaction.SanitizeText(client.Name ?? client.Id));
+                logger.LogError("Failed to add torrent to Transmission for client {ClientName} ({ExceptionType})", LogRedaction.SanitizeText(client.Name ?? client.Id), ex.GetType().Name);
                 throw;
             }
         }

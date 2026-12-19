@@ -43,51 +43,11 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                 }
 
                 logger.LogDebug("Found {Count} MyAnonamouse results", dataArrayElement.GetArrayLength());
-                try
-                {
-                    if (dataArrayElement.GetArrayLength() > 0)
-                    {
-                        var firstRaw = dataArrayElement[0].ToString();
-                        var preview = firstRaw.Length > 400 ? firstRaw.Substring(0, 400) + "..." : firstRaw;
-                        logger.LogDebug("First MyAnonamouse item preview: {Preview}", LogRedaction.RedactText(preview, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { indexer.ApiKey ?? string.Empty })));
-
-                        // Log full property list for the first item to aid debugging field names
-                        try
-                        {
-                            var firstItem = dataArrayElement[0];
-                            var fields = string.Join(", ", firstItem.EnumerateObject().Select(p => $"{p.Name}={p.Value}"));
-                            logger.LogInformation("First MyAnonamouse result fields: {Fields}", LogRedaction.RedactText(fields, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { indexer.ApiKey ?? string.Empty })));
-                        }
-                        catch (Exception exFields) when (exFields is not OperationCanceledException && exFields is not OutOfMemoryException && exFields is not StackOverflowException)
-                        {
-                            logger.LogDebug(exFields, "Failed to enumerate fields of first MyAnonamouse item");
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-                {
-                    logger.LogDebug(ex, "Failed to produce preview of first MyAnonamouse item");
-                }
-
                 int _mamDebugIndex = 0;
                 foreach (var item in dataArrayElement.EnumerateArray())
                 {
                     try
                     {
-                        // Log property names for first few items to aid debugging
-                        if (_mamDebugIndex < 3)
-                        {
-                            try
-                            {
-                                var propertyNames = item.EnumerateObject().Select(p => p.Name).ToList();
-                                logger.LogInformation("MyAnonamouse result #{Index} has properties: {Properties}", _mamDebugIndex, string.Join(", ", propertyNames));
-                            }
-                            catch (Exception exNames) when (exNames is not OperationCanceledException && exNames is not OutOfMemoryException && exNames is not StackOverflowException)
-                            {
-                                logger.LogDebug(exNames, "Failed to enumerate property names for MyAnonamouse result #{Index}", _mamDebugIndex);
-                            }
-                        }
-
                         var id = item.TryGetProperty("id", out var idElem)
                             ? idElem.ValueKind == JsonValueKind.String ? idElem.GetString() ?? string.Empty : idElem.ToString()
                             : Guid.NewGuid().ToString();
@@ -166,17 +126,17 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         foreach (var prop in item.EnumerateObject().Where(prop => grabKeys.Any(k => string.Equals(k, prop.Name, StringComparison.OrdinalIgnoreCase))))
                         {
                             var ge = prop.Value;
-                            logger.LogInformation("Found grabs candidate field '{Field}' (kind={Kind}) for '{Title}': {Value}", prop.Name, ge.ValueKind, ge.ToString(), title);
+                            logger.LogInformation("Found grabs candidate field '{Field}' (kind={Kind})", prop.Name, ge.ValueKind);
                             if (ge.ValueKind == JsonValueKind.Number)
                             {
                                 grabs = ge.GetInt32();
-                                logger.LogInformation("Parsed grabs for '{Title}' from field '{Field}': {Grabs}", title, prop.Name, grabs);
+                                logger.LogInformation("Parsed grabs from field '{Field}': {Grabs}", prop.Name, grabs);
                                 break;
                             }
                             else if (ge.ValueKind == JsonValueKind.String && int.TryParse(ge.GetString(), out var gtmp))
                             {
                                 grabs = gtmp;
-                                logger.LogInformation("Parsed grabs (string) for '{Title}' from field '{Field}': {Grabs}", title, prop.Name, grabs);
+                                logger.LogInformation("Parsed grabs (string) from field '{Field}': {Grabs}", prop.Name, grabs);
                                 break;
                             }
                         }
@@ -188,16 +148,16 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             string.Equals(prop.Name, "num_files", StringComparison.OrdinalIgnoreCase)))
                         {
                             var fe = prop.Value;
-                            logger.LogInformation("Found files candidate field '{Field}' (kind={Kind}) for '{Title}': {Value}", prop.Name, fe.ValueKind, fe.ToString(), title);
+                            logger.LogInformation("Found files candidate field '{Field}' (kind={Kind})", prop.Name, fe.ValueKind);
                             if (fe.ValueKind == JsonValueKind.Number)
                             {
                                 files = fe.GetInt32();
-                                logger.LogInformation("Parsed files for '{Title}' from field '{Field}': {Files}", title, prop.Name, files);
+                                logger.LogInformation("Parsed files from field '{Field}': {Files}", prop.Name, files);
                             }
                             else if (fe.ValueKind == JsonValueKind.String && int.TryParse(fe.GetString(), out var ftmp))
                             {
                                 files = ftmp;
-                                logger.LogInformation("Parsed files (string) for '{Title}' from field '{Field}': {Files}", title, prop.Name, files);
+                                logger.LogInformation("Parsed files (string) from field '{Field}': {Files}", prop.Name, files);
                             }
 
                             break;
@@ -215,7 +175,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         if (!string.IsNullOrEmpty(sizeStr) && sizeStr != "0")
                         {
                             size = MyAnonamouseSizeParser.ParseSizeString(sizeStr, logger);
-                            logger.LogDebug("Parsed size for MyAnonamouse result '{Title}': {Size} bytes from size field '{SizeStr}'", title, size, sizeStr);
+                            logger.LogDebug("Parsed size for MyAnonamouse result: {Size} bytes", size);
                         }
                         else
                         {
@@ -223,11 +183,11 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             size = MyAnonamouseSizeParser.ExtractFromDescription(description, logger);
                             if (size > 0)
                             {
-                                logger.LogDebug("Parsed size for MyAnonamouse result '{Title}': {Size} bytes from description", title, size);
+                                logger.LogDebug("Parsed size for MyAnonamouse result: {Size} bytes from description", size);
                             }
                             else
                             {
-                                logger.LogWarning("MyAnonamouse result '{Title}' has no size information in size field or description", title);
+                                logger.LogWarning("MyAnonamouse result has no size information in size field or description");
                             }
                         }
 
@@ -243,7 +203,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             }
                             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                             {
-                                logger.LogWarning(ex, "Failed to parse author JSON for search result");
+                                logger.LogWarning("Failed to parse author JSON for search result ({ExceptionType})", ex.GetType().Name);
                             }
                         }
 
@@ -257,7 +217,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             }
                             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                             {
-                                logger.LogWarning(ex, "Failed to parse narrator JSON for search result");
+                                logger.LogWarning("Failed to parse narrator JSON for search result ({ExceptionType})", ex.GetType().Name);
                             }
                         }
 
@@ -282,7 +242,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         // Log explicit filetype when present
                         if (!string.IsNullOrEmpty(rawFormatField))
                         {
-                            logger.LogDebug("MyAnonamouse: found explicit filetype '{Filetype}' for item {Id}", rawFormatField, id);
+                            logger.LogDebug("MyAnonamouse: found explicit filetype for item");
                         }
 
                         // Detect quality: prefer tags, then explicit format field, then description/title
@@ -337,7 +297,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
 
                         // Preserve raw language code for later flagging/flags list
                         string rawLangCode = string.Empty;
-                        logger.LogDebug("MyAnonamouse: rawFormat='{Raw}', finalFormat='{Final}', rawLang='{LangCode}'", rawFormatField, finalFormat, rawLangCode);
+                        logger.LogDebug("MyAnonamouse: resolved format for item");
 
                         var result = new IndexerSearchResult
                         {
@@ -374,7 +334,6 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             infoUrlField,
                             fileNameField,
                             title,
-                            id ?? string.Empty,
                             _mamDebugIndex,
                             logger);
 
@@ -388,7 +347,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             prop.Value.ValueKind == JsonValueKind.String))
                         {
                             explicitLang = prop.Value.GetString() ?? string.Empty;
-                            logger.LogDebug("MyAnonamouse: found language field '{Field}'='{Lang}' for item {Id}", prop.Name, explicitLang, id);
+                            logger.LogDebug("MyAnonamouse: found language field '{Field}' for item", prop.Name);
                             break;
                         }
 
@@ -397,7 +356,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         {
                             var numeric = langNumElem.GetInt32();
                             if (numeric == 1) { explicitLang = "ENG"; }
-                            logger.LogDebug("MyAnonamouse: found numeric language id={Num} mapped to '{Lang}' for item {Id}", numeric, explicitLang, id);
+                            logger.LogDebug("MyAnonamouse: found numeric language id for item");
                         }
 
                         if (!string.IsNullOrWhiteSpace(explicitLang))
@@ -430,13 +389,12 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                         {
                             if (_mamDebugIndex < 5)
                             {
-                                logger.LogDebug("ParseMyAnonamouse: constructed SearchResult #{Index} -> Id='{Id}', Title='{Title}', Size={Size}, Seeders={Seeders}, TorrentUrl='{TorrentUrl}', Artist='{Artist}', Album='{Album}', Category='{Category}', Source='{Source}', Grabs={Grabs}, Files={Files}, PublishedDate={PublishedDate}'",
-                                    _mamDebugIndex, result.Id, result.Title, result.Size, result.Seeders, result.TorrentUrl ?? "", result.Artist ?? "", result.Album ?? "", result.Category ?? "", result.Source ?? "", result.Grabs, result.Files, result.PublishedDate);
+                                logger.LogDebug("Parsed MyAnonamouse result #{Index}: size={Size}, seeders={Seeders}", _mamDebugIndex, result.Size, result.Seeders);
                             }
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                         {
-                            logger.LogDebug(ex, "Failed to write debug log for constructed MyAnonamouse SearchResult");
+                            logger.LogDebug("Failed to write debug log for constructed MyAnonamouse SearchResult ({ExceptionType})", ex.GetType().Name);
                         }
 
                         _mamDebugIndex++;
@@ -460,7 +418,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                             }
                             catch (Exception ex2) when (ex2 is not OperationCanceledException && ex2 is not OutOfMemoryException && ex2 is not StackOverflowException)
                             {
-                                logger.LogDebug(ex2, "Failed to append filename flags to title for MyAnonamouse item {Id}", id);
+                                logger.LogDebug("Failed to append filename flags to title for MyAnonamouse item ({ExceptionType})", ex2.GetType().Name);
                             }
                         }
 
@@ -469,13 +427,13 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        logger.LogWarning(ex, "Failed to parse MyAnonamouse result item");
+                        logger.LogWarning("Failed to parse MyAnonamouse result item ({ExceptionType})", ex.GetType().Name);
                     }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Failed to parse MyAnonamouse response");
+                logger.LogError("Failed to parse MyAnonamouse response ({ExceptionType})", ex.GetType().Name);
             }
 
             return results;

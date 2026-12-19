@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { diagnosticTarget } from './diagnosticContext'
 import type {
   Download,
   QueueSnapshot,
@@ -119,28 +120,6 @@ const buildHubWebSocketUrl = (hubPath: '/hubs/downloads' | '/hubs/settings'): st
   const origin = toWebSocketOrigin(resolved.origin)
   const prefix = normalizePathPrefix(resolved.pathPrefix)
   return `${origin}${prefix}${hubPath}`
-}
-
-const SENSITIVE_QUERY_KEYS = new Set(['access_token', 'token', 'apikey', 'api_key', 'x-api-key'])
-
-const sanitizeWebSocketUrlForLog = (rawUrl: string): string => {
-  if (!rawUrl) return rawUrl
-  try {
-    const parsed = new URL(rawUrl)
-    let changed = false
-    for (const key of Array.from(parsed.searchParams.keys())) {
-      if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
-        parsed.searchParams.set(key, 'redacted')
-        changed = true
-      }
-    }
-    return changed ? parsed.toString() : rawUrl
-  } catch {
-    return rawUrl.replace(
-      /([?&](?:access_token|token|apikey|api_key|x-api-key)=)[^&]*/gi,
-      '$1redacted',
-    )
-  }
 }
 
 type DownloadUpdateCallback = (downloads: Download[]) => void
@@ -256,7 +235,7 @@ class SignalRService {
       const hubUrl = buildHubWebSocketUrl('/hubs/downloads')
 
       if (import.meta.env.DEV) {
-        console.log('[SignalR] Connecting to:', sanitizeWebSocketUrlForLog(hubUrl))
+        console.log('[SignalR] Connecting to download hub')
       }
       this.connection = new WebSocket(hubUrl)
 
@@ -296,10 +275,10 @@ class SignalRService {
         this.handleMessage(event.data)
       }
 
-      this.connection.onerror = (error) => {
-        console.error('[SignalR] WebSocket error:', error)
+      this.connection.onerror = () => {
+        console.error('[SignalR] WebSocket error')
         try {
-          setLastError(String(error))
+          setLastError('WebSocket error')
         } catch {}
       }
 
@@ -321,8 +300,8 @@ class SignalRService {
           setConnected(false)
         } catch {}
       }
-    } catch (error) {
-      console.error('[SignalR] Failed to connect:', error)
+    } catch {
+      console.error('[SignalR] Failed to connect')
       this.isConnecting = false
       this.attemptReconnect()
     }
@@ -352,12 +331,12 @@ class SignalRService {
         } else if (parsed.type === 2) {
           // Stream item
           if (import.meta.env.DEV) {
-            console.log('[SignalR] Stream item:', parsed)
+            console.log('[SignalR] Stream item received')
           }
         } else if (parsed.type === 3) {
           // Completion
           if (import.meta.env.DEV) {
-            console.log('[SignalR] Completion:', parsed)
+            console.log('[SignalR] Completion received')
           }
         } else if (parsed.type === 6) {
           // Ping
@@ -371,12 +350,12 @@ class SignalRService {
         } else if (!parsed.type) {
           // Handshake response
           if (import.meta.env.DEV) {
-            console.log('[SignalR] Handshake response:', parsed)
+            console.log('[SignalR] Handshake response received')
           }
         }
       }
-    } catch (error) {
-      console.error('[SignalR] Error parsing message:', error, data)
+    } catch {
+      console.error('[SignalR] Error parsing message')
     }
   }
 
@@ -389,7 +368,7 @@ class SignalRService {
     const { target, arguments: args } = message
 
     if (import.meta.env.DEV) {
-      console.log('[SignalR] Received:', target, args)
+      console.log('[SignalR] Invocation received', { target: diagnosticTarget(target) })
     }
 
     switch (target) {
@@ -514,7 +493,7 @@ class SignalRService {
             skipped?: number
             indexers?: Array<{ id: number; name: string; baseUrl: string }>
           }
-          if (import.meta.env.DEV) console.info('[SignalR] IndexersUpdated payload:', payload)
+          if (import.meta.env.DEV) console.info('[SignalR] IndexersUpdated received')
           this.indexersUpdatedCallbacks.forEach((cb) => cb(payload))
         } else {
           if (import.meta.env.DEV) console.info('[SignalR] IndexersUpdated (no payload)')
@@ -636,7 +615,7 @@ class SignalRService {
 
     try {
       if (import.meta.env.DEV) {
-        console.log('[SignalR] Connecting to settings hub:', sanitizeWebSocketUrlForLog(hubUrl))
+        console.log('[SignalR] Connecting to settings hub')
       }
       this.settingsConnection = new WebSocket(hubUrl)
 
@@ -663,14 +642,19 @@ class SignalRService {
         const cappedDelay = Math.min(this.maxReconnectDelay, rawDelay)
         const jitter = Math.round(cappedDelay * 0.2 * Math.random())
         const delay = cappedDelay + jitter
+        if (import.meta.env.DEV)
+          console.log('[SignalR] Settings reconnect scheduled', {
+            attempt: this.settingsReconnectAttempts,
+            delayMs: delay,
+          })
         setTimeout(() => this.connectSettings(), delay)
       }
 
-      this.settingsConnection.onerror = (err) => {
-        console.error('[SignalR] settings WebSocket error:', err)
+      this.settingsConnection.onerror = () => {
+        console.error('[SignalR] settings WebSocket error')
       }
-    } catch (err) {
-      console.error('[SignalR] Failed to connect to settings hub:', err)
+    } catch {
+      console.error('[SignalR] Failed to connect to settings hub')
       this.isSettingsConnecting = false
       setTimeout(() => this.connectSettings(), this.reconnectDelay)
     }
@@ -681,8 +665,8 @@ class SignalRService {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(data)
       }
-    } catch (e) {
-      console.warn('[SignalR] failed to send on socket', e)
+    } catch {
+      console.warn('[SignalR] failed to send on socket')
     }
   }
 

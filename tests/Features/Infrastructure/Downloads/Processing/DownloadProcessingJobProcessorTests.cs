@@ -77,6 +77,54 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
             importService.VerifyAll();
         }
 
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task PostImportRetry_DoesNotPersistNestedTransportCredentials(bool finalization)
+        {
+            const string marker = "synthetic-processing-retry-capability";
+            var remote = new HttpRequestException("Failure at https://fixture.invalid/" + marker, null,
+                System.Net.HttpStatusCode.ServiceUnavailable);
+            var scan = new Mock<IScanQueueService>();
+            var finalize = new Mock<IImportFinalizationService>();
+            scan.Setup(service => service.EnqueueScanAsync(It.IsAny<Audiobook>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                .ThrowsAsync(remote);
+            finalize.Setup(service => service.FinalizeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(),
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool?>(),
+                    It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException(marker, remote));
+            Init(builder => builder.WithSingleton<IScanQueueService>(scan.Object)
+                .WithSingleton<IImportFinalizationService>(finalize.Object));
+
+            var download = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithAudiobook(await CreateAudiobook())
+                .WithDownloadClientConfiguration(await CreateDownloadClientConfiguration())
+                .WithPath(FileService.GetTempDirectory("credential-retry"))
+                .WithCompletedStatus(DateTime.UtcNow).Build());
+            var job = new DownloadProcessingJobBuilder().WithDownload(download).Build();
+            job.SetCheckpoint("FilesImported", 1);
+            job.SetCheckpoint("ClientMarkedImported");
+            if (finalization) job.SetCheckpoint("ScanEnqueued", Guid.NewGuid().ToString());
+            job = await _downloadProcessingJobRepository.AddAsync(job);
+
+            await _provider.GetRequiredService<DownloadProcessingJobProcessor>().ProcessQueueAsync(CancellationToken.None);
+
+            var saved = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
+            Assert.Equal(ProcessingJobStatus.Pending, saved.Status);
+            Assert.Equal(1, saved.RetryCount);
+            Assert.True(saved.HasCheckpoint("FilesImported"));
+            Assert.True(saved.HasCheckpoint("ClientMarkedImported"));
+            Assert.Equal(finalization, saved.HasCheckpoint("ScanEnqueued"));
+            var history = await _historyRepository.GetByCorrelationIdAsync(saved.GetOrCreateCorrelationId());
+            var retry = Assert.Single(history, item => item.EventType == HistoryEvents.ImportRetry);
+            Assert.DoesNotContain(marker, saved.ErrorMessage!, StringComparison.Ordinal);
+            Assert.DoesNotContain(marker, string.Join(" ", saved.ProcessingLog), StringComparison.Ordinal);
+            Assert.DoesNotContain(marker, retry.Message!, StringComparison.Ordinal);
+            Assert.Contains("HTTP 503", saved.ErrorMessage!, StringComparison.Ordinal);
+            Assert.Equal(saved.ErrorMessage, retry.Message);
+        }
+
         [Fact]
         public async Task CompletedDownload_With_NoPathFails()
         {

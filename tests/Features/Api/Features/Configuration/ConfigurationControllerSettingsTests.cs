@@ -25,6 +25,30 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
     public class ConfigurationControllerSettingsTests
     {
         [Fact]
+        public async Task SaveApplicationSettings_ReportsSafeFlagsAndOmitsCredentialBearingException()
+        {
+            const string secret = "settings-only-discord-token";
+            var logs = new Listenarr.Tests.Common.CredentialLogRecorder<SettingsController>();
+            var config = new Mock<IConfigurationService>();
+            config.Setup(service => service.SaveApplicationSettingsAsync(It.IsAny<ApplicationSettings>()))
+                .Callback<ApplicationSettings>(settings => Assert.Equal(secret, settings.DiscordBotToken))
+                .ThrowsAsync(new InvalidOperationException(secret));
+            var controller = new SettingsController(config.Object, logs, Mock.Of<IHubBroadcaster>());
+
+            var result = await controller.SaveApplicationSettings(new ApplicationSettings
+            {
+                DiscordBotEnabled = false,
+                DiscordBotToken = secret,
+                AdminPassword = secret
+            });
+
+            Assert.Equal(500, Assert.IsType<ObjectResult>(result.Result).StatusCode);
+            logs.AssertNoCredentials(secret);
+            Assert.Contains(logs.Lines, line => line.Contains("DiscordTokenPresent=True", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(logs.Lines, line => line.Contains("InvalidOperationException", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public async Task SaveApplicationSettings_MissingVersion_ReturnsStableConflictWithoutBroadcast()
         {
             var configurationService = new Mock<IConfigurationService>(MockBehavior.Strict);

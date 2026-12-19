@@ -42,34 +42,33 @@ namespace Listenarr.Api.Middleware
                 var sessionToken = ExtractSessionToken(context);
                 if (!string.IsNullOrEmpty(sessionToken))
                 {
-                    var tokenHash = SecurityRequestUtils.HashSecretForLog(sessionToken);
-                    _logger.LogDebug("[SessionAuth] Incoming session token for {Path} ({TokenHash})", path, tokenHash);
+                    _logger.LogDebug("[SessionAuth] Session cookie present for {Route}", RequestLogDiagnostics.Route(context));
                     try
                     {
                         var principal = await sessionService.GetSessionUserAsync(sessionToken);
                         if (principal != null)
                         {
                             context.User = principal;
-                            _logger.LogDebug("[SessionAuth] Session authentication successful for {Path} ({TokenHash})", path, tokenHash);
+                            _logger.LogDebug("[SessionAuth] Session authentication successful for {Route}", RequestLogDiagnostics.Route(context));
                         }
                         else
                         {
-                            _logger.LogDebug("[SessionAuth] Session token invalid or expired for {Path} ({TokenHash})", path, tokenHash);
+                            _logger.LogDebug("[SessionAuth] Session token invalid or expired for {Route}", RequestLogDiagnostics.Route(context));
                         }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogError(ex, "[SessionAuth] Error during session authentication for {Path}", path);
+                        _logger.LogError("[SessionAuth] Error during session authentication for {Route} ({ExceptionType})", RequestLogDiagnostics.Route(context), ex.GetType().Name);
                     }
                 }
                 else if (IsStartupConfigurationPath(path))
                 {
-                    _logger.LogDebug("[SessionAuth] No session token found for {Path}. HeaderCount={HeaderCount}", path, context.Request.Headers.Count);
+                    _logger.LogDebug("[SessionAuth] No session token found for {Route}. HeaderCount={HeaderCount}", RequestLogDiagnostics.Route(context), context.Request.Headers.Count);
                 }
             }
             else if (IsStartupConfigurationPath(path))
             {
-                _logger.LogDebug("[SessionAuth] User already authenticated for {Path}. Identity: {Identity}, Name: {Name}", path, context.User.Identity?.AuthenticationType, context.User.Identity?.Name);
+                _logger.LogDebug("[SessionAuth] User already authenticated for {Route}", RequestLogDiagnostics.Route(context));
             }
 
             await _next(context);

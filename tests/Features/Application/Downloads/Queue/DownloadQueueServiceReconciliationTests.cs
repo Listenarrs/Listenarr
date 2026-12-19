@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Text.Json;
+using Listenarr.Tests.Common;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -33,7 +34,8 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
             IDownloadClientGateway clientGateway,
             IAppMetricsService metrics,
             IMemoryCache? memoryCache = null,
-            TimeSpan? clientQueueTimeout = null)
+            TimeSpan? clientQueueTimeout = null,
+            ILogger<DownloadQueueService>? logger = null)
         {
             var resolvedMemoryCache = memoryCache ?? Track(new MemoryCache(new MemoryCacheOptions()));
             var pathMapping = new Mock<IRemotePathMappingService>();
@@ -56,7 +58,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
                 downloadRepository,
                 candidateLoader,
                 clientQueuePoller,
-                NullLogger<DownloadQueueService>.Instance);
+                logger ?? NullLogger<DownloadQueueService>.Instance);
 
             service._clientQueueTimeout = (TimeSpan)(clientQueueTimeout == null ? service._clientQueueTimeout : clientQueueTimeout);
 
@@ -1158,10 +1160,16 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
             Assert.Empty(result);
         }
 
-        [Fact]
+        [Theory]
+        [InlineData("downloading", false, false)]
+        [InlineData("completed", true, false)]
+        [InlineData("downloading", true, true)]
         [Trait("Scenario", "HideUntrackedExternalActivity")]
-        public async Task GetQueueAsync_UnmatchedActiveExternalItem_IsHidden_WhenCompletedExternalEnabled()
+        public async Task GetQueueAsync_ExternalItem_OmitsRemoteIdentifierFromDiagnostics(string status, bool visible, bool tracked)
         {
+            const string secret = "synthetic-qbit-private-tracker-passkey";
+            var externalId = "https://tracker.example/announce?passkey=" + secret;
+            var logs = new CredentialLogRecorder<DownloadQueueService>();
             var client = new DownloadClientConfiguration
             {
                 Id = "qb-1",
@@ -1177,7 +1185,17 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
                 .ReturnsAsync(new ApplicationSettings { ShowCompletedExternalDownloads = true });
 
             var downloadRepoMock = new Mock<IDownloadRepository>();
-            SetupQueueRepository(downloadRepoMock, new List<Download>());
+            SetupQueueRepository(downloadRepoMock, tracked
+                ? [new Download
+                {
+                    Id = "tracked-download",
+                    DownloadClientId = client.Id,
+                    Title = "External Active Item",
+                    Status = DownloadStatus.Downloading,
+                    Metadata = new Dictionary<string, object> { ["ClientDownloadId"] = externalId },
+                    StartedAt = DateTime.UtcNow
+                }]
+                : []);
 
             var processingJobRepoMock = new Mock<IDownloadProcessingJobRepository>();
             processingJobRepoMock.Setup(r => r.GetPendingDownloadIdsAsync(It.IsAny<IEnumerable<string>>())).ReturnsAsync(new List<string>());
@@ -1189,9 +1207,9 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
                 {
                     new QueueItem
                     {
-                        Id = "external-active-hash",
+                        Id = externalId,
                         Title = "External Active Item",
-                        Status = "downloading",
+                        Status = status,
                         DownloadClient = "qbit",
                         DownloadClientId = "qb-1",
                         DownloadClientType = "qbittorrent",
@@ -1206,11 +1224,16 @@ namespace Listenarr.Tests.Features.Application.Downloads.Queue
                 downloadRepoMock.Object,
                 processingJobRepoMock.Object,
                 gatewayMock.Object,
-                metricsMock.Object);
+                metricsMock.Object, logger: logs);
 
             var result = await service.GetQueueAsync();
 
-            Assert.Empty(result);
+            if (visible)
+                Assert.Equal(tracked ? "tracked-download" : externalId, Assert.Single(result).Id);
+            else
+                Assert.Empty(result);
+            logs.AssertNoCredentials(secret);
+            Assert.Contains(logs.Lines, line => line.Contains(tracked ? "Enriched queue item" : "not tracked by Listenarr", StringComparison.Ordinal));
         }
 
         [Fact]

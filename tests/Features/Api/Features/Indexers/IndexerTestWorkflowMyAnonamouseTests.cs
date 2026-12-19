@@ -99,6 +99,42 @@ public sealed class IndexerTestWorkflowMyAnonamouseTests : BaseTests
             Times.Once);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GenericIndexerFailure_DoesNotPersistOrLogRemoteCredential(bool remoteXml)
+    {
+        const string marker = "synthetic-indexer-private-key";
+        var logs = new CredentialLogRecorder<IndexerTestWorkflow>();
+        var indexer = new Indexer
+        {
+            Id = 1,
+            Name = "fixture",
+            Url = "https://" + marker + ".example",
+            Implementation = "Newznab",
+            Type = "Usenet",
+            ApiKey = marker
+        };
+        using var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("<error code=\"100\" description=\"Invalid API key " + marker + "\"/>")
+        };
+        using var http = new HttpClient(new DelegatingHandlerMock((request, _) =>
+        {
+            Assert.Contains(marker, request.RequestUri!.OriginalString);
+            Assert.Equal(marker, request.Headers.GetValues("X-Api-Key").Single());
+            if (!remoteXml) throw new HttpRequestException(marker, null, System.Net.HttpStatusCode.ServiceUnavailable);
+            return Task.FromResult(response);
+        }));
+        var workflow = new IndexerTestWorkflow(Mock.Of<IIndexerRepository>(), http, logs);
+        var result = await workflow.TestGenericIndexerAsync(indexer, persist: false);
+        Assert.False(result.Succeeded);
+        Assert.Equal(remoteXml ? "Authentication failed: Invalid API Key (code=100)" : "HTTP 503", indexer.LastTestError);
+        Assert.DoesNotContain(marker, result.Message);
+        Assert.DoesNotContain(marker, result.Error ?? "");
+        logs.AssertNoCredentials(marker);
+    }
+
     private static IndexerTestWorkflow CreateWorkflow(
         IIndexerRepository repository,
         IMyAnonamouseConnectionTester tester)

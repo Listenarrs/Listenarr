@@ -38,19 +38,17 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (QbittorrentException exception)
             {
-                logger.LogError(exception, "qBittorrent authentication failed for client {ClientId}", LogRedaction.SanitizeText(client.Id));
+                logger.LogError("qBittorrent authentication failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id), ExceptionLogDiagnostics.Describe(exception));
                 throw new DownloadClientSubmissionException("qBittorrent authentication failed.", exception);
             }
 
             var addPlan = QbittorrentTorrentAddPlanner.Create(client, torrent);
 
             using var addContent = QbittorrentAddRequestContentBuilder.Build(addPlan);
-            using var addResponse = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/add", addContent, ct);
+            using var addResponse = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/add", DiagnosticHttpRoute.QbittorrentAdd, client, ct, addContent);
 
             if (!addResponse.IsSuccessStatusCode)
             {
-                var responseContent = await addResponse.Content.ReadAsStringAsync(ct);
-                var redacted = LogRedaction.RedactText(responseContent, LogRedaction.GetSensitiveValuesFromEnvironment().Concat([client.Password ?? string.Empty]));
 
                 // A 409 means qBittorrent already holds this info-hash. WebAPI 2.14.0
                 // (qBittorrent 5.2.0) added it; below that a duplicate add answers 200
@@ -59,19 +57,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 // callers can skip instead of erroring.
                 if (addResponse.StatusCode == HttpStatusCode.Conflict)
                 {
-                    logger.LogInformation(
-                        "qBittorrent already holds this release, so the add was refused with HTTP 409. Response: {Response}",
-                        LogRedaction.SanitizeText(redacted));
+                    logger.LogInformation("qBittorrent already holds this release, so the add was refused with HTTP 409.");
                     throw new DownloadClientRejectedReleaseException(
                         "qBittorrent already holds this release, so it refused the torrent with HTTP 409.");
                 }
 
-                // RedactText masks known secret values but leaves the rest of the body as the
-                // client sent it, newlines included. SanitizeText is what strips CR, LF and tab
-                // and caps the length, so a response body cannot forge a log line or flood the
-                // log. Both call sites get it, because fixing only the new one would leave the
-                // identical hole three lines away.
-                logger.LogError($"Failed to add torrent to qBittorrent. Status: {addResponse.StatusCode}, Response: {LogRedaction.SanitizeText(redacted)}");
+                // A remote error can echo private tracker credentials from the submission.
+                logger.LogError("Failed to add torrent to qBittorrent. Status: {Status}", addResponse.StatusCode);
                 throw new DownloadClientSubmissionException($"qBittorrent rejected the torrent with HTTP {(int)addResponse.StatusCode}.");
             }
 
@@ -91,7 +83,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                         new KeyValuePair<string, string>("hashes", addPlan.Hash),
                         new KeyValuePair<string, string>("value", "true")
                     ]);
-                    using var forceResponse = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/setForceStart", forceContent, ct);
+                    using var forceResponse = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/setForceStart", DiagnosticHttpRoute.QbittorrentForceStart, client, ct, forceContent);
                     if (!forceResponse.IsSuccessStatusCode)
                     {
                         logger.LogWarning(
@@ -106,13 +98,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     // DownloadMonitorService already does. Letting it out would fail a submission
                     // the client has already accepted, and the caller answers that by deleting
                     // the provisional download row while the torrent downloads on unnoticed.
-                    logger.LogWarning(exception, "qBittorrent force start request timed out; the torrent was added and will download at normal priority");
+                    logger.LogWarning("qBittorrent force start request timed out; the torrent was added and will download at normal priority Failure={Failure}", ExceptionLogDiagnostics.Describe(exception));
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
                     // The torrent is already added. Failing the whole submission because an
                     // optional priority tweak did not apply would lose a download that is fine.
-                    logger.LogWarning(exception, "qBittorrent force start request failed; the torrent was added and will download at normal priority");
+                    logger.LogWarning("qBittorrent force start request failed; the torrent was added and will download at normal priority Failure={Failure}", ExceptionLogDiagnostics.Describe(exception));
                 }
             }
 
@@ -134,16 +126,16 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                             new KeyValuePair<string, string>("hash", addPlan.Hash),
                             new KeyValuePair<string, string>("urls", trackerUrls)
                         });
-                        using var trackersResp = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/addTrackers", addTrackersData, ct);
+                        using var trackersResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/addTrackers", DiagnosticHttpRoute.QbittorrentAddTrackers, client, ct, addTrackersData);
                         if (trackersResp.IsSuccessStatusCode)
-                            logger.LogInformation($"Injected {trackerAnnounces.Count} tracker(s) for torrent {addPlan.Hash} via addTrackers API");
+                            logger.LogInformation("Injected {Count} tracker(s) via addTrackers API", trackerAnnounces.Count);
                         else
-                            logger.LogDebug($"addTrackers API returned {trackersResp.StatusCode} for torrent {addPlan.Hash} (non-fatal)");
+                            logger.LogDebug("addTrackers API returned {StatusCode} (non-fatal)", trackersResp.StatusCode);
                     }
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
-                    logger.LogDebug(exception, "Non-fatal failure injecting trackers via addTrackers API");
+                    logger.LogDebug("Non-fatal failure injecting trackers via addTrackers API Failure={Failure}", ExceptionLogDiagnostics.Describe(exception));
                 }
             }
 

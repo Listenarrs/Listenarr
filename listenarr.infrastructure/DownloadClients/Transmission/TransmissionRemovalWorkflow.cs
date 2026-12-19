@@ -8,7 +8,6 @@
  * (at your option) any later version.
  */
 
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Transmission
@@ -46,20 +45,20 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             try
             {
-                var response = await _rpcClient.InvokeAsync(client, payload, ct);
+                var response = await _rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "torrent-remove");
                 if (response.TryGetProperty("result", out var resultProp) && string.Equals(resultProp.GetString(), "success", StringComparison.OrdinalIgnoreCase))
                 {
-                    _logger.LogInformation("Removed torrent {Id} from Transmission (deleteFiles={DeleteFiles})", LogRedaction.SanitizeText(id), deleteFiles);
+                    _logger.LogInformation("Removed torrent from Transmission (deleteFiles={DeleteFiles})", deleteFiles);
                     return true;
                 }
 
-                var errorMsg = resultProp.ValueKind == JsonValueKind.String ? resultProp.GetString() ?? "Unknown error" : "Unknown error";
-                _logger.LogWarning("Transmission failed to remove torrent {Id}: {Message}", LogRedaction.SanitizeText(id), LogRedaction.SanitizeText(errorMsg));
+                // Remote RPC results can contain credentials; report only the known failure outcome.
+                _logger.LogWarning("Transmission failed to remove torrent: RPC reported failure");
                 return false;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error removing torrent {Id} from Transmission", LogRedaction.SanitizeText(id));
+                _logger.LogError("Error removing torrent from Transmission Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

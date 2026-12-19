@@ -49,7 +49,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
                     }
                     catch (Exception parseEx) when (parseEx is not OperationCanceledException && parseEx is not OutOfMemoryException && parseEx is not StackOverflowException)
                     {
-                        logger.LogWarning(parseEx, "Failed to parse extracted JSON array from MyAnonamouse response");
+                        logger.LogWarning("Failed to parse extracted JSON array from MyAnonamouse response ({ExceptionType})", parseEx.GetType().Name);
                         return false;
                     }
                 }
@@ -82,7 +82,7 @@ namespace Listenarr.Application.Search.Indexers.MyAnonamouse
 
                 if (dataArrayElement.ValueKind == JsonValueKind.Undefined)
                 {
-                    logger.LogWarning("MyAnonamouse response did not contain an expected array property. Response preview: {Preview}", LogRedaction.RedactText(jsonResponse.Length > 500 ? jsonResponse.Substring(0, 500) + "..." : jsonResponse, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { indexer.ApiKey ?? string.Empty })));
+                    logger.LogWarning("MyAnonamouse response did not contain an expected array property (length={Length})", jsonResponse.Length);
                     return false;
                 }
 

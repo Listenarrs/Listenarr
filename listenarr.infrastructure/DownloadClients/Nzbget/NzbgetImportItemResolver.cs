@@ -38,16 +38,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             if (!string.IsNullOrWhiteSpace(result.OutputPath))
             {
                 logger.LogDebug(
-                    "NZBGet output path {OutputPath} for {Id} does not exist; resolving from history",
-                    result.OutputPath,
-                    item.DownloadId);
+                    "NZBGet output path does not exist; resolving from history");
             }
 
             var members = await FindHistoryEntryAsync(
                 client,
                 item.DownloadId,
                 "ID",
-                item.DownloadId,
                 StringComparison.OrdinalIgnoreCase);
             if (members == null)
             {
@@ -59,16 +56,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             var outputPath = !string.IsNullOrWhiteSpace(finalDir) ? finalDir : destDir;
             if (string.IsNullOrWhiteSpace(outputPath))
             {
-                logger.LogWarning("No FinalDir or DestDir found for NZBGet download {Id}", item.DownloadId);
+                logger.LogWarning("No FinalDir or DestDir found for NZBGet download");
                 return result;
             }
 
             result.OutputPath = outputPath;
 
             logger.LogDebug(
-                "Resolved NZBGet content path for {Id}: {ContentPath}",
-                item.DownloadId,
-                outputPath);
+                "Resolved NZBGet content path");
 
             return result;
         }
@@ -88,16 +83,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             if (!string.IsNullOrWhiteSpace(result.ContentPath))
             {
                 logger.LogDebug(
-                    "NZBGet content path {ContentPath} for {NzbId} does not exist; resolving from history",
-                    result.ContentPath,
-                    queueItem.Id);
+                    "NZBGet content path does not exist; resolving from history");
             }
 
             var members = await FindHistoryEntryAsync(
                 client,
                 queueItem.Id,
                 "NZBID",
-                queueItem.Id,
                 StringComparison.Ordinal);
             if (members == null)
             {
@@ -110,16 +102,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
 
             if (string.IsNullOrWhiteSpace(contentPath))
             {
-                logger.LogWarning("No FinalDir or DestDir found for NZB {NzbId}", queueItem.Id);
+                logger.LogWarning("No FinalDir or DestDir found for NZB");
                 return result;
             }
 
             result.ContentPath = contentPath;
 
             logger.LogDebug(
-                "Resolved NZBGet content path for {NzbId}: {ContentPath}",
-                queueItem.Id,
-                contentPath);
+                "Resolved NZBGet content path");
 
             return result;
         }
@@ -128,7 +118,6 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             DownloadClientConfiguration client,
             string id,
             string idField,
-            string logId,
             StringComparison comparison)
         {
             try
@@ -156,12 +145,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
                     }
                 }
 
-                logger.LogWarning("Download {Id} not found in NZBGet history", logId);
+                logger.LogWarning("Download not found in NZBGet history");
                 return null;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error resolving import item for NZBGet download {Id}", logId);
+                logger.LogWarning("Error resolving import item for NZBGet download. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }

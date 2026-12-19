@@ -72,7 +72,7 @@ namespace Listenarr.Application.Downloads.Queue
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogDebug(ex, "Failed to load application settings while building queue (non-fatal)");
+                    logger.LogDebug("Failed to load application settings while building queue (non-fatal). Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                     return null;
                 }
             });
@@ -157,8 +157,7 @@ namespace Listenarr.Application.Downloads.Queue
                                 }
 
                                 logger.LogDebug(
-                                    "Enriched queue item (original: {OriginalId}) with DB metadata from download {DownloadId}",
-                                    originalClientId,
+                                    "Enriched queue item with DB metadata from download {DownloadId}",
                                     matchedDownload.Id);
                             }
                             else
@@ -166,9 +165,7 @@ namespace Listenarr.Application.Downloads.Queue
                                 if (!string.IsNullOrEmpty(queueItem.Id) && allKnownClientItemIds.Contains(queueItem.Id))
                                 {
                                     logger.LogDebug(
-                                        "Queue item {QueueId} '{Title}' has known client ID from a tracked download and will be suppressed to avoid duplication",
-                                        queueItem.Id,
-                                        queueItem.Title);
+                                        "Queue item has known client ID from a tracked download and will be suppressed to avoid duplication");
                                     continue;
                                 }
 
@@ -180,17 +177,13 @@ namespace Listenarr.Application.Downloads.Queue
                                 if (includeCompletedExternal && IsUnmatchedCompletedExternalDisplayCandidate(queueItem))
                                 {
                                     logger.LogDebug(
-                                        "Queue item {QueueId} '{Title}' from client {ClientName} is completed, not tracked by Listenarr, and will be handled by completed external display",
-                                        queueItem.Id,
-                                        queueItem.Title,
+                                        "Queue item from client {ClientName} is completed, not tracked by Listenarr, and will be handled by completed external display",
                                         client.Name ?? client.Id);
                                 }
                                 else
                                 {
                                     logger.LogDebug(
-                                        "Queue item {QueueId} '{Title}' from client {ClientName} is not tracked by Listenarr and will be hidden from Activity",
-                                        queueItem.Id,
-                                        queueItem.Title,
+                                        "Queue item from client {ClientName} is not tracked by Listenarr and will be hidden from Activity",
                                         client.Name ?? client.Id);
                                 }
 
@@ -204,17 +197,15 @@ namespace Listenarr.Application.Downloads.Queue
                             if (ownershipEstablished)
                             {
                                 logger.LogWarning(
-                                    ex,
-                                    "Error enriching matched queue item {QueueId}; including matched Listenarr-owned item",
-                                    queueItem.Id);
+                                    "Error enriching matched queue item; including matched Listenarr-owned item. Failure={Failure}",
+                                    ExceptionLogDiagnostics.Describe(ex));
                                 mappedQueueItems.Add(queueItem);
                                 continue;
                             }
 
                             logger.LogWarning(
-                                ex,
-                                "Error processing unmatched queue item {QueueId}; hiding it from Activity",
-                                queueItem.Id);
+                                "Error processing unmatched queue item; hiding it from Activity. Failure={Failure}",
+                                ExceptionLogDiagnostics.Describe(ex));
                         }
                     }
 
@@ -280,7 +271,7 @@ namespace Listenarr.Application.Downloads.Queue
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogError(ex, "Error getting queue from download client {ClientName}", client.Name);
+                    logger.LogError("Error getting queue from download client {ClientName}. Failure={Failure}", client.Name, ExceptionLogDiagnostics.Describe(ex));
                 }
             }
 
@@ -346,7 +337,7 @@ namespace Listenarr.Application.Downloads.Queue
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogWarning(ex, "Error while appending completed external downloads to queue (non-fatal)");
+                    logger.LogWarning("Error while appending completed external downloads to queue (non-fatal). Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
             }
 
@@ -485,8 +476,7 @@ namespace Listenarr.Application.Downloads.Queue
             else
             {
                 logger.LogDebug(
-                    "Queue item {ClientItemId} matched download {DownloadId} by title, but it already has a different client identifier; keeping both rather than rebinding to a possibly-unrelated client item",
-                    originalClientId,
+                    "Queue item matched download {DownloadId} by title, but it already has a different client identifier; keeping both rather than rebinding to a possibly-unrelated client item",
                     matchedDownload.Id);
             }
         }

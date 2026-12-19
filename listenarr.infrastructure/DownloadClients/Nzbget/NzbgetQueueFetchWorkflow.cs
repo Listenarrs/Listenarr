@@ -99,7 +99,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
                             throw new DownloadClientAdapterPollingException(IncompleteSnapshotMessage, ex);
                         }
 
-                        logger.LogDebug(ex, "Failed to map NZBGet queue item (non-fatal)");
+                        logger.LogDebug("Failed to map NZBGet queue item (non-fatal) Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                     }
                 }
             }
@@ -114,7 +114,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Failed to retrieve NZBGet queue for client {ClientName}", LogRedaction.SanitizeText(client.Name ?? client.Id));
+                logger.LogWarning("Failed to retrieve NZBGet queue for client {ClientName} Failure={Failure}", LogRedaction.SanitizeText(client.Name ?? client.Id), ExceptionLogDiagnostics.Describe(ex));
                 throw new DownloadClientAdapterPollingException("Error polling NZBGet queue.", ex);
             }
 
@@ -185,9 +185,9 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 logger.LogDebug(
-                    ex,
-                    "Unable to retrieve NZBGet global download rate for ETA fallback for client {ClientName}",
-                    LogRedaction.SanitizeText(client.Name ?? client.Id));
+                    "Unable to retrieve NZBGet global download rate for ETA fallback for client {ClientName}. Failure={Failure}",
+                    LogRedaction.SanitizeText(client.Name ?? client.Id),
+                    ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }

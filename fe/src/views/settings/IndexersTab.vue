@@ -327,6 +327,7 @@ import {
   importProwlarrIndexers,
 } from '@/services/api'
 import { signalRService } from '@/services/signalr'
+import { diagnosticFailure } from '@/services/diagnosticContext'
 
 // State
 const toast = useToast()
@@ -351,7 +352,7 @@ const showProwlarrModal = ref(false)
 
 // Functions
 const formatApiError = (error: unknown): string => {
-  const err = error as { response?: { data?: unknown }; message?: string }
+  const err = error as { response?: { data?: unknown } }
   const resp = err.response as Record<string, unknown> | undefined
   const data = resp?.data as unknown
   if (data) {
@@ -363,8 +364,10 @@ const formatApiError = (error: unknown): string => {
     if ((data as Record<string, unknown>)['title'])
       return String((data as Record<string, unknown>)['title'])
   }
-  if (err?.message) return err.message
-  return 'An unknown error occurred'
+  const failure = diagnosticFailure(error)
+  return failure.statusCode === undefined
+    ? 'An unknown error occurred'
+    : `Request failed (HTTP ${failure.statusCode})`
 }
 
 const formatDate = (dateString: string | undefined): string => {
@@ -422,7 +425,7 @@ const testIndexerFunc = async (id: number) => {
       }
       // mark success (persist until next test)
       lastTestResults[id] = 'success'
-      console.debug('IndexersTab: lastTestResults set', id, lastTestResults[id])
+      console.debug('Indexer test outcome', lastTestResults[id])
       await nextTick()
     } else {
       const errorMessage = formatApiError({ response: { data: result.error || result.message } })
@@ -433,7 +436,7 @@ const testIndexerFunc = async (id: number) => {
       }
       // mark failure (persist until next test)
       lastTestResults[id] = 'fail'
-      console.debug('IndexersTab: lastTestResults set', id, lastTestResults[id])
+      console.debug('Indexer test outcome', lastTestResults[id])
       await nextTick()
     }
   } catch (error) {
@@ -444,7 +447,7 @@ const testIndexerFunc = async (id: number) => {
     const errorMessage = formatApiError(error)
     toast.error('Indexer test failed', errorMessage)
     lastTestResults[id] = 'fail'
-    console.debug('IndexersTab: lastTestResults set', id, lastTestResults[id])
+    console.debug('Indexer test outcome', lastTestResults[id])
     await nextTick()
   } finally {
     testingIndexer.value = null

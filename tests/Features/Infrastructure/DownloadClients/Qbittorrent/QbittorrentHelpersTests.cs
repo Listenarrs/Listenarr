@@ -152,6 +152,27 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
             // Assert
             Assert.Empty(result);
         }
+
+        [Fact]
+        public void QBittorrentHelpers_BuildBaseUrl_WithFullUrlUrlBase_DoesNotEchoTheValue()
+        {
+            var settings = new Dictionary<string, object>
+            {
+                { "urlBase", "https://admin:super-secret@seedbox.example.com/qbittorrent" }
+            };
+            var client = new DownloadClientConfiguration
+            {
+                Host = "localhost",
+                Port = 8080,
+                Settings = settings
+            };
+
+            var ex = Assert.Throws<QbittorrentException>(() => QBittorrentHelpers.BuildBaseUrl(client));
+
+            Assert.Contains("URL Base must be a path", ex.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("super-secret", ex.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("seedbox.example.com", ex.Message, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }
 

@@ -188,7 +188,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
                 append(entry);
             }
 
-            LogUnmatchedTerminalActiveItems(client, surface, activeIdentities, matchedTerminalActiveIds);
+            LogUnmatchedTerminalActiveItems(surface, activeIdentities, matchedTerminalActiveIds);
         }
 
         private static bool IsHistoryCandidate(
@@ -328,13 +328,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             }
 
             logger.LogWarning(
-                "NZBGet history reported failure for {NzbId}: Status={Status}, FinalDir={FinalDir}, DestDir={DestDir}, Title={Title}, Category={Category}, ClientId={ClientId}, Surface={Surface}",
-                LogRedaction.SanitizeText(entry.CanonicalNzbId),
-                LogRedaction.SanitizeText(entry.RawStatus),
-                LogRedaction.SanitizeFilePath(entry.FinalDir),
-                LogRedaction.SanitizeFilePath(entry.DestDir),
-                LogRedaction.SanitizeText(entry.Title),
-                LogRedaction.SanitizeText(entry.Category),
+                "NZBGet history reported failure: Status={Status}, ClientId={ClientId}, Surface={Surface}",
+                NzbgetFailureMessageMapper.DiagnosticStatus(entry.RawStatus),
                 LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type),
                 surface);
         }
@@ -379,7 +374,6 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
         }
 
         private void LogUnmatchedTerminalActiveItems(
-            DownloadClientConfiguration client,
             string surface,
             IReadOnlyList<ActiveHistoryIdentity> activeIdentities,
             ISet<string> matchedTerminalActiveIds)
@@ -388,9 +382,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
                 active.HasTerminalClientStatus && !matchedTerminalActiveIds.Contains(active.ExposedId)))
             {
                 logger.LogDebug(
-                    "NZBGet active item {DownloadId} reported terminal status {Status} on {Surface}, but no matching history entry was available; keeping it as active telemetry until history reports final state",
-                    LogRedaction.SanitizeText(active.ExposedId),
-                    LogRedaction.SanitizeText(active.RawStatus),
+                    "NZBGet active item reported terminal status {Status} on {Surface}, but no matching history entry was available; keeping it as active telemetry until history reports final state",
+                    NzbgetFailureMessageMapper.DiagnosticStatus(active.RawStatus),
                     surface);
             }
         }

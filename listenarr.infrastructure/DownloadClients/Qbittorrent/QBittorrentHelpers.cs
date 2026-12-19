@@ -105,8 +105,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     if (DownloadClientUriBuilder.TryParseHttpOrHttpsAbsoluteUri(trimmed, out _))
                     {
                         throw new QbittorrentException(
-                            $"qBittorrent URL Base must be a path (e.g. \"/qbittorrent\"), not a full URL. " +
-                            $"Remove the scheme and host from \"{trimmed}\" and enter only the path.");
+                            "qBittorrent URL Base must be a path (e.g. \"/qbittorrent\"), not a full URL. " +
+                            "Remove the scheme and host and enter only the path.");
                     }
 
                     return trimmed.StartsWith('/') ? trimmed : "/" + trimmed;

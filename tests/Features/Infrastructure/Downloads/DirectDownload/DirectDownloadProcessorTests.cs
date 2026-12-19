@@ -11,6 +11,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Listenarr.Infrastructure.Downloads.DirectDownload;
 using Listenarr.Infrastructure.Downloads.DirectDownload.Sources;
 using Listenarr.Tests.Common;
 
@@ -23,6 +24,37 @@ public sealed class DirectDownloadProcessorTests : BaseTests
     private const string PolicyKey = "TestPolicy";
     private const string TrustedInitialUrl = "http://93.184.216.34/alice.m4b";
     private const string TrustedRedirectUrl = "http://93.184.216.34/files/alice.m4b";
+
+    [Fact]
+    public async Task ProcessDownloadAsync_TransportErrorDoesNotPersistCredential()
+    {
+        const string secret = "direct-download-private-capability";
+        var url = TrustedInitialUrl + "?token=" + secret;
+        var logs = new CredentialLogRecorder<DirectDownloadProcessor>();
+        using var http = new HttpClient(new DelegatingHandlerMock((request, _) =>
+        {
+            Assert.Equal(url, request.RequestUri!.OriginalString);
+            Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
+            Assert.Equal("Direct.Download", diagnostic!.Operation);
+            Assert.Equal("[destination omitted]", diagnostic.Destination);
+            throw new HttpRequestException(secret, null, HttpStatusCode.ServiceUnavailable);
+        }));
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient("DirectDownload")).Returns(http);
+        Init(services => services
+            .WithSingleton<IHttpClientFactory>(factory.Object)
+            .WithSingleton<ILogger<DirectDownloadProcessor>>(logs)
+            .WithSingleton<IDownloadProcessingJobService>(Mock.Of<IDownloadProcessingJobService>())
+            .WithSingleton<IDirectDownloadSourcePolicy>(new TestDirectDownloadSourcePolicy()));
+        var download = await _downloadRepository.AddAsync(CreateQueuedDirectDownload("ddl-" + Guid.NewGuid().ToString("N"), url));
+        await _provider.GetRequiredService<IDirectDownloadProcessor>().ProcessDownloadAsync(download, CancellationToken.None);
+
+        Assert.Equal(DownloadStatus.Failed, download.Status);
+        Assert.Contains("HTTP 503", download.ErrorMessage);
+        Assert.DoesNotContain(secret, download.ErrorMessage);
+        logs.AssertNoCredentials(secret);
+        Assert.Contains(logs.Lines, line => line.Contains("HTTP 503", StringComparison.Ordinal));
+    }
 
     [Fact]
     public async Task ProcessDownloadAsync_DownloadsTrustedPolicyFile_ThenQueuesImport()

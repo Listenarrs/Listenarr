@@ -28,8 +28,9 @@ namespace Listenarr.Domain.Common
     /// is the seam they should have shared. It lives in the domain because the domain references
     /// nothing, so the application and infrastructure projects can both reach it.
     ///
-    /// It formats and nothing else. Redaction and truncation belong to the caller, because
-    /// <c>LogRedaction</c> is in the application project and the domain cannot see it.
+    /// Local file errors retain their actionable messages. Transport failures can carry
+    /// remote credentials even in an enclosing exception message; only typed metadata is
+    /// retained for those chains.
     /// </remarks>
     public static class ExceptionCause
     {
@@ -53,6 +54,8 @@ namespace Listenarr.Domain.Common
                 return string.Empty;
             }
 
+            if (DescribeTransportFailure(exception) is { } transport) return transport;
+
             var parts = new List<string>();
             var current = exception;
             var guard = 0;
@@ -68,6 +71,45 @@ namespace Listenarr.Domain.Common
             }
 
             return string.Join(" -> ", parts);
+        }
+
+        // Inspect the entire bounded cause graph before emitting any message. An outer
+        // wrapper can echo its remote inner exception, and an aggregate can hide a
+        // transport failure on a branch other than InnerException.
+        private static string? DescribeTransportFailure(Exception exception)
+        {
+            var pending = new Stack<Exception>();
+            var visited = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
+            pending.Push(exception);
+            while (pending.TryPop(out var current))
+            {
+                if (!visited.Add(current)) continue;
+                if (visited.Count > 128)
+                    return "Import failure: exception chain exceeds diagnostic limit";
+
+                if (current is System.Net.Http.HttpRequestException http)
+                {
+                    var status = (int?)http.StatusCode;
+                    return status is >= 100 and <= 599
+                        ? $"HttpRequestException: HTTP {status}"
+                        : $"HttpRequestException: {http.HttpRequestError}";
+                }
+
+                if (current is System.Net.Sockets.SocketException socket)
+                    return $"SocketException: {socket.SocketErrorCode}";
+
+                if (current is AggregateException aggregate)
+                {
+                    foreach (var inner in aggregate.InnerExceptions)
+                        pending.Push(inner);
+                }
+                else if (current.InnerException is { } inner)
+                {
+                    pending.Push(inner);
+                }
+            }
+
+            return null;
         }
     }
 }

@@ -130,9 +130,9 @@ namespace Listenarr.Api.Features.Identity
         public async Task<IActionResult> Logout()
         {
             var username = User?.Identity?.Name ?? "Anonymous";
-            var authType = User?.Identity?.AuthenticationType ?? "Unknown";
+            var apiKeyAuth = User?.Identity?.AuthenticationType == "ApiKey";
 
-            _logger.LogInformation("Logout request received for user: {Username} (AuthType: {AuthType})", username, authType);
+            _logger.LogInformation("Logout request received: Authenticated={Authenticated} ApiKeyAuth={ApiKeyAuth}", User?.Identity?.IsAuthenticated == true, apiKeyAuth);
 
             try
             {
@@ -143,7 +143,7 @@ namespace Listenarr.Api.Features.Identity
                 if (!string.IsNullOrEmpty(sessionToken))
                 {
                     await _sessionService.InvalidateSessionAsync(sessionToken);
-                    _logger.LogInformation("Session invalidated for token {TokenHash}", SecurityRequestUtils.HashSecretForLog(sessionToken));
+                    _logger.LogInformation("Session invalidated");
                 }
 
                 // Clear the session cookie regardless of auth type
@@ -157,7 +157,7 @@ namespace Listenarr.Api.Features.Identity
 
                 if (string.IsNullOrEmpty(sessionToken))
                 {
-                    if (User?.Identity?.AuthenticationType == "ApiKey" || username == "ApiKey")
+                    if (apiKeyAuth || username == "ApiKey")
                     {
                         // API key authentication doesn't have a server-side session to clear
                         _logger.LogInformation("API key authenticated user logged out (client should stop sending API key)");
@@ -173,8 +173,8 @@ namespace Listenarr.Api.Features.Identity
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error during logout for user: {Username} (AuthType: {AuthType})", username, authType);
-                return StatusCode(500, new { message = "Error during logout", error = ex.Message });
+                _logger.LogError("Error during logout ({ExceptionType}) ApiKeyAuth={ApiKeyAuth}", ex.GetType().Name, apiKeyAuth);
+                return StatusCode(500, new { message = "Error during logout" });
             }
         }
 

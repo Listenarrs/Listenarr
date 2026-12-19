@@ -139,12 +139,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             {
                 await _rpcClient.EnsureLabelAsync(client, postImportCategory, ct);
                 await _rpcClient.InvokeAsync(client, "label.set_torrent", [downloadId, postImportCategory], ct);
-                _logger.LogInformation("Marked torrent {Hash} as imported (category: {Category}) in Deluge", downloadId, postImportCategory);
+                _logger.LogInformation("Marked torrent as imported in Deluge");
                 return true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Error marking torrent {Hash} as imported in Deluge", downloadId);
+                _logger.LogWarning("Error marking torrent as imported in Deluge Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

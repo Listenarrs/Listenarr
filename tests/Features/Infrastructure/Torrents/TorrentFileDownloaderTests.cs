@@ -156,6 +156,27 @@ namespace Listenarr.Tests.Features.Infrastructure.Torrents
                 () => downloader.DownloadAsync("https://indexer.example.com/book.torrent", cancellation.Token));
         }
 
+        [Fact]
+        public async Task DownloadAsync_OmitsCapabilityAuthorityFromRetryDiagnostics()
+        {
+            const string marker = "synthetic-torrent-capability";
+            var url = "https://" + marker + ".example/download?token=" + marker;
+            var logs = new CredentialLogRecorder<TorrentFileDownloader>();
+            var calls = 0;
+            var downloader = new TorrentFileDownloader(logs, () => new DelegatingHandlerMock(async (request, _) =>
+            {
+                Assert.Equal(url, request.RequestUri!.OriginalString);
+                calls++;
+                await Task.CompletedTask;
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }), (_, _) => Task.CompletedTask);
+            var result = await downloader.DownloadAsync(url);
+            Assert.True(result.IsEmpty);
+            Assert.True(calls > 1);
+            logs.AssertNoCredentials(marker);
+            Assert.Contains(logs.Lines, line => line.Contains("retrying", StringComparison.Ordinal));
+        }
+
         private static TorrentFileDownloader CreateDownloader(
             Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler,
             Func<TimeSpan, CancellationToken, Task>? delay = null)

@@ -23,6 +23,56 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
     [Trait("Category", "Cache")]
     public class ImageCacheServiceTests : BaseTests
     {
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task RejectedImage_ReportsReasonWithoutSignedUrl(bool oversized)
+        {
+            const string secret = "signed-image-settings-only-token";
+            var url = "https://93.184.216.34/cover/" + secret + "?signature=" + secret;
+            var root = Path.Join(Path.GetTempPath(), "image-diagnostic-" + Guid.NewGuid().ToString("N"));
+            var logs = new CredentialLogRecorder<ImageCacheService>();
+            var pathService = new Mock<IApplicationPathService>();
+            pathService.SetupGet(service => service.ContentRootPath).Returns(root);
+            foreach (var bucket in new[] { "temp", "library", "authors", "series" })
+            {
+                pathService.Setup(service => service.ResolveFromConfig("cache", "images", bucket))
+                    .Returns(Path.Join(root, "config", "cache", "images", bucket));
+            }
+
+            using var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([1, 2, 3])
+            };
+            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                oversized ? "image/jpeg" : "application/" + secret);
+            if (oversized)
+                response.Content.Headers.ContentLength = int.MaxValue;
+
+            using var http = new HttpClient(new DelegatingHandlerMock((request, _) =>
+            {
+                Assert.Equal(url, request.RequestUri!.OriginalString);
+                Assert.True(request.Options.TryGetValue(HttpDiagnosticContext.Key, out var diagnostic));
+                Assert.Equal("Image.Download", diagnostic!.Operation);
+                Assert.Equal("[destination omitted]", diagnostic.Destination);
+                response.RequestMessage = request;
+                return Task.FromResult(response);
+            }));
+
+            try
+            {
+                var service = new ImageCacheService(logs, http, pathService.Object);
+                Assert.Null(await service.DownloadAndCacheImageAsync(url, "AUDIT123"));
+                logs.AssertNoCredentials(secret);
+                Assert.Contains(logs.Lines, line => line.Contains(oversized ? "exceeds" : "unsupported content type", StringComparison.Ordinal));
+                Assert.Contains(logs.Lines, line => line.Contains("Status=200", StringComparison.Ordinal));
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
+        }
+
         [Fact]
         public async Task MoveToAuthorLibraryStorageAsync_UsesApplicationPathServiceCachePaths()
         {

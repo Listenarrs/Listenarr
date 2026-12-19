@@ -113,7 +113,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                     return GetRelativePath(tempExisting);
                 }
 
-                _logger.LogInformation("Downloading image from {Url} for {Identifier}", LogRedaction.SanitizeText(imageUrl), LogRedaction.SanitizeText(identifier));
+                _logger.LogInformation("Downloading image for {Identifier}", LogRedaction.SanitizeText(identifier));
 
                 // Skip known Amazon placeholder URL to avoid caching tiny grey-pixel images
                 if (imageUrl.Contains("grey-pixel.gif", StringComparison.OrdinalIgnoreCase))
@@ -165,10 +165,9 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!ImageCacheContentValidator.IsAllowedDownloadedImageContent(mediaType, finalUri))
                 {
                     _logger.LogWarning(
-                        "Blocked image download for {Identifier} from {Url}: unsupported content type {ContentType}",
+                        "Blocked image download for {Identifier}: unsupported content type (present={ContentTypePresent})",
                         LogRedaction.SanitizeText(identifier),
-                        LogRedaction.SanitizeText(finalUri.ToString()),
-                        LogRedaction.SanitizeText(mediaType ?? "(none)"));
+                        !string.IsNullOrEmpty(mediaType));
                     return null;
                 }
 
@@ -176,9 +175,8 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (contentLength.HasValue && contentLength.Value > MaxDownloadedImageBytes)
                 {
                     _logger.LogWarning(
-                        "Blocked image download for {Identifier} from {Url}: content length {ContentLength} exceeds {MaxBytes} bytes",
+                        "Blocked image download for {Identifier}: content length {ContentLength} exceeds {MaxBytes} bytes",
                         LogRedaction.SanitizeText(identifier),
-                        LogRedaction.SanitizeText(finalUri.ToString()),
                         contentLength.Value,
                         MaxDownloadedImageBytes);
                     return null;
@@ -186,9 +184,10 @@ namespace Listenarr.Infrastructure.Images.Cache
 
                 // Read bytes first so we can reject tiny placeholder images (for example 1x1).
                 var imageBytes = await ImageCacheContentReader.ReadWithLimitAsync(response.Content, MaxDownloadedImageBytes);
+                _logger.LogDebug("Image download read {Bytes} bytes", imageBytes.Length);
                 if (ImageCacheContentValidator.IsPlaceholderImage(imageBytes, mediaType, _logger))
                 {
-                    _logger.LogInformation("Skipping placeholder/tiny image for {Identifier} from {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(imageUrl));
+                    _logger.LogInformation("Skipping placeholder/tiny image for {Identifier}", LogRedaction.SanitizeText(identifier));
                     return null;
                 }
 
@@ -210,7 +209,7 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Failed to download and cache image from {Url}", LogRedaction.SanitizeText(imageUrl));
+                _logger.LogError("Failed to download and cache image ({ExceptionType}) Status={StatusCode}", ex.GetType().Name, (ex as HttpRequestException)?.StatusCode);
                 return null;
             }
         }
