@@ -309,6 +309,42 @@ public sealed class ProductionCompositionValidationTests : BaseTests
         }
     }
 
+    [Fact]
+    public void NotificationClient_PreservesDefaultHttpTransportPolicy()
+    {
+        var contentRoot = CreateContentRoot();
+        try
+        {
+            var builder = CreateDevelopmentBuilder(contentRoot);
+            using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions
+            {
+                ValidateScopes = true,
+                ValidateOnBuild = true
+            });
+            using var scope = provider.CreateScope();
+            using var defaultClient = scope.ServiceProvider.GetRequiredService<HttpClient>();
+            var notificationClient = scope.ServiceProvider.GetRequiredKeyedService<HttpClient>(nameof(NotificationService));
+            Assert.Equal(defaultClient.Timeout, notificationClient.Timeout);
+            var factory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+            static HttpClientHandler Transport(HttpMessageHandler handler)
+            {
+                while (handler is DelegatingHandler delegating)
+                    handler = delegating.InnerHandler!;
+                return Assert.IsType<HttpClientHandler>(handler);
+            }
+            var defaultHandler = Transport(factory.CreateHandler("default"));
+            var notificationHandler = Transport(factory.CreateHandler(nameof(NotificationService)));
+            Assert.False(defaultHandler.UseProxy);
+            Assert.Equal(defaultHandler.UseProxy, notificationHandler.UseProxy);
+            Assert.Equal(defaultHandler.AutomaticDecompression, notificationHandler.AutomaticDecompression);
+            Assert.Equal(defaultHandler.AllowAutoRedirect, notificationHandler.AllowAutoRedirect);
+        }
+        finally
+        {
+            Directory.Delete(contentRoot, recursive: true);
+        }
+    }
+
     private static string CreateContentRoot()
     {
         var contentRoot = Path.Join(
