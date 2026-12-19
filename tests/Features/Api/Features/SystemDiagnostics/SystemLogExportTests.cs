@@ -145,9 +145,11 @@ public sealed class SystemLogExportTests : BaseTests
         const string path = "listenarr-current.log";
         service.Setup(s => s.GetLogFilePath()).Returns(path);
         fs.Setup(s => s.FileExists(path)).Returns(true);
+        using var firstInput = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("http://first.local/api http://second.local:8080/api"), writable: false);
+        using var secondInput = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("http://second.local:8080/api http://first.local/api"), writable: false);
         fs.SetupSequence(s => s.OpenSharedRead(path))
-            .Returns(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("http://first.local/api http://second.local:8080/api"), writable: false))
-            .Returns(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("http://second.local:8080/api http://first.local/api"), writable: false));
+            .Returns(firstInput)
+            .Returns(secondInput);
         var controller = new SystemController(service.Object, Mock.Of<ISystemReadinessService>(),
             Mock.Of<ILogger<SystemController>>(), fs.Object);
 
@@ -178,7 +180,8 @@ public sealed class SystemLogExportTests : BaseTests
     public async Task DownloadLogs_PreservesNumericPortOnBareEndpointNamedHost()
     {
         var input = new SnapshotFixture("Host:8080 http://host:9091/api Status:200 DurationMs=3.5");
-        var (controller, _) = CreateStreamingController(input, new MemoryStream());
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
         var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
         Assert.Equal("[HOST-1]:8080 http://[HOST-1]:9091/api Status:200 DurationMs=3.5", exported);
     }
@@ -191,7 +194,7 @@ public sealed class SystemLogExportTests : BaseTests
         var expected = raw.Replace("early.example.com", "[HOST-1]", StringComparison.Ordinal)
             .Replace("second.local", "[HOST-2]", StringComparison.Ordinal);
         var input = new SnapshotFixture(raw);
-        var output = new MemoryStream();
+        using var output = new MemoryStream();
         var (controller, fs) = CreateStreamingController(input, output);
 
         var result = Assert.IsType<FileStreamResult>(await controller.DownloadLogs());
@@ -218,7 +221,7 @@ public sealed class SystemLogExportTests : BaseTests
             stream.Position = stream.Length;
             stream.Write(Encoding.UTF8.GetBytes("Destination=http://later.local:9091/api\n"));
         });
-        var output = new MemoryStream();
+        using var output = new MemoryStream();
         var (controller, _) = CreateStreamingController(input, output);
 
         var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
@@ -243,7 +246,7 @@ public sealed class SystemLogExportTests : BaseTests
                 stream.Write(Encoding.UTF8.GetBytes(original.Replace("before", "after!", StringComparison.Ordinal)));
             }
         });
-        var output = new MemoryStream();
+        using var output = new MemoryStream();
         var (controller, _) = CreateStreamingController(input, output);
 
         var result = Assert.IsType<ObjectResult>(await controller.DownloadLogs());
@@ -256,7 +259,7 @@ public sealed class SystemLogExportTests : BaseTests
     public async Task DownloadLogs_CancellationDisposesInputAndStagingStream()
     {
         var input = new SnapshotFixture("http://first.local/api");
-        var output = new MemoryStream();
+        using var output = new MemoryStream();
         var (controller, _) = CreateStreamingController(input, output);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
