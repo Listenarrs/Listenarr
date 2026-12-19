@@ -14,7 +14,10 @@ import {
   type LibraryImportScanJob,
   type LibraryImportScanJobOptions,
 } from './job-event-server.js'
-import { routeJobEventHub } from '../frontend-integration/support/job-event-hub.js'
+import {
+  routeJobEventHub,
+  type JobEventHub,
+} from '../frontend-integration/support/job-event-hub.js'
 
 export type {
   LibraryImportScanJob,
@@ -711,8 +714,19 @@ export class ApiStubs {
   /** Gives a page of the test its hub: it is told every event the server sends from now on. */
   async connectPage(page: Page) {
     this.connectedPages.add(page)
-    this.jobEvents.attach(await routeJobEventHub(page))
+    const hub = await routeJobEventHub(page)
+    this.hubs.set(page, hub)
+    this.jobEvents.attach(hub)
   }
+
+  /** The hub of a page the test connected: what `jobEvents.mute` and `unmute` take. */
+  hubOf(page: Page) {
+    const hub = this.hubs.get(page)
+    if (!hub) throw new Error('This page has no job event hub: open it with gotoSynced')
+    return hub
+  }
+
+  private readonly hubs = new WeakMap<Page, JobEventHub>()
 
   private readonly connectedPages = new WeakSet<Page>()
 

@@ -47,11 +47,7 @@ async function submitAdvanced(page: Page) {
   await page.locator('button[aria-label="Execute advanced search"]').click()
 }
 
-async function expectSearchRequest(
-  api: ApiStubs,
-  fields: Record<string, unknown>,
-  absent: string[] = [],
-) {
+async function expectSearchRequest(api: ApiStubs, fields: Record<string, unknown>, absent: string[] = []) {
   const { request } = await api.wait('search')
   const body = request.body as Record<string, unknown>
   expect(body).toMatchObject({ mode: 'Advanced' })
@@ -81,11 +77,7 @@ test.beforeEach(async ({ page, api }) => {
 
 test.describe('Add New simple search requests', () => {
   const structuredCases: SearchCase[] = [
-    {
-      name: 'plain title',
-      query: 'Dune',
-      fields: { title: 'Dune', region: 'us', language: 'english' },
-    },
+    { name: 'plain title', query: 'Dune', fields: { title: 'Dune', region: 'us', language: 'english' } },
     { name: 'several words', query: 'The Way of Kings', fields: { title: 'The Way of Kings' } },
     {
       name: 'French region and language',
@@ -117,11 +109,7 @@ test.describe('Add New simple search requests', () => {
       fields: { title: 'Der Schwarm', region: 'de' },
       absent: ['language'],
     },
-    {
-      name: 'leading and trailing spaces are trimmed',
-      query: '   Dune   ',
-      fields: { title: 'Dune' },
-    },
+    { name: 'leading and trailing spaces are trimmed', query: '   Dune   ', fields: { title: 'Dune' } },
     {
       name: 'TITLE and AUTHOR tokens',
       query: 'TITLE:Dune AUTHOR:Frank Herbert',
@@ -142,11 +130,7 @@ test.describe('Add New simple search requests', () => {
       query: 'AUTHOR:Frank Herbert TITLE:Dune',
       fields: { title: 'Dune', author: 'Frank Herbert' },
     },
-    {
-      name: 'author token alone',
-      query: 'AUTHOR:Brandon Sanderson',
-      fields: { author: 'Brandon Sanderson' },
-    },
+    { name: 'author token alone', query: 'AUTHOR:Brandon Sanderson', fields: { author: 'Brandon Sanderson' } },
     { name: 'series token alone', query: 'SERIES:Barsoom', fields: { series: 'Barsoom' } },
     {
       name: 'title, author, and series tokens',
@@ -166,11 +150,7 @@ test.describe('Add New simple search requests', () => {
       query: 'Harry Potter & the "Stone"',
       fields: { title: 'Harry Potter & the "Stone"' },
     },
-    {
-      name: 'percent and slash are preserved',
-      query: '100% / Half',
-      fields: { title: '100% / Half' },
-    },
+    { name: 'percent and slash are preserved', query: '100% / Half', fields: { title: '100% / Half' } },
     {
       name: 'markup is submitted as text',
       query: '<script>alert(1)</script>',
@@ -178,33 +158,19 @@ test.describe('Add New simple search requests', () => {
     },
     { name: 'numbers', query: '1984', fields: { title: '1984' } },
     { name: 'dots', query: '11.22.63', fields: { title: '11.22.63' } },
-    {
-      name: 'nine characters are treated as a title',
-      query: 'B008DFUGC',
-      fields: { title: 'B008DFUGC' },
-    },
-    {
-      name: 'eleven characters are treated as a title',
-      query: 'B008DFUGCQQ',
-      fields: { title: 'B008DFUGCQQ' },
-    },
-    {
-      name: 'a ten-character title not starting with B',
-      query: 'Foundation',
-      fields: { title: 'Foundation' },
-    },
+    { name: 'nine characters are treated as a title', query: 'B008DFUGC', fields: { title: 'B008DFUGC' } },
+    { name: 'eleven characters are treated as a title', query: 'B008DFUGCQQ', fields: { title: 'B008DFUGCQQ' } },
+    { name: 'a ten-character title not starting with B', query: 'Foundation', fields: { title: 'Foundation' } },
   ]
 
-  structuredCases.forEach(
-    ({ name, query, fields, region = 'us', language = 'english', absent = [] }) => {
-      test(`sends the expected structured request for ${name}`, async ({ page, api }) => {
-        await prepareSearch(page, region, language)
-        await submitSimple(page, query)
-        await expectSearchRequest(api, fields, absent)
-        expect(api.calls('metadata')).toHaveLength(0)
-      })
-    },
-  )
+  structuredCases.forEach(({ name, query, fields, region = 'us', language = 'english', absent = [] }) => {
+    test(`sends the expected structured request for ${name}`, async ({ page, api }) => {
+      await prepareSearch(page, region, language)
+      await submitSimple(page, query)
+      await expectSearchRequest(api, fields, absent)
+      expect(api.calls('metadata')).toHaveLength(0)
+    })
+  })
 
   // The lookup sends the ASIN in uppercase, whatever case it was typed in.
   const asinCases: [string, string, string][] = [
@@ -396,26 +362,23 @@ test.describe('Add New advanced search requests', () => {
     },
   ]
 
-  advancedCases.forEach(
-    ({ name, fields, input, region = 'us', language = 'english', absent = [] }) => {
-      test(`sends the expected request for ${name}`, async ({ page, api }) => {
-        await openAdvancedSearch(page)
-        await prepareSearch(page, region, language, true)
-        const inputFields =
-          input ??
-          (Object.fromEntries(
-            Object.entries(fields).filter(
-              ([key, value]) =>
-                ['title', 'author', 'series', 'isbn', 'asin'].includes(key) &&
-                typeof value === 'string',
-            ),
-          ) as Record<string, string>)
-        await fillAdvanced(page, inputFields)
-        await submitAdvanced(page)
-        await expectSearchRequest(api, fields, absent)
-      })
-    },
-  )
+  advancedCases.forEach(({ name, fields, input, region = 'us', language = 'english', absent = [] }) => {
+    test(`sends the expected request for ${name}`, async ({ page, api }) => {
+      await openAdvancedSearch(page)
+      await prepareSearch(page, region, language, true)
+      const inputFields =
+        input ??
+        (Object.fromEntries(
+          Object.entries(fields).filter(
+            ([key, value]) =>
+              ['title', 'author', 'series', 'isbn', 'asin'].includes(key) && typeof value === 'string',
+          ),
+        ) as Record<string, string>)
+      await fillAdvanced(page, inputFields)
+      await submitAdvanced(page)
+      await expectSearchRequest(api, fields, absent)
+    })
+  })
 
   test('refuses an empty form and a form containing only spaces', async ({ page, api }) => {
     await openAdvancedSearch(page)
@@ -451,10 +414,7 @@ test.describe('Add New advanced search requests', () => {
     await expect(page.locator('.search-results')).toHaveCount(0)
   })
 
-  test('filters author results by series across supported response shapes', async ({
-    page,
-    api,
-  }) => {
+  test('filters author results by series across supported response shapes', async ({ page, api }) => {
     searchResponse = {
       statusCode: 200,
       body: [

@@ -28,9 +28,11 @@ import {
 // (the server's error code), or no status when there was no answer
 
 interface JobEventApi {
-  postJobCommand: (body: unknown) => Promise<unknown>
-  postJobQuery: (body: unknown) => Promise<unknown>
+  postJson: (endpoint: string, body: unknown) => Promise<unknown>
 }
+
+const COMMANDS_ENDPOINT = '/job-events/commands'
+const QUERIES_ENDPOINT = '/job-events/queries'
 
 function bodyOf(thrown: { body?: unknown }): unknown {
   if (typeof thrown.body !== 'string') return thrown.body
@@ -53,14 +55,14 @@ export function createHttpJobEventTransport(api: JobEventApi = apiService): JobE
   return {
     command: async (body: JobCommandBody) => {
       try {
-        return await api.postJobCommand(body)
+        return await api.postJson(COMMANDS_ENDPOINT, body)
       } catch (thrown) {
         throw toRequestError(thrown)
       }
     },
     query: async (body: JobQueryBody) => {
       try {
-        return await api.postJobQuery(body)
+        return await api.postJson(QUERIES_ENDPOINT, body)
       } catch (thrown) {
         throw toRequestError(thrown)
       }

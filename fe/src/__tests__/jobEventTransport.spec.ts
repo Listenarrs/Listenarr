@@ -21,8 +21,9 @@ import { createHttpJobEventTransport, toRequestError } from '@/services/jobEvent
 describe('job events: the HTTP transport', () => {
   it('posts the command and the query through the api service and gives the answer', async () => {
     const api = {
-      postJobCommand: vi.fn(async () => ({ outcome: 'started' })),
-      postJobQuery: vi.fn(async () => ({ jobs: [] })),
+      postJson: vi.fn(async (endpoint: string) =>
+        endpoint === '/job-events/commands' ? { outcome: 'started' } : { jobs: [] },
+      ),
     }
     const transport = createHttpJobEventTransport(api)
 
@@ -37,8 +38,8 @@ describe('job events: the HTTP transport', () => {
 
     await expect(transport.command(command)).resolves.toEqual({ outcome: 'started' })
     await expect(transport.query(query)).resolves.toEqual({ jobs: [] })
-    expect(api.postJobCommand).toHaveBeenCalledWith(command)
-    expect(api.postJobQuery).toHaveBeenCalledWith(query)
+    expect(api.postJson).toHaveBeenCalledWith('/job-events/commands', command)
+    expect(api.postJson).toHaveBeenCalledWith('/job-events/queries', query)
   })
 
   it('turns a refusal into its status and the code of the server body', async () => {
@@ -47,8 +48,7 @@ describe('job events: the HTTP transport', () => {
       body: JSON.stringify({ code: 'events_unavailable', message: 'gone' }),
     })
     const transport = createHttpJobEventTransport({
-      postJobCommand: vi.fn(),
-      postJobQuery: vi.fn(async () => {
+      postJson: vi.fn(async () => {
         throw refusal
       }),
     })

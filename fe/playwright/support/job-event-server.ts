@@ -16,128 +16,40 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import type { ApiReply, LibraryImportUnmatchedFile, RecordedRequest } from './api-stubs.js'
+import {
+  DEFAULT_FAILURE_REASON,
+  ELSEWHERE,
+  ELSEWHERE_BLOCKER,
+  EVENT_REPLAY_LIMIT,
+  JOB_TYPE,
+  RESULTS_KEPT_MS,
+  SAME_BROWSER_OTHER_TAB_SESSION,
+  aliasOf,
+  isActive,
+  jobEventEnvelope,
+  replayedEvents,
+  sameActor,
+  unreachableReply,
+  type Actor,
+  type EventPusher,
+  type LibraryImportScanJob,
+  type LibraryImportScanJobOptions,
+  type Note,
+  type Scan,
+} from './job-event-server-model.js'
+
+export type {
+  ScanBlocker,
+  Actor,
+  EventPusher,
+  LibraryImportScanJob,
+  LibraryImportScanJobOptions,
+} from './job-event-server-model.js'
 
 // The server's job event service, as a stub: the Library Import scans it holds, answered through the
 // commands and queries the app posts (POST job-events/commands and job-events/queries), and told to
 // every routed page as SignalR events. The test moves a scan with the controls below; the server pushes
 // the event, as the real one does. Every page of a test talks to the same server, each with its own hub.
-
-type ServerStatus =
-  | 'Queued'
-  | 'Processing'
-  | 'Completed'
-  | 'Failed'
-  | 'Canceled'
-  | 'Replaced'
-  | 'Expired'
-
-/** The job a queued or joined scan waits for, as the server names it. */
-export type ScanBlocker = { rootFolderPath: string; startedAt: string }
-
-/** Who did something: a browser, and the tab of it. */
-export type Actor = { browserId: string; sessionId: string }
-
-/** The pages' side of the server: one hub per routed page. */
-export type EventPusher = {
-  push: (eventName: string, event: unknown) => Promise<void>
-  drop: () => Promise<void>
-}
-
-/** A Library Import scan stubbed by `stubLibraryImportScanJob`, running until the test ends it. */
-export type LibraryImportScanJob = {
-  /** Completed with these items; `expiresAt`: when the server says it removes the job (default in an hour). */
-  finish: (
-    items: LibraryImportUnmatchedFile[],
-    options?: { expiresAt?: string; warnings?: string[] },
-  ) => void
-  /** Failed with the reason the events carry (default `scan-failed`, as the server). */
-  fail: (error: string, errorReason?: string) => void
-  /** The server no longer holds the job (a restart): its events stop, the list no longer has it. */
-  forget: () => void
-  /** Canceled by someone else (another browser). */
-  cancel: () => void
-  /** Canceled from another tab of the page's browser. */
-  cancelFromAnotherTab: () => void
-  /**
-   * Completed on the server, with no event sent: the pages find out when they ask (a resync, the
-   * periodic check of the latest event, a cancel that finds it done).
-   */
-  finishUnseen: (items: LibraryImportUnmatchedFile[]) => void
-  /** A queued job's turn came: it runs. */
-  run: () => void
-  /** A newer scan of the folder completed: the server no longer holds this job, and says which replaced it. */
-  replace: (replacedBy: string) => void
-  /** The hour the server keeps an ended job passed: it no longer holds it. */
-  expire: () => void
-  /** The id the page's start gave the scan (null before the start). */
-  id: () => string | null
-}
-
-export type LibraryImportScanJobOptions = {
-  /**
-   * The scan was started by another browser: while it is queued or running, every start of its folder
-   * joins it, answered with its id. The server holds it from the moment it is stubbed.
-   */
-  startedElsewhere?: boolean
-  /**
-   * The job is the page's own, but another job (of any folder) is active ahead of it: the start answers
-   * `queued` with this blocker, until `run`.
-   */
-  queuedBehind?: ScanBlocker
-  /** The start's answer is held back until this settles: the page may leave Library Import meanwhile. */
-  holdStartUntil?: Promise<unknown>
-  /** The server refuses the start with this code and message (the folder cannot be scanned, ...). */
-  refuseStartWith?: { statusCode: number; code: string; message: string }
-  /** The cancel's answer is held back until this settles: the page's cancel is on its way meanwhile. */
-  holdCancelUntil?: Promise<unknown>
-  /** The scan ends at once with these items, as soon as it is started. */
-  finishAtStartWith?: LibraryImportUnmatchedFile[]
-}
-
-type Scan = {
-  id: string
-  rootFolderId: number
-  name: string
-  status: ServerStatus
-  items: LibraryImportUnmatchedFile[]
-  warnings?: string[]
-  error?: string
-  errorReason?: string
-  replacedBy?: string
-  blockedBy?: ScanBlocker
-  enqueuedAt: string
-  completedAt?: string
-  expiresAt?: string
-  origin: Actor
-  joinedBy: Actor[]
-  acknowledgedBy: Actor | null
-  /** The job ahead ended and nobody had answered the wait: the server started the scan by itself. */
-  settledAutomatically?: boolean
-  lastChangeBy: Actor | null
-  eventId: string | null
-  // Completed on the server with nobody told: its events say it runs until a page asks
-  unseenEnd?: { items: LibraryImportUnmatchedFile[] }
-  held: boolean
-  options: LibraryImportScanJobOptions
-}
-
-const ELSEWHERE: Actor = { browserId: 'browser-elsewhere', sessionId: 'tab-elsewhere' }
-const SAME_BROWSER_OTHER_TAB_SESSION = 'tab-another-tab'
-const ELSEWHERE_BLOCKER: ScanBlocker = {
-  rootFolderPath: '/another-browser',
-  startedAt: '2026-01-01T00:00:00Z',
-}
-const DEFAULT_FAILURE_REASON = 'scan-failed'
-const RESULTS_KEPT_MS = 3_600_000
-const EVENT_REPLAY_LIMIT = 300
-const JOB_TYPE = 'UnmatchedScan'
-const isActive = (status: ServerStatus) => status === 'Queued' || status === 'Processing'
-const aliasOf = (base: string, scan: Scan) => (scan.name ? `${base}-${scan.name}` : base)
-const sameActor = (left: Actor | null, right: Actor | null) =>
-  !!left && !!right && left.browserId === right.browserId && left.sessionId === right.sessionId
-
-type Note = (alias: string, request: RecordedRequest, reply: ApiReply) => void
-const unreachableReply: ApiReply = { statusCode: 503, body: { message: 'Service unavailable' } }
 
 export class JobEventServer {
   private boot = Date.now()
@@ -157,6 +69,14 @@ export class JobEventServer {
   readonly savedAliases = new Map<number, string>()
   /** The server does not answer: every command and query fails. */
   unreachable = false
+  /** The list of the scans fails (the other queries answer): a page cannot resync. */
+  listFailing = false
+  /** How many events a page may miss and still replay them: the limit the server announces. */
+  eventReplayLimit = EVENT_REPLAY_LIMIT
+  /** The code the server refuses a replay with (events_unavailable, ...), or null when it replays. */
+  replayRefusedWith: string | null = null
+  /** The hubs that are told nothing: their page misses the events (the buffer still holds them). */
+  private readonly muted = new Set<EventPusher>()
   /** The commands that reached the server, answered or not (a request to an unreachable one counts). */
   commandsReceived = 0
   /** The ids of scans the page failed that the server never started: a start of one is refused. */
@@ -165,6 +85,20 @@ export class JobEventServer {
   private ownBrowserId: string | null = null
 
   constructor(private readonly note: Note) {}
+
+  /** The events the server has sent so far (the controls send theirs a moment after they are called). */
+  get eventCount() {
+    return this.buffer.length
+  }
+
+  /** Stops telling a page's hub the events: the page misses them, as in a frozen or disconnected tab. */
+  mute(pusher: EventPusher) {
+    this.muted.add(pusher)
+  }
+
+  unmute(pusher: EventPusher) {
+    this.muted.delete(pusher)
+  }
 
   attach(pusher: EventPusher) {
     this.hubs.add(pusher)
@@ -277,40 +211,12 @@ export class JobEventServer {
     return `${this.boot}-${this.count++}`
   }
 
-  private envelope(scan: Scan, triggeredBy: Actor | null) {
-    const ended = !isActive(scan.status)
-    return {
-      jobType: JOB_TYPE,
-      jobExternalId: scan.id,
-      eventId: scan.eventId,
-      triggeredBy,
-      origin: scan.origin,
-      lastChangeBy: scan.lastChangeBy,
-      payload: {
-        status: scan.status,
-        rootFolderPath: this.paths.get(scan.rootFolderId) ?? '',
-        startedAt: scan.enqueuedAt,
-        blockedBy: scan.status === 'Queued' ? (scan.blockedBy ?? null) : null,
-        replacedBy: scan.replacedBy ?? null,
-        count: scan.status === 'Completed' ? scan.items.length : null,
-        warningCount: scan.warnings?.length ?? null,
-        error: scan.error ?? null,
-        errorReason: scan.status === 'Failed' ? (scan.errorReason ?? DEFAULT_FAILURE_REASON) : null,
-        canceled: scan.status === 'Canceled' ? true : null,
-        settledAutomatically: scan.settledAutomatically ?? false,
-        joinedBy: scan.joinedBy,
-        acknowledgedBy: scan.acknowledgedBy,
-        ended,
-      },
-    }
-  }
-
   private async emit(scan: Scan, triggeredBy: Actor | null, kind: 'changed' | 'complete') {
     scan.eventId = this.nextEventId()
-    const envelope = this.envelope(scan, triggeredBy)
+    const envelope = jobEventEnvelope(scan, triggeredBy, this.paths.get(scan.rootFolderId) ?? '')
     this.buffer.push({ eventId: scan.eventId, envelope })
     const name = kind === 'complete' ? 'UnmatchedScanComplete' : 'UnmatchedScanJobChanged'
-    for (const hub of this.hubs) await hub.push(name, envelope)
+    for (const hub of this.hubs) if (!this.muted.has(hub)) await hub.push(name, envelope)
   }
 
   // A scan the server just created: the folder's ended scans are replaced, its saved results dropped
@@ -492,6 +398,11 @@ export class JobEventServer {
       }
     }
     if (query === 'list') {
+      if (this.listFailing) {
+        // A refusal the page does not send again by itself: each try of a resync is one request
+        this.note('getLibraryImportScanJobsRefused', request, {})
+        return { statusCode: 400, body: { code: 'list_failed', message: 'The list failed' } }
+      }
       this.note('getLibraryImportScanJobs', request, {})
       return { body: this.list() }
     }
@@ -500,12 +411,17 @@ export class JobEventServer {
         body: {
           latestEventIds: { [JOB_TYPE]: this.latestEventId() },
           bootTimestamp: this.boot,
-          eventReplayLimit: EVENT_REPLAY_LIMIT,
+          eventReplayLimit: this.eventReplayLimit,
         },
       }
     if (query === 'results') return this.results(request, payload.jobExternalId ?? '')
     if (query === 'folderResults') return this.folderResults(request, payload.rootFolderId!)
-    if (query === 'replay') return this.replay(payload.ranges ?? [])
+    if (query === 'replay') {
+      this.note('replayJobEvents', request, {})
+      if (this.replayRefusedWith)
+        return { statusCode: 410, body: { code: this.replayRefusedWith, message: 'No replay' } }
+      return { body: replayedEvents(this.buffer, payload.ranges ?? []) }
+    }
     return { statusCode: 400, body: { code: 'unknown_query' } }
   }
 
@@ -539,7 +455,7 @@ export class JobEventServer {
       jobs,
       latestEventId: this.latestEventId(),
       bootTimestamp: this.boot,
-      eventReplayLimit: EVENT_REPLAY_LIMIT,
+      eventReplayLimit: this.eventReplayLimit,
     }
   }
 
@@ -569,18 +485,6 @@ export class JobEventServer {
     if (!saved || this.savedResultsDropped.has(rootFolderId))
       return { body: { rootFolderId, items: [], lastScannedAt: null, warnings: [] } }
     return { body: { rootFolderId, ...saved, warnings: saved.warnings ?? [] } }
-  }
-
-  private replay(ranges: Array<{ after: string; until?: string }>): ApiReply {
-    const countOf = (eventId: string) => Number(eventId.split('-')[1])
-    const events = this.buffer.filter(({ eventId }) =>
-      ranges.some(
-        (range) =>
-          countOf(eventId) > countOf(range.after) &&
-          (range.until === undefined || countOf(eventId) < countOf(range.until)),
-      ),
-    )
-    return { body: { events: events.map(({ envelope }) => envelope) } }
   }
 
   /** The server restarted: it holds no scan, and every page's connection drops. */

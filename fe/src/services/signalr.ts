@@ -27,6 +27,7 @@ import { setConnected, setLastError, setReconnectAttempts } from './signalrEvent
 import { logger } from '@/utils/logger'
 import { API_BASE_URL } from '@/services/apiBase'
 import { normalizeQueueSnapshot } from '@/utils/queueSnapshot'
+import { JobEventListeners } from '@/services/jobEvents/jobEventListeners'
 
 // SignalR client for real-time download updates
 // Using native WebSocket with fallback to long polling
@@ -146,33 +147,6 @@ const sanitizeWebSocketUrlForLog = (rawUrl: string): string => {
 type DownloadUpdateCallback = (downloads: Download[]) => void
 type DownloadListCallback = (downloads: Download[]) => void
 type QueueUpdateCallback = (queueSnapshot: QueueSnapshot) => void
-// An unmatched scan ended, named by its job external id (the server's own id is never sent)
-export interface UnmatchedScanCompletePayload {
-  jobExternalId: string
-  count: number
-  // A completed scan's warnings (folders it could not read)
-  warningCount?: number
-  error?: string
-  // Why a failed scan failed (UnmatchedScanFailureReason)
-  errorReason?: string
-  canceled?: boolean
-}
-
-// A job the server holds changed: it was created (Queued) or taken by its worker (Processing), it was
-// replaced by a newer scan of its folder, or expired (the server dropped its results). Named by its
-// job external id; each state is sent once per job
-export interface UnmatchedScanJobChangedPayload {
-  jobExternalId: string
-  status: 'Queued' | 'Processing' | 'Replaced' | 'Expired'
-  // The folder it scans and when it was enqueued (Queued, Processing)
-  rootFolderPath?: string
-  startedAt?: string
-  // The job ahead of it (Queued behind another)
-  blockedBy?: { rootFolderPath: string; startedAt: string }
-  // The scan that replaced it (Replaced)
-  replacedBy?: string
-}
-
 type ScanJobCallback = (job: {
   jobId: string
   audiobookId?: number | null
@@ -263,18 +237,8 @@ class SignalRService {
   private indexersUpdatedCallbacks: Set<
     (payload?: { created?: number; skipped?: number }) => void
   > = new Set()
-  private unmatchedScanCompleteCallbacks: Set<
-    (scanCompletionPayload: UnmatchedScanCompletePayload) => void
-  > = new Set()
-  private unmatchedScanJobChangedCallbacks: Set<
-    (jobChangedPayload: UnmatchedScanJobChangedPayload) => void
-  > = new Set()
-  // The job event service's listeners: every job event as the server sent it, by its event name
-  private jobEventCallbacks: Set<(eventName: string, event: unknown) => void> = new Set()
-  // The job events come over the settings hub: its connection coming and going is what the job event
-  // service has to know (the downloads hub's is not the same connection)
-  private jobEventsConnectedListeners: Set<() => void> = new Set()
-  private jobEventsDisconnectedListeners: Set<() => void> = new Set()
+  // The job events and the settings connection's state, for the job event service
+  private readonly jobEvents = new JobEventListeners()
   private pingInterval: number | null = null
   private visibilityListener: (() => void) | null = null
   // Connection state listeners (for UI to subscribe to connect/disconnect events)
@@ -559,23 +523,9 @@ class SignalRService {
         break
 
       case 'JobEventsOverflow':
-        if (args && args[0]) this.jobEventCallbacks.forEach((cb) => cb(target, args[0]))
-        break
-
       case 'UnmatchedScanComplete':
-        if (args && args[0]) {
-          this.jobEventCallbacks.forEach((cb) => cb(target, args[0]))
-          const payload = args[0] as UnmatchedScanCompletePayload
-          this.unmatchedScanCompleteCallbacks.forEach((cb) => cb(payload))
-        }
-        break
-
       case 'UnmatchedScanJobChanged':
-        if (args && args[0]) {
-          this.jobEventCallbacks.forEach((cb) => cb(target, args[0]))
-          const payload = args[0] as UnmatchedScanJobChangedPayload
-          this.unmatchedScanJobChangedCallbacks.forEach((cb) => cb(payload))
-        }
+        if (args && args[0]) this.jobEvents.dispatch(target, args[0])
         break
     }
   }
@@ -696,7 +646,7 @@ class SignalRService {
         // Send handshake on the settings connection as well
         const handshake = { protocol: 'json', version: 1 }
         this.sendOn(this.settingsConnection, JSON.stringify(handshake) + '\x1e')
-        this.jobEventsConnectedListeners.forEach((listener) => listener())
+        this.jobEvents.connected()
       }
 
       this.settingsConnection.onmessage = (ev) => {
@@ -707,7 +657,7 @@ class SignalRService {
       this.settingsConnection.onclose = () => {
         if (import.meta.env.DEV) console.log('[SignalR] settings connection closed')
         this.isSettingsConnecting = false
-        this.jobEventsDisconnectedListeners.forEach((listener) => listener())
+        this.jobEvents.disconnected()
         // Try to reconnect with exponential backoff
         this.settingsReconnectAttempts++
         const rawDelay = this.reconnectDelay * Math.pow(1.5, this.settingsReconnectAttempts - 1)
@@ -888,48 +838,12 @@ class SignalRService {
     }
   }
 
-  // The settings hub, where the job events come, connected (events may have been missed before) or lost
-  onJobEventsConnected(callback: () => void): () => void {
-    this.jobEventsConnectedListeners.add(callback)
-    return () => {
-      this.jobEventsConnectedListeners.delete(callback)
-    }
-  }
-
-  onJobEventsDisconnected(callback: () => void): () => void {
-    this.jobEventsDisconnectedListeners.add(callback)
-    return () => {
-      this.jobEventsDisconnectedListeners.delete(callback)
-    }
-  }
-
-  // Subscribe to the job events (every job type), named as the server sent them
-  onJobEvent(callback: (eventName: string, event: unknown) => void): () => void {
-    this.jobEventCallbacks.add(callback)
-    return () => {
-      this.jobEventCallbacks.delete(callback)
-    }
-  }
-
-  // Subscribe to unmatched scan completion notifications
-  onUnmatchedScanComplete(
-    callback: (scanCompletionPayload: UnmatchedScanCompletePayload) => void,
-  ): () => void {
-    this.unmatchedScanCompleteCallbacks.add(callback)
-    return () => {
-      this.unmatchedScanCompleteCallbacks.delete(callback)
-    }
-  }
-
-  // Subscribe to the changes of a held scan job (replaced, expired)
-  onUnmatchedScanJobChanged(
-    callback: (jobChangedPayload: UnmatchedScanJobChangedPayload) => void,
-  ): () => void {
-    this.unmatchedScanJobChangedCallbacks.add(callback)
-    return () => {
-      this.unmatchedScanJobChangedCallbacks.delete(callback)
-    }
-  }
+  // The settings hub, where the job events come: connected (events may have been missed before) or lost,
+  // and every job event (every job type), named as the server sent it
+  onJobEventsConnected = (callback: () => void) => this.jobEvents.onConnected(callback)
+  onJobEventsDisconnected = (callback: () => void) => this.jobEvents.onDisconnected(callback)
+  onJobEvent = (callback: (eventName: string, event: unknown) => void) =>
+    this.jobEvents.onEvent(callback)
 
   // Subscribe to files removed notifications
   onFilesRemoved(

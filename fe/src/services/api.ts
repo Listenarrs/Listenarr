@@ -64,7 +64,6 @@ import type {
   UnmatchedScanServerStatus,
   UnmatchedScanStartAnswer,
   UnmatchedScanJobListItem,
-  UnmatchedScanStatusAnswer,
   SavedUnmatchedResponse,
   RenamePreview,
   RenameOperation,
@@ -1018,18 +1017,10 @@ class ApiService {
     })
   }
 
-  // The job event service's two calls (jobs of every type): the answer is the command's or query's
-  // typed response, and a refusal is an error with its status and body
-  async postJobCommand(body: unknown): Promise<unknown> {
-    return this.request<unknown>('/job-events/commands', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-  }
-
-  async postJobQuery(body: unknown): Promise<unknown> {
-    return this.request<unknown>('/job-events/queries', {
+  // A JSON body posted to an endpoint: the job event service's two calls (services/jobEvents), whose
+  // refusals are errors with their status and body
+  async postJson(endpoint: string, body: unknown): Promise<unknown> {
+    return this.request<unknown>(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -1040,24 +1031,9 @@ class ApiService {
     return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobExternalId}`)
   }
 
-  // The status of an unmatched scan job, without its results (404 once the server has no trace of
-  // it, or before its start arrived)
-  async getUnmatchedScanStatus(jobExternalId: string): Promise<UnmatchedScanStatusAnswer> {
-    return this.request<UnmatchedScanStatusAnswer>(`/rootfolders/unmatched-jobs/${jobExternalId}`)
-  }
-
   // Every unmatched scan job the server holds, whichever browser started it
   async getUnmatchedJobs(): Promise<UnmatchedScanJobListItem[]> {
     return this.request<UnmatchedScanJobListItem[]>('/rootfolders/unmatched-jobs')
-  }
-
-  async cancelUnmatchedScan(
-    jobExternalId: string,
-  ): Promise<{ jobExternalId: string; status: UnmatchedScanServerStatus }> {
-    return this.request<{ jobExternalId: string; status: UnmatchedScanServerStatus }>(
-      `/rootfolders/unmatched-jobs/${jobExternalId}/cancel`,
-      { method: 'POST' },
-    )
   }
 
   // The page's start got no answer 5 times: the job must end failed, not canceled, even when the

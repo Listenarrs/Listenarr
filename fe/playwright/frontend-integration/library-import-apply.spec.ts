@@ -78,10 +78,7 @@ test.describe('Library Import apply flow (API-stubbed)', () => {
 
     await page.locator('.import-row').locator('button[title="Search for a match"]').click()
     await api.wait('princessMetadata')
-    await page
-      .locator('[data-testid="find-match-result"]', { hasText: 'A Princess of Mars' })
-      .first()
-      .click()
+    await page.locator('[data-testid="find-match-result"]', { hasText: 'A Princess of Mars' }).first().click()
     const confirm = page.locator('[data-testid="find-match-confirm"]')
     await expect(confirm).toBeEnabled()
     await confirm.click()
@@ -98,11 +95,7 @@ test.describe('Library Import apply flow (API-stubbed)', () => {
       destinationRoot: '/library',
     })
     expect(added.request.body).not.toHaveProperty('destinationPath')
-    expect(added.request.body.searchResult).toMatchObject({
-      asin,
-      title: 'A Princess of Mars',
-      region: 'us',
-    })
+    expect(added.request.body.searchResult).toMatchObject({ asin, title: 'A Princess of Mars', region: 'us' })
     const imported = await api.wait('importManualFiles')
     expect(imported.request.body).toEqual({
       path: '/incoming/Edgar Rice Burroughs/Barsoom',

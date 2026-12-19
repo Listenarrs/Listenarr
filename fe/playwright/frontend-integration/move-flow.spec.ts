@@ -1,13 +1,5 @@
 import type { Page } from '@playwright/test'
-import {
-  expect,
-  libraryAudiobookFixture,
-  rootFolderFixture,
-  settingsFixture,
-  test,
-  type ApiStubs,
-  LIBRARY_PATH,
-} from '../support/test.js'
+import { expect, libraryAudiobookFixture, rootFolderFixture, settingsFixture, test, type ApiStubs, LIBRARY_PATH } from '../support/test.js'
 
 async function editDestination(page: Page, api: ApiStubs) {
   await page.goto(LIBRARY_PATH)
@@ -59,10 +51,7 @@ test.describe('Edit -> Move integration', () => {
     await expect(page.getByText('Move queued')).toBeVisible()
   })
 
-  test('edits destination and chooses "Change without moving" to update DB only', async ({
-    page,
-    api,
-  }) => {
+  test('edits destination and chooses "Change without moving" to update DB only', async ({ page, api }) => {
     await editDestination(page, api)
 
     await page.locator('label.checkbox-label', { hasText: 'Move files now' }).click()

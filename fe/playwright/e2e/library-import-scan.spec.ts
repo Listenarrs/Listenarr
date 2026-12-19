@@ -147,7 +147,12 @@ test.describe('Library Import scan', () => {
 
     let scans = 0
     page.on('request', (request) => {
-      if (request.method() === 'POST' && request.url().includes('/scan-unmatched')) scans += 1
+      if (
+        request.method() === 'POST' &&
+        request.url().includes('/api/v1/job-events/commands') &&
+        JSON.parse(request.postData() ?? '{}').command === 'start'
+      )
+        scans += 1
     })
     await page.reload()
     await expect(importRow(page, folder.Tarzan)).toBeVisible()
@@ -208,7 +213,7 @@ test.describe('Library Import scan', () => {
     await expect(page.locator('.import-row')).toHaveCount(0)
   })
 
-  test('without SignalR, polling reports a scan that failed', async ({ page }) => {
+  test('without SignalR, the periodic check reports a scan that failed', async ({ page }) => {
     await page.route('**/hubs/**', (route) => route.abort())
     await page.routeWebSocket(/\/hubs\//, (socket) => socket.close())
     await openLibraryImport(page)
@@ -218,8 +223,11 @@ test.describe('Library Import scan', () => {
     await expect(page.locator('.import-row')).toHaveCount(0)
   })
 
-  test('without SignalR, the page polls the scan until its results are ready', async ({ page }) => {
-    // The realtime hub is unreachable: the scan completion only comes from polling.
+  test('without SignalR, the periodic check brings the results of the scan once it is ready', async ({
+    page,
+  }) => {
+    // The realtime hub is unreachable: the scan completion only comes from the tab's periodic check of
+    // the server's latest event (every 30 s), well inside the scan's 60 s wait.
     await page.route('**/hubs/**', (route) => route.abort())
     await page.routeWebSocket(/\/hubs\//, (socket) => socket.close())
     await openLibraryImport(page)

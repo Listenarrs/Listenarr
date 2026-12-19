@@ -14,16 +14,10 @@ test.describe('Root Folders Settings', () => {
     await api.wait('getRootFolders')
   })
 
-  test('requests a metadata-only root path change when moving is disabled', async ({
-    page,
-    api,
-  }) => {
+  test('requests a metadata-only root path change when moving is disabled', async ({ page, api }) => {
     await api.stubRootFolderPathChange(1)
 
-    await page
-      .locator('.folder-card', { hasText: 'Root1' })
-      .locator('[data-cy="edit-root-folder"]')
-      .click()
+    await page.locator('.folder-card', { hasText: 'Root1' }).locator('[data-cy="edit-root-folder"]').click()
 
     await page.locator('input[placeholder="Select or enter a path..."]').fill('D:\\newroot')
     await page.getByText('Save', { exact: true }).click()
@@ -46,10 +40,7 @@ test.describe('Root Folders Settings', () => {
   test('requests root relocation when Move files now is selected', async ({ page, api }) => {
     await api.stubRootFolderPathChange(1, 'putRootMove')
 
-    await page
-      .locator('.folder-card', { hasText: 'Root1' })
-      .locator('[data-cy="edit-root-folder"]')
-      .click()
+    await page.locator('.folder-card', { hasText: 'Root1' }).locator('[data-cy="edit-root-folder"]').click()
 
     await page.locator('input[placeholder="Select or enter a path..."]').fill('E:\\moved')
     await page.getByText('Save', { exact: true }).click()

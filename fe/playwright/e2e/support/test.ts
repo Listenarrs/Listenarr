@@ -1,4 +1,10 @@
-import { test as base, expect, type APIRequestContext, type Page } from '@playwright/test'
+import {
+  test as base,
+  expect,
+  type APIRequestContext,
+  type Page,
+  type Response,
+} from '@playwright/test'
 import { withPageCoverage } from '../../support/coverage.js'
 import { antiforgeryHeaders, restoreSeed } from '../../support/docker-stack.js'
 import { e2eCoverage } from './coverage.js'
@@ -84,16 +90,24 @@ export const test = base.extend<{
 
 export { expect }
 
+// What the page asks the job event service when it opens a folder: the folder's saved results, or the start
+// of the scan the address asks for (the page speaks to the server only through POST job-events/...)
+function asksFolderOrStartsScan(response: Response) {
+  const request = response.request()
+  if (request.method() !== 'POST') return false
+  const { pathname } = new URL(response.url())
+  const sent = JSON.parse(request.postData() ?? '{}')
+  if (pathname.endsWith('/api/v1/job-events/queries')) return sent.query === 'folderResults'
+  if (pathname.endsWith('/api/v1/job-events/commands')) return sent.command === 'start'
+  return false
+}
+
 /**
  * The Library Import page, open on its default root folder (E2E Import) or the one the query asks for,
  * once it has loaded that folder's saved results (or started the scan the query asks for).
  */
 export async function openLibraryImport(page: Page, query = '') {
-  const loaded = page.waitForResponse((response) =>
-    /\/api\/v1\/rootfolders\/\d+\/(unmatched|scan-unmatched)$/.test(
-      new URL(response.url()).pathname,
-    ),
-  )
+  const loaded = page.waitForResponse(asksFolderOrStartsScan)
   await page.goto(`/library-import${query}`)
   await loaded
   await expect(page.getByRole('heading', { name: 'Library Import' })).toBeVisible()

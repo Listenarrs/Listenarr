@@ -1,19 +1,9 @@
 import type { Page } from '@playwright/test'
-import {
-  audiobookFixture,
-  expect,
-  libraryAudiobookFixture,
-  settingsFixture,
-  test,
-} from '../support/test.js'
+import { audiobookFixture, expect, libraryAudiobookFixture, settingsFixture, test } from '../support/test.js'
 
 const audiobookId = '1'
 const bookPage = `/audiobooks/${audiobookId}`
-const audiobook = audiobookFixture({
-  id: Number(audiobookId),
-  title: 'Dune',
-  authors: ['Frank Herbert'],
-})
+const audiobook = audiobookFixture({ id: Number(audiobookId), title: 'Dune', authors: ['Frank Herbert'] })
 
 type SearchFields = {
   asin?: string
@@ -29,8 +19,7 @@ type SearchRequest = {
   region?: string
 }
 
-const field = (page: Page, name: keyof SearchFields) =>
-  page.locator(`[data-testid="match-${name}"]`)
+const field = (page: Page, name: keyof SearchFields) => page.locator(`[data-testid="match-${name}"]`)
 
 const regionField = (page: Page) => page.locator('[data-testid="match-region"]')
 
@@ -77,11 +66,7 @@ const searchCases: Array<{
   },
   { name: 'a filled ASIN in lowercase', fields: { asin: 'b008dfugcq' }, lookup: 'B008DFUGCQ' },
   { name: 'a filled ten-digit ASIN', fields: { asin: '1000000001' }, lookup: '1000000001' },
-  {
-    name: 'a filled value that is no ASIN',
-    fields: { asin: 'nope', title: 'Dune' },
-    noRequest: true,
-  },
+  { name: 'a filled value that is no ASIN', fields: { asin: 'nope', title: 'Dune' }, noRequest: true },
   { name: 'an ASIN in the title', fields: { title: 'B008DFUGCQ' }, lookup: 'B008DFUGCQ' },
   {
     name: 'an ASIN in the title, with an author',
@@ -130,11 +115,7 @@ const searchCases: Array<{
 test.describe('Repair / Find Match card fields', () => {
   test.beforeEach(async ({ api }) => {
     await api.stubLibrary([
-      libraryAudiobookFixture({
-        id: Number(audiobookId),
-        title: 'Dune',
-        authors: ['Frank Herbert'],
-      }),
+      libraryAudiobookFixture({ id: Number(audiobookId), title: 'Dune', authors: ['Frank Herbert'] }),
     ])
     await api.stubAudiobook(Number(audiobookId), audiobook)
     await api.stubAudiobookIdentifiers(Number(audiobookId), [])
@@ -208,11 +189,7 @@ test.describe('Repair / Find Match card fields', () => {
     await fillSearch(page, { asin: 'B008DFUGCQ' })
     await submitSearch(page)
     await api.wait('missingMetadata')
-    await expect(
-      card(page)
-        .getByText(/No record for/)
-        .first(),
-    ).toBeVisible()
+    await expect(card(page).getByText(/No record for/).first()).toBeVisible()
   })
 
   test('treats an empty metadata record as no result', async ({ page, api }) => {
@@ -245,9 +222,7 @@ test.describe('Repair / Find Match card fields', () => {
     await expect(cancel).toBeVisible()
     await cancel.click()
     // Shorter than the stubbed delay: the button must go because of the cancel, not the reply.
-    await expect(page.locator('[data-testid="match-cancel-search"]')).toHaveCount(0, {
-      timeout: 2000,
-    })
+    await expect(page.locator('[data-testid="match-cancel-search"]')).toHaveCount(0, { timeout: 2000 })
   })
 
   test('trims whitespace around a pasted ASIN before looking it up', async ({ page, api }) => {

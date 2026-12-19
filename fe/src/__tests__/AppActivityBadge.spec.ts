@@ -19,6 +19,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { computed, reactive, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
+import { scanJobFixture } from './support/scanJobFixture'
 
 const deleteOperationsMock = vi.hoisted(() => ({
   operations: [] as Array<{
@@ -84,57 +85,8 @@ const moveJobsMock = vi.hoisted(() => ({
   loadActiveJobs: vi.fn(async () => undefined),
 }))
 
-type ScanTaskMock = {
-  jobExternalId: string
-  rootFolderId: number
-  folderName: string | null
-  status:
-    | 'starting'
-    | 'queued'
-    | 'running'
-    | 'canceling'
-    | 'done'
-    | 'failed'
-    | 'canceled'
-    | 'replaced'
-    | 'expired'
-    | 'invalid'
-  startedAt: string
-  finishedAt: string | null
-  error: string | null
-  itemCount: number | null
-}
-
-// The Library Import store, as far as the bell uses it: its scan task, kept reactive so the
-// notification follows the task as it changes. Made once per file (resetModules keeps mocks).
-const libraryImportMock = vi.hoisted(() => ({
-  store: null as null | {
-    scanTask: ScanTaskMock | null
-    readonly scanTaskActive: boolean
-    scanHistory: ScanTaskMock[]
-    checkScanResults: ReturnType<typeof vi.fn>
-    dismissScan: ReturnType<typeof vi.fn>
-  },
-}))
-
-vi.mock('@/stores/libraryImport', async () => {
-  const { reactive } = await import('vue')
-  const store = reactive({
-    scanTask: null as ScanTaskMock | null,
-    get scanTaskActive(): boolean {
-      return this.scanTask?.status === 'starting' || this.scanTask?.status === 'running'
-    },
-    scanHistory: [] as ScanTaskMock[],
-    checkScanResults: vi.fn(),
-    dismissScan: vi.fn((jobExternalId: string) => {
-      if (store.scanTask?.jobExternalId === jobExternalId && !store.scanTaskActive)
-        store.scanTask = null
-      store.scanHistory = store.scanHistory.filter((task) => task.jobExternalId !== jobExternalId)
-    }),
-  })
-  libraryImportMock.store = store
-  return { useLibraryImportStore: () => store }
-})
+// The Library Import store: the bell reads the scans from the scan model, not from it
+vi.mock('@/stores/libraryImport', () => ({ useLibraryImportStore: () => ({}) }))
 
 // The scans of this tab, as the cog and the Jobs page list them: the scan model the job event service
 // feeds, kept reactive so the cog follows it as it changes
@@ -1052,36 +1004,7 @@ describe('App.vue activity badge', () => {
   })
 
   describe('Library Import scan', () => {
-    const own = { browserId: 'browser-own', sessionId: 'tab-own' }
-
-    // A scan as the model holds it
-    function scan(overrides: Record<string, unknown> = {}) {
-      return {
-        jobExternalId: 'scan-a',
-        rootFolderId: 7,
-        rootFolderPath: '/media/audiobooks',
-        status: 'running',
-        startedAt: '2026-08-08T10:40:00Z',
-        finishedAt: null,
-        itemCount: null,
-        warningCount: null,
-        error: null,
-        errorReason: null,
-        replacedBy: null,
-        blockedBy: null,
-        waitedBehind: null,
-        foundAtOpen: false,
-        settledAutomatically: false,
-        origin: own,
-        joinedBy: [],
-        acknowledgedBy: null,
-        lastChangeBy: null,
-        eventId: '1-1',
-        lastChangeOwn: false,
-        canceling: false,
-        ...overrides,
-      }
-    }
+    const scan = (overrides: Record<string, unknown> = {}) => scanJobFixture(overrides)
 
     async function mountApp(first: Record<string, unknown> | null = null, { open = true } = {}) {
       // The jobs dismissed from the notifications are kept for the session
