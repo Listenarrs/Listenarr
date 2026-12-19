@@ -175,6 +175,14 @@ public sealed class SystemLogExportTests : BaseTests
         Assert.Contains(logs.Lines, line => line.Contains("IOException", StringComparison.Ordinal));
     }
     [Fact]
+    public async Task DownloadLogs_PreservesNumericPortOnBareEndpointNamedHost()
+    {
+        var input = new SnapshotFixture("Host:8080 http://host:9091/api Status:200 DurationMs=3.5");
+        var (controller, _) = CreateStreamingController(input, new MemoryStream());
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal("[HOST-1]:8080 http://[HOST-1]:9091/api Status:200 DurationMs=3.5", exported);
+    }
+    [Fact]
     public async Task DownloadLogs_StreamsAcrossByteBoundariesAndPreservesExactFormatting()
     {
         const string header = "\uFEFFearly.example.com connection failed\r\n";
