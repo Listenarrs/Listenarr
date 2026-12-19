@@ -191,7 +191,7 @@
             <button
               class="icon-button"
               @click="downloadLogs"
-              title="Download Logs (review before sharing; older entries may contain credentials)"
+              title="Download Logs (network addresses are masked; older entries may contain credentials)"
             >
               <PhDownloadSimple />
             </button>

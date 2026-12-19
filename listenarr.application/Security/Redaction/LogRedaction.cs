@@ -16,6 +16,11 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+
 namespace Listenarr.Application.Security.Redaction
 {
     public enum DiagnosticHttpRoute
@@ -276,6 +281,145 @@ namespace Listenarr.Application.Security.Redaction
                 && path.Equals("/v2/pushes", StringComparison.OrdinalIgnoreCase))
                 return origin + "/v2/pushes";
             return origin;
+        }
+
+        // Recognize network addresses in diagnostic URLs, UNC paths, explicit host fields,
+        // host:port endpoints, and IP literals. Arbitrary free-form text may be ambiguous.
+        private static readonly Regex ExportNetworkAddress = new(
+            """
+            (?<scheme>\b[a-z][a-z0-9+.-]*://)(?<authority>(?:\[[^\]\s]+\]|[^\s/\\?\#<>"'(){}\[\]])+)
+            | (?<unc>\\\\)(?<uncHost>[\p{L}\p{N}_.-]+)(?=\\)
+            | (?<field>\b(?:(?:host(?:name)?|remote(?:host|ip(?:address)?|address)|client(?:host|ip(?:address)?)|ip(?:address)?|server(?:name)?)[ \t]*[:=][ \t]*|(?:could[ \t]+not|failed[ \t]+to|unable[ \t]+to)[ \t]+resolve[ \t]+host[ \t]*:?[ \t]+))
+              (?<fieldHost>\[[0-9a-f:.]+(?:%[\w.-]+)?\]|(?:[0-9a-f]{0,4}:){2,8}[0-9a-f]{0,4}(?:\.[0-9]{1,3}){0,3}(?:%[\w.-]+)?|[\p{L}\p{N}_.-]+)
+            | (?<version>\b(?:version|assemblyversion|fileversion|webapiversion)[ \t]*(?:[:=][ \t]*|[ \t]+)v?[0-9]+(?:\.[0-9]+){3}(?![\w.]))
+            | \[(?<bracketIp>[0-9a-f:.]+(?:%[\w.-]+)?)\]
+            | (?<![\w.:])(?<ipv6>(?:[0-9a-f]{0,4}:){2,8}[0-9a-f]{0,4}(?:\.[0-9]{1,3}){0,3}(?:%[\w.-]+)?)(?![\w:]|\.[\w])
+            | (?<![\w.])(?<ipv4>(?:[0-9]{1,3}\.){3}[0-9]{1,3})(?![\w]|\.[\w])
+            | (?<![\w.:/\\-])(?<endpointHost>[\p{L}\p{N}_][\p{L}\p{N}_.-]*)(?<endpointPort>:[0-9]{1,5})(?![\w.:])
+            """,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace | RegexOptions.Compiled,
+            TimeSpan.FromSeconds(10));
+
+        // Once a DNS name has been recognized in a network context, also replace exact
+        // standalone dotted occurrences, including in historical exception messages.
+        private static readonly Regex ExportDottedName = new(
+            @"(?<![\w.-])(?:[\p{L}\p{N}_-]+\.)+[\p{L}\p{N}_-]+\.?(?![\w.-])",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromSeconds(10));
+
+        private static readonly HashSet<string> NonHostEndpointLabels = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Status", "StatusCode", "HttpStatus", "Duration", "DurationMs", "Count", "Id", "Line", "Position", "Port", "Version"
+        };
+
+        // The map belongs to this export alone. No DNS lookup, persistence or modification
+        // of the original log is performed. Ports and safe diagnostic routes are retained.
+        public static string AnonymizeNetworkAddressesForExport(string text)
+        {
+            var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            string Alias(string host)
+            {
+                var key = NormalizeExportHost(host);
+                if (!aliases.TryGetValue(key, out var alias))
+                {
+                    alias = "[HOST-" + (aliases.Count + 1).ToString(CultureInfo.InvariantCulture) + "]";
+                    aliases.Add(key, alias);
+                }
+                return alias;
+            }
+
+            var anonymized = ReplaceExportChunks(text, ExportNetworkAddress, match =>
+            {
+                if (match.Groups["version"].Success) return match.Value;
+                if (match.Groups["authority"].Success)
+                {
+                    // User information in older URLs can carry credentials. Drop it along
+                    // with the authority while retaining an explicitly specified port.
+                    var rawAuthority = match.Groups["authority"].Value;
+                    var authority = rawAuthority.TrimEnd(',', ';');
+                    var host = authority[(authority.LastIndexOf('@') + 1)..];
+                    var port = string.Empty;
+                    var colon = host.LastIndexOf(':');
+                    if (colon > 0 && (host.StartsWith('[') ? host.IndexOf(']') + 1 == colon : host.IndexOf(':') == colon)
+                        && ushort.TryParse(host.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+                    {
+                        port = host[colon..];
+                        host = host[..colon];
+                    }
+                    return match.Groups["scheme"].Value + Alias(host) + port + rawAuthority[authority.Length..];
+                }
+                if (match.Groups["uncHost"].Success)
+                    return match.Groups["unc"].Value + Alias(match.Groups["uncHost"].Value);
+                if (match.Groups["fieldHost"].Success)
+                    return match.Groups["field"].Value + Alias(match.Groups["fieldHost"].Value);
+                if (match.Groups["endpointHost"].Success)
+                {
+                    var host = match.Groups["endpointHost"].Value;
+                    if (!host.Any(char.IsLetter) || (NonHostEndpointLabels.Contains(host) && !aliases.ContainsKey(NormalizeExportHost(host)))) return match.Value;
+                    return Alias(host) + match.Groups["endpointPort"].Value;
+                }
+
+                var ip = match.Groups["bracketIp"].Success ? match.Groups["bracketIp"].Value : match.Value;
+                return IPAddress.TryParse(ip.Split('%', 2)[0], out _) ? Alias(ip) : match.Value;
+            });
+
+            if (aliases.Count == 0) return anonymized;
+
+            return ReplaceExportChunks(anonymized, ExportDottedName, match =>
+                match.Value.Any(char.IsLetter) && aliases.TryGetValue(NormalizeExportHost(match.Value), out var alias) ? alias : match.Value);
+        }
+
+        // Keep a regex timeout scoped to a bounded portion of a potentially large daily
+        // log. Split on line boundaries so an address is never divided between chunks.
+        private static string ReplaceExportChunks(string text, Regex pattern, MatchEvaluator evaluator)
+        {
+            const int chunkSize = 256 * 1024;
+            if (text.Length <= chunkSize) return pattern.Replace(text, evaluator);
+
+            var result = new StringBuilder(text.Length);
+            for (var start = 0; start < text.Length;)
+            {
+                var end = start + Math.Min(chunkSize, text.Length - start);
+                if (end < text.Length)
+                {
+                    var newline = text.IndexOf('\n', end);
+                    end = newline < 0 ? text.Length : newline + 1;
+                }
+                result.Append(pattern.Replace(text[start..end], evaluator));
+                start = end;
+            }
+            return result.ToString();
+        }
+
+        private static string NormalizeExportHost(string host)
+        {
+            var bracketed = host.StartsWith('[');
+            host = host.Trim('[', ']').TrimEnd('.');
+            var scopeIndex = host.IndexOf('%');
+            var address = scopeIndex < 0 ? host : host[..scopeIndex];
+            if (IPAddress.TryParse(address, out var ip))
+            {
+                var normalized = (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
+                // Link-local IPv6 addresses on different interfaces can identify different
+                // destinations. Retain the scope in the private key, never in the export.
+                if (scopeIndex >= 0)
+                {
+                    var scope = host[(scopeIndex + 1)..];
+                    if (bracketed && scope.StartsWith("25", StringComparison.Ordinal)) scope = scope[2..];
+                    normalized += "%" + scope;
+                }
+                return normalized;
+            }
+            if (host.All(c => c <= 127)) return host.ToLowerInvariant();
+            try
+            {
+                return new IdnMapping().GetAscii(host).ToLowerInvariant();
+            }
+            catch (ArgumentException)
+            {
+                // Malformed historical destinations still receive an alias.
+                return host.ToLowerInvariant();
+            }
         }
 
         // Sanitize user-provided text for logging (prevent log injection)
