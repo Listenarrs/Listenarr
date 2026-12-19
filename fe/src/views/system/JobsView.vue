@@ -305,7 +305,10 @@ function jobRowMemo(jobEntry: JobEntry): unknown[] {
 
 // A job changing state while the user looks at the page (a visible tab) is revealed on its row
 const isTabVisible = () => typeof document === 'undefined' || !document.hidden
-const { lineOf } = useJobChangeReveal(() => jobsStore.jobs, isTabVisible, { slots: true })
+const { lineOf } = useJobChangeReveal(() => jobsStore.jobs, isTabVisible, {
+  slots: true,
+  isSynced: () => jobsStore.synced,
+})
 // The reveal's timings, for the row's CSS: the shared ones
 const revealTimings = computed(() => ({
   '--results-reveal-hold': `${resultsReveal.holdMs}ms`,
@@ -348,6 +351,7 @@ const {
 } = useJobRowSlots(
   () => jobGroups.value,
   () => !isFiltering && isTabVisible(),
+  () => jobsStore.synced,
 )
 
 // The Stale section is trimmed to the most recent ones: at the limit, its title says the oldest go

@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import type { Page, WebSocketRoute } from '@playwright/test'
+import { expect, type Page, type Response, type WebSocketRoute } from '@playwright/test'
 
 // A SignalR server for a page: the hubs the app connects to answer the handshake of the JSON protocol,
 // and a test sends job events down the settings hub (where the server sends them) as invocation frames.
@@ -28,7 +28,7 @@ const RECORD_SEPARATOR = '\x1e'
 const INVOCATION_TYPE = 1
 
 export interface JobEventHub {
-  // The settings sockets open now
+  // The settings sockets open and accepted now
   connections: () => number
   // The settings sockets this page opened since it was routed (a reconnection makes one more)
   totalConnections: () => number
@@ -39,11 +39,15 @@ export interface JobEventHub {
 }
 
 // Answers the client as a hub does: its handshake with an empty message (the protocol is accepted)
-function speakSignalR(socket: WebSocketRoute) {
+// `onAccepted` runs once the handshake is answered: only then does the client take invocations
+function speakSignalR(socket: WebSocketRoute, onAccepted?: () => void) {
   socket.onMessage((message) => {
     for (const frame of String(message).split(RECORD_SEPARATOR).filter(Boolean)) {
       const sent = JSON.parse(frame) as { protocol?: string }
-      if (sent.protocol) socket.send(`{}${RECORD_SEPARATOR}`)
+      if (sent.protocol) {
+        socket.send(`{}${RECORD_SEPARATOR}`)
+        onAccepted?.()
+      }
     }
   })
 }
@@ -55,9 +59,9 @@ export async function routeJobEventHub(page: Page): Promise<JobEventHub> {
   await page.routeWebSocket(/\/hubs\/downloads/, speakSignalR)
   await page.routeWebSocket(/\/hubs\/settings/, (socket) => {
     opened++
-    settingsSockets.add(socket)
     socket.onClose(() => settingsSockets.delete(socket))
-    speakSignalR(socket)
+    // An invocation sent before the handshake is answered is lost: the socket counts once it is accepted
+    speakSignalR(socket, () => settingsSockets.add(socket))
   })
 
   return {
@@ -75,4 +79,38 @@ export async function routeJobEventHub(page: Page): Promise<JobEventHub> {
       for (const socket of [...settingsSockets]) await socket.close()
     },
   }
+}
+
+// The answer to the job event service's list of scans
+const isJobEventList = (response: Response) =>
+  response.url().endsWith('/api/v1/job-events/queries') &&
+  (response.request().postData() ?? '').includes('"query":"list"')
+
+/**
+ * Opens the url and returns once the page holds the server's list of scans and its hub is connected, so
+ * what the test changes next reaches it as an event. `answeredLists` counts the list requests the server answered. A change made before is part of the list the page reads, and is no news; a
+ * list the page reads late (a loaded machine) would hold the test's change as well, and so would an event
+ * sent while the hub still connects, told to nobody.
+ */
+export async function goToAndSync(
+  page: Page,
+  url: string,
+  hub: JobEventHub,
+  answeredLists: () => number,
+) {
+  const asked = answeredLists()
+  const lists: Array<Promise<unknown>> = []
+  const onResponse = (response: Response) => {
+    if (isJobEventList(response)) lists.push(response.finished())
+  }
+  page.on('response', onResponse)
+  await page.goto(url)
+  await expect
+    .poll(answeredLists, { message: 'the page fetching the scans of the server' })
+    .toBeGreaterThan(asked)
+  await Promise.all(lists)
+  page.off('response', onResponse)
+  await expect
+    .poll(() => hub.connections(), { message: 'the page connecting its job event hub' })
+    .toBeGreaterThan(0)
 }

@@ -339,7 +339,16 @@ export function createScanJobs(deps: ScanJobsDeps) {
     const listedIds = new Set((answer.jobs ?? []).map((listed) => textOf(listed.jobExternalId)))
     for (const job of Object.values(fresh))
       if (job.status === 'done' && !listedIds.has(job.jobExternalId)) job.status = 'expired'
+    // What this tab knew and the server now says otherwise happened while its events were missed: it is news
+    // to the page (the results of its own scan are read then), unlike the scans it finds for the first time
+    const before = state.byId
+    const changed = Object.values(fresh).filter((job) => {
+      const known = before[job.jobExternalId]
+      return known !== undefined && known.status !== job.status
+    })
+    for (const job of changed) job.foundAtOpen = false
     state.byId = fresh
+    for (const job of changed) announce(job, { ...before[job.jobExternalId]! }, null)
     return {
       latestEventId: answer.latestEventId,
       bootTimestamp: answer.bootTimestamp,

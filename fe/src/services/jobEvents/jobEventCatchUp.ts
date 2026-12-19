@@ -72,6 +72,11 @@ export async function catchUpType(
   options: { fromLast?: boolean } = {},
 ): Promise<void> {
   if (state.busy || state.outOfSync) return
+  // Synced before the boot's first event: no id to replay from (a range needs a real event id)
+  if (state.last!.count < 0) {
+    await ctx.resync(state, 'no event applied yet in this boot')
+    return
+  }
   const plan = planRanges(state, options.fromLast === true)
   if (plan.ranges.length === 0) {
     // Nothing missing: what was held is in order, or already known

@@ -23,6 +23,7 @@ import type { JobEntry } from '@/stores/jobs'
 
 const jobsStore = reactive({
   jobs: [] as JobEntry[],
+  synced: true,
   notificationJobs: [] as JobEntry[],
   get staleJobIds() {
     return this.jobs.filter((jobEntry) => jobEntry.stale).map((jobEntry) => jobEntry.id)

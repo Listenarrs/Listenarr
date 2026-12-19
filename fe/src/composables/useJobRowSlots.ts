@@ -29,7 +29,13 @@ import type { DataGridSection } from '@/components/ui/list-page/DataGrid.vue'
 // What follows a job's id in its ghost's
 const GHOST_SUFFIX = '#leaving'
 
-export function useJobRowSlots(groups: () => JobGroup[], isWatching: () => boolean) {
+// `isSynced`: false while the list the page opens on is still on its way; what it brings is the state the
+// page opens in, not jobs that appear
+export function useJobRowSlots(
+  groups: () => JobGroup[],
+  isWatching: () => boolean,
+  isSynced: () => boolean = () => true,
+) {
   // The jobs whose room is opening
   const entering = shallowRef(new Set<string>())
   // The sections that are opening
@@ -61,8 +67,8 @@ export function useJobRowSlots(groups: () => JobGroup[], isWatching: () => boole
   }
 
   watch(
-    groups,
-    (current) => {
+    () => [groups(), isSynced()] as const,
+    ([current, synced]) => {
       const places = new Map<string, { phase: JobPhase; index: number; job: JobEntry }>()
       for (const group of current)
         group.jobs.forEach((job, index) => places.set(job.id, { phase: group.phase, index, job }))
@@ -85,7 +91,7 @@ export function useJobRowSlots(groups: () => JobGroup[], isWatching: () => boole
         }
       }
       lastPlaces = places
-      started = true
+      if (synced) started = true
     },
     { immediate: true },
   )

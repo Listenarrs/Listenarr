@@ -233,14 +233,19 @@ export function createJobEventService(deps: JobEventServiceDeps) {
 
   // A tab with no event applied yet asks the latest, then fetches everything: a replay needs an event
   // to start after
+  // The connection answering while it waits for the latest does not start a second one: its own fetch of
+  // everything would absorb the events between the two, told to no store
+  const firstSyncing = new WeakSet<TypeState>()
   async function firstSync(state: TypeState) {
-    if (state.busy) return
+    if (state.busy || firstSyncing.has(state)) return
+    firstSyncing.add(state)
     try {
       const latest = await ask<LatestAnswer>(state.jobType, 'latest', {})
       replayLimit.value = latest.eventReplayLimit
     } catch {
       // The resync below asks again, with its retries
     }
+    firstSyncing.delete(state)
     await resyncType(context, state, 'no event applied yet')
   }
 

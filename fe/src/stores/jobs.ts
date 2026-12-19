@@ -380,6 +380,8 @@ export const useJobsStore = defineStore('jobs', () => {
 
   return {
     jobs,
+    // Whether the scans were fetched once: the list the page opens on is no news to reveal
+    synced: computed(() => scanJobs.synced),
     libraryImportJobs,
     notificationJobs,
     hasActiveJobs,

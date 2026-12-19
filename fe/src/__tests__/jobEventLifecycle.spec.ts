@@ -55,4 +55,31 @@ describe('job events: starting and stopping the service', () => {
     expect(BOOT).toBeGreaterThan(0)
     expect(t.service.stateOf(TYPE)!.last).not.toEqual({ boot: BOOT, count: 4 })
   })
+
+  // The hub connects while the first sync still waits for the latest: a second first sync would fetch the
+  // state again, and the events between the two fetches would be absorbed in it, told to no store
+  it('syncs for the first time once, whenever the connection answers meanwhile', async () => {
+    const t = setUpService()
+    let answerLatest!: () => void
+    t.answerQuery(
+      'latest',
+      () =>
+        new Promise((resolve) => {
+          answerLatest = () =>
+            resolve({
+              bootTimestamp: BOOT,
+              eventReplayLimit: 300,
+              latestEventIds: { [TYPE]: null },
+            })
+        }),
+    )
+
+    t.service.start()
+    t.source.connect()
+    answerLatest()
+    await t.settle()
+
+    expect(t.handler.resync).toHaveBeenCalledOnce()
+    expect(t.sentQueries.filter(({ query }) => query === 'latest')).toHaveLength(1)
+  })
 })

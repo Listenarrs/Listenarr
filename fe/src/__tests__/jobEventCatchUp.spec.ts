@@ -53,6 +53,19 @@ describe('job events: catching up on missed events', () => {
     })
   })
 
+  // A tab synced while the server had no event of the type holds no id to replay from (the next expected
+  // is count 0): the replay would need an id the server cannot read, so it fetches everything instead
+  it('resyncs, without asking a replay, when it was synced before the first event of the boot', async () => {
+    const t = setUpService()
+    await t.startSyncedAt(-1)
+
+    t.service.tabShown()
+    await t.settle()
+
+    expect(replays(t)).toHaveLength(0)
+    expect(t.handler.resync).toHaveBeenCalledOnce()
+  })
+
   it('asks from the one event it holds when a gap shows', async () => {
     const t = setUpService()
     await t.startSyncedAt(2)

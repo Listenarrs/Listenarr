@@ -15,6 +15,7 @@ import {
   type LibraryImportScanJobOptions,
 } from './job-event-server.js'
 import {
+  goToAndSync,
   routeJobEventHub,
   type JobEventHub,
 } from '../frontend-integration/support/job-event-hub.js'
@@ -702,13 +703,12 @@ export class ApiStubs {
   async gotoSynced(page: Page, url: string) {
     await this.stubJobEventServer()
     if (!this.connectedPages.has(page)) await this.connectPage(page)
-    const asked = this.calls('getLibraryImportScanJobs').length
-    await page.goto(url)
-    await expect
-      .poll(() => this.calls('getLibraryImportScanJobs').length, {
-        message: 'the page fetching the scans of the server',
-      })
-      .toBeGreaterThan(asked)
+    await goToAndSync(
+      page,
+      url,
+      this.hubOf(page),
+      () => this.calls('getLibraryImportScanJobs').length,
+    )
   }
 
   /** Gives a page of the test its hub: it is told every event the server sends from now on. */

@@ -25,6 +25,7 @@ import { resultsReveal } from '@/utils/resultsReveal'
 
 const jobsStore = reactive({
   jobs: [] as JobEntry[],
+  synced: true,
   notificationJobs: [] as JobEntry[],
   get staleJobIds() {
     return this.jobs.filter((jobEntry) => jobEntry.stale).map((jobEntry) => jobEntry.id)
@@ -86,6 +87,7 @@ describe('JobsView slots: a row opens its room, then is revealed; it closes its 
     showTab(true)
     preferReducedMotion(false)
     jobsStore.jobs = []
+    jobsStore.synced = true
     sessionStorage.clear()
   })
   afterEach(() => {
@@ -143,6 +145,29 @@ describe('JobsView slots: a row opens its room, then is revealed; it closes its 
 
     await tick(w, resultsReveal.holdMs + resultsReveal.fadeMs)
     expect(line(w).exists()).toBe(false)
+  })
+
+  // The page can open before the server's list arrives (a reload on the Jobs page): the jobs that list
+  // brings are the state the page opens in, not jobs that appear
+  it('opens no slot and shows no line for the jobs the first fetch brings', async () => {
+    jobsStore.synced = false
+    const w = await mountView()
+
+    jobsStore.jobs = [job({ status: 'done', title: 'Scan of Audiobooks A finished', ...ended })]
+    await w.vm.$nextTick()
+    jobsStore.synced = true
+    await w.vm.$nextTick()
+
+    expect(rows(w)).toHaveLength(1)
+    expect(rows(w)[0]!.classes()).not.toContain('jobs-row--entering')
+    // Not even once its room would have opened
+    await tick(w, SLOT_MS + 1)
+    expect(line(w).exists()).toBe(false)
+
+    // Once synced, a job that appears is revealed as before
+    jobsStore.jobs = [...jobsStore.jobs, job({ id: 'library-import-scan-2' })]
+    await w.vm.$nextTick()
+    expect(w.get('[data-job-id="library-import-scan-2"]').classes()).toContain('jobs-row--entering')
   })
 
   it('opens no slot and shows no line for the jobs the page opens on', async () => {

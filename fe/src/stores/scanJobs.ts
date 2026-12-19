@@ -16,7 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { defineStore } from 'pinia'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { getJobEventService } from '@/services/jobEvents'
 import { getBrowserId, getSessionId } from '@/services/jobEvents/jobEventIdentity'
 import { createScanJobs } from '@/stores/libraryImportScanJobs'
@@ -69,6 +69,8 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
   // Whether the scans were fetched at least once: the first fetch is the tab opening, the later ones
   // follow a reconnection or a restart
   let fetchedOnce = false
+  // Reactive: what a page that reveals changes reads, to tell the list it opens on from news
+  const synced = ref(false)
   const resyncListeners = new Set<(first: boolean) => void>()
   let markFirstSyncDone: () => void = () => undefined
   const firstSyncDone = new Promise<void>((resolve) => {
@@ -88,6 +90,7 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
         return answer
       } finally {
         // Answered or not: a page waiting for the first fetch goes on with what the tab has
+        synced.value = true
         markFirstSyncDone()
       }
     },
@@ -122,6 +125,7 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
       service.query(JOB_TYPE, 'results', { jobExternalId }) as Promise<UnmatchedFilesResponse>,
     // Resolves once the scans were fetched for the first time (a page that reads them waits for it)
     whenSynced: () => firstSyncDone,
+    synced: computed(() => synced.value),
     onResynced: (listener: (first: boolean) => void) => {
       resyncListeners.add(listener)
       return () => resyncListeners.delete(listener)

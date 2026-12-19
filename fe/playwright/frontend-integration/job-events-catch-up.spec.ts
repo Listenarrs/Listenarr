@@ -23,7 +23,9 @@ import {
   incomingBook,
   jobEnd,
   pauseClock,
+  openLibraryImport,
   runClockUntil,
+  startScan,
   stubScanFolders,
 } from './support/library-import-scan-helpers.js'
 
@@ -109,6 +111,26 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
     await expect(scanRows(tab)).toContainText('Scan of Incoming finished', jobEnd)
     // After its last event, as no gap shows: one open range
     expect(api.calls('replayJobEvents').length).toBeGreaterThan(replayedBefore)
+  })
+
+  // The e2e scenario with no SignalR: the tab started the scan itself, and learns its end only from the server
+  test('shows the results of its own scan when the end reaches it at the periodic check', async ({
+    page,
+    api,
+  }) => {
+    await page.clock.install()
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'own')
+    await openLibraryImport(page, api)
+    api.jobEvents.mute(api.hubOf(page))
+    await startScan(page, api, 'own')
+
+    // The tab was synced before the server's first event: it has no id to replay from, so it fetches all
+    const listed = api.calls('getLibraryImportScanJobs').length
+    scan.finish([incomingBook])
+    await runClockUntil(page, () => api.calls('getLibraryImportScanJobs').length > listed, 500)
+
+    await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible(jobEnd)
+    await expect(page.locator('[data-scan-status="done"]').first()).toBeAttached()
   })
 
   test('fetches everything again when it missed more events than the server replays', async ({

@@ -1019,7 +1019,12 @@ class ApiService {
 
   // A JSON body posted to an endpoint: the job event service's two calls (services/jobEvents), whose
   // refusals are errors with their status and body
+  // The service asks the server as soon as the app opens, before the startup token has come: the first
+  // calls wait for it (one fetch for all of them) instead of being refused for lacking it
   async postJson(endpoint: string, body: unknown): Promise<unknown> {
+    if (!this.antiforgeryToken) {
+      this.tokenReadyPromise ??= this.ensureAntiforgeryForCurrentAuth()
+    }
     return this.request<unknown>(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

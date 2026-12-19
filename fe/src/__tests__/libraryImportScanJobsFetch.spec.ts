@@ -55,6 +55,27 @@ describe('the scans of a tab, fetched from scratch', () => {
     expect(t.jobs.jobOf('scan-a')!.status).toBe('done')
   })
 
+  // The end of a scan the tab knew, found by the fetch (the events were missed), is news to the page that
+  // started it: it reads the results then. A scan the tab never knew stays no news.
+  it('tells the end of a scan it knew as a change, not as one found at open', async () => {
+    const t = setUp()
+    t.answers.query.set('list', () => listAnswer([listed('scan-a', { status: 'Processing' })]))
+    await t.jobs.resync()
+    t.changes.length = 0
+    t.answers.query.set('list', () =>
+      listAnswer([listed('scan-a'), listed('scan-new', { status: 'Completed' })]),
+    )
+
+    await t.jobs.resync()
+
+    const end = t.changes.find(({ job }) => job.jobExternalId === 'scan-a')
+    expect(end).toMatchObject({
+      before: { status: 'running' },
+      job: { status: 'done', foundAtOpen: false },
+    })
+    expect(t.changes.some(({ job }) => job.jobExternalId === 'scan-new')).toBe(false)
+  })
+
   it('keeps the cancel this tab has on its way over a resync', async () => {
     const t = setUp()
     t.answers.query.set('list', () => listAnswer([listed('scan-a', { status: 'Processing' })]))

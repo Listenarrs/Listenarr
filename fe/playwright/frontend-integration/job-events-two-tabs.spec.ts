@@ -171,8 +171,34 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     })
     await api.gotoSynced(page, '/activity')
     const otherTab = await openTab(page, api, '/activity')
+    const log: string[] = []
+    const t0 = Date.now()
+    for (const [n, t] of [
+      ['A', page],
+      ['B', otherTab],
+    ] as const)
+      t.on('request', (r) => {
+        if (r.url().includes('job-events'))
+          log.push(n + ' ' + (Date.now() - t0) + ' ' + (r.postData() ?? '').slice(20, 70))
+      })
+    log.push('FINISH ' + (Date.now() - t0))
     scan.finish([incomingBook])
     await expect(page.locator(BADGE)).toHaveText('1', jobEnd)
+    await otherTab
+      .locator(BADGE)
+      .waitFor({ timeout: 4000 })
+      .catch(async () => {
+        console.log(
+          'DBGB',
+          log.join(' | '),
+          await page.evaluate(() => document.visibilityState),
+          await otherTab.evaluate(() => document.visibilityState),
+          api.hubOf(page).connections(),
+          api.hubOf(otherTab).connections(),
+          api.hubOf(otherTab).totalConnections(),
+          api.jobEvents.eventCount,
+        )
+      })
     await expect(otherTab.locator(BADGE)).toHaveText('1', jobEnd)
 
     await page.bringToFront()

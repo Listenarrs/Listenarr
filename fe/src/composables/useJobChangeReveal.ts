@@ -32,7 +32,9 @@ import { jobRowSlotMs } from '@/utils/jobRowSlot'
 export function useJobChangeReveal(
   jobs: () => JobEntry[],
   isWatching: () => boolean,
-  options: { slots?: boolean } = {},
+  // `isSynced`: false while the list the page opens on is still on its way: what it brings is the
+  // state the page opens in, not jobs that appear
+  options: { slots?: boolean; isSynced?: () => boolean } = {},
 ) {
   // The line of each job being revealed, by job id
   const lines = ref<Record<string, string>>({})
@@ -66,8 +68,8 @@ export function useJobChangeReveal(
   }
 
   watch(
-    jobs,
-    (current) => {
+    () => [jobs(), options.isSynced?.() ?? true] as const,
+    ([current, synced]) => {
       const watching = isWatching()
       const states = new Map(current.map((jobEntry) => [jobEntry.id, stateOf(jobEntry)]))
       const phases = new Map(current.map((jobEntry) => [jobEntry.id, jobPhase(jobEntry)]))
@@ -81,7 +83,7 @@ export function useJobChangeReveal(
         }
       lastStates = states
       lastPhases = phases
-      started = true
+      if (synced) started = true
     },
     { immediate: true },
   )
