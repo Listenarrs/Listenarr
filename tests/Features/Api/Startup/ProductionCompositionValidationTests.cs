@@ -4,9 +4,13 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Hosting;
 
 using Listenarr.Tests.Common;
+using Listenarr.Tests.Features.Application.Security.Redaction;
+using System.Net;
+using System.Net.Sockets;
 
 namespace Listenarr.Tests.Features.Api.Startup;
 
+[Collection(ProcessEnvironmentCollection.Name)]
 [Trait("Name", "ProductionCompositionValidationTests")]
 [Trait("Category", "Api")]
 public sealed class ProductionCompositionValidationTests : BaseTests
@@ -310,7 +314,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
     }
 
     [Fact]
-    public void NotificationClient_PreservesDefaultHttpTransportPolicy()
+    public async Task NotificationClient_RespectsConfiguredProxyAndPreservesOtherTransportSettings()
     {
         var contentRoot = CreateContentRoot();
         try
@@ -335,9 +339,38 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             var defaultHandler = Transport(factory.CreateHandler("default"));
             var notificationHandler = Transport(factory.CreateHandler(nameof(NotificationService)));
             Assert.False(defaultHandler.UseProxy);
-            Assert.Equal(defaultHandler.UseProxy, notificationHandler.UseProxy);
+            Assert.True(notificationHandler.UseProxy);
+            Assert.Null(notificationHandler.Proxy);
             Assert.Equal(defaultHandler.AutomaticDecompression, notificationHandler.AutomaticDecompression);
             Assert.Equal(defaultHandler.AllowAutoRedirect, notificationHandler.AllowAutoRedirect);
+            // HttpClient.DefaultProxy represents the process's configured system/environment proxy.
+            // Use an isolated loopback server so no request leaves the test machine.
+            using var proxy = new TcpListener(IPAddress.Loopback, 0);
+            proxy.Start();
+            var proxyAddress = (IPEndPoint)proxy.LocalEndpoint;
+            var originalProxy = HttpClient.DefaultProxy;
+            try
+            {
+                HttpClient.DefaultProxy = new WebProxy($"http://127.0.0.1:{proxyAddress.Port}");
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                const string webhook = "http://127.0.0.1:1/webhook/synthetic-proxy-token";
+                using var request = new HttpRequestMessage(HttpMethod.Post, webhook);
+                HttpDiagnosticContext.Create(HttpDiagnosticOperation.NotificationDelivery, webhook).Apply(request);
+                var responseTask = notificationClient.SendAsync(request, cancellation.Token);
+                using var connection = await proxy.AcceptTcpClientAsync(cancellation.Token);
+                using var stream = connection.GetStream();
+                using var reader = new StreamReader(stream, leaveOpen: true);
+                var requestLine = await reader.ReadLineAsync(cancellation.Token);
+                while (await reader.ReadLineAsync(cancellation.Token) is { Length: > 0 }) { }
+                await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), cancellation.Token);
+                using var response = await responseTask;
+                Assert.Equal($"POST {webhook} HTTP/1.1", requestLine);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            }
+            finally
+            {
+                HttpClient.DefaultProxy = originalProxy;
+            }
         }
         finally
         {

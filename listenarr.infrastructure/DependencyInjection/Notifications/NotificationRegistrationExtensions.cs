@@ -10,7 +10,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Listenarr.Infrastructure.DependencyInjection.Platform;
+using System.Net;
 
 namespace Listenarr.Infrastructure.DependencyInjection.Notifications;
 
@@ -23,7 +23,12 @@ internal static class NotificationRegistrationExtensions
             .ConfigureHttpClient((provider, client) =>
                 client.Timeout = TimeSpan.FromSeconds(
                     provider.GetRequiredService<IOptions<ExternalRequestOptions>>().Value.TimeoutSeconds))
-            .ConfigurePrimaryHttpMessageHandler(PlatformRegistrationExtensions.CreateExternalHandler);
+            // Notification deployments may require the system/environment HTTP proxy.
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                UseProxy = true
+            });
         // The scope owns this factory-created client. Directly constructed services
         // continue to borrow their caller's client rather than dispose it.
         services.AddKeyedScoped<HttpClient>(nameof(NotificationService), (provider, _) =>
