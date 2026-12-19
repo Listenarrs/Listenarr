@@ -24,6 +24,10 @@ public interface IFileSystem
     bool IsReparsePoint(string path);
     string ReadAllText(string path);
     byte[] ReadAllBytes(string path);
+    // Caller-owned read stream that allows concurrent writes and file rotation.
+    Stream OpenSharedRead(string path);
+    // Caller-owned, private seekable scratch stream that is deleted on disposal.
+    Stream CreateTemporaryStream();
     void WriteAllText(string path, string contents);
     void DeleteFile(string path);
     void CreateDirectory(string path);
