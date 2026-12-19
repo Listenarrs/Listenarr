@@ -168,7 +168,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                     : CreateFallbackLogStream())
                 {
                     output = _fileSystem.CreateTemporaryStream();
-                    await LogRedaction.AnonymizeNetworkAddressesForExportAsync(input, output, cancellationToken);
+                    await LogExportAnonymizer.AnonymizeAsync(input, output, cancellationToken);
                 }
 
                 output.Position = 0;
