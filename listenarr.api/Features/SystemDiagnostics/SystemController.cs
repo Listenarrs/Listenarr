@@ -152,7 +152,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
         }
 
         /// <summary>
-        /// Download the current log file as a text file attachment.
+        /// Download the current log file with numbered host aliases as a text file attachment.
         /// </summary>
         [HttpGet("logs/download")]
         public ActionResult DownloadLogs()
@@ -161,10 +161,11 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             {
                 var logFilePath = _systemService.GetLogFilePath();
 
-                // If log file exists, return it
+                // Anonymize only the exported copy; the viewer and stored file retain the original entries.
                 if (_fileSystem.FileExists(logFilePath))
                 {
-                    var fileBytes = _fileSystem.ReadAllBytes(logFilePath);
+                    var storedContent = System.Text.Encoding.UTF8.GetString(_fileSystem.ReadAllBytes(logFilePath));
+                    var fileBytes = System.Text.Encoding.UTF8.GetBytes(LogRedaction.AnonymizeNetworkAddressesForExport(storedContent));
                     var fileName = $"listenarr-logs-{DateTime.UtcNow:yyyy-MM-dd-HHmmss}.log";
                     return File(fileBytes, "text/plain", fileName);
                 }
@@ -192,7 +193,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
                     logContent.AppendLine();
                 }
 
-                var generatedBytes = System.Text.Encoding.UTF8.GetBytes(logContent.ToString());
+                var generatedBytes = System.Text.Encoding.UTF8.GetBytes(LogRedaction.AnonymizeNetworkAddressesForExport(logContent.ToString()));
                 var generatedFileName = $"listenarr-logs-{DateTime.UtcNow:yyyy-MM-dd-HHmmss}.log";
 
                 return File(generatedBytes, "text/plain", generatedFileName);

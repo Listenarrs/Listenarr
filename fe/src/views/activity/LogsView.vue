@@ -35,7 +35,11 @@
           </template>
           {{ loading ? 'Refreshing...' : 'Refresh' }}
         </button>
-        <button class="action-button primary btn btn-primary" @click="downloadLogs">
+        <button
+          class="action-button primary btn btn-primary"
+          title="Download Logs (network addresses are masked; older entries may contain credentials)"
+          @click="downloadLogs"
+        >
           <PhDownloadSimple />
           Download Logs
         </button>
