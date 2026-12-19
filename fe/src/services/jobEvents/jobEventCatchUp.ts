@@ -1,0 +1,117 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+import {
+  compareJobEventIds,
+  formatJobEventId,
+  parseJobEventId,
+} from '@/services/jobEvents/jobEventId'
+import {
+  JobEventRequestError,
+  REPLAY_REFUSAL_CODES,
+  type JobEventEnvelope,
+  type ReplayAnswer,
+  type ReplayRange,
+} from '@/services/jobEvents/jobEventTypes'
+import type { ServiceContext, TypeState } from '@/services/jobEvents/jobEventState'
+
+// A tab that missed events asks the server for them in one batch: one range per gap it saw, or one open
+// range after its last event (a reconnection, the tab shown again, the periodic check). When it can't
+// (too many events, the server no longer has them, the request fails, a gap is left), it resyncs
+
+interface ReplayPlan {
+  ranges: ReplayRange[]
+  // The events the gaps hold, known when the held events show them; null for an open range
+  missing: number | null
+}
+
+function sortedHeld(state: TypeState): JobEventEnvelope[] {
+  const seen = new Set<string>()
+  return state.held
+    .filter((held) => !seen.has(held.eventId) && !!seen.add(held.eventId))
+    .sort((a, b) => compareJobEventIds(parseJobEventId(a.eventId)!, parseJobEventId(b.eventId)!))
+}
+
+// One range per gap between what the tab applied and what it holds, counted with the consecutive counts
+function planRanges(state: TypeState, fromLast: boolean): ReplayPlan {
+  const ranges: ReplayRange[] = []
+  let missing: number | null = 0
+  let before = state.last!
+  for (const held of sortedHeld(state)) {
+    const heldId = parseJobEventId(held.eventId)!
+    if (heldId.boot === before.boot && heldId.count > before.count + 1) {
+      ranges.push({ after: formatJobEventId(before), until: held.eventId })
+      missing += heldId.count - before.count - 1
+    }
+    if (compareJobEventIds(heldId, before) > 0) before = heldId
+  }
+  if (fromLast) {
+    ranges.push({ after: formatJobEventId(before) })
+    missing = null
+  }
+  return { ranges, missing }
+}
+
+export async function catchUpType(
+  ctx: ServiceContext,
+  state: TypeState,
+  options: { fromLast?: boolean } = {},
+): Promise<void> {
+  if (state.busy || state.outOfSync) return
+  // Synced before the boot's first event: no id to replay from (a range needs a real event id)
+  if (state.last!.count < 0) {
+    await ctx.resync(state, 'no event applied yet in this boot')
+    return
+  }
+  const plan = planRanges(state, options.fromLast === true)
+  if (plan.ranges.length === 0) {
+    // Nothing missing: what was held is in order, or already known
+    ctx.playInOrder(state, drain(state))
+    return
+  }
+  if (plan.missing !== null && plan.missing > ctx.replayLimit.value) {
+    await ctx.resync(state, `${plan.missing} events missed, past the replay limit`)
+    return
+  }
+  state.busy = 'catchUp'
+  let replayed: JobEventEnvelope[]
+  try {
+    replayed = (await ctx.ask<ReplayAnswer>(state.jobType, 'replay', { ranges: plan.ranges }))
+      .events
+  } catch (error) {
+    state.busy = null
+    const refusal = error instanceof JobEventRequestError ? error.code : null
+    const reason =
+      refusal && (REPLAY_REFUSAL_CODES as readonly string[]).includes(refusal)
+        ? `the replay was refused: ${refusal}`
+        : 'the replay failed'
+    ctx.deps.log.warn(`[jobEvents] ${state.jobType}: ${reason}; resyncing`)
+    await ctx.resync(state, reason)
+    return
+  }
+  // What came while the replay was on its way is played after it, in id order
+  const events = [...replayed, ...drain(state)]
+  state.busy = null
+  if (!ctx.playInOrder(state, events)) await ctx.resync(state, 'a gap is left after the replay')
+}
+
+// Takes the held events out, in id order
+function drain(state: TypeState): JobEventEnvelope[] {
+  const events = sortedHeld(state)
+  state.held = []
+  return events
+}

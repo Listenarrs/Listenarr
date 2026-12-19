@@ -79,38 +79,25 @@ namespace Listenarr.Api.Features.Library
     public partial class RootFoldersController : ControllerBase
     {
         private readonly IRootFolderService _service;
-        private readonly IUnmatchedScanQueueService _unmatchedQueue;
-        private readonly IAudiobookFileRepository _fileRepository;
-        private readonly IAudiobookRepository _audiobookRepository;
-        private readonly IFileSystem _fileSystem;
-        private readonly IFileSystemSemanticsResolver _semanticsResolver;
         private readonly IRootFolderRelocationService _relocationService;
         private readonly IRootFolderStorageHealthResolver _storageHealthResolver;
         private readonly IRootFolderStorageConfirmationService _storageConfirmationService;
         private readonly ILibraryFilesystemReadiness _filesystemReadiness;
         private readonly ILibraryFilesystemMutationGate _filesystemMutationGate;
         private readonly IRootFolderWeakStoragePolicyService _weakStoragePolicyService;
+        private readonly UnmatchedScanJobEventHandler _unmatchedScans;
 
         public RootFoldersController(
             IRootFolderService service,
-            IUnmatchedScanQueueService unmatchedQueue,
-            IAudiobookFileRepository fileRepository,
-            IAudiobookRepository audiobookRepository,
-            IFileSystem fileSystem,
-            IFileSystemSemanticsResolver semanticsResolver,
             IRootFolderRelocationService relocationService,
             IRootFolderStorageHealthResolver storageHealthResolver,
             IRootFolderStorageConfirmationService storageConfirmationService,
             ILibraryFilesystemReadiness filesystemReadiness,
             ILibraryFilesystemMutationGate filesystemMutationGate,
-            IRootFolderWeakStoragePolicyService weakStoragePolicyService)
+            IRootFolderWeakStoragePolicyService weakStoragePolicyService,
+            UnmatchedScanJobEventHandler unmatchedScans)
         {
             _service = service;
-            _unmatchedQueue = unmatchedQueue;
-            _fileRepository = fileRepository;
-            _audiobookRepository = audiobookRepository;
-            _fileSystem = fileSystem;
-            _semanticsResolver = semanticsResolver;
             _relocationService = relocationService ?? throw new ArgumentNullException(nameof(relocationService));
             _storageHealthResolver = storageHealthResolver ?? throw new ArgumentNullException(nameof(storageHealthResolver));
             _storageConfirmationService = storageConfirmationService ?? throw new ArgumentNullException(nameof(storageConfirmationService));
@@ -120,6 +107,7 @@ namespace Listenarr.Api.Features.Library
                 ?? throw new ArgumentNullException(nameof(filesystemMutationGate));
             _weakStoragePolicyService = weakStoragePolicyService
                 ?? throw new ArgumentNullException(nameof(weakStoragePolicyService));
+            _unmatchedScans = unmatchedScans ?? throw new ArgumentNullException(nameof(unmatchedScans));
         }
 
         /// <summary>
@@ -397,48 +385,16 @@ namespace Listenarr.Api.Features.Library
 
         /// <summary>
         /// Enqueues a background scan of a root folder to find audio files not in the library.
-        /// Returns a jobId; subscribe to the realtime "UnmatchedScanComplete" event for completion notification.
+        /// The body names the job with the browser's UUID (see <see cref="UnmatchedScanStartRequest"/>). The
+        /// answer gives back the UUID of the scan the start runs as (this one, or the scan of the folder it
+        /// joined), which the realtime "UnmatchedScanComplete" event names too.
         /// </summary>
         [HttpPost("{id}/scan-unmatched")]
-        public async Task<IActionResult> ScanUnmatched(int id)
+        public async Task<IActionResult> ScanUnmatched(int id, [FromBody] UnmatchedScanStartRequest? request = null)
         {
-            _filesystemMutationGate.EnsureReady();
-
-            var folder = await _service.GetByIdAsync(id);
-            if (folder == null) return NotFound(new { message = "Root folder not found" });
-
-            var storage = await _storageHealthResolver.ResolveAsync(folder);
-            if (!storage.CanScanFilesystem)
-            {
-                return Conflict(new
-                {
-                    message = storage.Message
-                        ?? "The root folder cannot be scanned in its current storage state.",
-                    code = "root_folder_scan_unavailable"
-                });
-            }
-
-            var jobId = await _unmatchedQueue.EnqueueAsync(folder.Path);
-            return Ok(new { jobId = jobId.ToString() });
-        }
-
-        /// <summary>
-        /// Returns the status and results of a previously enqueued unmatched scan job.
-        /// </summary>
-        [HttpGet("unmatched-results/{jobId}")]
-        public IActionResult GetUnmatchedResults(Guid jobId)
-        {
-            if (!_unmatchedQueue.TryGetJob(jobId, out var job) || job == null)
-                return NotFound(new { message = "Scan job not found" });
-
-            return Ok(new
-            {
-                jobId = job.Id.ToString(),
-                status = job.Status,
-                error = UnmatchedScanPublicError.FromInternal(job.Error),
-                warnings = job.Warnings,
-                items = job.Results ?? new List<UnmatchedFileResult>()
-            });
+            if (request?.JobExternalId is not { } jobExternalId || jobExternalId == Guid.Empty)
+                return BadRequest(new { message = "A scan needs a job external id.", code = "unmatched_scan_job_external_id_invalid" });
+            return AnswerUnmatchedStart(await _unmatchedScans.StartAsync(id, jobExternalId, null, HttpContext?.RequestAborted ?? default), jobExternalId);
         }
 
         /// <summary>
@@ -448,53 +404,10 @@ namespace Listenarr.Api.Features.Library
         [HttpGet("{id}/unmatched")]
         public async Task<IActionResult> GetSavedUnmatched(int id)
         {
-            var folder = await _service.GetByIdAsync(id);
-            if (folder == null) return NotFound(new { message = "Root folder not found" });
-
-            if (_unmatchedQueue.TryGetLastJobForPath(folder.Path, out var job) && job != null)
-            {
-                // Filter out items already added to the library since the scan ran
-                var trackedPathSemantics = await ResolveFolderSemanticsAsync(folder);
-                var trackedFromFiles = await _fileRepository.GetAllFilePathsAsync(
-                    trackedPathSemantics);
-                var trackedFromAudiobooks = (await _audiobookRepository.GetAllAsync())
-                    .Where(a => a.FilePath != null)
-                    .Select(a => a.FilePath!)
-                    .ToList();
-                var tracked = trackedFromFiles
-                    .Concat(trackedFromAudiobooks)
-                    .Select(path => TryCanonicalizePathForComparison(path, trackedPathSemantics))
-                    .Where(path => path != null)
-                    .Select(path => path!)
-                    .ToHashSet(trackedPathSemantics.Comparer);
-
-                var filtered = (job.Results ?? new List<UnmatchedFileResult>())
-                    .Where(result =>
-                    {
-                        var canonicalPath = TryCanonicalizePathForComparison(
-                            result.FullPath,
-                            trackedPathSemantics);
-                        return canonicalPath != null
-                            && !tracked.Contains(canonicalPath)
-                            && _fileSystem.FileExists(result.FullPath);
-                    })
-                    .ToList();
-
-                return Ok(new
-                {
-                    lastScannedAt = job.CompletedAt,
-                    warnings = job.Warnings,
-                    items = filtered
-                });
-            }
-
-            return Ok(new
-            {
-                lastScannedAt = (DateTime?)null,
-                warnings = new List<string>(),
-                items = new List<UnmatchedFileResult>()
-            });
+            var saved = await _unmatchedScans.FolderResultsAsync(id);
+            if (saved.Body is not UnmatchedScanFolderResultsResponse folderResults)
+                return NotFound(new { message = "Root folder not found" });
+            return Ok(new { lastScannedAt = folderResults.LastScannedAt, warnings = folderResults.Warnings, items = folderResults.Items });
         }
-
     }
 }

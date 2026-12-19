@@ -21,27 +21,48 @@ using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Library.Scanning
 {
-    public class UnmatchedScanBackgroundService(
+    public partial class UnmatchedScanBackgroundService(
         IUnmatchedScanQueueService queue,
         IUnmatchedScanProcessor processor,
         ILibraryFilesystemReadiness filesystemReadiness,
         ILogger<UnmatchedScanBackgroundService> logger,
-        IHubContext<SettingsHub> hubContext,
-        IAppMetricsService metrics) : BackgroundService
+        IAppMetricsService metrics,
+        TimeProvider? clock = null) : BackgroundService
     {
+        // How long the expiry timer rests after a failed purge, so a failure that repeats is logged
+        // every few seconds, not in a tight loop
+        internal static readonly TimeSpan PurgeFailureBackoff = TimeSpan.FromSeconds(5);
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             logger.LogInformation("UnmatchedScanBackgroundService waiting for library filesystem initialization");
             await filesystemReadiness.WaitUntilReadyAsync(stoppingToken);
             logger.LogInformation("UnmatchedScanBackgroundService started");
+            // Beside the jobs, the expiry timer: it drops each job whose hour is up, and the queue queues the
+            // job event of that drop. Its own token, since the worker can leave for a reason other than the
+            // host stopping, and the timer must then stop with it
+            using var expiryStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var expiring = PurgeAtExpiryAsync(expiryStop.Token);
             try
             {
-                await foreach (var job in queue.Reader.ReadAllAsync(stoppingToken))
+                await foreach (var unmatchedScanJob in queue.Reader.ReadAllAsync(stoppingToken))
                 {
+                    if (unmatchedScanJob.CancellationToken.IsCancellationRequested)
+                    {
+                        // Canceled while it waited in the queue (its token is only canceled with the
+                        // job, under its lock): the queue announced the stop, so skipped without an event
+                        metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
+                        logger.LogInformation("Skipping canceled unmatched scan job {JobId}", unmatchedScanJob.Id);
+                        continue;
+                    }
+
                     try
                     {
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.started");
-                        await processor.ProcessJobAsync(job, stoppingToken);
+                        using var jobCancellation = CancellationTokenSource.CreateLinkedTokenSource(
+                            stoppingToken,
+                            unmatchedScanJob.CancellationToken);
+                        await processor.ProcessJobAsync(unmatchedScanJob, jobCancellation.Token);
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.completed");
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -49,13 +70,20 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         metrics.Increment("worker.unmatchedscanbackgroundservice.job.skipped");
                         throw;
                     }
+                    catch (OperationCanceledException) when (unmatchedScanJob.CancellationToken.IsCancellationRequested)
+                    {
+                        // Canceled while it ran: the queue holds the Canceled status, and announced it
+                        // when it was canceled, so no event here
+                        metrics.Increment("worker.unmatchedscanbackgroundservice.job.canceled");
+                        logger.LogInformation("Unmatched scan job {JobId} stopped after being canceled", unmatchedScanJob.Id);
+                    }
                     catch (OperationCanceledException ex)
                     {
-                        await HandleJobFailureAsync(job.Id, ex, stoppingToken);
+                        await HandleJobFailureAsync(unmatchedScanJob, ex, stoppingToken);
                     }
                     catch (Exception ex) when (WorkerExceptionClassifier.IsNonFatal(ex))
                     {
-                        await HandleJobFailureAsync(job.Id, ex, stoppingToken);
+                        await HandleJobFailureAsync(unmatchedScanJob, ex, stoppingToken);
                     }
                 }
             }
@@ -63,102 +91,62 @@ namespace Listenarr.Infrastructure.Library.Scanning
             {
                 logger.LogInformation("UnmatchedScanBackgroundService stopping due to host shutdown");
             }
+            finally
+            {
+                // On every way out the expiry timer is stopped, then awaited: a fault of it is observed,
+                // never lost, and it can't keep the worker alive once the loop is left
+                expiryStop.Cancel();
+                try
+                {
+                    await expiring;
+                }
+                catch (OperationCanceledException)
+                {
+                    // Stopped just above: nothing left to purge
+                }
+            }
         }
 
-        private async Task HandleJobFailureAsync(Guid jobId, Exception ex, CancellationToken stoppingToken)
+        // Decided from the worker's own job (still read when the queue no longer has it), and after
+        // the Failed write: a cancel landing before it keeps the job Canceled, and drops the write
+        private async Task HandleJobFailureAsync(UnmatchedScanJob unmatchedScanJob, Exception scanException, CancellationToken stoppingToken)
         {
-            if (TryGetTerminalJobStatus(jobId, out var terminalStatus)
-                && string.Equals(terminalStatus, "Completed", StringComparison.Ordinal))
+            var unmatchedScanJobId = unmatchedScanJob.Id;
+            if (string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Completed, StringComparison.Ordinal))
             {
                 // The processor commits results before publishing its SignalR notification.
                 // A post-completion notification failure must never downgrade a successful scan.
                 metrics.Increment("worker.unmatchedscanbackgroundservice.job.completed");
                 logger.LogWarning(
-                    ex,
+                    scanException,
                     "Unmatched scan job {JobId} completed, but a post-completion side effect failed",
-                    jobId);
+                    unmatchedScanJobId);
+                return;
+            }
+
+            var statusBeforeFailure = unmatchedScanJob.Snapshot().Status;
+            if (statusBeforeFailure is not (UnmatchedScanStatus.Failed or UnmatchedScanStatus.Canceled))
+            {
+                RecordFailure(unmatchedScanJobId, scanException, stoppingToken);
+            }
+            if (ReportCanceledFailure(unmatchedScanJob, scanException)) return;
+            // RecordFailure swallows a failed status update: the job would stay active for good (every
+            // later start of its folder would join it), so the queue is made to fail it directly
+            if (!string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Failed, StringComparison.Ordinal))
+                queue.ForceFailed(unmatchedScanJobId, scanException.Message, UnmatchedScanFailure.ReasonOf(scanException));
+            // The queue announced the failure when it wrote it; a job it no longer holds can't be failed
+            if (!string.Equals(unmatchedScanJob.Snapshot().Status, UnmatchedScanStatus.Failed, StringComparison.Ordinal))
+            {
+                metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
+                logger.LogError(
+                    scanException,
+                    "Unmatched scan job {JobId} failed, but its failed status was not recorded: no failure is announced",
+                    unmatchedScanJobId);
                 return;
             }
 
             metrics.Increment("worker.unmatchedscanbackgroundservice.job.failed");
-            logger.LogError(ex, "Unmatched scan job {JobId} failed", jobId);
-            if (!string.Equals(terminalStatus, "Failed", StringComparison.Ordinal))
-            {
-                try
-                {
-                    queue.UpdateJob(jobId, "Failed", error: ex.Message);
-                }
-                catch (OperationCanceledException statusException) when (
-                    !stoppingToken.IsCancellationRequested)
-                {
-                    logger.LogWarning(
-                        statusException,
-                        "Unmatched scan job {JobId} failed, but its failed status update was canceled internally",
-                        jobId);
-                }
-                catch (Exception statusException) when (
-                    WorkerExceptionClassifier.IsNonFatal(statusException))
-                {
-                    logger.LogWarning(
-                        statusException,
-                        "Unmatched scan job {JobId} failed, but its failed status could not be recorded",
-                        jobId);
-                }
-            }
-
-            try
-            {
-                await hubContext.Clients.All.SendAsync(
-                    "UnmatchedScanComplete",
-                    new
-                    {
-                        jobId = jobId.ToString(),
-                        count = 0,
-                        error = UnmatchedScanPublicError.FromInternal(ex.Message)
-                    },
-                    stoppingToken);
-            }
-            catch (OperationCanceledException notificationException) when (
-                !stoppingToken.IsCancellationRequested)
-            {
-                logger.LogWarning(
-                    notificationException,
-                    "Unmatched scan job {JobId} failed, but its completion notification was canceled internally",
-                    jobId);
-            }
-            catch (Exception notificationException) when (
-                WorkerExceptionClassifier.IsNonFatal(notificationException))
-            {
-                logger.LogWarning(
-                    notificationException,
-                    "Unmatched scan job {JobId} failed, but its completion notification could not be published",
-                    jobId);
-            }
-        }
-
-        private bool TryGetTerminalJobStatus(Guid jobId, out string? terminalStatus)
-        {
-            terminalStatus = null;
-            try
-            {
-                if (!queue.TryGetJob(jobId, out var current)
-                    || current?.Status is not ("Completed" or "Failed"))
-                {
-                    return false;
-                }
-
-                terminalStatus = current.Status;
-                return true;
-            }
-            catch (Exception statusException) when (
-                WorkerExceptionClassifier.IsNonFatal(statusException))
-            {
-                logger.LogWarning(
-                    statusException,
-                    "Could not inspect terminal state for unmatched scan job {JobId}",
-                    jobId);
-                return false;
-            }
+            logger.LogError(scanException, "Unmatched scan job {JobId} failed", unmatchedScanJobId);
         }
 
         internal static List<List<string>> BuildGroupedFilesForFolder(
@@ -173,65 +161,30 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 embeddedTagsByFile);
     }
 
-    public partial class UnmatchedScanProcessor : IUnmatchedScanProcessor
+    public partial class UnmatchedScanProcessor
     {
-        private static readonly string[] AudioExtensions = { ".m4b", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wav" };
-        private sealed record StemGroup(string Stem, List<string> Files);
-        private sealed record GroupCandidate(string FilePath, string Stem, bool IsAncillary, string TitleKey, string AuthorKey);
-        private sealed record UnmatchedScanOutcome(
-            List<UnmatchedFileResult> Results,
-            List<string> Warnings);
-
-        private readonly IUnmatchedScanQueueService _queue;
-        private readonly IServiceScopeFactory _scopeFactory;
-        private readonly ILogger<UnmatchedScanProcessor> _logger;
-        private readonly IHubContext<SettingsHub> _hubContext;
-        private readonly IFfmpegService _ffmpegService;
-        private readonly IFileSystemSemanticsResolver _semanticsResolver;
-
-        public UnmatchedScanProcessor(
-            IUnmatchedScanQueueService queue,
-            IServiceScopeFactory scopeFactory,
-            ILogger<UnmatchedScanProcessor> logger,
-            IHubContext<SettingsHub> hubContext,
-            IFfmpegService ffmpegService,
-            IFileSystemSemanticsResolver semanticsResolver)
+        public async Task ProcessJobAsync(UnmatchedScanJob unmatchedScanJob, CancellationToken cancellationToken)
         {
-            _queue = queue;
-            _scopeFactory = scopeFactory;
-            _logger = logger;
-            _hubContext = hubContext;
-            _ffmpegService = ffmpegService;
-            _semanticsResolver = semanticsResolver;
-        }
+            _logger.LogInformation("Processing unmatched scan job {JobId} for {Path}", unmatchedScanJob.Id, unmatchedScanJob.RootFolderPath);
+            _queue.UpdateJob(unmatchedScanJob.Id, UnmatchedScanStatus.Processing);
+            // A job canceled meanwhile keeps its Canceled status: stop here rather than report it
+            unmatchedScanJob.CancellationToken.ThrowIfCancellationRequested();
 
-        public async Task ProcessJobAsync(UnmatchedScanJob job, CancellationToken cancellationToken)
-        {
-            _logger.LogInformation("Processing unmatched scan job {JobId} for {Path}", job.Id, job.RootFolderPath);
-            _queue.UpdateJob(job.Id, "Processing");
-
-            var outcome = await ScanAsync(job.RootFolderPath, cancellationToken);
+            var outcome = await ScanAsync(unmatchedScanJob.RootFolderPath, cancellationToken);
 
             _queue.UpdateJob(
-                job.Id,
-                "Completed",
+                unmatchedScanJob.Id,
+                UnmatchedScanStatus.Completed,
                 outcome.Results,
                 warnings: outcome.Warnings);
+            // A cancel that landed before the Completed write made the queue drop it: the job is Canceled,
+            // and the queue announced that stop (the Complete event of a scan comes from the queue's write)
+            unmatchedScanJob.CancellationToken.ThrowIfCancellationRequested();
             _logger.LogInformation(
                 "Unmatched scan job {JobId} completed: {Count} unmatched items, {WarningCount} warning(s)",
-                job.Id,
+                unmatchedScanJob.Id,
                 outcome.Results.Count,
                 outcome.Warnings.Count);
-
-            await _hubContext.Clients.All.SendAsync(
-                "UnmatchedScanComplete",
-                new
-                {
-                    jobId = job.Id.ToString(),
-                    count = outcome.Results.Count,
-                    warningCount = outcome.Warnings.Count
-                },
-                cancellationToken);
         }
 
         private async Task<UnmatchedScanOutcome> ScanAsync(string rootFolderPath, CancellationToken ct)
@@ -252,7 +205,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 || authorization.Path == null
                 || !authorization.Identity.HasValue)
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderInaccessible,
                     authorization.Error
                         ?? "The unmatched scan root could not be authorized safely.");
             }
@@ -282,7 +236,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 canonicalRootFolderPath);
             if (!pinnedRoot.VisiblePathMatches())
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderChanged,
                     "The unmatched scan root changed after authorization.");
             }
             var enumeration = ScanFileDiscovery.CollectCandidates(
@@ -296,7 +251,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
             if (enumeration.Issues.Any(issue =>
                     issue.Kind == ScanDiscoveryIssueKind.DirectoryGenerationChanged))
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderChanged,
                     "The unmatched scan root changed during enumeration.");
             }
 
@@ -309,7 +265,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     semantics));
             if (rootEnumerationFailure)
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderUnavailable,
                     "The unmatched scan root became unavailable during enumeration.");
             }
 
@@ -324,6 +281,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         : $"{skippedPathCount} paths could not be read and were skipped. Other readable library-import results were preserved.");
             }
 
+            // The enumeration can't be interrupted: a scan canceled during it stops here
+            ct.ThrowIfCancellationRequested();
             var candidates = enumeration.Candidates.ToList();
 
             // Filter to untracked files
@@ -431,7 +390,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                                 token);
                             if (!lease.MatchesCurrentPublication())
                             {
-                                throw new InvalidOperationException(
+                                throw new UnmatchedScanFailureException(
+                                    UnmatchedScanFailureReason.FolderChanged,
                                     "The unmatched metadata candidate changed during embedded-tag extraction.");
                             }
                         }

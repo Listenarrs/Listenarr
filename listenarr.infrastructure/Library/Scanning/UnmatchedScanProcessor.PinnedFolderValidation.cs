@@ -39,7 +39,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                         expectedNamespaceChangeToken,
                         StringComparison.Ordinal)))
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderChanged,
                     "The unmatched metadata folder changed after filesystem enumeration.");
             }
         }

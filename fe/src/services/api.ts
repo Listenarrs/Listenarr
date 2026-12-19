@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { NETWORK_ERROR_MESSAGE } from '@/services/httpStatus'
 import type {
   SearchResult,
   Download,
@@ -60,6 +61,9 @@ import type {
   AudiobookExternalIdentifier,
   AudiobookExternalIdentifierInput,
   UnmatchedFilesResponse,
+  UnmatchedScanServerStatus,
+  UnmatchedScanStartAnswer,
+  UnmatchedScanJobListItem,
   SavedUnmatchedResponse,
   RenamePreview,
   RenameOperation,
@@ -158,7 +162,7 @@ class ApiService {
       resp = await fetch(url, config)
     } catch (err) {
       logger.error('[ApiService] Network error', err)
-      throw new Error('Network error')
+      throw new Error(NETWORK_ERROR_MESSAGE)
     }
 
     if (resp.status === 401) {
@@ -209,7 +213,7 @@ class ApiService {
             resp = await fetch(url, retryConfig)
           } catch (err) {
             logger.error('[ApiService] Network error during CSRF retry', err)
-            throw new Error('Network error')
+            throw new Error(NETWORK_ERROR_MESSAGE)
           }
 
           if (resp.status === 401) {
@@ -998,14 +1002,55 @@ class ApiService {
     return this.request<{ message?: string }>(`/rootfolders/${id}${qs}`, { method: 'DELETE' })
   }
 
-  async scanUnmatchedFiles(rootFolderId: number): Promise<{ jobId: string }> {
-    return this.request<{ jobId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
+  // jobExternalId: made by the page and saved first, it names the job for good (status, results, cancel,
+  // its end event); the server's own id never leaves the server. Sending the same start again
+  // never runs the scan twice. A folder already scanned under another id (another tab or browser):
+  // the start joins that scan, and the answer names it (another jobExternalId) for the page to
+  // follow.
+  async scanUnmatchedFiles(
+    rootFolderId: number,
+    jobExternalId: string,
+  ): Promise<UnmatchedScanStartAnswer> {
+    return this.request<UnmatchedScanStartAnswer>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
       method: 'POST',
+      body: JSON.stringify({ jobExternalId }),
     })
   }
 
-  async getUnmatchedResults(jobId: string): Promise<UnmatchedFilesResponse> {
-    return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobId}`)
+  // A JSON body posted to an endpoint: the job event service's two calls (services/jobEvents), whose
+  // refusals are errors with their status and body
+  // The service asks the server as soon as the app opens, before the startup token has come: the first
+  // calls wait for it (one fetch for all of them) instead of being refused for lacking it
+  async postJson(endpoint: string, body: unknown): Promise<unknown> {
+    if (!this.antiforgeryToken) {
+      this.tokenReadyPromise ??= this.ensureAntiforgeryForCurrentAuth()
+    }
+    return this.request<unknown>(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  async getUnmatchedResults(jobExternalId: string): Promise<UnmatchedFilesResponse> {
+    return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobExternalId}`)
+  }
+
+  // Every unmatched scan job the server holds, whichever browser started it
+  async getUnmatchedJobs(): Promise<UnmatchedScanJobListItem[]> {
+    return this.request<UnmatchedScanJobListItem[]>('/rootfolders/unmatched-jobs')
+  }
+
+  // The page's start got no answer 5 times: the job must end failed, not canceled, even when the
+  // start reaches the server later. The reason is a code the server knows (start-unanswered)
+  async failUnmatchedScan(
+    jobExternalId: string,
+    reason: string,
+  ): Promise<{ jobExternalId: string; status: UnmatchedScanServerStatus }> {
+    return this.request<{ jobExternalId: string; status: UnmatchedScanServerStatus }>(
+      `/rootfolders/unmatched-jobs/${jobExternalId}/fail`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    )
   }
 
   async getSavedUnmatchedFiles(rootFolderId: number): Promise<SavedUnmatchedResponse> {

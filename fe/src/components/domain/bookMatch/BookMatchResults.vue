@@ -22,24 +22,19 @@
      searched: one search at a time. Once answered, the wheel's line says what was found, then
      fades out to the results. -->
 <template>
-  <div
+  <ResultsReveal
+    name="match-results"
     class="match-results"
-    :class="{
-      'match-results-placeholders': shouldKeepResultsRoom,
-      'match-results-pending': isPending,
-      'match-results-revealing': isRevealing && !isPending,
-    }"
-    :style="{
-      '--match-reveal-hold': `${resultsReveal.holdMs}ms`,
-      '--match-reveal-fade': `${resultsReveal.fadeMs}ms`,
-    }"
-    :aria-busy="isPending || isRevealing"
-    data-testid="match-results"
+    :class="{ 'match-results-placeholders': shouldKeepResultsRoom }"
+    :pending="isPending"
+    :pending-text="isSearching ? pendingText : 'Waiting: a search is running on another book'"
+    :revealing="isRevealing"
+    :reveal-text="foundText"
   >
     <!-- Always there: "No search request done" until a search, then what was found or not,
          and where the answer comes from -->
     <p
-      class="match-results-header"
+      class="match-results-header results-reveal-target"
       :class="isPending || !header.tone ? undefined : `match-search-${header.tone}`"
       :data-testid="HEADER_TEST_ID_BY_OUTCOME[header.outcome]"
     >
@@ -53,7 +48,7 @@
       <FindMatchResults
         v-if="searchResults.length"
         ref="listRef"
-        class="match-search-results"
+        class="match-search-results results-reveal-target"
         :search-results="searchResults"
         :selected-record-key="selectedRecordKey"
         :current-record-key="currentRecordKey"
@@ -99,28 +94,14 @@
         /></template>
       </FindMatchResults>
     </div>
-    <span v-if="isPending" class="match-results-spinner" data-testid="match-results-pending">
-      <PhSpinner class="ph-spin" :size="28" />
-      <span class="match-results-pending-text" data-testid="match-results-pending-text">
-        {{ isSearching ? pendingText : 'Waiting: a search is running on another book' }}
-      </span>
-    </span>
-    <span
-      v-else-if="isRevealing"
-      class="match-results-spinner match-results-found"
-      data-testid="match-results-found"
-    >
-      <PhCheckCircle :size="28" weight="fill" />
-      <span class="match-results-pending-text">{{ foundText }}</span>
-    </span>
-  </div>
+  </ResultsReveal>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, type ComponentPublicInstance } from 'vue'
-import { PhCheckCircle, PhSpinner, PhWarningCircle } from '@phosphor-icons/vue'
+import { PhWarningCircle } from '@phosphor-icons/vue'
 import FindMatchResults from './FindMatchResults.vue'
-import { resultsReveal } from '@/utils/resultsReveal'
+import ResultsReveal from '@/components/ui/ResultsReveal.vue'
 import type { SearchHeader, SearchHeaderOutcome, SearchTone } from '@/utils/bookSearch'
 import type { RecordKey } from '@/utils/bookMatch'
 import type { SearchResult } from '@/types'
@@ -206,80 +187,7 @@ defineExpose({ keepHeight, openRoom })
 </script>
 
 <style scoped>
-/* While a new search runs: the previous results greyed out, not clickable, under a spinning
-   wheel laid over them (it takes no room). Once answered, the wheel's line says what was found,
-   stays readable, then fades out while the results come out of grey, still not clickable */
-.match-results {
-  position: relative;
-}
-
-.match-results-pending .match-results-header,
-.match-results-pending .match-search-results {
-  opacity: 0.35;
-  pointer-events: none;
-  filter: grayscale(1);
-}
-
-.match-results-revealing .match-results-header,
-.match-results-revealing .match-search-results {
-  pointer-events: none;
-  animation: match-results-unveil var(--match-reveal-fade) ease-out var(--match-reveal-hold) both;
-}
-
-/* Over the spinner's colour, which comes later */
-.match-results-spinner.match-results-found {
-  color: var(--status-success);
-  animation: match-results-fade var(--match-reveal-fade) ease-in var(--match-reveal-hold) both;
-}
-
-@keyframes match-results-unveil {
-  from {
-    opacity: 0.35;
-    filter: grayscale(1);
-  }
-  to {
-    opacity: 1;
-    filter: none;
-  }
-}
-
-@keyframes match-results-fade {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-/* No fade with reduced motion: the line says what was found for the same time, then goes */
-@media (prefers-reduced-motion: reduce) {
-  .match-results-revealing .match-results-header,
-  .match-results-revealing .match-search-results,
-  .match-results-spinner.match-results-found {
-    animation: none;
-  }
-}
-
-.match-results-spinner {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  padding: 0 1rem;
-  color: var(--status-progress);
-  pointer-events: none;
-}
-
-.match-results-pending-text {
-  font-size: 0.8rem;
-  color: #ddd;
-  text-align: center;
-}
-
+/* The reveal is components/ui/ResultsReveal: the header and the results are what it greys out */
 /* Kept room: the list at its full height, results or not (fitted to its dialog when it is alone
    there, useResultsRoomFit) */
 .match-results-placeholders .match-search-results,

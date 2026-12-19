@@ -15,70 +15,78 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getActivePinia } from 'pinia'
 import type { SearchResult } from '@/types'
+import {
+  advancedSearch,
+  cancelUnmatchedScan,
+  completed,
+  completedEvent,
+  deferred,
+  disposeStores,
+  failedEvent,
+  failUnmatchedScan,
+  getSavedUnmatchedFiles,
+  getUnmatchedResults,
+  newStore,
+  nextJobExternalIds,
+  otherBrowser,
+  own,
+  resetHarness,
+  running,
+  scanEnds,
+  scanUnmatchedFiles,
+  serverPushes,
+  serverSays,
+  unmatchedFile,
+} from './support/libraryImportScanHarness'
 
 const startManualImport = vi.fn()
 const addToLibrary = vi.fn()
 const updateAudiobook = vi.fn()
 const prepareLibraryImportDestination = vi.fn()
-const advancedSearch = vi.fn()
-const scanUnmatchedFiles = vi.fn()
-const getUnmatchedResults = vi.fn()
-const getSavedUnmatchedFiles = vi.fn()
 const getAudibleMetadata = vi.fn()
-const getApplicationSettings = vi.fn()
-let unmatchedScanHandler:
-  | ((payload: { jobId: string; error?: string }) => void | Promise<void>)
-  | null = null
 
-vi.mock('@/services/api', () => ({
-  apiService: {
-    addToLibrary,
-    updateAudiobook,
-    prepareLibraryImportDestination,
-    startManualImport,
-    advancedSearch,
-    getAudibleMetadata,
-    getApplicationSettings,
-    scanUnmatchedFiles,
-    getUnmatchedResults,
-    getSavedUnmatchedFiles,
-  },
-}))
-
-vi.mock('@/services/signalr', () => ({
-  signalRService: {
-    onUnmatchedScanComplete: vi.fn((handler) => {
-      unmatchedScanHandler = handler
-      return () => {
-        unmatchedScanHandler = null
-      }
-    }),
-  },
-}))
-
-vi.mock('@/utils/logger', () => ({
-  logger: {
-    debug: vi.fn(),
-  },
-}))
+vi.mock('@/services/api', async () => {
+  const harness = await import('./support/libraryImportScanHarness')
+  return {
+    apiService: {
+      ...harness.apiModule.apiService,
+      addToLibrary,
+      updateAudiobook,
+      prepareLibraryImportDestination,
+      startManualImport,
+      getAudibleMetadata,
+    },
+  }
+})
+vi.mock(
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
+)
+vi.mock('@/utils/uuid', async () => (await import('./support/libraryImportScanHarness')).uuidModule)
+vi.mock(
+  '@/utils/logger',
+  async () => (await import('./support/libraryImportScanHarness')).loggerModule,
+)
 
 describe('library import store', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    unmatchedScanHandler = null
-    setActivePinia(createPinia())
+    resetHarness()
     addToLibrary.mockResolvedValue({ audiobook: { id: 42, basePath: '/library/Book' } })
     updateAudiobook.mockResolvedValue({})
     prepareLibraryImportDestination.mockResolvedValue({ target: '/library/Book' })
     startManualImport.mockResolvedValue({ importedCount: 3, totalCount: 3, results: [] })
-    advancedSearch.mockResolvedValue([])
-    getSavedUnmatchedFiles.mockResolvedValue({ items: [], lastScannedAt: null })
-    getApplicationSettings.mockResolvedValue({ defaultSearchRegion: 'fr' })
     getAudibleMetadata.mockResolvedValue({})
   })
+
+  afterEach(() => disposeStores(getActivePinia()))
 
   it('imports a match picked from an ASIN search with its series, genres and year', async () => {
     // What the metadata endpoint answers for an ASIN (Add New's ASIN search, used by Find Match)
@@ -465,81 +473,351 @@ describe('library import store', () => {
     },
   )
 
-  describe('a newer load or scan replaces the previous one', () => {
-    const unmatchedFile = (fullPath: string) => ({
-      fullPath,
-      sourceFiles: [fullPath],
-      bookFolder: '/srv',
-      relativePath: fullPath,
-      title: fullPath,
-      author: null,
-      series: null,
-      asin: null,
-      format: 'MP3',
-      fileCount: 1,
-    })
-    const completed = (jobId: string, fullPath: string) => ({
-      jobId,
-      status: 'Completed',
-      error: null,
-      warnings: [],
-      items: [unmatchedFile(fullPath)],
-    })
-    function deferred<T>() {
-      let resolve!: (value: T) => void
-      const promise = new Promise<T>((r) => (resolve = r))
-      return { promise, resolve }
-    }
-
-    it("ignores a replaced scan's late result", async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
-      const firstCheck = deferred<ReturnType<typeof completed>>()
-      scanUnmatchedFiles.mockImplementation(async (rootFolderId: number) => ({
-        jobId: `job-${rootFolderId}`,
-      }))
-      getUnmatchedResults.mockImplementation((jobId: string) =>
-        jobId === 'job-1' ? firstCheck.promise : Promise.resolve(completed(jobId, '/srv/2/B.mp3')),
-      )
-
-      const firstScan = store.triggerScan(1)
-      await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalledWith('job-1'))
-      await store.triggerScan(2)
-      firstCheck.resolve(completed('job-1', '/srv/1/A.mp3'))
-      await firstScan
-
-      expect(store.rootFolderId).toBe(2)
-      expect(Object.keys(store.items)).toEqual(['/srv/2/B.mp3'])
-      expect(store.scanStatus).toBe('done')
-      expect(JSON.parse(localStorage.getItem('listenarr-import-matches-2') ?? '{}')).toHaveProperty(
-        ['/srv/2/B.mp3'],
-      )
-    })
-
-    it("stops listening to the replaced scan's completion event", async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
-      scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-1' })
-      getUnmatchedResults.mockResolvedValue({
-        ...completed('job-1', '/srv/1/A.mp3'),
-        status: 'Queued',
-      })
+  describe('a scan is a task of the folder it was started on', () => {
+    it('keeps running while another folder is shown, and writes its results to its own folder only', async () => {
+      const store = await newStore()
+      nextJobExternalIds('job-1')
       await store.triggerScan(1)
-      const firstScanHandler = unmatchedScanHandler
+      expect(store.scanTask?.status).toBe('running')
 
       getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/2/B.mp3')] })
       await store.initFromRootFolder(2)
+      expect(store.scanTaskActive).toBe(true)
+      expect(store.scanStatus).toBe('done')
 
-      expect(firstScanHandler).not.toBeNull()
-      expect(unmatchedScanHandler).toBeNull()
-      getUnmatchedResults.mockResolvedValue(completed('job-1', '/srv/1/A.mp3'))
-      await firstScanHandler?.({ jobId: 'job-1' })
+      serverSays(() => completed('job-1', '/srv/1/A.mp3'))
+      scanEnds('job-1', undefined, own)
+      await flushPromises()
+
+      expect(store.scanTask).toMatchObject({ status: 'done', rootFolderId: 1, itemCount: 1 })
       expect(Object.keys(store.items)).toEqual(['/srv/2/B.mp3'])
+      expect(localStorage.getItem('listenarr-import-matches-1')).toBeNull()
     })
 
-    it("ignores a replaced load's late saved results", async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
+    it('shows its results when its folder is shown again before it ends, over a slower load', async () => {
+      const store = await newStore()
+      nextJobExternalIds('job-1')
+      await store.triggerScan(1)
+      getSavedUnmatchedFiles.mockResolvedValue({ items: [] })
+      await store.initFromRootFolder(2)
+      const slowLoad = deferred<{ items: ReturnType<typeof unmatchedFile>[] }>()
+      getSavedUnmatchedFiles.mockReturnValue(slowLoad.promise)
+      const load = store.initFromRootFolder(1)
+      expect(store.scanStatus).toBe('scanning')
+
+      serverSays(() => completed('job-1', '/srv/1/A.mp3', '/srv/1/A2.mp3'))
+      scanEnds('job-1', undefined, own)
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+      slowLoad.resolve({ items: [unmatchedFile('/srv/1/Old.mp3')] })
+      await load
+
+      expect(Object.keys(store.items)).toEqual(['/srv/1/A.mp3', '/srv/1/A2.mp3'])
+      expect(store.lastScannedAt).toBe('2026-10-21T10:42:00Z')
+    })
+
+    it('cancels the scan on the server, and says so instead of the previous results', async () => {
+      const store = await newStore()
+      nextJobExternalIds('job-1')
+      await store.triggerScan(1)
+      getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/1/Saved.mp3')] })
+
+      await store.cancelScan()
+
+      expect(cancelUnmatchedScan).toHaveBeenCalledWith('job-1')
+      expect(store.scanTask).toMatchObject({ status: 'canceled', errorReason: 'canceled-here' })
+      expect(Object.keys(store.items)).toEqual([])
+    })
+
+    it('ends canceled here, without bringing back the previous results', async () => {
+      const store = await newStore()
+      await store.triggerScan(1)
+      getSavedUnmatchedFiles.mockClear()
+
+      await store.cancelScan()
+
+      expect(store.scanTask).toMatchObject({ status: 'canceled', errorReason: 'canceled-here' })
+      expect(getSavedUnmatchedFiles).not.toHaveBeenCalled()
+    })
+
+    // Whether a Scan started a scan: the page says a scan is already running when it did not
+    it('says whether it started a scan', async () => {
+      const store = await newStore()
+
+      await expect(store.triggerScan(1)).resolves.toBe(true)
+      await expect(store.triggerScan(2)).resolves.toBe(false)
+    })
+
+    // One scan at a time: a Scan while one runs never starts another, nor cancels it (the page
+    // says a scan is already running)
+    it('starts no scan of another folder while a scan runs', async () => {
+      const store = await newStore()
+      await store.triggerScan(1)
+
+      await store.triggerScan(2)
+
+      expect(scanUnmatchedFiles).toHaveBeenCalledOnce()
+      expect(cancelUnmatchedScan).not.toHaveBeenCalled()
+      expect(store.scanTask).toMatchObject({ jobExternalId: 'job-1', status: 'running' })
+    })
+
+    it('does not start a second scan of the folder already being scanned', async () => {
+      const store = await newStore()
+      nextJobExternalIds('job-1')
+      await store.triggerScan(1)
+
+      await store.triggerScan(1)
+
+      expect(scanUnmatchedFiles).toHaveBeenCalledTimes(1)
+      expect(cancelUnmatchedScan).not.toHaveBeenCalled()
+      expect(store.scanTask?.status).toBe('running')
+    })
+
+    it("does not show another folder's rows when the scan of a new one fails to start", async () => {
+      const store = await newStore()
+      getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/1/A.mp3')] })
+      await store.initFromRootFolder(1)
+      scanUnmatchedFiles.mockRejectedValue(Object.assign(new Error('offline'), { status: 500 }))
+
+      await store.triggerScan(2)
+
+      expect(store.scanTask).toMatchObject({ rootFolderId: 2, status: 'failed' })
+      expect(failUnmatchedScan).toHaveBeenCalled()
+      expect(store.itemList).toEqual([])
+    })
+
+    // A failure without a reason (an older server) is reported as scan-failed
+    it.each([
+      ['folder-changed', 'folder-changed'],
+      [undefined, 'scan-failed'],
+    ])('reports a failed scan with its reason (%s)', async (errorReason, reported) => {
+      const store = await newStore()
+      nextJobExternalIds('job-1')
+      await store.triggerScan(1)
+
+      serverPushes(failedEvent('job-1', { error: 'The root folder is unavailable.', errorReason }))
+
+      expect(store.scanTask).toMatchObject({
+        status: 'failed',
+        error: 'The root folder is unavailable.',
+        errorReason: reported,
+      })
+      expect(store.scanStatus).toBe('idle')
+    })
+
+    it('names the folder it scans, so the task can be shown on any page', async () => {
+      const { getRootFolders } = await import('./support/libraryImportScanHarness')
+      getRootFolders.mockResolvedValue([
+        { id: 1, name: 'Audiobooks A', path: '/srv/1' },
+        { id: 2, name: '', path: '/srv/2' },
+      ])
+      const store = await newStore()
+      nextJobExternalIds('job-1', 'job-2')
+
+      await store.triggerScan(1)
+      expect(store.scanTask?.folderName).toBe('Audiobooks A')
+      expect(store.scanTask?.folderPath).toBe('/srv/1')
+
+      scanEnds('job-1', undefined, own)
+      await flushPromises()
+      await store.triggerScan(2)
+      expect(store.scanTask?.folderName).toBe('/srv/2')
+    })
+
+    describe('the scans the page knows', () => {
+      it('leaves the earlier scan of its folder in the history when the server refuses its start', async () => {
+        const store = await newStore()
+        nextJobExternalIds('job-1', 'job-2')
+        serverSays((jobExternalId: string) => completed(jobExternalId, '/srv/1/A.mp3'))
+        await store.triggerScan(1)
+        scanEnds('job-1', undefined, own)
+        await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+        scanUnmatchedFiles.mockRejectedValue(
+          Object.assign(new Error('refused'), { code: 'root_folder_scan_unavailable' }),
+        )
+
+        await store.triggerScan(1)
+
+        expect(store.scanTask).toMatchObject({ jobExternalId: 'job-2', status: 'failed' })
+        expect(store.scanHistory[0]).toMatchObject({ jobExternalId: 'job-1' })
+      })
+
+      it('counts a past scan that found nothing as results', async () => {
+        const store = await newStore()
+        getSavedUnmatchedFiles.mockResolvedValue({
+          lastScannedAt: '2026-10-21T10:42:00Z',
+          warnings: [],
+          items: [],
+        })
+
+        await store.initFromRootFolder(1)
+
+        expect(store.scanStatus).toBe('done')
+      })
+
+      it('has no results for a folder never scanned', async () => {
+        const store = await newStore()
+        getSavedUnmatchedFiles.mockResolvedValue({ lastScannedAt: null, warnings: [], items: [] })
+
+        await store.initFromRootFolder(1)
+
+        expect(store.scanStatus).toBe('idle')
+      })
+
+      it('keeps the previous scans when a new one starts, newest first', async () => {
+        const store = await newStore()
+        serverSays((jobExternalId: string) => completed(jobExternalId))
+        await store.triggerScan(1)
+        scanEnds('job-1', undefined, own)
+        await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+
+        await store.triggerScan(2)
+
+        expect(store.scanTask?.jobExternalId).toBe('job-2')
+        expect(store.scanHistory.map((scan) => scan.jobExternalId)).toEqual(['job-1'])
+      })
+
+      it('keeps a scan canceled before another one starts', async () => {
+        const store = await newStore()
+        await store.triggerScan(1)
+        await store.cancelScan()
+
+        await store.triggerScan(2)
+
+        expect(store.scanHistory.map((scan) => [scan.jobExternalId, scan.status])).toEqual([
+          ['job-1', 'canceled'],
+        ])
+      })
+    })
+
+    it('keeps the matches already made in a folder it scans without loading it first', async () => {
+      const store = await newStore()
+      const match = { title: 'Book B', asin: 'B000000002' }
+      localStorage.setItem(
+        'listenarr-import-matches-2',
+        JSON.stringify({
+          '/srv/2/B.mp3': { selectedMatch: match, hasSearched: true, selected: true },
+        }),
+      )
+      nextJobExternalIds('job-2')
+      serverSays(() => completed('job-2', '/srv/2/B.mp3'))
+
+      await store.triggerScan(2)
+      scanEnds('job-2', undefined, own)
+
+      await vi.waitFor(() =>
+        expect(store.items['/srv/2/B.mp3']).toMatchObject({
+          selectedMatch: match,
+          hasSearched: true,
+          selected: true,
+        }),
+      )
+    })
+
+    it('keeps the saved matches when a scan is canceled and its folder scanned again', async () => {
+      const store = await newStore()
+      const match = { title: 'Book A', asin: 'B000000001' }
+      localStorage.setItem(
+        'listenarr-import-matches-1',
+        JSON.stringify({
+          '/srv/1/A.mp3': { selectedMatch: match, hasSearched: true, selected: true },
+        }),
+      )
+      serverSays((jobExternalId: string) =>
+        jobExternalId === 'job-1' ? running('job-1') : completed(jobExternalId, '/srv/1/A.mp3'),
+      )
+
+      await store.triggerScan(1)
+      await store.cancelScan()
+      await store.triggerScan(1)
+      scanEnds('job-2', undefined, own)
+
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+      expect(store.items['/srv/1/A.mp3']).toMatchObject({ selectedMatch: match, selected: true })
+      expect(JSON.parse(localStorage.getItem('listenarr-import-matches-1') ?? '{}')).toMatchObject({
+        '/srv/1/A.mp3': { selectedMatch: match, selected: true },
+      })
+    })
+
+    it('stops Start Matching when another folder is scanned, and drops the late answer of a row it no longer shows', async () => {
+      const store = await newStore()
+      getSavedUnmatchedFiles.mockResolvedValue({
+        items: [unmatchedFile('/srv/5/B1.mp3'), unmatchedFile('/srv/5/B2.mp3')],
+      })
+      await store.initFromRootFolder(5)
+      const firstSearch = deferred<SearchResult[]>()
+      advancedSearch.mockReturnValueOnce(firstSearch.promise)
+      nextJobExternalIds('job-4')
+      serverSays(() => completed('job-4', '/srv/4/A.mp3'))
+
+      store.startProcessing()
+      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
+      await store.triggerScan(4)
+      scanEnds('job-4', undefined, own)
+      await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+      firstSearch.resolve([{ title: 'Book B1' } as SearchResult])
+      await flushPromises()
+
+      expect(Object.keys(store.items)).toEqual(['/srv/4/A.mp3'])
+      expect(store.isProcessing).toBe(false)
+      expect(advancedSearch).toHaveBeenCalledTimes(1)
+      expect(
+        Object.keys(JSON.parse(localStorage.getItem('listenarr-import-matches-4') ?? '{}')),
+      ).toEqual(['/srv/4/A.mp3'])
+    })
+
+    it('keeps Start Matching going when the folder it matches is scanned again', async () => {
+      const store = await newStore()
+      localStorage.clear()
+      const scanItems = [
+        { ...unmatchedFile('/srv/5/B1.mp3'), title: 'Book B1', durationSeconds: 36000 },
+        { ...unmatchedFile('/srv/5/B2.mp3'), title: 'Book B2', durationSeconds: 36000 },
+      ]
+      getSavedUnmatchedFiles.mockResolvedValue({ items: scanItems })
+      await store.initFromRootFolder(5)
+      const firstSearch = deferred<SearchResult[]>()
+      advancedSearch.mockReturnValueOnce(firstSearch.promise)
+      nextJobExternalIds('job-5')
+      serverSays(() => ({
+        ...completed('job-5', '/srv/5/B1.mp3', '/srv/5/B2.mp3'),
+        items: scanItems,
+      }))
+
+      store.startProcessing()
+      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
+      await store.triggerScan(5)
+      scanEnds('job-5', undefined, own)
+      firstSearch.resolve([{ asin: 'B00TEST001', title: 'Book B1', runtime: 600 } as SearchResult])
+
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+      expect(advancedSearch).toHaveBeenCalledTimes(2)
+      expect(store.items['/srv/5/B1.mp3']?.selectedMatch?.title).toBe('Book B1')
+    })
+
+    it('does not let a stopped Start Matching run end the run started after it', async () => {
+      const store = await newStore()
+      getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/5/B1.mp3')] })
+      await store.initFromRootFolder(5)
+      const stoppedSearch = deferred<SearchResult[]>()
+      const nextSearch = deferred<SearchResult[]>()
+      advancedSearch
+        .mockReturnValueOnce(stoppedSearch.promise)
+        .mockReturnValueOnce(nextSearch.promise)
+
+      store.startProcessing()
+      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
+      store.stopProcessing()
+      store.startProcessing()
+      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(2))
+      stoppedSearch.resolve([])
+      await flushPromises()
+      expect(store.isProcessing).toBe(true)
+
+      nextSearch.resolve([{ title: 'Book B1' } as SearchResult])
+      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
+    })
+
+    it("ignores a load's late saved results once another folder is shown", async () => {
+      const store = await newStore()
       const firstLoad = deferred<{ items: ReturnType<typeof unmatchedFile>[] }>()
       getSavedUnmatchedFiles.mockImplementation((rootFolderId: number) =>
         rootFolderId === 1
@@ -555,192 +833,40 @@ describe('library import store', () => {
       expect(store.rootFolderId).toBe(2)
       expect(Object.keys(store.items)).toEqual(['/srv/2/B.mp3'])
     })
-
-    it('keeps the matches already made in a folder it scans without loading it first', async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
-      const match = { title: 'Book B', asin: 'B000000002' }
-      localStorage.setItem(
-        'listenarr-import-matches-2',
-        JSON.stringify({
-          '/srv/2/B.mp3': { selectedMatch: match, hasSearched: true, selected: true },
-        }),
-      )
-      scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-2' })
-      getUnmatchedResults.mockResolvedValue(completed('job-2', '/srv/2/B.mp3'))
-
-      await store.triggerScan(2)
-
-      expect(store.items['/srv/2/B.mp3']).toMatchObject({
-        selectedMatch: match,
-        hasSearched: true,
-        selected: true,
-      })
-    })
-
-    it('keeps the saved matches when a scan of a folder that was not loaded is replaced by another scan of it', async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
-      const match = { title: 'Book A', asin: 'B000000001' }
-      localStorage.setItem(
-        'listenarr-import-matches-1',
-        JSON.stringify({
-          '/srv/1/A.mp3': { selectedMatch: match, hasSearched: true, selected: true },
-        }),
-      )
-      getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/2/B.mp3')] })
-      await store.initFromRootFolder(2)
-      const firstCheck = deferred<ReturnType<typeof completed>>()
-      let jobCount = 0
-      scanUnmatchedFiles.mockImplementation(async () => ({ jobId: `job-${++jobCount}` }))
-      getUnmatchedResults.mockImplementation((jobId: string) =>
-        jobId === 'job-1' ? firstCheck.promise : Promise.resolve(completed(jobId, '/srv/1/A.mp3')),
-      )
-
-      const firstScan = store.triggerScan(1)
-      await vi.waitFor(() => expect(getUnmatchedResults).toHaveBeenCalledWith('job-1'))
-      await store.triggerScan(1)
-      firstCheck.resolve(completed('job-1', '/srv/1/A.mp3'))
-      await firstScan
-
-      expect(store.items['/srv/1/A.mp3']).toMatchObject({ selectedMatch: match, selected: true })
-      expect(JSON.parse(localStorage.getItem('listenarr-import-matches-1') ?? '{}')).toMatchObject({
-        '/srv/1/A.mp3': { selectedMatch: match, selected: true },
-      })
-    })
-
-    it('stops Start Matching when another folder is scanned, and drops the late answer of a row it no longer shows', async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
-      localStorage.clear()
-      getSavedUnmatchedFiles.mockResolvedValue({
-        items: [unmatchedFile('/srv/5/B1.mp3'), unmatchedFile('/srv/5/B2.mp3')],
-      })
-      await store.initFromRootFolder(5)
-      const firstSearch = deferred<SearchResult[]>()
-      advancedSearch.mockReturnValueOnce(firstSearch.promise)
-      scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-4' })
-      getUnmatchedResults.mockResolvedValue(completed('job-4', '/srv/4/A.mp3'))
-
-      store.startProcessing()
-      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
-      await store.triggerScan(4)
-      firstSearch.resolve([{ title: 'Book B1' } as SearchResult])
-      await new Promise((resolve) => setTimeout(resolve, 0))
-
-      expect(Object.keys(store.items)).toEqual(['/srv/4/A.mp3'])
-      expect(store.isProcessing).toBe(false)
-      expect(advancedSearch).toHaveBeenCalledTimes(1)
-      expect(
-        Object.keys(JSON.parse(localStorage.getItem('listenarr-import-matches-4') ?? '{}')),
-      ).toEqual(['/srv/4/A.mp3'])
-    })
-
-    it('keeps Start Matching going when the folder it matches is scanned again', async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
-      localStorage.clear()
-      const scanItems = [
-        { ...unmatchedFile('/srv/5/B1.mp3'), title: 'Book B1', durationSeconds: 36000 },
-        { ...unmatchedFile('/srv/5/B2.mp3'), title: 'Book B2', durationSeconds: 36000 },
-      ]
-      getSavedUnmatchedFiles.mockResolvedValue({ items: scanItems })
-      await store.initFromRootFolder(5)
-      const firstSearch = deferred<SearchResult[]>()
-      advancedSearch.mockReturnValueOnce(firstSearch.promise)
-      scanUnmatchedFiles.mockResolvedValue({ jobId: 'job-5' })
-      getUnmatchedResults.mockResolvedValue({
-        ...completed('job-5', '/srv/5/B1.mp3'),
-        items: scanItems,
-      })
-
-      store.startProcessing()
-      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
-      await store.triggerScan(5)
-      firstSearch.resolve([{ asin: 'B00TEST001', title: 'Book B1', runtime: 600 } as SearchResult])
-
-      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
-      expect(advancedSearch).toHaveBeenCalledTimes(2)
-      expect(store.items['/srv/5/B1.mp3']?.selectedMatch?.title).toBe('Book B1')
-    })
-
-    it('does not let a stopped Start Matching run end the run started after it', async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
-      localStorage.clear()
-      getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/5/B1.mp3')] })
-      await store.initFromRootFolder(5)
-      const stoppedSearch = deferred<SearchResult[]>()
-      const nextSearch = deferred<SearchResult[]>()
-      advancedSearch
-        .mockReturnValueOnce(stoppedSearch.promise)
-        .mockReturnValueOnce(nextSearch.promise)
-
-      store.startProcessing()
-      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(1))
-      store.stopProcessing()
-      store.startProcessing()
-      await vi.waitFor(() => expect(advancedSearch).toHaveBeenCalledTimes(2))
-      stoppedSearch.resolve([])
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      expect(store.isProcessing).toBe(true)
-
-      nextSearch.resolve([{ title: 'Book B1' } as SearchResult])
-      await vi.waitFor(() => expect(store.isProcessing).toBe(false))
-    })
-
-    it("does not show another folder's rows while scanning a new one", async () => {
-      const { useLibraryImportStore } = await import('@/stores/libraryImport')
-      const store = useLibraryImportStore()
-      getSavedUnmatchedFiles.mockResolvedValue({ items: [unmatchedFile('/srv/1/A.mp3')] })
-      await store.initFromRootFolder(1)
-      scanUnmatchedFiles.mockRejectedValue(new Error('offline'))
-
-      await store.triggerScan(2)
-
-      expect(store.scanStatus).toBe('error')
-      expect(store.itemList).toEqual([])
-    })
   })
 
-  it('ignores foreign scan completions until its own job id is assigned', async () => {
-    const { useLibraryImportStore } = await import('@/stores/libraryImport')
-    const store = useLibraryImportStore()
-
-    scanUnmatchedFiles.mockImplementation(async () => {
-      await unmatchedScanHandler?.({ jobId: 'foreign-job' })
-      return { jobId: 'own-job' }
-    })
-    getUnmatchedResults.mockImplementation(async (jobId: string) => {
-      expect(jobId).toBe('own-job')
-      return {
-        jobId,
-        status: 'Completed',
-        error: null,
-        warnings: ['One path could not be read and was skipped.'],
-        items: [
-          {
-            fullPath: 'C:\\incoming\\Book A.mp3',
-            sourceFiles: ['C:\\incoming\\Book A.mp3'],
-            bookFolder: 'C:\\incoming',
-            relativePath: 'Book A',
-            title: 'Book A',
-            author: 'Author A',
-            series: null,
-            asin: null,
-            format: 'MP3',
-            fileCount: 1,
-          },
-        ],
-      }
+  it('ignores the end of a scan that is not its own', async () => {
+    const store = await newStore()
+    nextJobExternalIds('own-job')
+    getUnmatchedResults.mockResolvedValue({
+      status: 'Completed',
+      completedAt: '2026-10-21T10:42:00Z',
+      warnings: ['One path could not be read and was skipped.'],
+      items: [
+        {
+          fullPath: 'C:\\incoming\\Book A.mp3',
+          sourceFiles: ['C:\\incoming\\Book A.mp3'],
+          bookFolder: 'C:\\incoming',
+          relativePath: 'Book A',
+          title: 'Book A',
+          author: 'Author A',
+          series: null,
+          asin: null,
+          format: 'MP3',
+          fileCount: 1,
+        },
+      ],
     })
 
-    await store.triggerScan(7)
+    await store.triggerScan(1)
+    // Another browser's scan of the same folder ends first: its end is not this page's
+    serverPushes(completedEvent('foreign-job', 3, {}, { origin: otherBrowser }))
+    scanEnds('own-job', 1, own)
 
+    await vi.waitFor(() => expect(store.scanStatus).toBe('done'))
     expect(getUnmatchedResults).not.toHaveBeenCalledWith('foreign-job')
     expect(getUnmatchedResults).toHaveBeenCalledWith('own-job')
     expect(Object.keys(store.items)).toEqual(['C:\\incoming\\Book A.mp3'])
-    expect(store.scanStatus).toBe('done')
     expect(store.scanWarnings).toEqual(['One path could not be read and was skipped.'])
   })
 

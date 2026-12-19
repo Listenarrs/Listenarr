@@ -169,7 +169,9 @@ describe('LibraryImportFooter', () => {
 
     const importButton = wrapper.get('button.btn.btn-primary')
     expect(importButton.attributes('disabled')).toBeDefined()
-    expect(importButton.attributes('title')).toContain('filesystem initialization')
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toContain(
+      'filesystem initialization',
+    )
     await importButton.trigger('click')
     expect(importSelected).not.toHaveBeenCalled()
   })
@@ -207,6 +209,119 @@ describe('LibraryImportFooter', () => {
     store.action = 'hardlink/copy'
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[data-testid="move-policy-warning"]').exists()).toBe(false)
+  })
+
+  // The failure panel hides the rows: their books can't be imported unseen
+  it('disables Import, saying why, while the folder shown has a failed scan', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryImportStore()
+    useFilesystemReadinessStore().readiness = {
+      isReady: true,
+      status: 'ready',
+      databaseConnected: true,
+      migrationsCurrent: true,
+      errorCode: null,
+      filesystemReady: true,
+      filesystemStatus: 'Ready',
+      filesystemPhase: null,
+      filesystemErrorCode: null,
+      filesystemErrorMessage: null,
+    }
+    store.items = {
+      '/incoming/Book 1.mp3': {
+        id: '/incoming/Book 1.mp3',
+        fullPath: '/incoming/Book 1.mp3',
+        sourceFiles: ['/incoming/Book 1.mp3'],
+        folderPath: '/incoming',
+        relativePath: 'Book 1',
+        folderName: 'Book 1',
+        format: 'MP3',
+        fileCount: 1,
+        selectedMatch: { title: 'Book 1', authors: [] } as unknown as SearchResult,
+        hasSearched: true,
+        isSearching: false,
+        selected: true,
+      },
+    }
+    const wrapper = mount(LibraryImportFooter, {
+      props: {
+        folders: [{ id: 1, path: '/library' }] as unknown as RootFolder[],
+        unfinishedScan: null,
+      },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+    const importButton = () => wrapper.find('button.btn.btn-primary')
+    expect((importButton().element as HTMLButtonElement).disabled).toBe(false)
+
+    await wrapper.setProps({ unfinishedScan: 'failed' })
+
+    expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+      'The last scan of this folder failed: scan it again to import its books',
+    )
+
+    await wrapper.setProps({ unfinishedScan: 'canceled' })
+
+    expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+      'The last scan of this folder was canceled: scan it again to import its books',
+    )
+  })
+
+  // The failure panel hides the rows: nothing may be matched or counted among them
+  // Start Matching keeps canary's rule (shown while a row was never searched; issue #1289 changes it):
+  // with the rows hidden behind the failure, it goes too
+  it('hides Start Matching and counts no selection while the latest scan failed', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useLibraryImportStore()
+    useFilesystemReadinessStore().readiness = {
+      isReady: true,
+      status: 'ready',
+      databaseConnected: true,
+      migrationsCurrent: true,
+      errorCode: null,
+      filesystemReady: true,
+      filesystemStatus: 'Ready',
+      filesystemPhase: null,
+      filesystemErrorCode: null,
+      filesystemErrorMessage: null,
+    }
+    store.items = {
+      '/incoming/Book 1.mp3': {
+        id: '/incoming/Book 1.mp3',
+        fullPath: '/incoming/Book 1.mp3',
+        sourceFiles: ['/incoming/Book 1.mp3'],
+        folderPath: '/incoming',
+        relativePath: 'Book 1',
+        folderName: 'Book 1',
+        format: 'MP3',
+        fileCount: 1,
+        selectedMatch: { title: 'Book 1', authors: [] } as unknown as SearchResult,
+        hasSearched: false,
+        isSearching: false,
+        selected: true,
+      },
+    }
+    const wrapper = mount(LibraryImportFooter, {
+      props: {
+        folders: [{ id: 1, path: '/library' }] as unknown as RootFolder[],
+        unfinishedScan: null,
+      },
+      global: { plugins: [pinia] },
+    })
+    await flushPromises()
+    const startMatching = () =>
+      wrapper.findAll('button').find((button) => button.text().includes('Start Matching'))
+    expect(startMatching()).toBeDefined()
+    expect(wrapper.find('.selected-label').text()).toBe('1 selected')
+
+    await wrapper.setProps({ unfinishedScan: 'failed' })
+
+    expect(startMatching()).toBeUndefined()
+    expect(wrapper.find('.selected-label').exists()).toBe(false)
   })
 
   it('disables Import while a matching search or a Find Match search is running', async () => {
@@ -317,7 +432,9 @@ describe('LibraryImportFooter', () => {
     )
     const importButton = wrapper.get('button.btn.btn-primary')
     expect(importButton.attributes('disabled')).toBeDefined()
-    expect(importButton.attributes('title')).toBe('Select the folder to import into')
+    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+      'Select the folder to import into',
+    )
     await importButton.trigger('click')
     expect(importSelected).not.toHaveBeenCalled()
 
@@ -529,13 +646,15 @@ describe('LibraryImportFooter', () => {
 
       const importButton = wrapper.get('button.btn.btn-primary')
       expect(importButton.attributes('disabled')).toBeDefined()
-      expect(importButton.attributes('title')).toBe('Select the quality profile for new books')
+      expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+        'Select the quality profile for new books',
+      )
       await importButton.trigger('click')
       expect(importSelected).not.toHaveBeenCalled()
 
       await wrapper.get(profileSelector).setValue('3')
       expect(importButton.attributes('disabled')).toBeUndefined()
-      expect(importButton.attributes('title')).toBeUndefined()
+      expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBeUndefined()
       await importButton.trigger('click')
       expect(importSelected).toHaveBeenCalledWith('', 3)
     })

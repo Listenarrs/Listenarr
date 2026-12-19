@@ -19,12 +19,21 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiService } from '@/services/api'
+import { server } from './support/libraryImportScanHarness'
 import type { SearchResult } from '@/types'
 import { useLibraryImportStore, type LibraryImportItem } from '@/stores/libraryImport'
 import LibraryImportSearchModal from '@/components/domain/audiobook/LibraryImportSearchModal.vue'
 
 const getProtectedImageSrc = vi.fn(() => 'https://example.com/protected.jpg')
 
+vi.mock(
+  '@/services/jobEvents',
+  async () => (await import('./support/libraryImportScanHarness')).jobEventsModule,
+)
+vi.mock(
+  '@/services/jobEvents/jobEventIdentity',
+  async () => (await import('./support/libraryImportScanHarness')).identityModule,
+)
 vi.mock('@/composables/useProtectedImages', () => ({
   useProtectedImages: () => ({
     getProtectedImageSrc,
@@ -236,7 +245,7 @@ describe('LibraryImportSearchModal', () => {
       authors: [{ name: 'SenLinYu' }],
     } as SearchResult)
     expect(store.items[item.id]?.matchAssessment?.confidence).toBeCloseTo(0.3)
-    const savedResults = vi.fn().mockResolvedValue({
+    server.queryAnswers.set('folderResults', () => ({
       items: [
         {
           fullPath: item.id,
@@ -250,8 +259,7 @@ describe('LibraryImportSearchModal', () => {
           durationSeconds: 30000,
         },
       ],
-    })
-    Object.assign(apiService, { getSavedUnmatchedFiles: savedResults })
+    }))
     await store.initFromRootFolder(1)
     expect(store.items[item.id]?.selectedMatch?.asin).toBe('B00MANUAL1')
     expect(store.items[item.id]?.selected).toBe(true)

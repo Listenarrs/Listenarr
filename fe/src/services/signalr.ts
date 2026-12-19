@@ -27,6 +27,7 @@ import { setConnected, setLastError, setReconnectAttempts } from './signalrEvent
 import { logger } from '@/utils/logger'
 import { API_BASE_URL } from '@/services/apiBase'
 import { normalizeQueueSnapshot } from '@/utils/queueSnapshot'
+import { JobEventListeners } from '@/services/jobEvents/jobEventListeners'
 
 // SignalR client for real-time download updates
 // Using native WebSocket with fallback to long polling
@@ -236,9 +237,8 @@ class SignalRService {
   private indexersUpdatedCallbacks: Set<
     (payload?: { created?: number; skipped?: number }) => void
   > = new Set()
-  private unmatchedScanCompleteCallbacks: Set<
-    (payload: { jobId: string; count: number; error?: string }) => void
-  > = new Set()
+  // The job events and the settings connection's state, for the job event service
+  private readonly jobEvents = new JobEventListeners()
   private pingInterval: number | null = null
   private visibilityListener: (() => void) | null = null
   // Connection state listeners (for UI to subscribe to connect/disconnect events)
@@ -522,11 +522,10 @@ class SignalRService {
         }
         break
 
+      case 'JobEventsOverflow':
       case 'UnmatchedScanComplete':
-        if (args && args[0]) {
-          const payload = args[0] as { jobId: string; count: number; error?: string }
-          this.unmatchedScanCompleteCallbacks.forEach((cb) => cb(payload))
-        }
+      case 'UnmatchedScanJobChanged':
+        if (args && args[0]) this.jobEvents.dispatch(target, args[0])
         break
     }
   }
@@ -647,6 +646,7 @@ class SignalRService {
         // Send handshake on the settings connection as well
         const handshake = { protocol: 'json', version: 1 }
         this.sendOn(this.settingsConnection, JSON.stringify(handshake) + '\x1e')
+        this.jobEvents.connected()
       }
 
       this.settingsConnection.onmessage = (ev) => {
@@ -657,6 +657,7 @@ class SignalRService {
       this.settingsConnection.onclose = () => {
         if (import.meta.env.DEV) console.log('[SignalR] settings connection closed')
         this.isSettingsConnecting = false
+        this.jobEvents.disconnected()
         // Try to reconnect with exponential backoff
         this.settingsReconnectAttempts++
         const rawDelay = this.reconnectDelay * Math.pow(1.5, this.settingsReconnectAttempts - 1)
@@ -837,15 +838,12 @@ class SignalRService {
     }
   }
 
-  // Subscribe to unmatched scan completion notifications
-  onUnmatchedScanComplete(
-    callback: (payload: { jobId: string; count: number; error?: string }) => void,
-  ): () => void {
-    this.unmatchedScanCompleteCallbacks.add(callback)
-    return () => {
-      this.unmatchedScanCompleteCallbacks.delete(callback)
-    }
-  }
+  // The settings hub, where the job events come: connected (events may have been missed before) or lost,
+  // and every job event (every job type), named as the server sent it
+  onJobEventsConnected = (callback: () => void) => this.jobEvents.onConnected(callback)
+  onJobEventsDisconnected = (callback: () => void) => this.jobEvents.onDisconnected(callback)
+  onJobEvent = (callback: (eventName: string, event: unknown) => void) =>
+    this.jobEvents.onEvent(callback)
 
   // Subscribe to files removed notifications
   onFilesRemoved(

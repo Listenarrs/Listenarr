@@ -84,15 +84,23 @@
     </div>
 
     <div class="footer-center">
-      <button
-        v-if="store.hasUnprocessedItems && !store.isProcessing"
-        class="btn btn-secondary btn-sm"
-        :disabled="isImporting"
-        @click="store.startProcessing()"
+      <!-- Canary's rule (issue #1289 changes it), plus: not while the failure panel hides the rows
+           (the latest scan failed or was canceled), as for Import -->
+      <!-- A disabled button shows no tooltip of its own: its wrapper does -->
+      <span
+        v-if="store.hasUnprocessedItems && !store.isProcessing && !unfinishedScan"
+        data-testid="footer-start-matching-wrap"
+        :title="resultsUpdatingReason"
       >
-        <PhPlay :size="14" />
-        Start Matching
-      </button>
+        <button
+          class="btn btn-secondary btn-sm"
+          :disabled="isImporting || resultsUpdating"
+          @click="store.startProcessing()"
+        >
+          <PhPlay :size="14" />
+          Start Matching
+        </button>
+      </span>
 
       <template v-if="store.isProcessing">
         <PhSpinner class="ph-spin" :size="14" />
@@ -114,24 +122,28 @@
       <span v-if="displayImportCount > 0" class="selected-label">
         {{ displayImportCount }} selected
       </span>
-      <button
-        class="btn btn-primary"
-        :disabled="
-          store.selectedCount === 0 ||
-          store.isProcessing ||
-          store.findMatchSearching ||
-          isImporting ||
-          !filesystemReadinessStore.filesystemReady ||
-          destinationMissing ||
-          qualityProfileMissing
-        "
-        :title="importDisabledReason"
-        @click="handleImport"
-      >
-        <PhSpinner v-if="isImporting" class="ph-spin" :size="14" />
-        <PhDownload v-else :size="14" />
-        {{ importButtonLabel }}
-      </button>
+      <!-- A disabled button shows no tooltip of its own (Firefox): its wrapper does -->
+      <span data-testid="footer-import-wrap" :title="importDisabledReason">
+        <button
+          class="btn btn-primary"
+          :disabled="
+            !!unfinishedScan ||
+            store.selectedCount === 0 ||
+            store.isProcessing ||
+            store.findMatchSearching ||
+            resultsUpdating ||
+            isImporting ||
+            !filesystemReadinessStore.filesystemReady ||
+            destinationMissing ||
+            qualityProfileMissing
+          "
+          @click="handleImport"
+        >
+          <PhSpinner v-if="isImporting" class="ph-spin" :size="14" />
+          <PhDownload v-else :size="14" />
+          {{ importButtonLabel }}
+        </button>
+      </span>
     </div>
   </div>
 </template>
@@ -148,6 +160,9 @@ import type { RootFolder } from '@/types'
 const props = defineProps<{
   folders: RootFolder[]
   sourceFolder?: RootFolder
+  // The folder's latest scan ended without results, failed or canceled: its panel hides the rows,
+  // whose books can't be imported unseen
+  unfinishedScan?: 'failed' | 'canceled' | null
 }>()
 
 const store = useLibraryImportStore()
@@ -207,7 +222,19 @@ const qualityProfileMissing = computed(
     qualityProfileId.value === null,
 )
 
+// The results area is greyed (under the wheel, then through the reveal): the rows are about to change,
+// so nothing starts on them. A Start Matching already running is not interrupted
+const resultsUpdating = computed(() => store.resultsReveal.pending || store.resultsReveal.revealing)
+const resultsUpdatingReason = computed(() =>
+  resultsUpdating.value ? 'Wait: the results are being updated' : undefined,
+)
+
 const importDisabledReason = computed(() => {
+  if (resultsUpdatingReason.value) return resultsUpdatingReason.value
+  if (props.unfinishedScan === 'failed')
+    return 'The last scan of this folder failed: scan it again to import its books'
+  if (props.unfinishedScan === 'canceled')
+    return 'The last scan of this folder was canceled: scan it again to import its books'
   if (!filesystemReadinessStore.filesystemReady) {
     return 'Available after library filesystem initialization completes'
   }
@@ -232,9 +259,11 @@ const usesCopyAndRetainMovePolicy = computed(() => {
   )
 })
 
-const displayImportCount = computed(() =>
-  isImporting.value ? importingCount.value : store.selectedCount,
-)
+// The rows of a failed latest scan are hidden behind its failure: none counts as selected
+const displayImportCount = computed(() => {
+  if (props.unfinishedScan) return 0
+  return isImporting.value ? importingCount.value : store.selectedCount
+})
 
 const importButtonLabel = computed(() => {
   const count = displayImportCount.value

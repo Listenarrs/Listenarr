@@ -9,6 +9,22 @@ import type {
   GetStartupConfigurationGetBootstrapConfigApiV1ConfigurationBootstrapResponses,
   GetSystemGetServiceHealthApiV1SystemHealthResponses,
 } from './generated-api/index.js'
+import {
+  JobEventServer,
+  type LibraryImportScanJob,
+  type LibraryImportScanJobOptions,
+} from './job-event-server.js'
+import {
+  goToAndSync,
+  routeJobEventHub,
+  type JobEventHub,
+} from '../frontend-integration/support/job-event-hub.js'
+
+export type {
+  LibraryImportScanJob,
+  LibraryImportScanJobOptions,
+  ScanBlocker,
+} from './job-event-server.js'
 
 type DocumentedResponse<T> = unknown extends T ? never : T
 type BootstrapResponse = DocumentedResponse<
@@ -31,14 +47,20 @@ type SystemHealthResponse = DocumentedResponse<
 type LibraryResponse = DocumentedResponse<GetLibraryGetAllApiV1LibraryResponses[200]>
 type LibraryAudiobook = LibraryResponse[number]
 type DownloadRecord = DownloadsResponse[number]
-export type ApiReply = { statusCode?: number; body?: unknown; delay?: number }
+export type ApiReply = {
+  statusCode?: number
+  body?: unknown
+  delay?: number
+  // The answer is held until this settles: a test checks what the page shows meanwhile
+  heldUntil?: Promise<unknown>
+}
 type RepairWriteReplies = {
   identifiers?: ApiReply[]
   metadata?: ApiReply[]
   rescan?: ApiReply[]
 }
 
-type LibraryImportUnmatchedFile = {
+export type LibraryImportUnmatchedFile = {
   fullPath: string
   sourceFiles: string[]
   relativePath: string
@@ -209,7 +231,7 @@ const systemReadinessFixture = (overrides: Partial<SystemReadiness> = {}): Syste
   ...overrides,
 })
 
-type RecordedRequest = {
+export type RecordedRequest = {
   method: string
   url: string
   /** The parsed JSON body, or the raw text when the body is not JSON. */
@@ -225,10 +247,16 @@ type RecordedCall = {
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
 type ReplySource = ApiReply | ((request: RecordedRequest) => ApiReply)
+/** A reply, or `null` when the request is not this stub's: the stub registered before it answers. */
+export type OwnReplySource = (
+  request: RecordedRequest,
+) => ApiReply | null | Promise<ApiReply | null>
 type PendingCall = RecordedCall & { settled: boolean }
 
 const anyApiRoute = /\/api\/v1\//
+
 const waitTimeout = 10_000
 
 function recordRequest(request: Request): RecordedRequest {
@@ -285,7 +313,7 @@ export class ApiStubs {
     method: Method | RegExp | undefined,
     url: string | RegExp,
     alias: string | undefined,
-    reply?: ReplySource,
+    reply?: ReplySource | OwnReplySource,
   ) {
     let calls = alias ? this.recorded.get(alias) : undefined
     if (alias && !calls) {
@@ -293,7 +321,8 @@ export class ApiStubs {
       this.recorded.set(alias, calls)
     }
     const aliasCalls = calls ?? []
-    await this.page.route(url, async (route) => {
+    // On the browser context: every page of a test (several tabs) talks to the same stubbed server
+    await this.page.context().route(url, async (route) => {
       const request = route.request()
       const matches =
         method === undefined ||
@@ -301,19 +330,18 @@ export class ApiStubs {
       if (!matches) return route.fallback()
 
       const recorded = recordRequest(request)
+      const ownReply = typeof reply === 'function' ? await reply(recorded) : reply
+      if (ownReply === null) return route.fallback()
       const call: PendingCall = { request: recorded, settled: false }
       aliasCalls.push(call)
-      if (reply === undefined) {
+      if (ownReply === undefined) {
         call.settled = true
         return route.fallback()
       }
 
-      const {
-        statusCode = 200,
-        body,
-        delay,
-      } = typeof reply === 'function' ? reply(recorded) : reply
+      const { statusCode = 200, body, delay, heldUntil } = ownReply
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+      if (heldUntil) await heldUntil
       call.response = { statusCode, body }
       try {
         if (body === undefined) await route.fulfill({ status: statusCode })
@@ -330,8 +358,9 @@ export class ApiStubs {
     return this.register(method, route, alias, { statusCode, body })
   }
 
-  stubAccount() {
-    return this.stubJson('GET', '**/api/v1/account/me', { authenticated: false }, 'getCurrentUser')
+  /** No user by default, as with authentication disabled; a signed-in user runs the app's authenticated start. */
+  stubAccount(user: { authenticated: boolean; name?: string } = { authenticated: false }) {
+    return this.stubJson('GET', '**/api/v1/account/me', user, 'getCurrentUser')
   }
 
   stubBootstrap() {
@@ -613,36 +642,134 @@ export class ApiStubs {
     )
   }
 
+  /**
+   * What the server's folder results query answers for a folder: its saved results, and when the scan
+   * they come from finished (a newer scan has a later one). The alias records each ask.
+   */
   stubLibraryImportSavedResults(
     rootFolderId: number,
     items: LibraryImportUnmatchedFile[],
     alias = 'savedLibraryImportResults',
+    warnings?: string[],
+    lastScannedAt = '2026-01-01T00:00:00Z',
   ) {
-    return this.stubJson(
-      'GET',
-      `**/api/v1/rootfolders/${rootFolderId}/unmatched`,
-      { items, lastScannedAt: '2026-01-01T00:00:00Z' },
-      alias,
+    this.declare(alias)
+    this.jobEvents.savedAliases.set(rootFolderId, alias)
+    this.jobEvents.saved.set(rootFolderId, { items, lastScannedAt, warnings })
+    return this.stubJobEventServer()
+  }
+
+  /** The server restarted: it holds no results for the folder any more (its saved results answer empty). */
+  serverLosesResults(rootFolderId: number) {
+    this.jobEvents.savedResultsDropped.add(rootFolderId)
+  }
+
+  /** A scan that completes with these items as soon as the page starts it. */
+  async stubLibraryImportScan(rootFolderId: number, items: LibraryImportUnmatchedFile[]) {
+    await this.stubJobEventServer()
+    this.declare('startLibraryImportScan')
+    await this.jobEvents.addScan(rootFolderId, '', { finishAtStartWith: items })
+  }
+
+  /** The server's job event service: the scans it holds, the events it sends every routed page. */
+  readonly jobEvents = new JobEventServer((alias, request, reply) =>
+    this.record(alias, request, reply),
+  )
+  private jobEventsStubbed: Promise<void> | null = null
+
+  /**
+   * Routes the server's commands and queries, and the hub of this page: once per test. Another page of
+   * the test (a second tab) is given its hub with `connectPage`.
+   */
+  stubJobEventServer(): Promise<void> {
+    this.jobEventsStubbed ??= (async () => {
+      await this.register('POST', '**/api/v1/job-events/commands', undefined, (request) =>
+        this.jobEvents.command(request),
+      )
+      await this.register('POST', '**/api/v1/job-events/queries', undefined, (request) =>
+        this.jobEvents.query(request),
+      )
+      this.declare('getLibraryImportScanJobs')
+      await this.connectPage(this.page)
+    })()
+    return this.jobEventsStubbed
+  }
+
+  /**
+   * Opens a page of the app and waits until it has fetched the server's scans: what the server does
+   * from then on reaches it as events. (A change made before is part of the list it fetches, and is no
+   * news.)
+   */
+  async gotoSynced(page: Page, url: string) {
+    await this.stubJobEventServer()
+    if (!this.connectedPages.has(page)) await this.connectPage(page)
+    await goToAndSync(
+      page,
+      url,
+      this.hubOf(page),
+      () => this.calls('getLibraryImportScanJobs').length,
     )
   }
 
-  async stubLibraryImportScan(
+  /** Gives a page of the test its hub: it is told every event the server sends from now on. */
+  async connectPage(page: Page) {
+    this.connectedPages.add(page)
+    const hub = await routeJobEventHub(page)
+    this.hubs.set(page, hub)
+    this.jobEvents.attach(hub)
+  }
+
+  /** The hub of a page the test connected: what `jobEvents.mute` and `unmute` take. */
+  hubOf(page: Page) {
+    const hub = this.hubs.get(page)
+    if (!hub) throw new Error('This page has no job event hub: open it with gotoSynced')
+    return hub
+  }
+
+  private readonly hubs = new WeakMap<Page, JobEventHub>()
+
+  private readonly connectedPages = new WeakSet<Page>()
+
+  /** A request of the page recorded under an alias, with the reply the server gave. */
+  private record(alias: string, request: RecordedRequest, reply: ApiReply) {
+    this.declare(alias)
+    this.recorded.get(alias)!.push({
+      request,
+      response: { statusCode: reply.statusCode ?? 200, body: reply.body },
+      settled: true,
+    })
+  }
+
+  private declare(alias: string) {
+    if (!this.recorded.has(alias)) this.recorded.set(alias, [])
+  }
+
+  /**
+   * A Library Import scan the test moves through the server's states (see `LibraryImportScanJob`): it
+   * runs until the test ends it. The page names a scan with a UUID it makes: the stub takes the first
+   * new one sent to start a scan of its folder. Of several stubs of one folder, the one registered last
+   * is the first to take a start.
+   * Aliases end with the stub's name, so several scans can run in one test:
+   * `startLibraryImportScan-<name>`, `getLibraryImportScanResults-<name>`,
+   * `cancelLibraryImportScan-<name>`, `failLibraryImportScan-<name>`,
+   * `acknowledgeLibraryImportScan-<name>`, and `getLibraryImportScanJobs` for the server's list.
+   */
+  async stubLibraryImportScanJob(
     rootFolderId: number,
-    items: LibraryImportUnmatchedFile[],
-    jobId = 'integration-library-import-scan',
-  ) {
-    await this.stubJson(
-      'POST',
-      `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
-      { jobId },
+    name: string,
+    options: LibraryImportScanJobOptions = {},
+  ): Promise<LibraryImportScanJob> {
+    await this.stubJobEventServer()
+    for (const base of [
       'startLibraryImportScan',
-    )
-    await this.stubJson(
-      'GET',
-      `**/api/v1/rootfolders/unmatched-results/${jobId}`,
-      { jobId, status: 'Completed', items },
       'getLibraryImportScanResults',
-    )
+      'cancelLibraryImportScan',
+      'failLibraryImportScan',
+      'acknowledgeLibraryImportScan',
+    ])
+      this.declare(`${base}-${name}`)
+    this.declare('getLibraryImportScanJobs')
+    return this.jobEvents.addScan(rootFolderId, name, options)
   }
 
   /** What every integration test starts from; the `api` fixture registers it before the test body runs. */
@@ -679,6 +806,40 @@ export class ApiStubs {
       statusCode: 501,
       body: { message: 'No mutation stub was configured.' },
     })
+    // As the server: a job it has no trace of answers 404 (a restart, or its start not arrived)
+    await this.register('GET', '**/api/v1/rootfolders/unmatched-jobs/*', undefined, {
+      statusCode: 404,
+      body: { message: 'Scan job not found' },
+    })
+    await this.register('GET', '**/api/v1/rootfolders/unmatched-results/*', undefined, {
+      statusCode: 404,
+      body: { message: 'Scan job not found' },
+    })
+    // A fail of a scan it doesn't know is kept, and answered failed (as a cancel, below)
+    await this.register(
+      'POST',
+      '**/api/v1/rootfolders/unmatched-jobs/*/fail',
+      'failUnknownLibraryImportScan',
+      (request) => ({
+        body: {
+          jobExternalId: new URL(request.url).pathname.split('/').at(-2),
+          status: 'Failed',
+        },
+      }),
+    )
+    // As the server: a cancel of a scan it doesn't know (its start still on its way) is kept, and
+    // answered canceled
+    await this.register(
+      'POST',
+      '**/api/v1/rootfolders/unmatched-jobs/*/cancel',
+      'cancelUnknownLibraryImportScan',
+      (request) => ({
+        body: {
+          jobExternalId: new URL(request.url).pathname.split('/').at(-2),
+          status: 'Canceled',
+        },
+      }),
+    )
   }
 
   stubDownloads(downloads: DownloadsResponse = [], alias = 'getDownloads') {
@@ -689,8 +850,13 @@ export class ApiStubs {
     return this.stubJson('GET', '**/api/v1/system/health', health, 'getSystemHealth')
   }
 
-  stubRootFolders(folders: RootFolder[] = []) {
-    return this.stubJson('GET', '**/api/v1/rootfolders', folders, 'getRootFolders')
+  /** `heldUntil` holds the answer back, for what the page shows while its folder list loads. */
+  stubRootFolders(folders: RootFolder[] = [], heldUntil?: Promise<unknown>) {
+    for (const folder of folders) this.jobEvents.paths.set(folder.id, folder.path)
+    return this.register('GET', '**/api/v1/rootfolders', 'getRootFolders', {
+      body: folders,
+      heldUntil,
+    })
   }
 
   stubSystemReadiness(readiness = systemReadinessFixture()) {
