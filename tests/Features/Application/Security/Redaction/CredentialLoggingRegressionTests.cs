@@ -350,8 +350,9 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
         var externalId = "https://tracker.example/announce?passkey=" + Capability;
         var logs = new CredentialLogRecorder<TransmissionAdapter>();
         var arguments = new Dictionary<string, object> { [duplicate ? "torrent-duplicate" : "torrent-added"] = new { hashString = externalId } };
-        using var http = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        { Content = new StringContent(JsonSerializer.Serialize(new { result = "success", arguments })) }));
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(JsonSerializer.Serialize(new { result = "success", arguments })) };
+        using var http = CreateClient(_ => Task.FromResult(response));
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
         const string hash = "0123456789012345678901234567890123456789";
@@ -380,8 +381,9 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     {
         var externalId = "https://indexer.example/download?apikey=" + Capability;
         var logs = new CredentialLogRecorder<SabnzbdAdapter>();
-        using var http = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        { Content = new StringContent(JsonSerializer.Serialize(new { nzo_ids = new[] { externalId } })) }));
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(JsonSerializer.Serialize(new { nzo_ids = new[] { externalId } })) };
+        using var http = CreateClient(_ => Task.FromResult(response));
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(http);
         var submission = new PreparedUsenetSubmission("audit", "", "", "audit", null, null, 1, "https://indexer.example/nzb", Encoding.UTF8.GetBytes("fixture"), "audit.nzb");
@@ -418,13 +420,17 @@ public sealed class CredentialLoggingRegressionTests : BaseTests
     {
         var externalId = "https://indexer.example/download?apikey=" + Capability;
         var logs = new CredentialLogRecorder<SabnzbdAdapter>();
+        var responseBody = JsonSerializer.Serialize(new { status = success });
+        using var queueResponse = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(responseBody) };
+        using var historyResponse = new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(responseBody) };
         var calls = 0;
         using var api = new Listenarr.Tests.Mocks.DownloadClients.CredentialResponseApiMock(request =>
         {
             calls++;
             Assert.Equal(externalId, System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["value"]);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent(JsonSerializer.Serialize(new { status = success })) });
+            return Task.FromResult(calls == 1 ? queueResponse : historyResponse);
         });
         using var http = new HttpClient(api, disposeHandler: false);
         var factory = new Mock<IHttpClientFactory>();
