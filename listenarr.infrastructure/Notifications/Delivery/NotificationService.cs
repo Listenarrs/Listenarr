@@ -50,13 +50,13 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
         public Task OnDownloadImportedAsync(Download download)
             => SendNotificationSafelyAsync(
                 NotificationTriggers.BookCompleted,
-                new { AudiobookTitle = download.Title, Timestamp = DateTime.UtcNow },
+                new { title = download.Title, Timestamp = DateTime.UtcNow },
                 $"download {download.Id}");
 
         public Task OnDownloadFailedAsync(Download download)
             => SendNotificationSafelyAsync(
                 NotificationTriggers.DownloadFailed,
-                new { AudiobookTitle = download.Title, Error = download.ErrorMessage, Timestamp = DateTime.UtcNow },
+                new { title = download.Title, Error = download.ErrorMessage, Timestamp = DateTime.UtcNow },
                 $"download {download.Id}");
 
         public Task SendSystemNotificationAsync(string title, string message)

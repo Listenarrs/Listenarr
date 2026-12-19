@@ -12,6 +12,13 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 {
     public partial class NotificationService : INotificationService
     {
+        // HttpClient refuses to send non-ASCII header values, which book titles often contain.
+        // ntfy decodes the RFC 2047 form.
+        private static string EncodeHeaderValue(string value)
+            => Ascii.IsValid(value)
+                ? value
+                : $"=?UTF-8?B?{Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}?=";
+
         /// <summary>
         /// Sends a notification to the webhook URL if configured.
         /// </summary>
@@ -102,7 +109,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                     };
 
                     // Helpful ntfy headers per docs: Title, Priority, Tags
-                    if (!string.IsNullOrWhiteSpace(title)) request.Headers.TryAddWithoutValidation("Title", title);
+                    if (!string.IsNullOrWhiteSpace(title)) request.Headers.TryAddWithoutValidation("Title", EncodeHeaderValue(title));
                     request.Headers.TryAddWithoutValidation("Priority", "3");
                     // The tag is the dispatched trigger name, so a completed import is tagged
                     // book-completed (it was Imported before the trigger vocabulary was unified).
