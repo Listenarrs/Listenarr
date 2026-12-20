@@ -195,6 +195,13 @@ namespace Listenarr.Application.Security.Redaction
                     && ushort.TryParse(host[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out _))
                     hostLength = colon;
 
+                // Kestrel wildcard bind addresses identify no particular host.
+                if (hostStart == prefix && hostLength == 1 && (host[0] == '*' || host[0] == '+'))
+                {
+                    result = default;
+                    return false;
+                }
+
                 result = new(hostStart, hostLength, prefix, hostStart + hostLength);
                 return true;
             }
