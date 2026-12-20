@@ -193,6 +193,7 @@ namespace Listenarr.Application.Security.Redaction
                 var sawUserInfo = false;
                 var overlong = false;
                 var bracketHostActive = false;
+                var opaqueAuthorityTail = false;
 
                 while (true)
                 {
@@ -201,14 +202,50 @@ namespace Listenarr.Application.Security.Redaction
                     var span = _reader.Available;
                     if (span.IsEmpty) break;
                     var c = span[0];
-                    if (IsHardUrlEnd(c) || c is '/' or '\\' or '?' or '#' or '{' or '}')
-                        break;
 
-                    var bracketClose = closer == ']' && c == ']' && bracketHostActive;
-                    if (!bracketClose && IsTrailingCandidate(c, closer))
+                    if (bracketHostActive)
                     {
-                        if (pendingTrail.Length >= 64) pendingTrail.Remove(0, 32);
-                        pendingTrail.Append(c);
+                        if (c is '\r' or '\n') break;
+                        Consume(1);
+                        AppendAuthorityChar(c, authority, ref overlong, ref bracketHostActive);
+                        continue;
+                    }
+
+                    if (c == '<')
+                    {
+                        await _reader.EnsureAsync(RedactedPlaceholderLength, cancellationToken);
+                        var available = _reader.Available;
+                        if (available.Length >= RedactedPlaceholderLength &&
+                            available[..RedactedPlaceholderLength].Equals(RedactedPlaceholder,
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (pendingTrail.Length > 0)
+                            {
+                                AppendAuthorityText(pendingTrail.ToString(), authority, ref overlong,
+                                    ref bracketHostActive);
+                                pendingTrail.Clear();
+                            }
+                            for (var index = 0; index < RedactedPlaceholder.Length; index++)
+                                AppendAuthorityChar(RedactedPlaceholder[index], authority, ref overlong,
+                                    ref bracketHostActive);
+                            Consume(RedactedPlaceholderLength);
+                            continue;
+                        }
+
+                        opaqueAuthorityTail = true;
+                        break;
+                    }
+
+                    if (IsHardUrlEnd(c) || c is '/' or '\\' or '?' or '#' or '{' or '}')
+                    {
+                        if (c == '{' || (c == '}' && closer != '}') || (c == '>' && closer != '>'))
+                            opaqueAuthorityTail = true;
+                        break;
+                    }
+
+                    if (IsTrailingCandidate(c, closer))
+                    {
+                        AppendTrailingCandidate(pendingTrail, c);
                         Consume(1);
                         continue;
                     }
@@ -233,62 +270,21 @@ namespace Listenarr.Application.Security.Redaction
                 }
 
                 var afterAuthority = _reader.Available;
-                var hasSuffix = !afterAuthority.IsEmpty && afterAuthority[0] is '/' or '\\' or '?' or '#';
-                if (hasSuffix && pendingTrail.Length > 0)
+                var hasNormalSuffix = !afterAuthority.IsEmpty && afterAuthority[0] is '/' or '\\' or '?' or '#';
+                var hasSuffix = opaqueAuthorityTail || hasNormalSuffix;
+                if (hasNormalSuffix && pendingTrail.Length > 0)
                 {
-                    AppendAuthorityText(pendingTrail.ToString(), authority, ref overlong, ref bracketHostActive);
+                    AppendAuthorityText(pendingTrail.ToString(), authority, ref overlong,
+                        ref bracketHostActive);
                     pendingTrail.Clear();
                 }
 
                 var inQuery = false;
-                var pathOverflow = false;
+                var pathOverflow = opaqueAuthorityTail;
                 var path = new StringBuilder(64);
                 if (hasSuffix)
-                {
-                    while (true)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        await _reader.EnsureAsync(160, cancellationToken);
-                        var span = _reader.Available;
-                        if (span.IsEmpty) break;
-                        var index = 0;
-                        for (; index < span.Length; index++)
-                        {
-                            var c = span[index];
-                            if (IsHardUrlEnd(c)) break;
-                            if (IsTrailingCandidate(c, closer))
-                            {
-                                if (pendingTrail.Length >= 64) pendingTrail.Remove(0, 32);
-                                pendingTrail.Append(c);
-                                continue;
-                            }
-                            if (pendingTrail.Length > 0)
-                            {
-                                for (var pending = 0; pending < pendingTrail.Length; pending++)
-                                    FeedSuffixChar(pendingTrail[pending], ref inQuery, path, ref pathOverflow);
-                                pendingTrail.Clear();
-                            }
-                            FeedSuffixChar(c, ref inQuery, path, ref pathOverflow);
-                        }
-                        var atEnd = index < span.Length;
-                        var possiblePlaceholder = atEnd && span[index] == '<';
-                        Consume(index);
-                        if (!atEnd) continue;
-                        if (!possiblePlaceholder) break;
-
-                        // A diagnostic placeholder is part of the URL, even across reads.
-                        // Other angle brackets still delimit surrounding log text.
-                        const string placeholder = "<redacted>";
-                        await _reader.EnsureAsync(placeholder.Length, cancellationToken);
-                        if (!_reader.Available.StartsWith(placeholder, StringComparison.Ordinal)) break;
-                        for (var pending = 0; pending < pendingTrail.Length; pending++)
-                            FeedSuffixChar(pendingTrail[pending], ref inQuery, path, ref pathOverflow);
-                        pendingTrail.Clear();
-                        foreach (var ch in placeholder)
-                            FeedSuffixChar(ch, ref inQuery, path, ref pathOverflow);
-                        Consume(placeholder.Length);
-                    }
-                }
+                    (inQuery, pathOverflow) = await ReadUrlSuffixAsync(closer, pendingTrail, path,
+                        inQuery, pathOverflow, opaqueAuthorityTail, cancellationToken);
 
                 Append(prefix);
                 if (overlong)
@@ -331,8 +327,8 @@ namespace Listenarr.Application.Security.Redaction
                     var pathText = path.ToString();
                     var safe = SafeExportPaths.GetAlternateLookup<ReadOnlySpan<char>>();
                     if (safe.Contains(pathText) ||
-                        (pathText.StartsWith("/<redacted>", StringComparison.Ordinal) &&
-                         safe.Contains(pathText.AsSpan(11))))
+                        (pathText.StartsWith("/" + RedactedPlaceholder, StringComparison.OrdinalIgnoreCase) &&
+                         safe.Contains(pathText.AsSpan(1 + RedactedPlaceholderLength))))
                         safePath = pathText;
                 }
                 if (hasPath) Append(safePath ?? "/<redacted>");
@@ -340,44 +336,6 @@ namespace Listenarr.Application.Security.Redaction
                 Append(pendingTrail.ToString());
             }
 
-            private static void AppendAuthorityText(string text, StringBuilder authority, ref bool overlong,
-                ref bool bracketHostActive)
-            {
-                for (var index = 0; index < text.Length; index++)
-                    AppendAuthorityChar(text[index], authority, ref overlong, ref bracketHostActive);
-            }
-
-            private static void AppendAuthorityChar(char c, StringBuilder authority, ref bool overlong,
-                ref bool bracketHostActive)
-            {
-                if (overlong) return;
-                if (c == '[' && authority.Length == 0) bracketHostActive = true;
-                else if (c == ']' && bracketHostActive) bracketHostActive = false;
-                if (authority.Length < MaxAuthorityChars)
-                {
-                    authority.Append(c);
-                }
-                else
-                {
-                    overlong = true;
-                    bracketHostActive = false;
-                    authority.Clear();
-                }
-            }
-
-            private static void FeedSuffixChar(char c, ref bool inQuery, StringBuilder path,
-                ref bool pathOverflow)
-            {
-                if (inQuery) return;
-                if (c is '?' or '#')
-                {
-                    inQuery = true;
-                    return;
-                }
-                if (pathOverflow) return;
-                if (path.Length < MaxSafePathChars) path.Append(c);
-                else pathOverflow = true;
-            }
         }
     }
 }

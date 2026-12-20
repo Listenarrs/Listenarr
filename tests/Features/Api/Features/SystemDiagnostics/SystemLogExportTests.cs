@@ -230,11 +230,41 @@ public sealed class SystemLogExportTests : BaseTests
     [InlineData("Binding 'http://*:4545'.", "Binding 'http://*:4545'.")]
     [InlineData("Connecting (http://indexer.local:8080).", "Connecting (http://[HOST-1]:8080).")]
     [InlineData("https://host.example/<redacted>/MARKERONE", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<REDACTED>/MARKERONE", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<Redacted>/MARKERONE", "https://[HOST-1]/<redacted>")]
     [InlineData("https://host.example/<redacted>/api?token=fixture", "https://[HOST-1]/<redacted>/api?[redacted]")]
+    [InlineData("https://host.example/<REDACTED>/api?token=fixture", "https://[HOST-1]/<redacted>/api?[redacted]")]
     [InlineData("https://discord.com/api/webhooks/<redacted>/<redacted>", "https://[HOST-1]/api/webhooks/<redacted>/<redacted>")]
+    [InlineData("https://discord.com/api/webhooks/<REDACTED>/<Redacted>", "https://[HOST-1]/api/webhooks/<redacted>/<redacted>")]
     [InlineData("https://hooks.slack.com/services/<redacted>/<redacted>/<redacted>", "https://[HOST-1]/services/<redacted>/<redacted>/<redacted>")]
+    [InlineData("https://hooks.slack.com/services/<REDACTED>/<redacted>/<Redacted>", "https://[HOST-1]/services/<redacted>/<redacted>/<redacted>")]
     [InlineData("https://api.telegram.org/bot<redacted>/sendMessage", "https://[HOST-1]/bot<redacted>/sendMessage")]
-    [InlineData("https://host.example/api<end>", "https://[HOST-1]/api<end>")]
+    [InlineData("https://api.telegram.org/bot<REDACTED>/sendMessage", "https://[HOST-1]/bot<redacted>/sendMessage")]
+    [InlineData("https://host.example/api<end>", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/api/<S3CR3T>", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<redacted >/S3CR3T", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/< redacted>/S3CR3T", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<redacted/S3CR3T", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<redacted><redacted>/S3CR3T", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/path?x=<redacted>/S3CR3T", "https://[HOST-1]/<redacted>?[redacted]")]
+    [InlineData("https://host.example/path#<redacted>/S3CR3T", "https://[HOST-1]/<redacted>?[redacted]")]
+    [InlineData("https://<redacted>@host.example/S3CR3T", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://user:<redacted>@host.example/api", "https://[HOST-1]/api")]
+    [InlineData("http://[<S3CR3T>]:8080/api", "http://[HOST-1]:8080/api")]
+    [InlineData("http://[::1<S3CR3T>]:8080/api", "http://[HOST-1]:8080/api")]
+    [InlineData("http://[::1]<S3CR3T>/api", "http://[HOST-1]/<redacted>")]
+    [InlineData("http://[:<1]:8080/botS3CR3T/sendMessage", "http://[HOST-1]:8080/<redacted>")]
+    [InlineData("http://[:<S3CR3T]:8080/api", "http://[HOST-1]:8080/api")]
+    [InlineData("http://[<S3CR3T> /api", "http://[HOST-1]")]
+    [InlineData("http://[<S3CR3T> /api\nnext", "http://[HOST-1]\nnext")]
+    [InlineData("http://[<S3CR3T>", "http://[HOST-1]")]
+    [InlineData("http://[S3CR3\"T]:8080/api", "http://[HOST-1]:8080/api")]
+    [InlineData("http://[<S3C\"R3T>]:8080/api", "http://[HOST-1]:8080/api")]
+    [InlineData("http://[::1\"]<S3CR3T>/api", "http://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example{S3CR3T}", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example>S3CR3T", "https://[HOST-1]/<redacted>")]
+    [InlineData("<https://host.example>", "<https://[HOST-1]>")]
+    [InlineData("{https://host.example}", "{https://[HOST-1]}")]
     public async Task DownloadLogs_HandlesUriSubdelimitersWithoutExposingCredentials(string raw, string expected)
     {
         var input = new SnapshotFixture(raw);
@@ -316,14 +346,17 @@ public sealed class SystemLogExportTests : BaseTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(5)]
-    [InlineData(9)]
-    public async Task DownloadLogs_ConsumesSplitPlaceholderInLongUrl(int split)
+    [InlineData(1, "<redacted>")]
+    [InlineData(5, "<redacted>")]
+    [InlineData(9, "<redacted>")]
+    [InlineData(1, "<REDACTED>")]
+    [InlineData(5, "<Redacted>")]
+    [InlineData(9, "<REDACTED>")]
+    public async Task DownloadLogs_ConsumesSplitPlaceholderInLongUrl(int split, string placeholder)
     {
         const string prefix = "https://host.example/";
         var padding = new string('x', 64 * 1024 - prefix.Length - split);
-        var input = new SnapshotFixture(prefix + padding + "<redacted>/fixture-secret next");
+        var input = new SnapshotFixture(prefix + padding + placeholder + "/fixture-secret next");
         using var output = new MemoryStream();
         var (controller, _) = CreateStreamingController(input, output);
 

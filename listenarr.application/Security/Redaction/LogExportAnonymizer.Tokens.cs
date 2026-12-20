@@ -280,6 +280,7 @@ namespace Listenarr.Application.Security.Redaction
                 '[' => ']',
                 '`' => '`',
                 '{' => '}',
+                '<' => '>',
                 _ => '\0'
             };
 
