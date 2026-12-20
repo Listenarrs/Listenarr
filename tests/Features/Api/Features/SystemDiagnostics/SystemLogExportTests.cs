@@ -208,7 +208,7 @@ public sealed class SystemLogExportTests : BaseTests
             "http://indexer.local:8080/api?apikey=fixture-query-secret#fixture-fragment " +
             "https://indexer.local/fixture-path-secret?token=fixture-token " +
             "Key {b0ad844a-4b7d-4f98-a839-a863926d7a83} may be persisted " +
-            "?apikey=fragment-secret&token=another-secret magnet:?xt=urn:btih:hash&tr=fixture-tracker-secret";
+            "?apikey=fragment-secret&token=another-secret&auth=auth-secret&key=key-secret&sig=sig-secret&signature=signature-secret&X-Api-Key=header-secret magnet:?xt=urn:btih:hash&tr=fixture-tracker-secret";
         var input = new SnapshotFixture(raw);
         using var output = new MemoryStream();
         var (controller, _) = CreateStreamingController(input, output);
@@ -216,7 +216,7 @@ public sealed class SystemLogExportTests : BaseTests
         var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
         Assert.Equal("https://[HOST-1]/<redacted> http://[HOST-2]:8080/api?[redacted] " +
             "https://[HOST-2]/<redacted>?[redacted] Key [key-id omitted] may be persisted " +
-            "?apikey=[redacted]&token=[redacted] magnet:?[redacted]", exported);
+            "?apikey=[redacted]&token=[redacted]&auth=[redacted]&key=[redacted]&sig=[redacted]&signature=[redacted]&X-Api-Key=[redacted] magnet:?[redacted]", exported);
     }
 
     [Fact]
