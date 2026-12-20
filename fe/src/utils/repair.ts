@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import type {
   Audiobook,
   AudiobookExternalIdentifier,
@@ -153,7 +154,7 @@ export function failedRepairRow(audiobookId: number, error: unknown, title = '')
     loadError: {
       message: isNotFound
         ? 'Not found: deleted since it was selected'
-        : `Couldn't be loaded: ${error instanceof Error ? error.message : 'unknown error'}`,
+        : `Couldn't be loaded: ${getApiDisplayMessage(error, 'unknown error')}`,
       canLoadAgain: !isNotFound,
     },
   }

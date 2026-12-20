@@ -258,6 +258,58 @@ public sealed class SystemLogExportTests : BaseTests
     }
 
     [Fact]
+    public async Task DownloadLogs_RedactsExtendedCredentialForms()
+    {
+        const string raw =
+            "?%2561uth=fixture-double-auth&ok=visible\n" +
+            "//user:fixture-protocol-password@historic.invalid/api?token=fixture-protocol-token\n" +
+            "?pwd=fixture-pwd&passwd=fixture-passwd&access_key=fixture-access-key&secret_key=fixture-secret-key&client_secret=fixture-client-secret&mam_id=fixture-mam&auth_token=fixture-auth-token\n" +
+            "?foo=visible;token=fixture-semicolon-token;apikey=fixture-semicolon-key";
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(
+            "?%2561uth=[redacted]&ok=visible\n" +
+            "//[HOST-1]/api?[redacted]\n" +
+            "?pwd=[redacted]&passwd=[redacted]&access_key=[redacted]&secret_key=[redacted]&client_secret=[redacted]&mam_id=[redacted]&auth_token=[redacted]\n" +
+            "?foo=visible;token=[redacted];apikey=[redacted]", exported);
+    }
+
+    [Fact]
+    public async Task DownloadLogs_PreservesWrappingDelimitersAroundUrls()
+    {
+        const string raw =
+            "`https://indexer.local/api?token=fixture-backtick` " +
+            "[https://indexer.local/api?token=fixture-bracket] " +
+            "Connecting (https://indexer.local:8080/api?token=fixture-paren).";
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(
+            "`https://[HOST-1]/api?[redacted]` " +
+            "[https://[HOST-1]/api?[redacted]] " +
+            "Connecting (https://[HOST-1]:8080/api?[redacted]).", exported);
+    }
+
+    [Fact]
+    public async Task DownloadLogs_ScansAfterLongUnbrokenTextWithoutBufferingWholeLine()
+    {
+        var longRun = new string('x', 256 * 1024);
+        var raw = "[DBG] " + longRun + " https://indexer.local/api?token=fixture-long-token\n";
+        var expected = "[DBG] " + longRun + " https://[HOST-1]/api?[redacted]\n";
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(expected, exported);
+    }
+
+    [Fact]
     public async Task DownloadLogs_StreamsAcrossByteBoundariesAndPreservesExactFormatting()
     {
         const string header = "\uFEFFearly.example.com connection failed\r\n";

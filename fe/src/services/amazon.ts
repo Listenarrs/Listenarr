@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { apiService } from './api'
+import { getApiDisplayMessage } from './apiErrors'
 
 export interface AsinLookupResponse {
   success: boolean
@@ -31,7 +32,7 @@ export const amazonService = {
       )
       return data
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'ASIN lookup failed'
+      const message = getApiDisplayMessage(error, 'ASIN lookup failed')
       return { success: false, error: message }
     }
   },
