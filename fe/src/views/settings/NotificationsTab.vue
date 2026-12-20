@@ -401,6 +401,7 @@ import FormSection from '@/components/settings/FormSection.vue'
 import FormRow from '@/components/settings/FormRow.vue'
 import CheckboxCard from '@/components/settings/CheckboxCard.vue'
 import { LoadingState } from '@/components/base'
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { errorTracking } from '@/services/errorTracking'
 import { useToast } from '@/services/toastService'
 import { useConfigurationStore } from '@/stores/configuration'
@@ -418,14 +419,6 @@ const emit = defineEmits<{
 const toast = useToast()
 const configStore = useConfigurationStore()
 const loading = computed(() => configStore.isLoading || !props.settings)
-
-// Helper function to format API errors
-const formatApiError = (err: unknown): string => {
-  if (err && typeof err === 'object' && 'message' in err) {
-    return String((err as { message: string }).message)
-  }
-  return 'An unknown error occurred'
-}
 
 /* Triggers grid styles */
 
@@ -945,7 +938,7 @@ const testWebhook = async (webhook: (typeof webhooks.value)[0]) => {
       component: 'NotificationsTab',
       operation: 'testWebhook',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Test failed', errorMessage)
     lastWebhookTestResults[webhook.id] = 'fail'
     console.debug(
@@ -980,7 +973,7 @@ const testWebhookConfig = async () => {
       component: 'NotificationsTab',
       operation: 'testWebhookConfig',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Test failed', errorMessage)
   } finally {
     testingWebhookConfig.value = false

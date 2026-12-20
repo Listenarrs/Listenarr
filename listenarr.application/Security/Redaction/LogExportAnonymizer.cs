@@ -33,7 +33,7 @@ namespace Listenarr.Application.Security.Redaction
             \b[a-z][a-z0-9+.-]*://(?:\[[^\]\s]+\]|[^\s/\\?\#<>"'(){}\[\]])+(?:[/\\?\#](?:<redacted>|[^\s<>"'])* )?
             | \bkey(?:[ \t]+id)?[ \t]+\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}
             | \bmagnet:\?[^\s<>"']+
-            | [?&](?:api[_-]?key|access[_-]?token|token|passkey|password|secret)=[^\s&<>"']*
+            | [?&](?:(?:x[_-]?)?api[_-]?key|access[_-]?token|token|passkey|password|secret|auth|key|sig|signature)=[^\s&<>"']*
             | \\\\[\p{L}\p{N}_.-]+(?=\\)
             | \b(?:(?:host(?:name)?|remote(?:host|ip(?:address)?|address)|client(?:host|ip(?:address)?)|ip(?:address)?|server(?:name)?)[ \t]*[:=][ \t]*|(?:could[ \t]+not|failed[ \t]+to|unable[ \t]+to)[ \t]+resolve[ \t]+host[ \t]*:?[ \t]+)
               (?:\[[0-9a-f:.]+(?:%[\w.-]+)?\]|(?:[0-9a-f]{0,4}:){2,8}[0-9a-f]{0,4}(?:\.[0-9]{1,3}){0,3}(?:%[\w.-]+)?|[\p{L}\p{N}_.-]+)

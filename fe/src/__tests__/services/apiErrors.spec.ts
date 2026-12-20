@@ -13,6 +13,18 @@ describe('getApiDisplayMessage', () => {
     expect(diagnosticFailure(error)).toEqual({ category: 'Error', statusCode: 404 })
   })
 
+  it.each([
+    ['Plain text validation failure', 'Plain text validation failure'],
+    ['{"error":"Profile is in use"}', 'Profile is in use'],
+    ['{"errors":{"name":["Name is required"],"port":["Invalid port"]}}', 'Name is required Invalid port'],
+    ['{"detail":"Login requires an admin"}', 'Login requires an admin'],
+    ['<html>Error</html>', 'API error: 400'],
+  ])('formats client validation feedback %s', (body, expected) => {
+    const error = Object.assign(new Error('API error: 400'), { status: 400, body })
+    expect(getApiDisplayMessage(error, 'Failed')).toBe(expected)
+    expect(error.message).toBe('API error: 400')
+  })
+
   it('omits arbitrary server failure details', () => {
     const error = Object.assign(new Error('API error: 500'), {
       status: 500,

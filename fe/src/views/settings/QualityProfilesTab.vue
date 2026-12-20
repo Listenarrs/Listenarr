@@ -290,6 +290,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useToast } from '@/services/toastService'
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { errorTracking } from '@/services/errorTracking'
 import {
   getQualityProfiles,
@@ -456,19 +457,6 @@ const getQualityGroups = (profile: QualityProfile): QualityGroupDisplay[] => {
   return Array.from(groups.values())
 }
 
-const formatApiError = (error: unknown): string => {
-  if (typeof error === 'object' && error !== null) {
-    const err = error as {
-      response?: { data?: { message?: string; error?: string }; status?: number }
-      message?: string
-    }
-    if (err.response?.data?.message) return err.response.data.message
-    if (err.response?.data?.error) return err.response.data.error
-    if (err.message) return err.message
-  }
-  return 'An unexpected error occurred'
-}
-
 const loadQualityProfiles = async () => {
   loading.value = true
   try {
@@ -478,7 +466,7 @@ const loadQualityProfiles = async () => {
       component: 'QualityProfilesTab',
       operation: 'loadQualityProfiles',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unexpected error occurred')
     toast.error('Load failed', errorMessage)
   } finally {
     loading.value = false
@@ -511,7 +499,7 @@ const executeDeleteProfile = async () => {
       component: 'QualityProfilesTab',
       operation: 'deleteQualityProfile',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unexpected error occurred')
     toast.error('Delete failed', errorMessage)
   } finally {
     profileToDelete.value = null
@@ -541,7 +529,7 @@ const saveQualityProfile = async (profile: QualityProfile) => {
       component: 'QualityProfilesTab',
       operation: 'saveQualityProfile',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unexpected error occurred')
     toast.error('Save failed', errorMessage)
   }
 }
@@ -564,7 +552,7 @@ const setDefaultProfile = async (profile: QualityProfile) => {
       component: 'QualityProfilesTab',
       operation: 'setDefaultProfile',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unexpected error occurred')
     toast.error('Set default failed', errorMessage)
   }
 }

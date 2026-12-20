@@ -26,11 +26,14 @@ public sealed class RequestTelemetryMiddleware(
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var correlationId = GetCorrelationId(context);
-        context.TraceIdentifier = correlationId;
-        context.Response.Headers[CorrelationHeader] = correlationId;
-        // Preserve the caller-facing correlation header, but do not export arbitrary caller text as telemetry.
+        // Use one trace identifier in the response and diagnostic scope.
         var serverTraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
+        context.TraceIdentifier = serverTraceId;
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers[CorrelationHeader] = serverTraceId;
+            return Task.CompletedTask;
+        });
         Activity.Current?.SetTag("listenarr.correlation_id", serverTraceId);
 
         var started = Stopwatch.GetTimestamp();
@@ -58,21 +61,6 @@ public sealed class RequestTelemetryMiddleware(
         }
     }
 
-    private static string GetCorrelationId(HttpContext context)
-    {
-        var supplied = context.Request.Headers[CorrelationHeader].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(supplied) &&
-            supplied.Length <= 128 &&
-            supplied.All(IsCorrelationCharacter))
-        {
-            return supplied;
-        }
-
-        return Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
-    }
-
-    private static bool IsCorrelationCharacter(char value) =>
-        char.IsAsciiLetterOrDigit(value) || value is '-' or '_' or '.';
 }
 
 public sealed class RequestRouteTelemetryMiddleware(
