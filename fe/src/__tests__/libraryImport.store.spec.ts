@@ -689,6 +689,19 @@ describe('library import store', () => {
       await vi.waitFor(() => expect(store.isProcessing).toBe(false))
     })
 
+    it('shows validation details when a scan cannot start', async () => {
+      const { useLibraryImportStore } = await import('@/stores/libraryImport')
+      const store = useLibraryImportStore()
+      scanUnmatchedFiles.mockRejectedValueOnce(
+        Object.assign(new Error('API error: 400'), {
+          status: 400,
+          body: JSON.stringify({ message: 'Select a root folder' }),
+        }),
+      )
+      await store.triggerScan(2)
+      expect(store.scanError).toBe('Select a root folder')
+    })
+
     it("does not show another folder's rows while scanning a new one", async () => {
       const { useLibraryImportStore } = await import('@/stores/libraryImport')
       const store = useLibraryImportStore()
@@ -951,6 +964,25 @@ describe('library import store', () => {
       expect(row?.matchError).toContain('Search for a match')
     },
   )
+
+  it('shows lookup validation details without logging the response', async () => {
+    const { useLibraryImportStore } = await import('@/stores/libraryImport')
+    const { logger } = await import('@/utils/logger')
+    const store = useLibraryImportStore()
+    savedMatchWithoutRegion(store)
+    getAudibleMetadata.mockRejectedValueOnce(
+      Object.assign(new Error('API error: 400'), {
+        status: 400,
+        body: JSON.stringify({ message: 'Choose another region' }),
+      }),
+    )
+    const { errors } = await store.importSelected('/media/audiobooks')
+    expect(errors[0]).toContain('Audible metadata lookup failed: Choose another region')
+    expect(logger.debug).toHaveBeenLastCalledWith('[libraryImport] Import error:', {
+      category: 'Error',
+      statusCode: 400,
+    })
+  })
 
   it('keeps the match but does not import when the metadata lookup fails for another reason', async () => {
     const { useLibraryImportStore } = await import('@/stores/libraryImport')

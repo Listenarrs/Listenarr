@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import type { SearchResult } from '@/types'
 import { answerSource, noRecordError, regionLabel } from '@/utils/bookMatch'
 
@@ -173,5 +174,5 @@ export function recordsForAsin(
 export function searchErrorText(error: unknown, hasTimedOut: boolean): string {
   return hasTimedOut
     ? `The search took longer than ${SEARCH_TIMEOUT_MS / 1000} seconds and was stopped.`
-    : `The search failed: ${(error as Error)?.message ?? 'unknown error'}`
+    : `The search failed: ${getApiDisplayMessage(error, 'unknown error')}`
 }

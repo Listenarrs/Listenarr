@@ -229,6 +229,12 @@ public sealed class SystemLogExportTests : BaseTests
     [InlineData("Fetching 'https://indexer.local:443/api?token=prefix'fixture-secret'.", "Fetching 'https://[HOST-1]:443/api?[redacted]'.")]
     [InlineData("Binding 'http://*:4545'.", "Binding 'http://*:4545'.")]
     [InlineData("Connecting (http://indexer.local:8080).", "Connecting (http://[HOST-1]:8080).")]
+    [InlineData("https://host.example/<redacted>/MARKERONE", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<redacted>/api?token=fixture", "https://[HOST-1]/<redacted>/api?[redacted]")]
+    [InlineData("https://discord.com/api/webhooks/<redacted>/<redacted>", "https://[HOST-1]/api/webhooks/<redacted>/<redacted>")]
+    [InlineData("https://hooks.slack.com/services/<redacted>/<redacted>/<redacted>", "https://[HOST-1]/services/<redacted>/<redacted>/<redacted>")]
+    [InlineData("https://api.telegram.org/bot<redacted>/sendMessage", "https://[HOST-1]/bot<redacted>/sendMessage")]
+    [InlineData("https://host.example/api<end>", "https://[HOST-1]/api<end>")]
     public async Task DownloadLogs_HandlesUriSubdelimitersWithoutExposingCredentials(string raw, string expected)
     {
         var input = new SnapshotFixture(raw);
@@ -307,6 +313,22 @@ public sealed class SystemLogExportTests : BaseTests
 
         var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
         Assert.Equal(expected, exported);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(9)]
+    public async Task DownloadLogs_ConsumesSplitPlaceholderInLongUrl(int split)
+    {
+        const string prefix = "https://host.example/";
+        var padding = new string('x', 64 * 1024 - prefix.Length - split);
+        var input = new SnapshotFixture(prefix + padding + "<redacted>/fixture-secret next");
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal("https://[HOST-1]/<redacted> next", exported);
     }
 
     [Fact]
