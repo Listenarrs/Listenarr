@@ -111,13 +111,13 @@ namespace Listenarr.Api.Features.SystemDiagnostics
             }
             catch (FfmpegException ex)
             {
-                _logger.LogWarning(ex, "ffprobe execution failed for {File}", LogRedaction.SanitizeFilePath(filePath));
-                return StatusCode(500, new { message = "ffprobe execution failed", error = ex.Message });
+                _logger.LogWarning("ffprobe execution failed for {File}. Failure={Failure}", LogRedaction.SanitizeFilePath(filePath), ExceptionLogDiagnostics.Describe(ex));
+                return StatusCode(500, new { message = "ffprobe execution failed", error = "ffprobe execution failed" });
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error running ffprobe for {File}", LogRedaction.SanitizeFilePath(filePath));
-                return StatusCode(500, new { message = "Error running ffprobe", error = ex.Message });
+                _logger.LogError("Error running ffprobe for {File}. Failure={Failure}", LogRedaction.SanitizeFilePath(filePath), ExceptionLogDiagnostics.Describe(ex));
+                return StatusCode(500, new { message = "Error running ffprobe", error = "Error running ffprobe" });
             }
         }
     }

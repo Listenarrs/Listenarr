@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { ref, computed, watch } from 'vue'
 import FormRow from '@/components/settings/FormRow.vue'
 import type { RemotePathMapping } from '@/types'
@@ -164,7 +165,7 @@ const handleSubmit = () => {
       localPath: formData.value.localPath.trim(),
     })
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to save mapping'
+    error.value = getApiDisplayMessage(err, 'Failed to save mapping')
   } finally {
     loading.value = false
   }

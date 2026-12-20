@@ -37,8 +37,7 @@ public sealed class RequestTelemetryMiddleware(
         using var scope = logger.BeginScope(new Dictionary<string, object?>
         {
             ["ServerTraceId"] = serverTraceId,
-            ["RequestMethod"] = RequestLogDiagnostics.Method(context),
-            ["RequestRoute"] = RequestLogDiagnostics.Route(context)
+            ["RequestMethod"] = RequestLogDiagnostics.Method(context)
         });
         try
         {
@@ -74,4 +73,18 @@ public sealed class RequestTelemetryMiddleware(
 
     private static bool IsCorrelationCharacter(char value) =>
         char.IsAsciiLetterOrDigit(value) || value is '-' or '_' or '.';
+}
+
+public sealed class RequestRouteTelemetryMiddleware(
+    RequestDelegate next,
+    ILogger<RequestTelemetryMiddleware> logger)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        using var scope = logger.BeginScope(new Dictionary<string, object?>
+        {
+            ["RequestRoute"] = RequestLogDiagnostics.Route(context)
+        });
+        await next(context);
+    }
 }

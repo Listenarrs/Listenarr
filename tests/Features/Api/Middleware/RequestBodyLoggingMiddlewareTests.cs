@@ -1,6 +1,8 @@
 using Listenarr.Api.Middleware;
 using Listenarr.Tests.Common;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using System.Text;
@@ -11,6 +13,26 @@ namespace Listenarr.Tests.Features.Api.Middleware;
 [Trait("Category", "Middleware")]
 public sealed class RequestBodyLoggingMiddlewareTests : BaseTests
 {
+    [Fact]
+    public async Task RouteTelemetry_UsesMatchedTemplateWithoutPathOrQueryValues()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/v1/downloads/synthetic-path-secret";
+        context.Request.QueryString = new QueryString("?apikey=synthetic-query-secret");
+        context.SetEndpoint(new RouteEndpoint(_ => Task.CompletedTask,
+            RoutePatternFactory.Parse("api/v{version:apiVersion}/downloads/{id}"),
+            0, new EndpointMetadataCollection(), "Download endpoint"));
+        var scope = new Dictionary<string, object?>();
+        var logger = new Mock<ILogger<RequestTelemetryMiddleware>>();
+        logger.Setup(x => x.BeginScope(It.IsAny<Dictionary<string, object?>>()))
+            .Callback<Dictionary<string, object?>>(values => scope = values)
+            .Returns(Mock.Of<IDisposable>());
+
+        await new RequestRouteTelemetryMiddleware(_ => Task.CompletedTask, logger.Object).InvokeAsync(context);
+
+        Assert.Equal("api/v{version:apiVersion}/downloads/{id}", scope["RequestRoute"]);
+    }
+
     [Theory]
     [InlineData("Production", false)]
     [InlineData("Production", true)]

@@ -15,6 +15,17 @@ type ApiErrorWithBody = Error & {
   body?: string
 }
 
+// Response details belong in user-facing validation feedback, never diagnostics.
+export function getApiDisplayMessage(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) return fallback
+  const response = error as ApiErrorWithBody
+  if (response.status && error.message === `API error: ${response.status}` &&
+      response.status >= 400 && response.status < 500) {
+    return getApiValidationError(error)?.message ?? error.message
+  }
+  return error.message || fallback
+}
+
 export function getApiValidationError(
   error: unknown,
   expectedField?: string,

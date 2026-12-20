@@ -142,7 +142,7 @@ import CheckboxCard from '@/components/settings/CheckboxCard.vue'
 import { PhFolder } from '@phosphor-icons/vue'
 import { useRootFoldersStore } from '@/stores/rootFolders'
 import { useToast } from '@/services/toastService'
-import { getApiValidationError } from '@/services/apiErrors'
+import { getApiDisplayMessage, getApiValidationError } from '@/services/apiErrors'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import type { RootFolder } from '@/types'
 import { detectPathKind, validateLibraryDestinationPath, type PathKind } from '@/utils/path'
@@ -222,7 +222,7 @@ function rootStorageRepairRequired(): boolean {
 function rootFolderSaveError(error: unknown): string {
   return (
     getApiValidationError(error)?.message ||
-    (error instanceof Error ? error.message : 'Failed to save root folder')
+    (getApiDisplayMessage(error, 'Failed to save root folder'))
   )
 }
 

@@ -62,7 +62,7 @@ namespace Listenarr.Api.Features.DownloadClients
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error retrieving download client configurations");
+                _logger.LogError("Error retrieving download client configurations. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, "Internal server error");
             }
         }
@@ -94,7 +94,7 @@ namespace Listenarr.Api.Features.DownloadClients
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error retrieving download client configuration {Id}", id);
+                _logger.LogError("Error retrieving download client configuration {Id}. Failure={Failure}", id, ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, "Internal server error");
             }
         }
@@ -160,7 +160,7 @@ namespace Listenarr.Api.Features.DownloadClients
                         }
                         catch (Exception caughtEx) when (caughtEx is not OperationCanceledException && caughtEx is not OutOfMemoryException && caughtEx is not StackOverflowException)
                         {
-                            _logger.LogDebug(caughtEx, "Unable to preserve download client API key settings while saving configuration {Id}", config.Id);
+                            _logger.LogDebug("Unable to preserve download client API key settings while saving configuration {Id}. Failure={Failure}", config.Id, ExceptionLogDiagnostics.Describe(caughtEx));
                         }
                     }
                 }
@@ -170,7 +170,7 @@ namespace Listenarr.Api.Features.DownloadClients
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error saving download client configuration");
+                _logger.LogError("Error saving download client configuration. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, "Internal server error");
             }
         }
@@ -189,7 +189,7 @@ namespace Listenarr.Api.Features.DownloadClients
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error deleting download client configuration {Id}", id);
+                _logger.LogError("Error deleting download client configuration {Id}. Failure={Failure}", id, ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, "Internal server error");
             }
         }
@@ -238,7 +238,7 @@ namespace Listenarr.Api.Features.DownloadClients
                         }
                         catch (Exception caughtEx) when (caughtEx is not OperationCanceledException && caughtEx is not OutOfMemoryException && caughtEx is not StackOverflowException)
                         {
-                            _logger.LogDebug(caughtEx, "Unable to merge existing download client settings while testing configuration {Id}", config.Id);
+                            _logger.LogDebug("Unable to merge existing download client settings while testing configuration {Id}. Failure={Failure}", config.Id, ExceptionLogDiagnostics.Describe(caughtEx));
                         }
                     }
                 }
@@ -253,8 +253,8 @@ namespace Listenarr.Api.Features.DownloadClients
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error testing download client configuration");
-                return StatusCode(500, new { success = false, message = ex.Message });
+                _logger.LogError("Error testing download client configuration. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
+                return StatusCode(500, new { success = false, message = "Failed to test download client configuration" });
             }
         }
     }

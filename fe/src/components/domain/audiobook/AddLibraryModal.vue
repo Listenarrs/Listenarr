@@ -550,7 +550,7 @@ import type {
 } from '@/types'
 import { apiService } from '@/services/api'
 import { isEmptyRecord, recordOfResponse } from '@/services/audiobookSearch'
-import { getApiValidationError } from '@/services/apiErrors'
+import { getApiDisplayMessage, getApiValidationError } from '@/services/apiErrors'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useToast } from '@/services/toastService'
 import { logger } from '@/utils/logger'
@@ -1693,7 +1693,7 @@ const addToLibrary = async () => {
     }
 
     const errorMessage =
-      err instanceof Error ? err.message : 'Failed to add audiobook. Please try again.'
+      getApiDisplayMessage(err, 'Failed to add audiobook. Please try again.')
     toast.error('Add failed', errorMessage)
   } finally {
     if (requestGeneration === addGeneration) {

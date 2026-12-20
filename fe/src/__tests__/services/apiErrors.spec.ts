@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { getApiValidationError } from '@/services/apiErrors'
+import { getApiDisplayMessage, getApiValidationError } from '@/services/apiErrors'
+import { diagnosticFailure } from '@/services/diagnosticContext'
+
+describe('getApiDisplayMessage', () => {
+  it('displays a structured validation response without copying it into diagnostic errors', () => {
+    const error = Object.assign(new Error('API error: 404'), {
+      status: 404,
+      body: JSON.stringify({ message: 'Audiobook not found' }),
+    })
+    expect(getApiDisplayMessage(error, 'Failed to organize')).toBe('Audiobook not found')
+    expect(error.message).toBe('API error: 404')
+    expect(diagnosticFailure(error)).toEqual({ category: 'Error', statusCode: 404 })
+  })
+
+  it('omits arbitrary server failure details', () => {
+    const error = Object.assign(new Error('API error: 500'), {
+      status: 500,
+      body: JSON.stringify({ message: 'synthetic-secret' }),
+    })
+    expect(getApiDisplayMessage(error, 'Failed to organize')).toBe('API error: 500')
+  })
+})
 
 describe('getApiValidationError', () => {
   it('returns a matching structured field error and preserves the resolved destination', () => {

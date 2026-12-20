@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Api.Attributes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -116,6 +117,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
         /// </summary>
         /// <param name="limit">Maximum number of log entries to return (default 100).</param>
         [HttpGet("logs")]
+        [RequireAdminOrApiKey]
         public ActionResult<List<LogEntry>> GetLogs([FromQuery] int limit = 100)
         {
             try
@@ -135,6 +137,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
         /// Generate test log messages at Info, Warning, and Error levels for debugging log broadcasting.
         /// </summary>
         [HttpPost("logs/test")]
+        [RequireAdminOrApiKey]
         public ActionResult TestLogs()
         {
             try
@@ -155,6 +158,7 @@ namespace Listenarr.Api.Features.SystemDiagnostics
         /// Download the current log file with numbered host aliases as a text file attachment.
         /// </summary>
         [HttpGet("logs/download")]
+        [RequireAdminOrApiKey]
         public async Task<ActionResult> DownloadLogs(CancellationToken cancellationToken = default)
         {
             Stream? output = null;

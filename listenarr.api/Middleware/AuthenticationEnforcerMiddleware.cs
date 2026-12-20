@@ -81,6 +81,13 @@ namespace Listenarr.Api.Middleware
                 return;
             }
 
+            if (authRequired && context.Request.Path.StartsWithSegments("/hubs/logs", StringComparison.OrdinalIgnoreCase)
+                && !HttpSecurityRequestUtils.IsAuthenticatedAdminOrApiKey(context))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+
             await _next(context);
         }
 
