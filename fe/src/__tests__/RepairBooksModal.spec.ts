@@ -307,6 +307,20 @@ describe('RepairBooksModal', () => {
   const notFound = () =>
     Object.assign(new Error('API error: 404 {"message":"Audiobook not found"}'), { status: 404 })
 
+  it('shows validation details when a book load fails with a 400 response', async () => {
+    booksFailing({
+      7: Object.assign(new Error('API error: 400'), {
+        status: 400,
+        body: JSON.stringify({ message: 'Fixture repair validation detail' }),
+      }),
+    })
+    const wrapper = mountModal([7])
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Fixture repair validation detail')
+    expect(wrapper.text()).not.toContain('API error: 400')
+  })
+
   it('keeps the other books repairable when one was deleted since it was selected', async () => {
     booksFailing({ 8: notFound() })
     const wrapper = mountModal([7, 8, 9])
