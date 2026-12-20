@@ -51,6 +51,8 @@ public sealed class SystemLogExportTests : BaseTests
     public async Task DownloadLogs_AnonymizesAddressesConsistentlyWithoutChangingViewerOrStoredLogs(bool storedFile)
     {
         const string raw = """
+            [DBG] Binding to values defined by URLS instead 'http://*:4545'.
+            [DBG] Binding to values defined by URLS instead 'http://+:4546'.
             [DBG] [Listenarr.Infrastructure.DownloadClients.Deluge.DelugeAdapter] Operation=Deluge.auth.login Destination=http://Media-Server.local:8080/json
             [DBG] Destination=https://media-server.LOCAL.:443/api Status=200 DurationMs=3.5
             [DBG] media-server.local connection failed
@@ -88,6 +90,8 @@ public sealed class SystemLogExportTests : BaseTests
 
         var exported = System.Text.Encoding.UTF8.GetString(
             await ReadExportAsync(controller));
+        Assert.Contains("http://*:4545", exported);
+        Assert.Contains("http://+:4546", exported);
         Assert.Contains("http://[HOST-1]:8080/json", exported);
         Assert.Contains("https://[HOST-1]:443/api", exported);
         Assert.Contains("[HOST-1] connection failed", exported);
@@ -113,7 +117,7 @@ public sealed class SystemLogExportTests : BaseTests
         Assert.Equal(raw, System.Text.Encoding.UTF8.GetString(bytes));
         var viewed = Assert.IsType<List<LogEntry>>(Assert.IsType<OkObjectResult>(controller.GetLogs().Result).Value);
         Assert.Equal(entries, viewed);
-        Assert.Contains("http://Media-Server.local:8080/json", viewed[0].Message);
+        Assert.Contains("http://Media-Server.local:8080/json", viewed[2].Message);
     }
 
     [Fact]
@@ -185,6 +189,18 @@ public sealed class SystemLogExportTests : BaseTests
         var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
         Assert.Equal("[HOST-1]:8080 http://[HOST-1]:9091/api Status:200 DurationMs=3.5", exported);
     }
+
+    [Fact]
+    public async Task DownloadLogs_WildcardExceptionDoesNotExposeUrlCredentials()
+    {
+        var input = new SnapshotFixture("http://*:4545 http://+:4546 http://user:fixture-secret@*:4545 http://user:fixture-secret@+:4546");
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal("http://*:4545 http://+:4546 http://[HOST-1]:4545 http://[HOST-2]:4546", exported);
+    }
+
     [Fact]
     public async Task DownloadLogs_StreamsAcrossByteBoundariesAndPreservesExactFormatting()
     {
