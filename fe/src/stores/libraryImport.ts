@@ -17,8 +17,9 @@
  */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { diagnosticFailure } from '@/services/diagnosticContext'
 import { apiService } from '@/services/api'
-import { getApiValidationError } from '@/services/apiErrors'
+import { getApiDisplayMessage, getApiValidationError } from '@/services/apiErrors'
 import { signalRService } from '@/services/signalr'
 import { logger } from '@/utils/logger'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
@@ -89,6 +90,7 @@ function extractFolderName(relativePath: string): string {
 // The Audible catalogue has no usable record for the match's ASIN in its region: the book must not
 // be imported without it, the user picks the match (and its region) again
 class MatchRecordNotFoundError extends Error {}
+class MetadataLookupError extends Error {}
 
 function normalizeGenres(genres: unknown): string[] | undefined {
   if (!Array.isArray(genres)) return genres as string[] | undefined
@@ -350,7 +352,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       } catch (e) {
         if (!isCurrent()) return
         scanStatus.value = 'error'
-        scanError.value = (e as Error)?.message ?? 'Failed to fetch results'
+        scanError.value = getApiDisplayMessage(e, 'Failed to fetch results')
       }
     }
 
@@ -398,7 +400,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
         }, 2500)
       }
     } catch (e) {
-      onFailed((e as Error)?.message ?? 'Failed to start scan')
+      onFailed(getApiDisplayMessage(e, 'Failed to start scan'))
     }
   }
 
@@ -686,7 +688,7 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
       >(match.asin, region)
     } catch (e: unknown) {
       if ((e as { status?: number })?.status === 404) throw notFound
-      throw new Error(`Audible metadata lookup failed: ${(e as Error)?.message ?? 'unknown error'}`)
+      throw new MetadataLookupError('Audible metadata lookup failed', { cause: e })
     }
     const raw = recordOfResponse<AudiblePayload>(resp)
     if (isEmptyRecord(raw)) throw notFound
@@ -816,9 +818,15 @@ export const useLibraryImportStore = defineStore('libraryImport', () => {
             _persistMatches()
           }
         }
-        const msg = `${item.folderName}: ${(e as Error)?.message ?? 'Import failed'}`
-        importErrors.value.push(msg)
-        logger.debug('[libraryImport] Import error:', msg)
+        const detail =
+          e instanceof MetadataLookupError
+            ? `${e.message}: ${getApiDisplayMessage(e.cause, 'unknown error')}`
+            : getApiDisplayMessage(e, 'Import failed')
+        importErrors.value.push(`${item.folderName}: ${detail}`)
+        logger.debug(
+          '[libraryImport] Import error:',
+          diagnosticFailure(e instanceof MetadataLookupError ? e.cause : e),
+        )
       }
     }
 
