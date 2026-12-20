@@ -37,7 +37,7 @@
         </button>
         <button
           class="action-button primary btn btn-primary"
-          title="Download Logs (network addresses are masked; older entries may contain credentials)"
+          title="Download Logs (network addresses and recognizable URL credentials are masked; review older entries before sharing)"
           @click="downloadLogs"
         >
           <PhDownloadSimple />

@@ -86,6 +86,23 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
         }
 
         [Fact]
+        public async Task GetDownloads_DoesNotExposeCredentialBearingFailure()
+        {
+            const string secret = "synthetic-downloads-exception-secret";
+            var configuration = new Mock<IConfigurationService>();
+            configuration.Setup(x => x.GetDownloadClientConfigurationsAsync())
+                .ThrowsAsync(new InvalidOperationException(secret));
+            var logger = new CredentialLogRecorder<DownloadsController>();
+            var controller = new DownloadsController(Mock.Of<IDownloadRepository>(),
+                Mock.Of<IDownloadProcessingJobService>(), logger, configuration.Object);
+
+            var response = Assert.IsType<ObjectResult>((await controller.GetDownloads()).Result);
+            Assert.Equal(500, response.StatusCode);
+            Assert.DoesNotContain(secret, System.Text.Json.JsonSerializer.Serialize(response.Value));
+            logger.AssertNoCredentials(secret);
+        }
+
+        [Fact]
         [Trait("Method", "GetActiveDownloads")]
         public async Task GetActiveDownloads_FiltersDisabledClients_AndKeepsDDL()
         {

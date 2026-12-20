@@ -30,7 +30,10 @@ namespace Listenarr.Application.Security.Redaction
         // The first pass recognizes network addresses in context. The second also masks
         // known dotted DNS names wherever they occur, including earlier in the snapshot.
         private const string ExportNetworkPattern = """
-            \b[a-z][a-z0-9+.-]*://(?:\[[^\]\s]+\]|[^\s/\\?\#<>"'(){}\[\]])+
+            \b[a-z][a-z0-9+.-]*://(?:\[[^\]\s]+\]|[^\s/\\?\#<>"'(){}\[\]])+(?:[/\\?\#](?:<redacted>|[^\s<>"'])* )?
+            | \bkey(?:[ \t]+id)?[ \t]+\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}
+            | \bmagnet:\?[^\s<>"']+
+            | [?&](?:api[_-]?key|access[_-]?token|token|passkey|password|secret)=[^\s&<>"']*
             | \\\\[\p{L}\p{N}_.-]+(?=\\)
             | \b(?:(?:host(?:name)?|remote(?:host|ip(?:address)?|address)|client(?:host|ip(?:address)?)|ip(?:address)?|server(?:name)?)[ \t]*[:=][ \t]*|(?:could[ \t]+not|failed[ \t]+to|unable[ \t]+to)[ \t]+resolve[ \t]+host[ \t]*:?[ \t]+)
               (?:\[[0-9a-f:.]+(?:%[\w.-]+)?\]|(?:[0-9a-f]{0,4}:){2,8}[0-9a-f]{0,4}(?:\.[0-9]{1,3}){0,3}(?:%[\w.-]+)?|[\p{L}\p{N}_.-]+)
@@ -56,6 +59,17 @@ namespace Listenarr.Application.Security.Redaction
         private static readonly HashSet<string> NonHostEndpointLabels = new(StringComparer.OrdinalIgnoreCase)
         {
             "Status", "StatusCode", "HttpStatus", "Duration", "DurationMs", "Count", "Id", "Line", "Position", "Port", "Version"
+        };
+
+        private static readonly HashSet<string> SafeExportPaths = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "/", "/api", "/json", "/xmlrpc", "/transmission/rpc", "/api/v1/indexer", "/api/v1/tag",
+            "/api/v2/auth/login", "/api/v2/torrents/add", "/api/v2/app/version", "/api/v2/torrents/info",
+            "/api/v2/torrents/files", "/api/v2/torrents/properties", "/api/v2/app/preferences",
+            "/api/v2/torrents/delete", "/api/v2/torrents/setCategory", "/api/v2/torrents/setForceStart",
+            "/api/v2/torrents/addTrackers", "/tor/js/loadSearchJSONbasic.php", "/tor/js/loadTorrentJSONBasic.php",
+            "/1/messages.json", "/v2/pushes", "/api/webhooks/<redacted>/<redacted>",
+            "/services/<redacted>/<redacted>/<redacted>", "/bot<redacted>/sendMessage", "/<redacted>"
         };
 
         /// <summary>
@@ -145,7 +159,7 @@ namespace Listenarr.Application.Security.Redaction
             foreach (var match in ExportNetworkAddress.EnumerateMatches(text))
             {
                 var value = text.Slice(match.Index, match.Length);
-                if (TryGetExportHost(value, out var address))
+                if (TryGetExportHost(value, out var address) && !address.IsWildcard)
                     aliases.Remember(value.Slice(address.HostStart, address.HostLength));
             }
         }
@@ -157,12 +171,32 @@ namespace Listenarr.Application.Security.Redaction
             foreach (var match in pattern.EnumerateMatches(text))
             {
                 var value = text.Slice(match.Index, match.Length);
-                if (TryGetExportHost(value, out var address))
+                int keyStart = value.IndexOf('{');
+                if (value.StartsWith("key", StringComparison.OrdinalIgnoreCase) && keyStart > 0)
+                {
+                    output.Append(text[position..match.Index]);
+                    output.Append(value[..keyStart]);
+                    output.Append("[key-id omitted]");
+                }
+                else if (value.StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase))
+                {
+                    output.Append(text[position..match.Index]);
+                    output.Append("magnet:?[redacted]");
+                }
+                else if (value[0] is '?' or '&')
+                {
+                    output.Append(text[position..match.Index]);
+                    output.Append(value[..(value.IndexOf('=') + 1)]);
+                    output.Append("[redacted]");
+                }
+                else if (TryGetExportHost(value, out var address))
                 {
                     output.Append(text[position..match.Index]);
                     output.Append(value[..address.PrefixLength]);
-                    output.Append(aliases.GetKnown(value.Slice(address.HostStart, address.HostLength)));
-                    output.Append(value[address.SuffixStart..]);
+                    var host = value.Slice(address.HostStart, address.HostLength);
+                    if (address.IsWildcard) output.Append(host);
+                    else output.Append(aliases.GetKnown(host));
+                    AppendExportSuffix(value[address.SuffixStart..], address.IsUrl, output);
                 }
                 else if (aliases.TryGetKnownDns(value, out var alias))
                 {
@@ -176,17 +210,58 @@ namespace Listenarr.Application.Security.Redaction
             output.Append(text[position..]);
         }
 
-        private readonly record struct ExportHostMatch(int HostStart, int HostLength, int PrefixLength, int SuffixStart);
+        private static void AppendExportSuffix(ReadOnlySpan<char> suffix, bool isUrl, StringBuilder output)
+        {
+            if (!isUrl)
+            {
+                output.Append(suffix);
+                return;
+            }
+
+            int pathStart = suffix.IndexOfAny("/\\?#".AsSpan());
+            if (pathStart < 0)
+            {
+                output.Append(suffix);
+                return;
+            }
+
+            output.Append(suffix[..pathStart]);
+            var tail = suffix[pathStart..];
+            var trimmed = tail.TrimEnd(",;.)".AsSpan());
+            int queryStart = trimmed.IndexOfAny('?', '#');
+            var path = queryStart < 0 ? trimmed : trimmed[..queryStart];
+            if (!path.IsEmpty)
+            {
+                var safePaths = SafeExportPaths.GetAlternateLookup<ReadOnlySpan<char>>();
+                if (safePaths.Contains(path) ||
+                    (path.StartsWith("/<redacted>", StringComparison.Ordinal) && safePaths.Contains(path[11..])))
+                    output.Append(path);
+                else output.Append("/<redacted>");
+            }
+            if (queryStart >= 0) output.Append("?[redacted]");
+            output.Append(tail[trimmed.Length..]);
+        }
+
+        private readonly record struct ExportHostMatch(int HostStart, int HostLength, int PrefixLength, int SuffixStart,
+            bool IsUrl = false, bool IsWildcard = false);
 
         // Regex value matches do not allocate captures. Parse only the matched token's
         // spans, retaining its original scheme, field prefix, explicit port and punctuation.
         private static bool TryGetExportHost(ReadOnlySpan<char> value, out ExportHostMatch result)
         {
+            if (value[0] is '?' or '&' || value.StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase))
+            {
+                result = default;
+                return false;
+            }
+
             int scheme = value.IndexOf("://", StringComparison.Ordinal);
             if (scheme >= 0)
             {
                 int prefix = scheme + 3;
-                var authority = value[prefix..].TrimEnd(",;".AsSpan());
+                int authorityEnd = value[prefix..].IndexOfAny("/\\?#".AsSpan());
+                if (authorityEnd < 0) authorityEnd = value.Length - prefix;
+                var authority = value.Slice(prefix, authorityEnd).TrimEnd(",;".AsSpan());
                 int hostStart = prefix + authority.LastIndexOf('@') + 1;
                 var host = value[hostStart..(prefix + authority.Length)];
                 int colon = host.LastIndexOf(':');
@@ -196,13 +271,8 @@ namespace Listenarr.Application.Security.Redaction
                     hostLength = colon;
 
                 // Kestrel wildcard bind addresses identify no particular host.
-                if (hostStart == prefix && hostLength == 1 && (host[0] == '*' || host[0] == '+'))
-                {
-                    result = default;
-                    return false;
-                }
-
-                result = new(hostStart, hostLength, prefix, hostStart + hostLength);
+                bool isWildcard = hostStart == prefix && hostLength == 1 && (host[0] == '*' || host[0] == '+');
+                result = new(hostStart, hostLength, prefix, hostStart + hostLength, IsUrl: true, IsWildcard: isWildcard);
                 return true;
             }
             if (value.StartsWith(@"\\", StringComparison.Ordinal))

@@ -79,8 +79,8 @@ namespace Listenarr.Api.Features.Notifications
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error sending test notification");
-                return StatusCode(500, new { success = false, message = "Failed to send test notification", error = ex.Message });
+                _logger.LogError("Error sending test notification. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
+                return StatusCode(500, new { success = false, message = "Failed to send test notification", error = "Failed to send test notification" });
             }
         }
     }

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { ref, computed, type Ref } from 'vue'
 import {
   detectSearchType,
@@ -99,7 +100,7 @@ export function useSearch(options: { searchType?: Ref<SearchType> } = {}) {
         }
         results = await searchAudiobooks(query, searchOptions)
       } catch (err) {
-        searchError.value = err instanceof Error ? err.message : 'Failed to search for audiobooks'
+        searchError.value = getApiDisplayMessage(err, 'Failed to search for audiobooks')
         throw err
       } finally {
         isSearching.value = false
@@ -137,7 +138,7 @@ export function useSearch(options: { searchType?: Ref<SearchType> } = {}) {
       return await searchAsin(cleanAsin, searchLanguage.value)
     } catch (error) {
       logger.error('ASIN search failed:', error)
-      searchError.value = error instanceof Error ? error.message : 'Failed to search for audiobook'
+      searchError.value = getApiDisplayMessage(error, 'Failed to search for audiobook')
       throw error
     } finally {
       isSearching.value = false

@@ -86,7 +86,7 @@ namespace Listenarr.Application.Downloads.Submission
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 logger.LogError("Error during TestDownloadClientAsync for client {ClientId}. Failure={Failure}", LogRedaction.SanitizeText(client.Id ?? client.Name ?? client.Type), ExceptionLogDiagnostics.Describe(ex));
-                return (false, ex.Message, client);
+                return (false, "Failed to test download client connection", client);
             }
         }
 
@@ -153,8 +153,9 @@ namespace Listenarr.Application.Downloads.Submission
                 }
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
-                    logger.LogDebug(exception,
-                        "Failed to check for duplicate downloads for audiobook {AudiobookId} (non-blocking)", audiobookIdValue);
+                    logger.LogDebug(
+                        "Failed to check for duplicate downloads for audiobook {AudiobookId} (non-blocking). Failure={Failure}",
+                        audiobookIdValue, ExceptionLogDiagnostics.Describe(exception));
                 }
             }
 
@@ -296,7 +297,7 @@ namespace Listenarr.Application.Downloads.Submission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Failed to trigger immediate queue update (non-fatal)");
+                logger.LogWarning("Failed to trigger immediate queue update (non-fatal). Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             return downloadId;

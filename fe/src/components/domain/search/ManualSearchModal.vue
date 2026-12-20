@@ -270,6 +270,7 @@
 </template>
 
 <script setup lang="ts">
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { ref, computed, watch } from 'vue'
 import { Modal, ModalHeader, ModalBody } from '@/components/feedback'
 import {
@@ -765,7 +766,7 @@ async function downloadResult(result: SearchResult) {
     }
   } catch (err) {
     logger.error('Download failed:', diagnosticFailure(err))
-    const errorMessage = err instanceof Error ? err.message : 'Unknown error'
+    const errorMessage = getApiDisplayMessage(err, 'Unknown error')
 
     // Show error in alert with more context
     let userMessage = `Download failed: ${errorMessage}`

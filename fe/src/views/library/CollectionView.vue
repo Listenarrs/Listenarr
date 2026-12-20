@@ -894,7 +894,7 @@ import {
   PhFolderOpen,
 } from '@phosphor-icons/vue'
 import { apiService } from '@/services/api'
-import { getApiValidationError } from '@/services/apiErrors'
+import { getApiDisplayMessage, getApiValidationError } from '@/services/apiErrors'
 import { useLibraryStore } from '@/stores/library'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useDownloadsStore } from '@/stores/downloads'
@@ -1733,7 +1733,7 @@ async function loadAuthorCatalog(refresh = false): Promise<AuthorCatalogResponse
       authorCatalog.value = previousCatalog
     }
     authorCatalogError.value =
-      err instanceof Error ? err.message : 'Failed to load the full author catalog.'
+      getApiDisplayMessage(err, 'Failed to load the full author catalog.')
     errorTracking.captureException(err as Error, {
       component: 'CollectionView',
       operation: 'loadAuthorCatalog',
@@ -1832,7 +1832,7 @@ async function loadSeriesCatalog(refresh = false): Promise<SeriesCatalogResponse
       seriesCatalog.value = previousCatalog
     }
     seriesCatalogError.value =
-      err instanceof Error ? err.message : 'Failed to load the full series catalog.'
+      getApiDisplayMessage(err, 'Failed to load the full series catalog.')
     errorTracking.captureException(err as Error, {
       component: 'CollectionView',
       operation: 'loadSeriesCatalog',
@@ -2078,7 +2078,7 @@ async function refreshAuthorMetadata() {
       'Updated the author image, description, related authors, and catalog.',
     )
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to refresh author metadata.'
+    const message = getApiDisplayMessage(err, 'Failed to refresh author metadata.')
     toast.error('Author metadata refresh failed', message)
     errorTracking.captureException(err as Error, {
       component: 'CollectionView',
@@ -2126,7 +2126,7 @@ async function refreshSeriesMetadata() {
       'Updated the series image, description, and catalog.',
     )
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to refresh series metadata.'
+    const message = getApiDisplayMessage(err, 'Failed to refresh series metadata.')
     toast.error('Series metadata refresh failed', message)
     errorTracking.captureException(err as Error, {
       component: 'CollectionView',
@@ -2216,7 +2216,7 @@ async function saveMonitoringQualityProfile() {
     }
     const message =
       getApiValidationError(error)?.message ??
-      (error instanceof Error ? error.message : 'Failed to update the quality profile.')
+      (getApiDisplayMessage(error, 'Failed to update the quality profile.'))
     toast.error('Quality profile could not be saved', message)
   } finally {
     busy.value = false
@@ -2272,7 +2272,7 @@ async function toggleAuthorMonitoring() {
 
     await loadCollectionData(true)
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to update author monitoring.'
+    const message = getApiDisplayMessage(err, 'Failed to update author monitoring.')
     toast.error('Author monitoring failed', message)
     errorTracking.captureException(err as Error, {
       component: 'CollectionView',
@@ -2337,7 +2337,7 @@ async function toggleSeriesMonitoring() {
 
     await loadCollectionData(true)
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to update series monitoring.'
+    const message = getApiDisplayMessage(err, 'Failed to update series monitoring.')
     toast.error('Series monitoring failed', message)
     errorTracking.captureException(err as Error, {
       component: 'CollectionView',

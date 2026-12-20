@@ -202,6 +202,24 @@ public sealed class SystemLogExportTests : BaseTests
     }
 
     [Fact]
+    public async Task DownloadLogs_RedactsHistoricalUrlCredentialsAndKeyIds()
+    {
+        const string raw = "https://discord.com/api/webhooks/123/fixture-webhook-secret " +
+            "http://indexer.local:8080/api?apikey=fixture-query-secret#fixture-fragment " +
+            "https://indexer.local/fixture-path-secret?token=fixture-token " +
+            "Key {b0ad844a-4b7d-4f98-a839-a863926d7a83} may be persisted " +
+            "?apikey=fragment-secret&token=another-secret magnet:?xt=urn:btih:hash&tr=fixture-tracker-secret";
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal("https://[HOST-1]/<redacted> http://[HOST-2]:8080/api?[redacted] " +
+            "https://[HOST-2]/<redacted>?[redacted] Key [key-id omitted] may be persisted " +
+            "?apikey=[redacted]&token=[redacted] magnet:?[redacted]", exported);
+    }
+
+    [Fact]
     public async Task DownloadLogs_StreamsAcrossByteBoundariesAndPreservesExactFormatting()
     {
         const string header = "\uFEFFearly.example.com connection failed\r\n";

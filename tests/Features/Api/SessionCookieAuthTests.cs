@@ -420,6 +420,28 @@ namespace Listenarr.Tests.Features.Api
             Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
         }
 
+        [Theory]
+        [InlineData(false, HttpStatusCode.Forbidden)]
+        [InlineData(true, HttpStatusCode.OK)]
+        public async Task LogEndpoints_RequireElevatedSession(bool administrator, HttpStatusCode expected)
+        {
+            using var factory = CreateAuthEnabledFactory("true", apiKey: "synthetic-log-key");
+            var apiBase = TestUtils.ResolveApiBasePath(factory.Services);
+            using var scope = factory.Services.CreateScope();
+            var sessions = scope.ServiceProvider.GetRequiredService<ISessionService>();
+            var token = await sessions.CreateSessionAsync("log-user", administrator, false);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+            client.DefaultRequestHeaders.Add("Cookie", $"listenarr_session={token}");
+
+            using var recent = await client.GetAsync($"{apiBase}/system/logs");
+            using var export = await client.GetAsync($"{apiBase}/system/logs/download");
+            using var content = new StringContent("");
+            using var negotiate = await client.PostAsync("/HUBS/LOGS/NEGOTIATE?negotiateVersion=1", content);
+            Assert.Equal(expected, recent.StatusCode);
+            Assert.Equal(expected, export.StatusCode);
+            Assert.Equal(expected, negotiate.StatusCode);
+        }
+
         [Fact]
         public async Task ApiKeyEndpoint_AllowsAdminSession_WhenAuthenticationEnabled()
         {
