@@ -265,7 +265,45 @@ public sealed class SystemLogExportTests : BaseTests
     [InlineData("https://host.example>S3CR3T", "https://[HOST-1]/<redacted>")]
     [InlineData("<https://host.example>", "<https://[HOST-1]>")]
     [InlineData("{https://host.example}", "{https://[HOST-1]}")]
+    [InlineData("https://host.example/<foo\"S3CR3T>", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<redact\"S3CR3T>", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://user\"S3CR3T\"@host.example/path?token=S3CR3T2", "https://[HOST-1]/<redacted>?[redacted]")]
+    [InlineData("https://host.example\"<S3CR3T>/api", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/api\"S3CR3T", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<redacted>\"/S3CR3T", "https://[HOST-1]/<redacted>")]
+    [InlineData("\"https://host.example/api\" next", "\"https://[HOST-1]/api\" next")]
+    [InlineData("\"https://user\"S3CR3T\"@host.example/api\"", "\"https://[HOST-1]/<redacted>\"")]
+    [InlineData("//host.example/<foo\"S3CR3T>", "//[HOST-1]/<redacted>")]
+    [InlineData("magnet:?xt=urn:btih:fixture\"S3CR3T", "magnet:?[redacted]")]
+    [InlineData("https://host.example/<foo\nS3CR3T>", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://host.example/<foo\nS3CR3T\nMORE>", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://[S3CR3T\nHOST]:8080/api\nnext", "https://[HOST-1]:8080/api\nnext")]
     public async Task DownloadLogs_HandlesUriSubdelimitersWithoutExposingCredentials(string raw, string expected)
+    {
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(expected, exported);
+    }
+
+    [Theory]
+    [InlineData("?token=x<S3CR3T>", "?token=[redacted]")]
+    [InlineData("?token=x<S3CR3T", "?token=[redacted]")]
+    [InlineData("?token=x\"S3CR3T\"", "?token=[redacted]")]
+    [InlineData("Host=<S3CR3T>", "Host=[HOST-1]")]
+    [InlineData("Host=< S3CR3T", "Host=[HOST-1]")]
+    [InlineData("Failed to resolve host <S3CR3T>", "Failed to resolve host [HOST-1]")]
+    [InlineData("Failed to resolve host < S3CR3T", "Failed to resolve host [HOST-1]")]
+    [InlineData("<redacted>/S3CR3T", "<redacted>")]
+    [InlineData("next line <redacted>/S3CR3T", "next line <redacted>")]
+    [InlineData("<S3CR3T>", "<redacted>")]
+    [InlineData("<foo\"S3CR3T>", "<redacted>")]
+    [InlineData("<redacted>?token=S3CR3T", "<redacted>?[redacted]")]
+    [InlineData("<redacted>, next", "<redacted>, next")]
+    [InlineData("\"<redacted>/S3CR3T\"", "\"<redacted>\"")]
+    public async Task DownloadLogs_RedactsMalformedNonUrlCredentialContexts(string raw, string expected)
     {
         var input = new SnapshotFixture(raw);
         using var output = new MemoryStream();

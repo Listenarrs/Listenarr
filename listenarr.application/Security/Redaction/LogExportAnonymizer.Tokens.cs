@@ -112,6 +112,7 @@ namespace Listenarr.Application.Security.Redaction
                 length = 0;
                 if (start >= span.Length) return false;
                 if (span[start] == '[') return TryReadBracketedHost(span[start..], out length);
+                if (span[start] == '<') return TryReadAngleHost(span, start, out length);
                 if (TryScanIpv6Literal(span, start, out var ipv6Length))
                 {
                     length = ipv6Length;
@@ -123,6 +124,35 @@ namespace Listenarr.Application.Security.Redaction
                 if (position == start) return false;
                 length = position - start;
                 return length <= MaxHostChars;
+            }
+
+            private static bool TryReadAngleHost(ReadOnlySpan<char> span, int start, out int length)
+            {
+                length = 0;
+                var limit = Math.Min(span.Length, start + MaxHostChars);
+                var position = start + 1;
+                var closed = false;
+                while (position < limit)
+                {
+                    var c = span[position];
+                    if (c is '\r' or '\n') break;
+                    if (!closed)
+                    {
+                        if (c == '>')
+                        {
+                            closed = true;
+                            position++;
+                            continue;
+                        }
+                        position++;
+                        continue;
+                    }
+                    if (char.IsWhiteSpace(c)) break;
+                    position++;
+                }
+                if (position == start + 1) return false;
+                length = position - start;
+                return true;
             }
 
             private static bool TryReadBracketedHost(ReadOnlySpan<char> span, out int length)

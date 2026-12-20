@@ -98,7 +98,7 @@ namespace Listenarr.Application.Security.Redaction
                     Append(span[..queryPrefixLength]);
                     Append("[redacted]");
                     Consume(queryPrefixLength);
-                    await ConsumeBareQueryValueAsync(closer, cancellationToken);
+                    await ConsumeBareQueryValueAsync(closer, previous, cancellationToken);
                     return true;
                 }
 
@@ -129,6 +129,9 @@ namespace Listenarr.Application.Security.Redaction
                 if (IsHostRunStart(current) && IsHostRunBoundary(previous) &&
                     await TryProcessHostRunAsync(previous, cancellationToken))
                     return true;
+
+                if (current == '<')
+                    return await TryProcessStandaloneAngleAsync(cancellationToken);
 
                 return false;
             }
