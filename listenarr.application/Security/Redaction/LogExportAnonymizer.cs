@@ -267,11 +267,9 @@ namespace Listenarr.Application.Security.Redaction
                     TryProcessIPv4(span))
                     return true;
 
-                if (IsHostRunStart(current) && IsHostRunBoundary(previous))
-                {
-                    if (await TryProcessHostRunAsync(previous, cancellationToken))
-                        return true;
-                }
+                if (IsHostRunStart(current) && IsHostRunBoundary(previous) &&
+                    await TryProcessHostRunAsync(previous, cancellationToken))
+                    return true;
 
                 return false;
             }
@@ -500,8 +498,9 @@ namespace Listenarr.Application.Security.Redaction
             private bool TryProcessVersion(ReadOnlySpan<char> span)
             {
                 var nameLength = 0;
-                foreach (var name in VersionFieldNames)
+                for (var index = 0; index < VersionFieldNames.Length; index++)
                 {
+                    var name = VersionFieldNames[index];
                     if (!StartsWithIgnoreCase(span, name)) continue;
                     nameLength = name.Length;
                     break;
@@ -903,8 +902,9 @@ namespace Listenarr.Application.Security.Redaction
                 out int separatorIndex, out int hostStart)
             {
                 nameLength = separatorIndex = hostStart = 0;
-                foreach (var field in ExportHostFieldNames)
+                for (var index = 0; index < ExportHostFieldNames.Length; index++)
                 {
+                    var field = ExportHostFieldNames[index];
                     if (!StartsWithIgnoreCase(span, field)) continue;
                     if (field.Length < span.Length && IsWordChar(span[field.Length]) &&
                         !IsHorizontalSpace(span[field.Length]) && span[field.Length] is not ':' and not '=')
@@ -1052,9 +1052,8 @@ namespace Listenarr.Application.Security.Redaction
                 }
 
                 var normalized = new StringBuilder(current.Length);
-                foreach (var c in current)
+                foreach (var c in current.Where(c => c is not ('_' or '-')))
                 {
-                    if (c is '_' or '-') continue;
                     if (c is >= 'A' and <= 'Z') normalized.Append((char)(c + 32));
                     else if (c is >= 'a' and <= 'z' or >= '0' and <= '9') normalized.Append(c);
                     else return false;
