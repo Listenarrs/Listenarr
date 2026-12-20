@@ -29,11 +29,13 @@ namespace Listenarr.Application.Security.Redaction
     {
         // The first pass recognizes network addresses in context. The second also masks
         // known dotted DNS names wherever they occur, including earlier in the snapshot.
-        private const string ExportNetworkPattern = """
-            \b[a-z][a-z0-9+.-]*://(?:\[[^\]\s]+\]|[^\s/\\?\#<>"'(){}\[\]])+(?:[/\\?\#](?:<redacted>|[^\s<>"'])* )?
+        private static readonly string ExportNetworkPattern = """
+            \b[a-z][a-z0-9+.-]*://(?:\[[^\]\s]+\]|[^\s/\\?\#<>"{}\[\]])+(?:[/\\?\#](?:<redacted>|[^\s<>"])* )?
             | \bkey(?:[ \t]+id)?[ \t]+\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}
-            | \bmagnet:\?[^\s<>"']+
-            | [?&](?:(?:x[_-]?)?api[_-]?key|access[_-]?token|token|passkey|password|secret|auth|key|sig|signature)=[^\s&<>"']*
+            | \bmagnet:\?[^\s<>"]+
+            | [?&]
+            """ + BuildCredentialQueryNamePattern() + """
+            =[^\s&<>"]*
             | \\\\[\p{L}\p{N}_.-]+(?=\\)
             | \b(?:(?:host(?:name)?|remote(?:host|ip(?:address)?|address)|client(?:host|ip(?:address)?)|ip(?:address)?|server(?:name)?)[ \t]*[:=][ \t]*|(?:could[ \t]+not|failed[ \t]+to|unable[ \t]+to)[ \t]+resolve[ \t]+host[ \t]*:?[ \t]+)
               (?:\[[0-9a-f:.]+(?:%[\w.-]+)?\]|(?:[0-9a-f]{0,4}:){2,8}[0-9a-f]{0,4}(?:\.[0-9]{1,3}){0,3}(?:%[\w.-]+)?|[\p{L}\p{N}_.-]+)
@@ -43,6 +45,32 @@ namespace Listenarr.Application.Security.Redaction
             | (?<![\w.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![\w]|\.[\w])
             | (?<![\w.:/\\-])[\p{L}\p{N}_][\p{L}\p{N}_.-]*:[0-9]{1,5}(?![\w.:])
             """;
+
+        // Match plain and percent-encoded spellings of the same known query names.
+        // Expanding only these names keeps unrelated parameters available for host aliasing.
+        private static string BuildCredentialQueryNamePattern()
+        {
+            string[] names =
+            [
+                "apikey", "api_key", "api-key",
+                "xapikey", "xapi_key", "xapi-key",
+                "x_apikey", "x_api_key", "x_api-key",
+                "x-apikey", "x-api_key", "x-api-key",
+                "accesstoken", "access_token", "access-token",
+                "token", "passkey", "password", "secret", "auth", "key", "sig", "signature"
+            ];
+            return "(?:" + string.Join("|", names.Select(name =>
+                string.Concat(name.Select(EncodeQueryNameCharacter)))) + ")";
+        }
+
+        private static string EncodeQueryNameCharacter(char character)
+        {
+            var literal = Regex.Escape(character.ToString());
+            return char.IsAsciiLetterLower(character)
+                ? $"(?:{literal}|%{(int)character:X2}|%{(int)char.ToUpperInvariant(character):X2})"
+                : $"(?:{literal}|%{(int)character:X2})";
+        }
+
         private const RegexOptions ExportRegexOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
             | RegexOptions.IgnorePatternWhitespace | RegexOptions.Compiled;
         private static readonly Regex ExportNetworkAddress = new(ExportNetworkPattern,
@@ -158,7 +186,7 @@ namespace Listenarr.Application.Security.Redaction
         {
             foreach (var match in ExportNetworkAddress.EnumerateMatches(text))
             {
-                var value = text.Slice(match.Index, match.Length);
+                var value = GetExportToken(text, match.Index, match.Length);
                 if (TryGetExportHost(value, out var address) && !address.IsWildcard)
                     aliases.Remember(value.Slice(address.HostStart, address.HostLength));
             }
@@ -170,7 +198,7 @@ namespace Listenarr.Application.Security.Redaction
             var pattern = aliases.HasDnsNames ? ExportAddressOrKnownDns : ExportNetworkAddress;
             foreach (var match in pattern.EnumerateMatches(text))
             {
-                var value = text.Slice(match.Index, match.Length);
+                var value = GetExportToken(text, match.Index, match.Length);
                 int keyStart = value.IndexOf('{');
                 if (value.StartsWith("key", StringComparison.OrdinalIgnoreCase) && keyStart > 0)
                 {
@@ -205,9 +233,31 @@ namespace Listenarr.Application.Security.Redaction
                 }
                 else continue;
 
-                position = match.Index + match.Length;
+                position = match.Index + value.Length;
             }
             output.Append(text[position..]);
+        }
+
+        // Apostrophes and parentheses are valid URI characters. Keep them inside a
+        // matched token, except for an identifiable closing delimiter around the URL.
+        private static ReadOnlySpan<char> GetExportToken(ReadOnlySpan<char> text, int index, int length)
+        {
+            var value = text.Slice(index, length);
+            if (index == 0) return value;
+
+            var opening = text[index - 1];
+            if (opening == '\'')
+            {
+                var trimmed = value.TrimEnd(",;.)".AsSpan());
+                if (trimmed.EndsWith("'")) return trimmed[..^1];
+            }
+            else if (opening == '(')
+            {
+                var trimmed = value.TrimEnd(",;.".AsSpan());
+                if (trimmed.EndsWith(")")) return trimmed[..^1];
+            }
+
+            return value;
         }
 
         private static void AppendExportSuffix(ReadOnlySpan<char> suffix, bool isUrl, StringBuilder output)

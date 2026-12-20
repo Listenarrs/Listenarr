@@ -219,6 +219,44 @@ public sealed class SystemLogExportTests : BaseTests
             "?apikey=[redacted]&token=[redacted]&auth=[redacted]&key=[redacted]&sig=[redacted]&signature=[redacted]&X-Api-Key=[redacted] magnet:?[redacted]", exported);
     }
 
+    [Theory]
+    [InlineData("https://indexer.local/api?token=prefix'fixture-secret&extra=fixture-extra", "https://[HOST-1]/api?[redacted]")]
+    [InlineData("https://indexer.local/prefix'fixture-secret", "https://[HOST-1]/<redacted>")]
+    [InlineData("https://user:prefix'fixture-secret@indexer.local/api", "https://[HOST-1]/api")]
+    [InlineData("https://user:prefix(fixture-secret)@indexer.local/api", "https://[HOST-1]/api")]
+    [InlineData("?password=prefix'fixture-secret&ordinary=visible", "?password=[redacted]&ordinary=visible")]
+    [InlineData("magnet:?xt=urn:btih:fixture-hash&tr=http://indexer.local/prefix'fixture-secret", "magnet:?[redacted]")]
+    [InlineData("Fetching 'https://indexer.local:443/api?token=prefix'fixture-secret'.", "Fetching 'https://[HOST-1]:443/api?[redacted]'.")]
+    [InlineData("Binding 'http://*:4545'.", "Binding 'http://*:4545'.")]
+    [InlineData("Connecting (http://indexer.local:8080).", "Connecting (http://[HOST-1]:8080).")]
+    public async Task DownloadLogs_HandlesUriSubdelimitersWithoutExposingCredentials(string raw, string expected)
+    {
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(expected, exported);
+    }
+
+    [Fact]
+    public async Task DownloadLogs_RedactsPercentEncodedCredentialQueryNames()
+    {
+        const string raw = "?%61uth=fixture-auth&api%6bey=fixture-key&X%2DApi%2DKey=fixture-header" +
+            "&%41%50%49%5f%4b%45%59=fixture-uppercase&access%5Ftoken=fixture-access" +
+            "&%73%69%67%6E%61%74%75%72%65=fixture-signature&ordinary=visible" +
+            "&ordinary%5Fname=indexer.local https://indexer.local/api";
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal("?%61uth=[redacted]&api%6bey=[redacted]&X%2DApi%2DKey=[redacted]" +
+            "&%41%50%49%5f%4b%45%59=[redacted]&access%5Ftoken=[redacted]" +
+            "&%73%69%67%6E%61%74%75%72%65=[redacted]&ordinary=visible" +
+            "&ordinary%5Fname=[HOST-1] https://[HOST-1]/api", exported);
+    }
+
     [Fact]
     public async Task DownloadLogs_StreamsAcrossByteBoundariesAndPreservesExactFormatting()
     {
