@@ -77,31 +77,9 @@ namespace Listenarr.Application.Security.Redaction
                 var closer = GetClosingDelimiter(opener);
                 var pendingTrail = new StringBuilder(16);
                 Consume(8);
-                while (true)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    await _reader.EnsureAsync(160, cancellationToken);
-                    var span = _reader.Available;
-                    if (span.IsEmpty) break;
-                    var index = 0;
-                    for (; index < span.Length; index++)
-                    {
-                        var c = span[index];
-                        if (IsHardUrlEnd(c)) break;
-                        if (IsTrailingCandidate(c, closer))
-                        {
-                            if (pendingTrail.Length >= 64) pendingTrail.Remove(0, 32);
-                            pendingTrail.Append(c);
-                        }
-                        else
-                        {
-                            pendingTrail.Clear();
-                        }
-                    }
-                    Consume(index);
-                    if (index < span.Length) break;
-                }
-
+                var path = new StringBuilder(0);
+                await ReadUrlSuffixAsync(closer, pendingTrail, path, false, true, false, opener,
+                    cancellationToken);
                 Append("magnet:?[redacted]");
                 Append(pendingTrail.ToString());
             }
@@ -129,8 +107,12 @@ namespace Listenarr.Application.Security.Redaction
                 return false;
             }
 
-            private async ValueTask ConsumeBareQueryValueAsync(char closer, CancellationToken cancellationToken)
+            private async ValueTask ConsumeBareQueryValueAsync(char closer, char opener,
+                CancellationToken cancellationToken)
             {
+                var inAngle = false;
+                var angleLineBreaks = 0;
+                var angleLastWasCr = false;
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -142,6 +124,54 @@ namespace Listenarr.Application.Security.Redaction
                     while (index < span.Length)
                     {
                         var c = span[index];
+                        if (inAngle)
+                        {
+                            if (c == '>')
+                            {
+                                inAngle = false;
+                                angleLineBreaks = 0;
+                                angleLastWasCr = false;
+                                index++;
+                                continue;
+                            }
+                            if (c is '\r' or '\n')
+                            {
+                                var sameBreak = c == '\n' && angleLastWasCr;
+                                if (!sameBreak)
+                                {
+                                    if (angleLineBreaks >= MaxAngleLineBreaks)
+                                    {
+                                        stopped = true;
+                                        break;
+                                    }
+                                    angleLineBreaks++;
+                                }
+                                angleLastWasCr = c == '\r';
+                                index++;
+                                continue;
+                            }
+                            angleLastWasCr = false;
+                            index++;
+                            continue;
+                        }
+                        if (c == '<')
+                        {
+                            inAngle = true;
+                            angleLineBreaks = 0;
+                            angleLastWasCr = false;
+                            index++;
+                            continue;
+                        }
+                        if (c == '"')
+                        {
+                            if (DoubleQuoteEndsUrl(opener, span[index..]))
+                            {
+                                stopped = true;
+                                break;
+                            }
+                            index++;
+                            continue;
+                        }
                         if (IsHardValueStop(c))
                         {
                             stopped = true;
@@ -205,10 +235,25 @@ namespace Listenarr.Application.Security.Redaction
 
                     if (bracketHostActive)
                     {
-                        if (c is '\r' or '\n') break;
+                        if (c is '\r' or '\n')
+                        {
+                            await _reader.EnsureAsync(ScanLookahead, cancellationToken);
+                            var lineSpan = _reader.Available;
+                            if (!HasBracketTerminatorAfterLineBreak(lineSpan)) break;
+                            if (c == '\r' && lineSpan.Length > 1 && lineSpan[1] == '\n') Consume(2);
+                            else Consume(1);
+                            continue;
+                        }
                         Consume(1);
                         AppendAuthorityChar(c, authority, ref overlong, ref bracketHostActive);
                         continue;
+                    }
+
+                    if (c == '"')
+                    {
+                        if (DoubleQuoteEndsUrl(opener, span)) break;
+                        opaqueAuthorityTail = true;
+                        break;
                     }
 
                     if (c == '<')
@@ -284,7 +329,7 @@ namespace Listenarr.Application.Security.Redaction
                 var path = new StringBuilder(64);
                 if (hasSuffix)
                     (inQuery, pathOverflow) = await ReadUrlSuffixAsync(closer, pendingTrail, path,
-                        inQuery, pathOverflow, opaqueAuthorityTail, cancellationToken);
+                        inQuery, pathOverflow, opaqueAuthorityTail, opener, cancellationToken);
 
                 Append(prefix);
                 if (overlong)
