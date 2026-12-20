@@ -314,6 +314,7 @@ import FormSection from '@/components/settings/FormSection.vue'
 import FormRow from '@/components/settings/FormRow.vue'
 import PasswordInput from '@/components/form/PasswordInput.vue'
 import { useToast } from '@/services/toastService'
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { errorTracking } from '@/services/errorTracking'
 import { Pill, LoadingState } from '@/components/base'
 import { Modal, ModalHeader, ModalFooter, ModalBody, ModalForm } from '@/components/feedback'
@@ -327,7 +328,6 @@ import {
   importProwlarrIndexers,
 } from '@/services/api'
 import { signalRService } from '@/services/signalr'
-import { diagnosticFailure } from '@/services/diagnosticContext'
 
 // State
 const toast = useToast()
@@ -351,25 +351,6 @@ const prowlarrSummary = ref<{ addedCount: number; skippedCount: number } | null>
 const showProwlarrModal = ref(false)
 
 // Functions
-const formatApiError = (error: unknown): string => {
-  const err = error as { response?: { data?: unknown } }
-  const resp = err.response as Record<string, unknown> | undefined
-  const data = resp?.data as unknown
-  if (data) {
-    if (typeof data === 'string') return data
-    if ((data as Record<string, unknown>)['message'])
-      return String((data as Record<string, unknown>)['message'])
-    if ((data as Record<string, unknown>)['error'])
-      return String((data as Record<string, unknown>)['error'])
-    if ((data as Record<string, unknown>)['title'])
-      return String((data as Record<string, unknown>)['title'])
-  }
-  const failure = diagnosticFailure(error)
-  return failure.statusCode === undefined
-    ? 'An unknown error occurred'
-    : `Request failed (HTTP ${failure.statusCode})`
-}
-
 const formatDate = (dateString: string | undefined): string => {
   if (!dateString) return 'Never'
   const date = new Date(dateString)
@@ -385,7 +366,7 @@ const loadIndexers = async () => {
       component: 'IndexersTab',
       operation: 'loadIndexers',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Load failed', errorMessage)
   } finally {
     loading.value = false
@@ -408,7 +389,7 @@ const toggleIndexerFunc = async (id: number) => {
       component: 'IndexersTab',
       operation: 'toggleIndexer',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Toggle failed', errorMessage)
   }
 }
@@ -428,7 +409,7 @@ const testIndexerFunc = async (id: number) => {
       console.debug('Indexer test outcome', lastTestResults[id])
       await nextTick()
     } else {
-      const errorMessage = formatApiError({ response: { data: result.error || result.message } })
+      const errorMessage = result.error || result.message || 'An unknown error occurred'
       toast.error('Indexer test failed', errorMessage)
       const index = indexers.value.findIndex((i) => i.id === id)
       if (index !== -1) {
@@ -444,7 +425,7 @@ const testIndexerFunc = async (id: number) => {
       component: 'IndexersTab',
       operation: 'testIndexer',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Indexer test failed', errorMessage)
     lastTestResults[id] = 'fail'
     console.debug('Indexer test outcome', lastTestResults[id])
@@ -475,7 +456,7 @@ const executeDeleteIndexer = async () => {
       component: 'IndexersTab',
       operation: 'deleteIndexer',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Delete failed', errorMessage)
   } finally {
     indexerToDelete.value = null
@@ -560,7 +541,7 @@ const importFromProwlarr = async () => {
       component: 'IndexersTab',
       operation: 'importProwlarrIndexers',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     await loadProwlarrImportSettings()
     toast.error('Prowlarr import failed', errorMessage)
   } finally {

@@ -256,6 +256,7 @@
 import { ref, computed, toRefs } from 'vue'
 import { apiService } from '@/services/api'
 import { useToast } from '@/services/toastService'
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { errorTracking } from '@/services/errorTracking'
 import type { ApplicationSettings } from '@/types'
 import {
@@ -337,13 +338,6 @@ const discordStatus = ref<{
 const checkingDiscord = ref(false)
 const registeringCommands = ref(false)
 
-const formatApiError = (err: unknown): string => {
-  if (err && typeof err === 'object' && 'status' in err && typeof err.status === 'number') {
-    return `Discord request failed (HTTP ${err.status})`
-  }
-  return 'An unknown error occurred'
-}
-
 const checkDiscordStatus = async () => {
   if (!settings.value?.discordBotToken) {
     toast.error('Missing token', 'Please enter the bot token to check install status.')
@@ -358,7 +352,7 @@ const checkDiscordStatus = async () => {
       component: 'DiscordBotTab',
       operation: 'checkDiscordStatus',
     })
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Status failed', errorMessage)
   } finally {
     checkingDiscord.value = false
@@ -384,7 +378,7 @@ const registerCommands = async () => {
       component: 'DiscordBotTab',
       operation: 'registerCommands',
     })
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Register failed', errorMessage)
   } finally {
     registeringCommands.value = false
@@ -445,7 +439,7 @@ const checkBotStatus = async () => {
       operation: 'checkBotStatus',
     })
     botStatus.value = 'error'
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Status check failed', errorMessage)
   } finally {
     checkingBotStatus.value = false
@@ -476,7 +470,7 @@ const startBot = async () => {
       operation: 'startBot',
     })
     botStatus.value = 'error'
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Start failed', errorMessage)
   } finally {
     startingBot.value = false
@@ -503,7 +497,7 @@ const stopBot = async () => {
       operation: 'stopBot',
     })
     botStatus.value = 'error'
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Stop failed', errorMessage)
   } finally {
     stoppingBot.value = false
