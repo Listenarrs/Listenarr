@@ -26,6 +26,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (File.Exists(libraryPath))
                 {
                     _logger.LogInformation("Image already in library storage: {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(libraryPath);
                 }
 
@@ -59,17 +60,19 @@ namespace Listenarr.Infrastructure.Images.Cache
                     }
                 }
 
-                // Move to library storage
+                // Move to library storage, keeping the source file extension (covers are not always JPEG).
+                var destinationPath = GetImagePathMatchingExtension(identifier, libraryPath, tempPath, _libraryImagePath);
                 Directory.CreateDirectory(_libraryImagePath);
-                if (!TryValidateCacheMove(tempPath, _tempCachePath, libraryPath, _libraryImagePath, identifier, out tempPath, out libraryPath))
+                if (!TryValidateCacheMove(tempPath, _tempCachePath, destinationPath, _libraryImagePath, identifier, out tempPath, out destinationPath))
                 {
                     return null;
                 }
 
-                File.Move(tempPath, libraryPath, overwrite: true);
+                File.Move(tempPath, destinationPath, overwrite: true);
+                await ClearMissingAsync(identifier);
 
                 _logger.LogInformation("Image moved to library storage: {Identifier}", LogRedaction.SanitizeText(identifier));
-                return GetRelativePath(libraryPath);
+                return GetRelativePath(destinationPath);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
@@ -105,6 +108,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                         GetRelativePath);
                     if (!string.IsNullOrWhiteSpace(restored))
                     {
+                        await ClearMissingAsync(identifier);
                         return restored;
                     }
                 }
@@ -113,6 +117,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (File.Exists(authorPath))
                 {
                     _logger.LogInformation("Author image already in author storage: {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(authorPath);
                 }
 
@@ -145,17 +150,19 @@ namespace Listenarr.Infrastructure.Images.Cache
                     }
                 }
 
-                // Move to author storage
+                // Move to author storage, keeping the source file extension.
+                var destinationPath = GetImagePathMatchingExtension(identifier, authorPath, tempPath, _authorImagePath);
                 Directory.CreateDirectory(_authorImagePath);
-                if (!TryValidateCacheMove(tempPath, _tempCachePath, authorPath, _authorImagePath, identifier, out tempPath, out authorPath))
+                if (!TryValidateCacheMove(tempPath, _tempCachePath, destinationPath, _authorImagePath, identifier, out tempPath, out destinationPath))
                 {
                     return null;
                 }
 
-                File.Move(tempPath, authorPath, overwrite: true);
+                File.Move(tempPath, destinationPath, overwrite: true);
+                await ClearMissingAsync(identifier);
 
                 _logger.LogInformation("Author image moved to author storage: {Identifier}", LogRedaction.SanitizeText(identifier));
-                return GetRelativePath(authorPath);
+                return GetRelativePath(destinationPath);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
@@ -188,6 +195,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                         GetRelativePath);
                     if (!string.IsNullOrWhiteSpace(restored))
                     {
+                        await ClearMissingAsync(identifier);
                         return restored;
                     }
                 }
@@ -195,6 +203,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (File.Exists(seriesPath))
                 {
                     _logger.LogInformation("Series image already in series storage: {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(seriesPath);
                 }
 
@@ -224,16 +233,18 @@ namespace Listenarr.Infrastructure.Images.Cache
                     }
                 }
 
+                var destinationPath = GetImagePathMatchingExtension(identifier, seriesPath, tempPath, _seriesImagePath);
                 Directory.CreateDirectory(_seriesImagePath);
-                if (!TryValidateCacheMove(tempPath, _tempCachePath, seriesPath, _seriesImagePath, identifier, out tempPath, out seriesPath))
+                if (!TryValidateCacheMove(tempPath, _tempCachePath, destinationPath, _seriesImagePath, identifier, out tempPath, out destinationPath))
                 {
                     return null;
                 }
 
-                File.Move(tempPath, seriesPath, overwrite: true);
+                File.Move(tempPath, destinationPath, overwrite: true);
+                await ClearMissingAsync(identifier);
 
                 _logger.LogInformation("Series image moved to series storage: {Identifier}", LogRedaction.SanitizeText(identifier));
-                return GetRelativePath(seriesPath);
+                return GetRelativePath(destinationPath);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
@@ -329,6 +340,18 @@ namespace Listenarr.Infrastructure.Images.Cache
         private string GetRelativePath(string fullPath)
         {
             return _pathResolver.GetRelativePath(fullPath);
+        }
+
+        private string GetImagePathMatchingExtension(string identifier, string defaultDestinationPath, string sourcePath, string destinationRoot)
+        {
+            var sourceExtension = Path.GetExtension(sourcePath);
+            if (string.IsNullOrWhiteSpace(sourceExtension) ||
+                string.Equals(Path.GetExtension(defaultDestinationPath), sourceExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                return defaultDestinationPath;
+            }
+
+            return _pathResolver.BuildFilePath(identifier, sourceExtension, destinationRoot);
         }
 
         private bool TryValidateCacheMove(

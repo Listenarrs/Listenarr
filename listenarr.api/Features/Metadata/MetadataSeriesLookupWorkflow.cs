@@ -139,7 +139,7 @@ namespace Listenarr.Api.Features.Metadata
                 string? cachedPath = null;
                 if (!string.IsNullOrWhiteSpace(resolvedSeries.Asin))
                 {
-                    cachedPath = await _imageCacheWorkflow.ResolveCachedImagePathAsync(resolvedSeries.Asin);
+                    cachedPath = await _imageCacheWorkflow.ResolveCachedSeriesImagePathAsync(resolvedSeries.Asin);
 
                     if ((refresh || string.IsNullOrWhiteSpace(cachedPath)) && !string.IsNullOrWhiteSpace(imageUrl))
                     {
