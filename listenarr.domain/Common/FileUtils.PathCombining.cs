@@ -300,5 +300,57 @@ namespace Listenarr.Domain.Common
 
             return Path.Join(basePath, relativePath);
         }
+
+        /// <summary>
+        /// Combines an external base path (e.g. save_path reported by a remote download client)
+        /// with a relative child path (e.g. name or file path) without applying host OS path semantics.
+        /// Preserves the path separator style (Unix '/' vs Windows '\') of the external filesystem identity.
+        /// </summary>
+        public static string CombineExternalPath(string? basePath, string? candidatePath)
+        {
+            var baseStr = basePath ?? string.Empty;
+            var candidateStr = candidatePath ?? string.Empty;
+
+            if (string.IsNullOrEmpty(baseStr))
+            {
+                return candidateStr;
+            }
+
+            if (string.IsNullOrEmpty(candidateStr))
+            {
+                return baseStr;
+            }
+
+            // The base owns the syntax. A backslash can be a literal Unix filename
+            // character, and whitespace in either path is part of its identity.
+            var isWindowsRemote = baseStr.StartsWith(@"\\", StringComparison.Ordinal)
+                || Regex.IsMatch(baseStr, @"^[A-Za-z]:[\\/]");
+
+            var remoteSep = isWindowsRemote ? '\\' : '/';
+            var separators = isWindowsRemote ? new[] { '\\', '/' } : new[] { '/' };
+            if (candidateStr.Split(separators).Any(segment => segment is "." or ".."))
+            {
+                return string.Empty;
+            }
+
+            if (candidateStr.StartsWith('/')
+                || (isWindowsRemote && (candidateStr.StartsWith('\\')
+                    || Regex.IsMatch(candidateStr, @"^[A-Za-z]:"))))
+            {
+                var syntax = isWindowsRemote ? FileSystemPathSyntax.Windows : FileSystemPathSyntax.Unix;
+                var absoluteCandidate = isWindowsRemote ? candidateStr.Replace('/', '\\') : candidateStr;
+                return FileSystemPathIdentity.IsSameOrInside(absoluteCandidate, baseStr,
+                    new FileSystemPathSemantics(syntax, FileSystemCaseSensitivity.Sensitive))
+                    ? absoluteCandidate : string.Empty;
+            }
+
+            var normalizedCandidate = isWindowsRemote
+                ? candidateStr.Replace('/', '\\').TrimStart('\\')
+                : candidateStr;
+
+            var trimmedBase = isWindowsRemote ? baseStr.TrimEnd('/', '\\') : baseStr.TrimEnd('/');
+
+            return trimmedBase + remoteSep + normalizedCandidate;
+        }
     }
 }

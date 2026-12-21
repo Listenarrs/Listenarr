@@ -97,6 +97,19 @@ public sealed class FileRenameRecoveryReconcilerTests : BaseTests
     }
 
     [Fact]
+    public async Task ReconcileAsync_CompletedNestedRename_PreservesEstablishedBookDirectory()
+    {
+        var scenario = await CreateScenarioAsync("nested-completed-before-metadata", nested: true);
+        var logical = Path.GetDirectoryName(Path.GetDirectoryName(scenario.Source))!;
+        var mover = _provider.GetRequiredService<FileMover>();
+        Assert.True(await mover.MoveFilePreservingPhysicalIdentityAsync(
+            scenario.Source, scenario.Destination, scenario.SourceIdentity,
+            scenario.OperationId, scenario.AudiobookId, scenario.FileId));
+        await _provider.GetRequiredService<IFileRenameRecoveryReconciler>().ReconcileAsync();
+        await AssertRecoveredAsync(scenario, logical);
+    }
+
+    [Fact]
     public async Task ReconcileAsync_LegacyCompletedFilesystemRename_StillRepairsOwnerMetadata()
     {
         var scenario = await CreateScenarioAsync("legacy-completed-before-metadata");
@@ -866,12 +879,13 @@ public sealed class FileRenameRecoveryReconcilerTests : BaseTests
         Assert.Equal(primaryFile, persisted.FilePath);
     }
 
-    private async Task<Scenario> CreateScenarioAsync(string name)
+    private async Task<Scenario> CreateScenarioAsync(string name, bool nested = false)
     {
         var root = FileService.GetTempDirectory($"rename-recovery-{name}");
         await AddAuthorizedRootAsync(root);
-        var sourceDirectory = Path.Join(root, "Old Folder");
-        var destinationDirectory = Path.Join(root, "New Folder");
+        var logical = Path.Join(root, "Book");
+        var sourceDirectory = nested ? Path.Join(logical, "Old Chapters") : Path.Join(root, "Old Folder");
+        var destinationDirectory = nested ? Path.Join(logical, "New Chapters") : Path.Join(root, "New Folder");
         Directory.CreateDirectory(sourceDirectory);
         Directory.CreateDirectory(destinationDirectory);
         var source = Path.Join(sourceDirectory, "Source.m4b");
@@ -880,7 +894,7 @@ public sealed class FileRenameRecoveryReconcilerTests : BaseTests
 
         var audiobook = new AudiobookBuilder()
             .WithTitle("Recovery Book")
-            .WithBasePath(sourceDirectory)
+            .WithBasePath(nested ? logical : sourceDirectory)
             .WithFilePath(source)
             .Build();
         var identityResolver = _provider
@@ -904,7 +918,7 @@ public sealed class FileRenameRecoveryReconcilerTests : BaseTests
             Guid.NewGuid());
     }
 
-    private async Task AssertRecoveredAsync(Scenario scenario)
+    private async Task AssertRecoveredAsync(Scenario scenario, string? expectedBasePath = null)
     {
         var factory = _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>();
         await using var db = await factory.CreateDbContextAsync();
@@ -914,7 +928,7 @@ public sealed class FileRenameRecoveryReconcilerTests : BaseTests
             .SingleAsync(candidate => candidate.Id == scenario.AudiobookId);
         var file = Assert.Single(audiobook.Files!);
         Assert.Equal(Path.GetFullPath(scenario.Destination), file.Path);
-        Assert.Equal(Path.GetDirectoryName(Path.GetFullPath(scenario.Destination)), audiobook.BasePath);
+        Assert.Equal(expectedBasePath ?? Path.GetDirectoryName(Path.GetFullPath(scenario.Destination)), audiobook.BasePath);
         Assert.Equal(Path.GetFullPath(scenario.Destination), audiobook.FilePath);
         Assert.Null(file.PhysicalObjectIdentity);
         Assert.Equal(

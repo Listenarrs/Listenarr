@@ -36,6 +36,15 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
                 .ToListAsync();
         }
 
+        public Task<List<AudiobookPathReferenceSnapshot>> GetDestinationPathReferencesAsync(
+            CancellationToken ct = default) =>
+            _db.Audiobooks
+                .AsNoTracking()
+                .OrderBy(audiobook => audiobook.Title)
+                .Select(audiobook => new AudiobookPathReferenceSnapshot(
+                    audiobook.Id, audiobook.BasePath, audiobook.FilePath))
+                .ToListAsync(ct);
+
         public Task<AudiobookPathReferenceSnapshot?> GetPathReferenceSnapshotAsync(
             int audiobookId,
             CancellationToken ct = default) =>
@@ -180,37 +189,11 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
 
             // Delete the aggregate root without materializing its navigation graph.
             // Relational foreign keys own cascade cleanup for file/identifier/series rows.
+            // BlockedReleases is the exception; RemoveBlocklistEntriesFor says why.
+            await RemoveBlocklistEntriesFor(id);
             _db.Audiobooks.Remove(audiobook);
             await _db.SaveChangesAsync();
             return true;
-        }
-
-        public async Task<string?> GetAuthorAsinByNameAsync(string name)
-        {
-            if (string.IsNullOrWhiteSpace(name)) return null;
-
-            var target = NormalizeAuthorName(name);
-
-            // Materialize first because SQLite cannot translate list-property checks on our JSON-backed columns.
-            var candidates = await _db.Audiobooks
-                .AsNoTracking()
-                .ToListAsync();
-
-            foreach (var b in candidates)
-            {
-                if (b.AuthorAsins == null || b.AuthorAsins.Count == 0 || b.Authors == null || b.Authors.Count == 0)
-                {
-                    continue;
-                }
-
-                if (b.Authors.Any(a => NormalizeAuthorName(a) == target))
-                {
-                    var asin = b.AuthorAsins.FirstOrDefault();
-                    if (!string.IsNullOrWhiteSpace(asin)) return asin;
-                }
-            }
-
-            return null;
         }
 
         public async Task<AuthorCacheEntry?> GetCachedAuthorByNameAsync(string name, string region)
@@ -454,16 +437,6 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
         public async Task SaveChangesAsync(System.Threading.CancellationToken ct = default)
         {
             await _db.SaveChangesAsync(ct);
-        }
-
-        public async Task<List<Audiobook>> GetMonitoredAudiobooksForSearchAsync(DateTime cutoff, System.Threading.CancellationToken ct = default)
-        {
-            return await _db.Audiobooks
-                .Include(a => a.QualityProfile)
-                .Where(a => a.Monitored &&
-                            a.QualityProfileId != null &&
-                            (a.LastSearchTime == null || a.LastSearchTime < cutoff))
-                .ToListAsync(ct);
         }
 
         public async Task NormalizeJsonColumnsAsync(System.Threading.CancellationToken ct = default)

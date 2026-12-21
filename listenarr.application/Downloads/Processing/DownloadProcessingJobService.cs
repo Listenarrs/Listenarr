@@ -56,6 +56,72 @@ namespace Listenarr.Application.Downloads.Processing
                 throw new InvalidOperationException($"Trying to enqueue an import job for download {download.Id} with status {download.Status}: Status should be Completed");
             }
 
+            return await AddJobAsync(download);
+        }
+
+        public async Task<string> RequeueAsync(Download download)
+        {
+            var existingActive = await jobRepository.GetActiveByDownloadIdAsync(download.Id);
+            if (existingActive != null)
+            {
+                return existingActive.Id;
+            }
+
+            var failedJob = (await jobRepository.GetByDownloadIdAsync(download.Id))
+                .Where(j => j.Status == ProcessingJobStatus.Failed)
+                .OrderByDescending(j => j.CreatedAt)
+                .FirstOrDefault();
+            if (failedJob == null)
+            {
+                // A late request can arrive after the import already finished (for example a stale retry that
+                // overwrote the download status). The completed job holds the checkpoints, so adding a fresh
+                // job without them would re-run the import against a source that has already been moved.
+                var recentCompleted = await jobRepository.GetRecentCompletedByDownloadIdAsync(download.Id, DateTime.UtcNow.AddSeconds(-300));
+                if (recentCompleted != null)
+                {
+                    logger.LogInformation("Download {DownloadId} has a recent completed job {JobId}, not requeuing", download.Id, recentCompleted.Id);
+                    return recentCompleted.Id;
+                }
+
+                return await AddJobAsync(download);
+            }
+
+            var failedCompletedAt = failedJob.CompletedAt;
+            if (await jobRepository.TryRequeueFailedAsync(failedJob.Requeue("Requeued for another import attempt"), failedCompletedAt))
+            {
+                logger.LogInformation("Requeued failed job {JobId} for download {DownloadId}", failedJob.Id, download.Id);
+                return failedJob.Id;
+            }
+
+            // A concurrent request or the worker already moved the job on: keep what they saved.
+            var current = await jobRepository.GetActiveByDownloadIdAsync(download.Id)
+                ?? await jobRepository.GetByIdAsync(failedJob.Id);
+            if (current?.Status == ProcessingJobStatus.Failed && current.CompletedAt == failedCompletedAt)
+            {
+                // Still the failure this request saw, so something else blocked the first attempt (for example
+                // another active job that has since finished): try once more. A job that failed again after
+                // this request loaded it has advanced and is left alone.
+                if (await jobRepository.TryRequeueFailedAsync(current.Requeue("Requeued for another import attempt"), failedCompletedAt))
+                {
+                    logger.LogInformation("Requeued failed job {JobId} for download {DownloadId}", current.Id, download.Id);
+                    return current.Id;
+                }
+
+                current = await jobRepository.GetActiveByDownloadIdAsync(download.Id)
+                    ?? await jobRepository.GetByIdAsync(current.Id);
+            }
+
+            if (current == null)
+            {
+                return await AddJobAsync(download);
+            }
+
+            logger.LogInformation("Failed job {JobId} for download {DownloadId} was already requeued, keeping job {CurrentJobId}", failedJob.Id, download.Id, current.Id);
+            return current.Id;
+        }
+
+        private async Task<string> AddJobAsync(Download download)
+        {
             var job = new DownloadProcessingJob
             {
                 DownloadId = download.Id,
@@ -76,7 +142,7 @@ namespace Listenarr.Application.Downloads.Processing
             }
             catch (UniqueConstraintViolationException)
             {
-                existingActive = await jobRepository.GetActiveByDownloadIdAsync(download.Id);
+                var existingActive = await jobRepository.GetActiveByDownloadIdAsync(download.Id);
                 if (existingActive != null)
                 {
                     logger.LogInformation(

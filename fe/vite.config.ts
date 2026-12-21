@@ -13,7 +13,12 @@ export default defineConfig(({ mode }): UserConfig => {
     process.env.LISTENARR_BUNDLE_ANALYZE === 'true' ||
     process.env.ANALYZE === 'true'
 
+  // The API the dev server forwards to; the browser E2E suite points it at the app in Docker.
+  const apiTarget = process.env.LISTENARR_API_URL || 'http://localhost:4545'
+
   return {
+    // Parallel E2E shards get separate caches so dependency optimization cannot race.
+    cacheDir: process.env.LISTENARR_E2E_VITE_CACHE_DIR,
     plugins: [
       vue(),
       ...(analyzeBundle
@@ -74,7 +79,7 @@ export default defineConfig(({ mode }): UserConfig => {
       port: 5173,
       proxy: {
         '/api': {
-          target: 'http://localhost:4545',
+          target: apiTarget,
           changeOrigin: true,
           // Rewrite cookie domains coming from the backend so the browser will
           // accept Set-Cookie when the backend sets cookies for its own host.
@@ -119,7 +124,7 @@ export default defineConfig(({ mode }): UserConfig => {
           },
         },
         '/hubs': {
-          target: 'http://localhost:4545',
+          target: apiTarget,
           changeOrigin: true,
           ws: true,
           configure: (proxy) => {

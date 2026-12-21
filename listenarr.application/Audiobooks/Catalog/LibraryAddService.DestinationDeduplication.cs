@@ -110,7 +110,7 @@ public partial class LibraryAddService
         IReadOnlyCollection<RootFolder> configuredRoots,
         CancellationToken cancellationToken)
     {
-        var existingAudiobooks = await _repo.GetAllAsync();
+        var existingAudiobooks = await _repo.GetDestinationPathReferencesAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         // Exact canonical spelling is safe to deduplicate without consulting live
@@ -140,7 +140,11 @@ public partial class LibraryAddService
                     canonicalDestination,
                     StringComparison.Ordinal))
             {
-                return existing;
+                var owner = await _repo.GetForScanSnapshotAsync(existing.AudiobookId, cancellationToken);
+                // A projection is only a candidate. A removed or changed row is not
+                // evidence of ownership; the fresh mutation guard still runs below.
+                if (owner != null && string.Equals(owner.BasePath, existing.BasePath, StringComparison.Ordinal))
+                    return owner;
             }
         }
 
@@ -163,23 +167,26 @@ public partial class LibraryAddService
                 continue;
             }
 
+            bool equivalent;
             try
             {
-                if (FileSystemPathIdentity.AreEquivalent(
-                        existing.BasePath,
-                        destinationPath,
-                        semantics.Value))
-                {
-                    return existing;
-                }
+                equivalent = FileSystemPathIdentity.AreEquivalent(
+                    existing.BasePath, destinationPath, semantics.Value);
             }
             catch (Exception exception) when (exception is
                 ArgumentException or InvalidOperationException
                     or NotSupportedException or PathTooLongException
                     or System.Security.SecurityException)
             {
-                // Broken legacy path metadata is not evidence that this destination
-                // is already owned. Mutation validation remains fail-closed below.
+                // Broken legacy metadata does not establish ownership.
+                continue;
+            }
+
+            if (equivalent)
+            {
+                var owner = await _repo.GetForScanSnapshotAsync(existing.AudiobookId, cancellationToken);
+                if (owner != null && string.Equals(owner.BasePath, existing.BasePath, StringComparison.Ordinal))
+                    return owner;
             }
         }
 

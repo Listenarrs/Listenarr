@@ -295,10 +295,48 @@ public sealed partial class LibraryMoveWorkflow
                         }
                     }
 
+                    // A configured library owns the placement contract. Keep the
+                    // physical manifest rooted at its tracked files, and map that
+                    // coordinate relative to the requested logical destination.
+                    // A flat shared-root layout is still a logical placement;
+                    // its manifest remains limited to this audiobook's files.
+                    // External sources and missing legacy placement retain
+                    // their established explicit repair behavior.
+                    MovePlacementCoordinates? placement = null;
+                    var physicalTarget = final;
+                    if (sourceManagedBoundary != null
+                        && !string.IsNullOrWhiteSpace(currentAudiobook.BasePath))
+                    {
+                        if (!FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(
+                                currentAudiobook.BasePath, out var canonicalPlacement, out _)
+                            || !FileSystemPathIdentity.IsSameOrInside(
+                                canonicalPlacement, sourceManagedBoundary.Path,
+                                sourceManagedBoundary.Semantics))
+                        {
+                            throw new ApplicationValidationException(
+                                "move_placement_invalid",
+                                "The stored audiobook directory crosses its tracked filesystem boundary. Repair placement before moving.");
+                        }
+                        placement = new MovePlacementCoordinates(currentAudiobook.BasePath, final);
+                        if (!placement.TryMapPhysicalTarget(
+                                manifest.SourceRoot, manifest.SourceIdentity.Semantics,
+                                targetIdentity.Semantics, out physicalTarget)
+                            || FindAllowedMoveRoot(physicalTarget, allowedMoveRoots) != targetBoundary
+                            || UnavailableManagedRootOutranksTargetBoundary(
+                                physicalTarget, targetBoundary, unavailableManagedRoots)
+                            || !_fileSystem.TryValidateMutationTarget(
+                                physicalTarget, [targetBoundary.Path], out physicalTarget, out _))
+                        {
+                            throw new ApplicationValidationException(
+                                "move_placement_invalid",
+                                "The audiobook's physical move destination cannot be mapped safely within the requested library boundary.");
+                        }
+                    }
+
                     if (AreSameMoveEndpoint(
                             manifest.SourceRoot,
                             manifest.SourceIdentity,
-                            final,
+                            physicalTarget,
                             targetIdentity))
                     {
                         throw new ApplicationValidationException(
@@ -332,7 +370,7 @@ public sealed partial class LibraryMoveWorkflow
                         {
                             var cleanupBoundary = await _cleanupBoundaryResolver.ResolveAsync(
                                 manifest.SourceRoot,
-                                final,
+                                physicalTarget,
                                 rootFolders,
                                 cancellationToken: lockedToken);
                             sourceCleanupBoundary = cleanupBoundary.Boundary;
@@ -380,7 +418,7 @@ public sealed partial class LibraryMoveWorkflow
                             "Source files will be retained because verified cleanup policy resolution is unavailable.")
                         : await _sourceCleanupPolicyResolver.ResolveAsync(
                             manifest.SourceRoot,
-                            final,
+                            physicalTarget,
                             lockedToken);
                     (sourceCleanupAuthorization, var forceCopyAndRetainSource, effectiveDeleteEmptySource) =
                         ApplySourceStorageCapabilities(
@@ -394,7 +432,7 @@ public sealed partial class LibraryMoveWorkflow
                             manifest.SourceRoot,
                             manifest.SourceIdentity,
                             manifest.Entries,
-                            final,
+                            physicalTarget,
                             targetIdentity,
                             effectiveDeleteEmptySource,
                             persistedSourceBoundary,
@@ -405,7 +443,8 @@ public sealed partial class LibraryMoveWorkflow
                             TargetPolicyRevision: sourceCleanupAuthorization.TargetPolicyRevision,
                             SourceStorageContractRevision: sourceCleanupAuthorization.SourceStorageContractRevision,
                             TargetStorageContractRevision: sourceCleanupAuthorization.TargetStorageContractRevision,
-                            ForceCopyAndRetainSource: forceCopyAndRetainSource),
+                            ForceCopyAndRetainSource: forceCopyAndRetainSource,
+                            Placement: placement),
                         lockedToken);
                 },
                 cancellationToken);

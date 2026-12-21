@@ -45,18 +45,69 @@
         </button>
       </section>
 
+      <section
+        v-if="item.matchSuggestions?.length"
+        class="automatic-suggestions"
+        data-testid="import-ranked-candidates"
+      >
+        <h3>Ranked edition suggestions</h3>
+        <p>
+          Scanned audio: {{ formatAudioDuration(item.detectedDurationSeconds) }}. Confidence is a
+          ranking score, not proof of an edition match. Review close or incomplete results before
+          choosing.
+        </p>
+        <button
+          v-for="(suggestion, index) in item.matchSuggestions"
+          :key="`${suggestion.result.region}:${suggestion.result.asin}:${index}`"
+          type="button"
+          class="ranked-suggestion"
+          :disabled="!bookMatch || isSearching"
+          @click="pickSuggestion(suggestion.result)"
+          data-testid="import-ranked-candidate"
+        >
+          <strong>{{ index + 1 }}. {{ suggestion.result.title }}</strong>
+          <span v-if="suggestion.result.subtitle">{{ suggestion.result.subtitle }}</span>
+          <span
+            >{{ formatMatchConfidence(suggestion.confidence) }} ·
+            {{ formatAudioDuration(suggestion.catalogueDurationSeconds) }} · Difference:
+            {{ formatDurationDifference(suggestion.durationDifferenceSeconds) }} ·
+            {{ suggestion.result.asin }}</span
+          >
+          <span v-if="suggestion.reasons.length">{{ suggestion.reasons.join('; ') }}</span>
+          <span
+            >{{
+              suggestion.result.narrators
+                ?.map((narrator) => narrator.name)
+                .filter(Boolean)
+                .join(', ') ||
+              suggestion.result.narrator ||
+              'Narrator unavailable'
+            }}
+            · {{ suggestion.result.language || 'Language unavailable' }}</span
+          >
+        </button>
+      </section>
+
       <BookMatchCard
         v-if="bookMatch"
         v-model:book-match="bookMatch"
         :other-book-title="otherBookTitle"
         :configured-region="configuredRegion"
         :book="book"
-        should-search-on-mount
+        :prepare-search-results="prepareManualResults"
+        :should-search-on-mount="!item.matchSuggestions?.length"
         should-keep-results-room
         data-testid="find-match-card"
         @searching="onSearching"
       >
         <template #heading>{{ bookTitle }}</template>
+        <template #result-details="{ result }">
+          <MatchConfidence
+            :assessment="assessBookCandidate(libraryImportReference(item), result)"
+            :reference-duration-seconds="item.detectedDurationSeconds"
+            reference-label="Scanned audio"
+          />
+        </template>
       </BookMatchCard>
     </ModalBody>
     <template #footer>
@@ -94,13 +145,17 @@ import NoticeBox from '@/components/base/NoticeBox.vue'
 import BookMatchCard from '@/components/domain/bookMatch/BookMatchCard.vue'
 import FindMatchResults from '@/components/domain/bookMatch/FindMatchResults.vue'
 import MatchLegend from '@/components/domain/bookMatch/MatchLegend.vue'
+import MatchConfidence from '@/components/domain/bookMatch/MatchConfidence.vue'
+import { assessBookCandidate } from '@/utils/matching/bookMatching'
+import { libraryImportReference } from '@/utils/matching/references'
+import { prepareSearchMatches } from '@/services/matchingCandidates'
 import { useLibraryImportStore, type LibraryImportItem } from '@/stores/libraryImport'
 import {
   buildLibraryImportInitialAuthor,
   buildLibraryImportInitialQuery,
 } from '@/utils/libraryImportSearch'
+import { ASIN_PATTERN } from '@/services/audiobookSearch'
 import {
-  ASIN_PATTERN,
   hasAsinChanged,
   isResultOfRecord,
   libraryBookHolding,
@@ -117,6 +172,11 @@ import {
 import { apiService } from '@/services/api'
 import { logger } from '@/utils/logger'
 import type { SearchResult } from '@/types'
+import {
+  formatAudioDuration,
+  formatDurationDifference,
+  formatMatchConfidence,
+} from '@/utils/matching/confidence'
 
 const props = defineProps<{ item: LibraryImportItem; lastSelected?: SearchResult | null }>()
 const emit = defineEmits<{
@@ -125,9 +185,14 @@ const emit = defineEmits<{
 }>()
 
 const store = useLibraryImportStore()
-// This import flow finds an existing book by ASIN. Reusing an unidentified result would
-// create another book instead of attaching the next chapters to the same one.
+// Import resolves existing books by ASIN; an unidentified result could create a duplicate.
 const canReuseMatch = computed(() => !!props.lastSelected?.asin?.trim())
+function prepareManualResults(results: SearchResult[], signal: AbortSignal) {
+  return prepareSearchMatches(results, libraryImportReference(props.item), {
+    region: bookMatch.value?.region || configuredRegion.value,
+    signal,
+  })
+}
 // The searches answered while this dialog is open (it is created each time it opens)
 provide<SearchCache>(SEARCH_CACHE, new Map())
 const configuredRegion = ref('')
@@ -244,16 +309,46 @@ function confirm() {
 
 function reuseMatch() {
   if (!props.lastSelected || !canReuseMatch.value) return
-  // Explicit reuse is the exception to the normal result list's one-row-per-record guard.
-  // Keep the chosen edition's region and metadata, independent of this row's search fields.
   emit('select', props.lastSelected)
   emit('close')
+}
+
+function pickSuggestion(result: SearchResult) {
+  if (!bookMatch.value || isSearching.value) return
+  bookMatch.value.pickedSearchResult = result
+  bookMatch.value.asinError = null
 }
 
 onBeforeUnmount(() => onSearching(false))
 </script>
 
 <style scoped>
+.automatic-suggestions {
+  margin-bottom: 1rem;
+  color: #eee;
+}
+.automatic-suggestions p {
+  font-size: 0.8rem;
+  color: #aaa;
+}
+.ranked-suggestion {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 0.3rem;
+  text-align: left;
+  margin-top: 0.4rem;
+  padding: 0.65rem;
+  border: 1px solid #444;
+  background: #252525;
+  color: #eee;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.ranked-suggestion span {
+  font-size: 0.8rem;
+  color: #bbb;
+}
 .find-match-info {
   margin-bottom: 0.75rem;
 }

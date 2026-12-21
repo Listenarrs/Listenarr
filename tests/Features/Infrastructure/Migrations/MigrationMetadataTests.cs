@@ -56,6 +56,54 @@ public class MigrationMetadataTests : BaseTests
     }
 
     [Fact]
+    public void AddMonitoringQualityProfile_AddsNullableProfileReferences()
+    {
+        AssertMigrationId<AddMonitoringQualityProfile>(
+            "20261121052354_AddMonitoringQualityProfile");
+        var up = BuildOperations(new AddMonitoringQualityProfile(), "Up");
+        var columns = up.Operations.OfType<AddColumnOperation>().ToList();
+        Assert.Equal(4, up.Operations.Count);
+        Assert.Equal(2, columns.Count);
+        Assert.All(columns, column =>
+        {
+            Assert.Equal("QualityProfileId", column.Name);
+            Assert.True(column.IsNullable);
+        });
+        Assert.Equal(
+            new[] { "MonitoredAuthors", "MonitoredSeries" },
+            columns.Select(column => column.Table).OrderBy(table => table, StringComparer.Ordinal));
+        Assert.Equal(2, up.Operations.OfType<CreateIndexOperation>().Count());
+    }
+
+    [Fact]
+    public void AddMovePlacementCoordinates_AddsOnlyNullableMoveJobColumns()
+    {
+        AssertMigrationId<AddMovePlacementCoordinates>(
+            "20261210142131_AddMovePlacementCoordinates");
+        var migration = new AddMovePlacementCoordinates();
+        var up = BuildOperations(migration, "Up");
+        var down = BuildOperations(migration, "Down");
+        Assert.Equal(2, up.Operations.Count);
+        var columns = up.Operations.OfType<AddColumnOperation>()
+            .ToDictionary(column => column.Name, StringComparer.Ordinal);
+        Assert.Equal(2, columns.Count);
+        Assert.Contains("PlacementSourcePath", columns.Keys);
+        Assert.Contains("PlacementTargetPath", columns.Keys);
+        Assert.All(columns.Values, column =>
+        {
+            Assert.Equal("MoveJobs", column.Table);
+            Assert.True(column.IsNullable);
+        });
+        Assert.Equal(2, down.Operations.Count);
+        Assert.All(down.Operations, operation =>
+        {
+            var drop = Assert.IsType<DropColumnOperation>(operation);
+            Assert.Equal("MoveJobs", drop.Table);
+            Assert.Contains(drop.Name, columns.Keys);
+        });
+    }
+
+    [Fact]
     public void AddImportBlacklistExtensionsMigration_IsDiscoverableByEf()
     {
         AssertMigrationId<AddImportBlacklistExtensionsToApplicationSettings>(
@@ -208,6 +256,36 @@ public class MigrationMetadataTests : BaseTests
             removals);
         Assert.Equal(2, downBuilder.Operations.Count);
         Assert.Empty(downBuilder.Operations.OfType<AlterColumnOperation>());
+    }
+
+    [Fact]
+    public void AddAudiobookAddedDate_IsDiscoverableAndSchemaOnly()
+    {
+        AssertMigrationId<AddAudiobookAddedDate>(
+            "20261119022628_AddAudiobookAddedDate");
+
+        var migration = new AddAudiobookAddedDate();
+        var upBuilder = BuildOperations(migration, "Up");
+        var downBuilder = BuildOperations(migration, "Down");
+
+        var addition = Assert.Single(upBuilder.Operations.OfType<AddColumnOperation>());
+        Assert.Equal("Added", addition.Name);
+        Assert.Equal("Audiobooks", addition.Table);
+        Assert.Equal(typeof(DateTime), addition.ClrType);
+        Assert.True(addition.IsNullable);
+
+        Assert.Single(upBuilder.Operations);
+        Assert.Empty(upBuilder.Operations.OfType<SqlOperation>());
+
+        var removal = Assert.Single(downBuilder.Operations.OfType<DropColumnOperation>());
+        Assert.Equal("Added", removal.Name);
+        Assert.Equal("Audiobooks", removal.Table);
+        Assert.Single(downBuilder.Operations);
+
+        var audiobook = AssertEntity(
+            migration.TargetModel,
+            "Listenarr.Domain.Audiobooks.Audiobook");
+        Assert.True(audiobook.FindProperty("Added")?.IsNullable);
     }
 
     [Fact]

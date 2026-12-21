@@ -138,6 +138,10 @@ namespace Listenarr.Domain.Audiobooks
         // Optional source path snapshot provided at enqueue time. Persist this so jobs
         // remain durable and can be inspected / resumed across restarts.
         public string? SourcePath { get; set; }
+        // Logical placement is distinct from the physical manifest endpoints.
+        // Null on legacy jobs: retain their original metadata rewrite contract.
+        public string? PlacementSourcePath { get; set; }
+        public string? PlacementTargetPath { get; set; }
         public FileSystemPathSyntax? SourcePathSyntax { get; set; }
         public FileSystemCaseSensitivity? SourceCaseSensitivity { get; set; }
         public FileSystemCaseSensitivityMode? SourceCaseSensitivityMode { get; set; }
@@ -162,6 +166,11 @@ namespace Listenarr.Domain.Audiobooks
         public ICollection<MoveJobEntry> Entries { get; set; } = new List<MoveJobEntry>();
         public ICollection<MoveJobCreatedDirectory> CreatedDirectories { get; set; } = new List<MoveJobCreatedDirectory>();
         public MoveScanHandoff? ScanHandoff { get; set; }
+
+        public MovePlacementCoordinates? GetPlacement() =>
+            PlacementSourcePath == null && PlacementTargetPath == null
+                ? null
+                : new MovePlacementCoordinates(PlacementSourcePath!, PlacementTargetPath!);
 
         public bool TryGetSourceIdentity(out PathIdentitySnapshot identity)
         {

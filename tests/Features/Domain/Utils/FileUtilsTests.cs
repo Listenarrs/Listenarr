@@ -364,6 +364,35 @@ namespace Listenarr.Tests.Features.Domain.Utils
                 result);
         }
 
+        [Theory]
+        [InlineData("/downloads/audiobooks", "Book Title", "/downloads/audiobooks/Book Title")]
+        [InlineData("/downloads/audiobooks/", "Book Title", "/downloads/audiobooks/Book Title")]
+        [InlineData("/downloads/audiobooks", "Author/Book Title/chapter1.m4b", "/downloads/audiobooks/Author/Book Title/chapter1.m4b")]
+        [InlineData(@"C:\Downloads\Audiobooks", "Book Title", @"C:\Downloads\Audiobooks\Book Title")]
+        [InlineData(@"C:\Downloads\Audiobooks\", "Book Title", @"C:\Downloads\Audiobooks\Book Title")]
+        [InlineData(@"C:\Downloads\Audiobooks", "Author/Book Title/chapter1.m4b", @"C:\Downloads\Audiobooks\Author\Book Title\chapter1.m4b")]
+        [InlineData(@"C:\Downloads\Audiobooks", @"Author\Book Title\chapter1.m4b", @"C:\Downloads\Audiobooks\Author\Book Title\chapter1.m4b")]
+        [InlineData("/downloads/audiobooks", "/downloads/audiobooks/Book Title", "/downloads/audiobooks/Book Title")]
+        [InlineData(@"C:\Downloads\Audiobooks", @"C:\Downloads\Audiobooks\Book Title", @"C:\Downloads\Audiobooks\Book Title")]
+        [InlineData("/downloads/audiobooks", "", "/downloads/audiobooks")]
+        [InlineData("", "Book.m4b", "Book.m4b")]
+        [InlineData("/", "Book.wav", "/Book.wav")]
+        [InlineData("/downloads ", " Book.wav ", "/downloads / Book.wav ")]
+        [InlineData("/downloads", @"Unix\Filename.wav", @"/downloads/Unix\Filename.wav")]
+        [InlineData("/downloads\\", "Book.wav", "/downloads\\/Book.wav")]
+        [InlineData(@"C:\", "Book.wav", @"C:\Book.wav")]
+        [InlineData(@"\\server\share\", "Author/Book.wav", @"\\server\share\Author\Book.wav")]
+        [InlineData("/downloads", "Case/Book.wav", "/downloads/Case/Book.wav")]
+        [InlineData("/downloads", "../other/Book.wav", "")]
+        [InlineData("/downloads", "/other/Book.wav", "")]
+        [InlineData(@"C:\Downloads", @"..\Other\Book.wav", "")]
+        [InlineData(@"C:\Downloads", @"D:\Other\Book.wav", "")]
+        public void CombineExternalPath_PreservesRemotePathSeparatorSemantics(string basePath, string candidatePath, string expected)
+        {
+            var result = FileUtils.CombineExternalPath(basePath, candidatePath);
+            Assert.Equal(expected, result);
+        }
+
         [Fact]
         public void CombineWithOptionalBase_PreservesNestedPathSegmentWhitespace()
         {
@@ -1175,6 +1204,33 @@ namespace Listenarr.Tests.Features.Domain.Utils
         }
 
         [Fact]
+        public void IsFilesystemRoot_SeparatesABareRootFromADirectoryUnderIt()
+        {
+            var unix = new FileSystemPathSemantics(
+                FileSystemPathSyntax.Unix,
+                FileSystemCaseSensitivity.Sensitive);
+            var windows = new FileSystemPathSemantics(
+                FileSystemPathSyntax.Windows,
+                FileSystemCaseSensitivity.Insensitive);
+
+            Assert.True(FileUtils.IsFilesystemRoot("/", unix));
+            Assert.True(FileUtils.IsFilesystemRoot(@"C:\", windows));
+
+            // The control: anything with a segment under the root is a real directory and
+            // is still mirrored by the companion importer.
+            Assert.False(FileUtils.IsFilesystemRoot("/tmp", unix));
+            Assert.False(FileUtils.IsFilesystemRoot("/tmp/listenarr-extract/0e3cec09", unix));
+            Assert.False(FileUtils.IsFilesystemRoot(@"C:\downloads", windows));
+            // The shapes GetCommonPathForDirectories actually returns for disjoint inputs.
+            Assert.True(FileUtils.IsFilesystemRoot(@"\\server\share", windows));
+            Assert.True(FileUtils.IsFilesystemRoot(@"\\server\share\", windows));
+            Assert.False(FileUtils.IsFilesystemRoot(@"\\server\share\Books", windows));
+
+            Assert.False(FileUtils.IsFilesystemRoot(null, unix));
+            Assert.False(FileUtils.IsFilesystemRoot("   ", unix));
+        }
+
+        [Fact]
         public void GetCommonPathForDirectories_UsesHostFilesystemCaseRules()
         {
             if (OperatingSystem.IsWindows())
@@ -1249,6 +1305,150 @@ namespace Listenarr.Tests.Features.Domain.Utils
             {
                 try { Directory.Delete(root, true); } catch (IOException ex) { System.Diagnostics.Debug.WriteLine(ex.Message); } catch (UnauthorizedAccessException ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
             }
+        }
+
+        // Characterization test for the audio admission set behind Listenarr#890. Every import
+        // and scan gate is Path.GetExtension against this set and nothing inspects the container
+        // or the codec, so identical MP4/AAC bytes are admitted when the file is named .m4b and
+        // refused when it is named .mp4. A batch of only refused files registers nothing, and the
+        // download processor turns that into Import Blocked. The set is pinned exactly so that a
+        // rewrite which changes what is accepted has to change this test on purpose.
+        [Fact]
+        public void AudioExtensions_AdmitsAudiobookContainersAndRefusesMp4()
+        {
+            Assert.Equal(
+                [
+                    ".aac", ".aif", ".aiff", ".alac", ".ape", ".flac", ".m4a",
+                    ".m4b", ".mp3", ".ogg", ".opus", ".wav", ".wma", ".wv"
+                ],
+                FileUtils.AudioExtensions.Order(StringComparer.Ordinal).ToArray());
+
+            Assert.DoesNotContain(".mp4", FileUtils.AudioExtensions);
+            Assert.False(FileUtils.IsAudioFile("Target Book.mp4"));
+            Assert.False(FileUtils.IsAudioFile("Target Book.MP4"));
+
+            foreach (var accepted in new[] { ".m4b", ".m4a", ".mp3", ".flac" })
+            {
+                Assert.Contains(accepted, FileUtils.AudioExtensions);
+                Assert.True(FileUtils.IsAudioFile($"Target Book{accepted}"), accepted);
+            }
+
+            // The set is built with StringComparer.OrdinalIgnoreCase, so casing never decides
+            // admission and an upper case extension cannot be the reason an import was refused.
+            Assert.Contains(".MP3", FileUtils.AudioExtensions);
+            Assert.True(FileUtils.IsAudioFile("Target Book.MP3"));
+        }
+
+        // The fix for Listenarr#890 keeps the characterization above intact: .mp4 is still not in
+        // AudioExtensions and IsAudioFile(".mp4") is still false, so the scanner and every
+        // extension-only gate behave exactly as before. .mp4 is admitted through a separate tier,
+        // AmbiguousAudioExtensions, which requires a content probe rather than trusting the
+        // extension. This test pins the boundary between the two tiers.
+        [Fact]
+        public void AmbiguousAudioContainer_RecognizesMp4WithoutAddingItToTheExtensionSet()
+        {
+            // The extension set is unchanged; .mp4 lives only in the ambiguous tier.
+            Assert.DoesNotContain(".mp4", FileUtils.AudioExtensions);
+            Assert.Contains(".mp4", FileUtils.AmbiguousAudioExtensions);
+
+            // A bare .mp4 is ambiguous, not audio-by-extension. Case does not decide admission.
+            Assert.True(FileUtils.IsAmbiguousAudioContainer("Target Book.mp4"));
+            Assert.True(FileUtils.IsAmbiguousAudioContainer("Target Book.MP4"));
+            Assert.False(FileUtils.IsAudioFile("Target Book.mp4"));
+
+            // The always-audio containers are not ambiguous and never take the probe path.
+            foreach (var alwaysAudio in new[] { ".m4b", ".m4a", ".mp3", ".flac" })
+            {
+                Assert.False(FileUtils.IsAmbiguousAudioContainer($"Target Book{alwaysAudio}"), alwaysAudio);
+            }
+
+            // A file with no extension is neither.
+            Assert.False(FileUtils.IsAmbiguousAudioContainer("Target Book"));
+        }
+
+        // IsProbedAudioContent is the gate an ambiguous container must pass. Audio present and no
+        // playable video admits; a playable video stream rejects; no audio rejects. The mapping
+        // from ffprobe stream JSON onto these flags, including the cover-art case, is pinned in
+        // FfprobeStreamPresenceTests.
+        [Fact]
+        public void IsProbedAudioContent_AdmitsAudioWithoutVideoAndRejectsOtherwise()
+        {
+            Assert.True(FileUtils.IsProbedAudioContent(
+                new AudioMetadata { HasAudioStream = true, HasVideoStream = false }));
+            Assert.False(FileUtils.IsProbedAudioContent(
+                new AudioMetadata { HasAudioStream = true, HasVideoStream = true }));
+            Assert.False(FileUtils.IsProbedAudioContent(
+                new AudioMetadata { HasAudioStream = false, HasVideoStream = false }));
+            Assert.False(FileUtils.IsProbedAudioContent(
+                new AudioMetadata { HasAudioStream = false, HasVideoStream = true }));
+        }
+
+        // MayBeAudioPendingProbe is the pre-filter that stands in front of the content gate, so
+        // an ambiguous container reaches the probe instead of being dropped on its extension. It
+        // is deliberately wider than IsAudioFile and it admits nothing on its own. The control
+        // that has to come out differently is the pair of assertions on IsAudioFile below: the
+        // same .mp4 path is true here and still false there, which is what keeps the library
+        // scanner extension-only while manual import can probe.
+        [Fact]
+        public void MayBeAudioPendingProbe_WidensToAmbiguousContainersOnlyAndNeverToVideoExtensions()
+        {
+            foreach (var accepted in FileUtils.AudioExtensions)
+            {
+                Assert.True(FileUtils.MayBeAudioPendingProbe($"Target Book{accepted}"), accepted);
+            }
+
+            Assert.True(FileUtils.MayBeAudioPendingProbe("Target Book.mp4"));
+            Assert.True(FileUtils.MayBeAudioPendingProbe("Target Book.MP4"));
+
+            // The control. The extension-only gate is untouched, so the scanner still refuses the
+            // very path the pre-filter lets through.
+            Assert.False(FileUtils.IsAudioFile("Target Book.mp4"));
+            Assert.False(FileUtils.IsAudioFile("Target Book.MP4"));
+
+            // Widening stops at .mp4. No other container extension became importable, and a
+            // non-media extension is still refused outright.
+            foreach (var refused in new[] { ".mkv", ".avi", ".mov", ".webm", ".m4v", ".txt", ".nfo" })
+            {
+                Assert.False(FileUtils.MayBeAudioPendingProbe($"Target Book{refused}"), refused);
+            }
+
+            Assert.False(FileUtils.MayBeAudioPendingProbe("Target Book"));
+        }
+
+        [Theory]
+        [InlineData(".url")]
+        [InlineData(".URL")]
+        [InlineData(".Url")]
+        public void IsBlacklistedFile_MatchesTheConfiguredExtensionWhateverItsCase(string fileExtension)
+        {
+            // Releases ship `Visit Site.URL` beside the audio; a blacklist entry of `.url` has to
+            // catch it. The settings list normalizes case-insensitively, so the comparison here
+            // has to as well.
+            Assert.True(FileUtils.IsBlacklistedFile($"Visit Site{fileExtension}", [".url"]));
+            Assert.True(FileUtils.IsBlacklistedFile("Visit Site.url", [fileExtension]));
+        }
+
+        [Fact]
+        public void IsBlacklistedFile_StillBlocksTempFilesWhateverTheirCase()
+        {
+            Assert.True(FileUtils.IsBlacklistedFile("Book.part.TMP", []));
+            Assert.True(FileUtils.IsBlacklistedFile("Book.part.tmp", []));
+        }
+
+        [Fact]
+        public void IsBlacklistedFile_KeepsExtensionsThatAreNotListed()
+        {
+            Assert.False(FileUtils.IsBlacklistedFile("Book.m4b", [".url", ".nfo"]));
+            Assert.False(FileUtils.IsBlacklistedFile("Book.M4B", [".url"]));
+            Assert.False(FileUtils.IsBlacklistedFile("Visit Site.URL", [".urls"]));
+        }
+
+        [Fact]
+        public void IsBlacklistedFile_HandlesBlankPathsAndMissingExtensions()
+        {
+            Assert.True(FileUtils.IsBlacklistedFile(string.Empty, [".url"]));
+            Assert.True(FileUtils.IsBlacklistedFile("   ", [".url"]));
+            Assert.False(FileUtils.IsBlacklistedFile("README", [".url"]));
         }
     }
 }

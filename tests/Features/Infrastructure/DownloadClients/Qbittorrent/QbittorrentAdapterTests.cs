@@ -22,7 +22,7 @@ using Listenarr.Domain.Downloads.Exceptions;
 using Listenarr.Tests.Common;
 
 using Listenarr.Tests.Builders;
-using Listenarr.Tests.Mocks.Api;
+using Listenarr.Tests.Mocks.DownloadClients;
 using Listenarr.Infrastructure.Torrents;
 
 namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
@@ -120,6 +120,98 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
             Assert.Equal("192.168.50.111", uri.Host);
             Assert.Equal(8080, uri.Port);
             Assert.Equal("/api/v2/app/version", uri.AbsolutePath);
+        }
+
+        [Fact]
+        public async Task TestConnection_WithUrlBase_PrefixesApiPath()
+        {
+            var mock = _provider.GetRequiredService<QbittorrentApiMock>();
+
+            var client = await _downloadClientConfigurationRepository.SaveAsync(new DownloadClientConfigurationBuilder()
+                .WithHost("192.168.50.111")
+                .WithPort(8080)
+                .WithoutSsl()
+                .WithType("qbittorrent")
+                .WithUsername("admin")
+                .WithPassword("admin")
+                .WithUrlBase("/qbittorrent")
+                .Build());
+
+            var adapter = _provider.GetRequiredService<IDownloadClientGateway>();
+            var (success, message) = await adapter.TestConnectionAsync(client);
+
+            Assert.True(success);
+            Assert.Contains("Successfully connected to qBittorrent", message, StringComparison.OrdinalIgnoreCase);
+            Assert.NotNull(mock.GetLastRequest());
+
+            var uri = mock.GetLastRequest().RequestUri;
+            // Unlike Transmission's urlBase (which replaces the whole RPC path to match Transmission's
+            // own --rpc-url-base setting), qBittorrent has no equivalent server-side base path setting,
+            // so urlBase is a plain prefix: the fixed "/api/v2/..." routes must still follow it.
+            Assert.Equal("/qbittorrent/api/v2/app/version", uri.AbsolutePath);
+        }
+
+        [Fact]
+        public async Task TestConnection_WithFullUrlAsUrlBase_ReturnsClearError()
+        {
+            var client = await _downloadClientConfigurationRepository.SaveAsync(new DownloadClientConfigurationBuilder()
+                .WithHost("192.168.50.111")
+                .WithPort(8080)
+                .WithoutSsl()
+                .WithType("qbittorrent")
+                .WithUsername("admin")
+                .WithPassword("admin")
+                .WithUrlBase("https://seedbox.example.com/qbittorrent")
+                .Build());
+
+            var adapter = _provider.GetRequiredService<IDownloadClientGateway>();
+            var (success, message) = await adapter.TestConnectionAsync(client);
+
+            Assert.False(success);
+            Assert.Contains("URL Base must be a path", message, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task AddAsync_WithUrlBase_KeepsPrefixOnLoginAndAddRequests()
+        {
+            // Test Connection only exercises the version request. Adding a torrent goes through
+            // two other call sites, the shared login in QbittorrentAuthSession and the add
+            // workflow itself, and each builds its own URL. If either dropped the prefix, a
+            // reverse-proxied instance would pass Test Connection and then fail every grab.
+            var mock = _provider.GetRequiredService<QbittorrentApiMock>();
+
+            var client = await _downloadClientConfigurationRepository.SaveAsync(new DownloadClientConfigurationBuilder()
+                .WithHost("192.168.50.111")
+                .WithPort(8080)
+                .WithoutSsl()
+                .WithType("qbittorrent")
+                .WithUsername("admin")
+                .WithPassword("admin")
+                .WithUrlBase("/qbittorrent")
+                .Build());
+
+            var searchResult = new SearchResult
+            {
+                Title = "Book",
+                MagnetLink = "magnet:?xt=urn:btih:ABCDEF1234567890ABCDEF1234567890ABCDEF12"
+            };
+
+            mock.ResetRequestHistory();
+            var adapter = _provider.GetRequiredService<IDownloadClientGateway>();
+            var submissionResult = await adapter.AddAsync(
+                client,
+                PreparedSubmissionTestFactory.Torrent(searchResult));
+
+            // The mock refuses an add that was not preceded by a successful login, so a result
+            // here means the login was accepted and the add ran in that authenticated session.
+            Assert.True(mock.Authenticated);
+            Assert.Equal("ABCDEF1234567890ABCDEF1234567890ABCDEF12", submissionResult.ExternalId);
+
+            var paths = mock.RequestHistory.Select(request => request.RequestUri.AbsolutePath).ToList();
+            Assert.Contains("/qbittorrent/api/v2/auth/login", paths);
+            Assert.Contains("/qbittorrent/api/v2/torrents/add", paths);
+            // Nothing in the flow may reach the client at its bare root.
+            Assert.All(paths, path => Assert.StartsWith("/qbittorrent/api/v2/", path, StringComparison.Ordinal));
         }
 
         [Fact]
@@ -571,16 +663,60 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
         }
 
         [Fact]
-        public async Task GetQueueAsync_WithoutIds_ReturnsEmpty_OnQueueRequestFailure()
+        public async Task GetQueueAsync_WithoutIds_ThrowsPollingException_OnQueueRequestFailure()
         {
             var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
-            apiMock.InfoStatusCode = HttpStatusCode.InternalServerError;
+            apiMock.InfoStatusCode = HttpStatusCode.ServiceUnavailable;
             var gateway = (DownloadClientGateway)_provider.GetRequiredService<IDownloadClientGateway>();
             var adapter = (QbittorrentAdapter)gateway.ResolveAdapter(_client);
 
-            var items = await adapter.GetQueueAsync(_client);
+            // A failed full-queue request must not look like a live empty queue: orphan
+            // cleanup treats a live empty snapshot as "every tracked item is gone".
+            await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(
+                () => adapter.GetQueueAsync(_client));
+        }
 
-            Assert.Empty(items);
+        [Fact]
+        public async Task GetTrackedQueueAsync_OmitsCategory_WhileIdPollKeepsIt()
+        {
+            var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
+            var categorizedClient = await _downloadClientConfigurationRepository.SaveAsync(new DownloadClientConfigurationBuilder()
+                .WithHost("localhost")
+                .WithPort(443)
+                .WithSsl()
+                .WithUsername("admin")
+                .WithPassword("admin")
+                .WithType("qbittorrent")
+                .WithSettings("category", "audiobooks")
+                .Build());
+            var gateway = (DownloadClientGateway)_provider.GetRequiredService<IDownloadClientGateway>();
+            var adapter = (QbittorrentAdapter)gateway.ResolveAdapter(categorizedClient);
+
+            apiMock.ResetRequestHistory();
+            await adapter.GetQueueAsync(categorizedClient, ["NEWHASH"]);
+            var idPoll = Assert.Single(apiMock.RequestHistory, request => request.RequestUri.AbsolutePath.EndsWith("/torrents/info", StringComparison.Ordinal));
+            Assert.Contains("category=audiobooks", idPoll.RequestUri.Query, StringComparison.Ordinal);
+
+            apiMock.ResetRequestHistory();
+            var tracked = await adapter.GetTrackedQueueAsync(categorizedClient, ["NEWHASH"]);
+            var trackedLookup = Assert.Single(apiMock.RequestHistory, request => request.RequestUri.AbsolutePath.EndsWith("/torrents/info", StringComparison.Ordinal));
+            Assert.DoesNotContain("category=", trackedLookup.RequestUri.Query, StringComparison.Ordinal);
+            Assert.Contains("hashes=", trackedLookup.RequestUri.Query, StringComparison.Ordinal);
+            Assert.Single(tracked);
+        }
+
+        [Theory]
+        [InlineData("{not json")]
+        [InlineData("null")]
+        public async Task GetQueueAsync_WithoutIds_ThrowsPollingException_OnMalformedQueueResponse(string body)
+        {
+            var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
+            apiMock.InfoResponseOverride = body;
+            var gateway = (DownloadClientGateway)_provider.GetRequiredService<IDownloadClientGateway>();
+            var adapter = (QbittorrentAdapter)gateway.ResolveAdapter(_client);
+
+            await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(
+                () => adapter.GetQueueAsync(_client));
         }
 
         // Gateway-level reads reject a save path that is not valid on the host, so the fixtures
@@ -847,7 +983,6 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
             var snapshot = Assert.Single(await poller.FetchAsync(
                 [_client],
                 TimeSpan.FromSeconds(15),
-                TimeSpan.FromMinutes(3),
                 maxParallelClientPolls: 1));
 
             await _provider.GetRequiredService<DownloadOrphanCleanupService>()

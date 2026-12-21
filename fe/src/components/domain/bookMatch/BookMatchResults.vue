@@ -60,7 +60,11 @@
         :is-provider-record-required="isProviderRecordRequired"
         :other-book-title="otherBookTitle"
         @select="(searchResult) => emit('select', searchResult)"
-      />
+      >
+        <template #result-details="slotProps"
+          ><slot name="result-details" v-bind="slotProps"
+        /></template>
+      </FindMatchResults>
       <!-- No results: the empty list, at its full height when the card keeps its room, else at
            the height of the results a failed or canceled search took away, or of one result from
            the first search on (the spinner and the reveal need something to cover). Why there are
@@ -89,7 +93,11 @@
         :search-results="[ROOM_SAMPLE]"
         aria-hidden="true"
         data-testid="match-results-sizer"
-      />
+      >
+        <template #result-details="slotProps"
+          ><slot name="result-details" v-bind="slotProps"
+        /></template>
+      </FindMatchResults>
     </div>
     <span v-if="isPending" class="match-results-spinner" data-testid="match-results-pending">
       <PhSpinner class="ph-spin" :size="28" />

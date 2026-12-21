@@ -112,6 +112,14 @@ namespace Listenarr.Tests.Common
                 provider.GetRequiredService<ILogger<TransmissionAdapter>>());
         }
 
+        public static DelugeAdapter CreateDelugeAdapter(ServiceProvider provider)
+        {
+            return new DelugeAdapter(
+                provider.GetRequiredService<IHttpClientFactory>(),
+                Mock.Of<ITorrentFileDownloader>(),
+                provider.GetRequiredService<ILogger<DelugeAdapter>>());
+        }
+
         public static SabnzbdAdapter CreateSabnzbdAdapter(ServiceProvider provider)
         {
             return new SabnzbdAdapter(
@@ -142,7 +150,7 @@ namespace Listenarr.Tests.Common
         {
             return new DownloadsController(
                 provider.GetRequiredService<IDownloadRepository>(),
-                provider.GetRequiredService<IDownloadService>(),
+                provider.GetRequiredService<IDownloadProcessingJobService>(),
                 provider.GetRequiredService<ILogger<DownloadsController>>(),
                 provider.GetRequiredService<IConfigurationService>(),
                 provider.GetRequiredService<IMemoryCache>());

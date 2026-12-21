@@ -1,8 +1,5 @@
-# IMPORTANT: For this workflow to actually block merges, the check
-# "check-version-label" must be added as a required status check in
-# GitHub → Settings → Branches → canary branch protection rule.
-# Without that, this workflow will report a failure but the PR can
-# still be merged.
+# Preview only: validates the proposed policy in the PR's read-only test
+# context. The separate trusted-release-label workflow owns enforcement.
 name: Validate PR version label
 
 on:
@@ -14,29 +11,24 @@ permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: preview-release-label-${{ github.event.pull_request.number }}
+  queue: max
+  cancel-in-progress: false
+
 jobs:
-  check-version-label:
+  preview-version-label:
     runs-on: ubuntu-latest
     steps:
-      - name: Require patch, minor, or major label
-        uses: actions/github-script@v6
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require exactly one release label
+        uses: actions/github-script@v8
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const labels = context.payload.pull_request.labels.map(l => l.name);
-            const valid = ['patch', 'minor', 'major'];
-            const found = valid.filter(l => labels.includes(l));
-
-            if (found.length === 0) {
-              core.setFailed(
-                `PR #${context.payload.pull_request.number} must have exactly one version label: ${valid.join(', ')}. ` +
-                `Current labels: ${labels.length ? labels.join(', ') : '(none)'}`
-              );
-            } else if (found.length > 1) {
-              core.setFailed(
-                `PR #${context.payload.pull_request.number} has multiple version labels (${found.join(', ')}). ` +
-                `Only one of ${valid.join(', ')} is allowed.`
-              );
-            } else {
-              core.info(`✅ Version label '${found[0]}' found on PR #${context.payload.pull_request.number}.`);
-            }
+            const { pathToFileURL } = require('node:url');
+            const { validatePullRequestReleaseLabel } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/scripts/ci/release-policy.mjs`).href);
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: context.payload.pull_request.number });
+            validatePullRequestReleaseLabel({ context: { payload: { pull_request: pr } }, core });

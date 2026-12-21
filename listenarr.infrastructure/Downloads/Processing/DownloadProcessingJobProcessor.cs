@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Common.Exceptions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using System.Security.Cryptography;
@@ -309,6 +310,12 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 {
                     await FailImportAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
                         correlationId, exception.Message, cancellationToken);
+                    return;
+                }
+                catch (ApplicationConflictException exception)
+                {
+                    await HandleImportConflictAsync(exception, job, downloadProcessingJobService, historyRepository,
+                        downloadService, download, audiobook, correlationId, cancellationToken);
                     return;
                 }
 

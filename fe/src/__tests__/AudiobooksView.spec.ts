@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -23,7 +23,7 @@ import AudiobooksView from '@/views/library/AudiobooksView.vue'
 import { useLibraryStore } from '@/stores/library'
 // apiService stubbed in vi.mock below if needed
 
-const { mockGetAudiobookDeleteCapabilities } = vi.hoisted(() => ({
+const { mockGetAudiobookDeleteCapabilities, mockGetAuthorLookup } = vi.hoisted(() => ({
   mockGetAudiobookDeleteCapabilities: vi.fn(async () => ({
     canRemoveFromLibrary: true,
     canDeleteTrackedFiles: true,
@@ -31,6 +31,14 @@ const { mockGetAudiobookDeleteCapabilities } = vi.hoisted(() => ({
     reason: null,
     fallbackAction: 'RemoveFromLibraryOnly' as const,
   })),
+  mockGetAuthorLookup: vi.fn(),
+}))
+
+const { mockShowConfirm } = vi.hoisted(() => ({ mockShowConfirm: vi.fn(async () => true) }))
+
+vi.mock('@/composables/useConfirm', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/composables/useConfirm')>()),
+  showConfirm: mockShowConfirm,
 }))
 
 vi.mock('@/services/api', () => ({
@@ -41,15 +49,22 @@ vi.mock('@/services/api', () => ({
     getStartupConfig: vi.fn(async () => ({})),
     getApplicationSettings: vi.fn(async () => ({})),
     getAudiobookDeleteCapabilities: mockGetAudiobookDeleteCapabilities,
+    getAuthorLookup: mockGetAuthorLookup,
   },
 }))
 
 type AudiobooksVm = {
-  setGroupBy?: (value: string) => Promise<void> | void
+  setGroupBy?: (value: string, options?: { brokenOnly?: boolean }) => Promise<void> | void
+  audiobooks?: Array<{ id: number; title?: string }>
   groupedCollections?: Array<{ name: string; count: number; coverUrl?: string }>
   showItemDetails?: boolean
   groupBy?: string
   visibleRange?: { start: number; end: number }
+  selectedFilterId?: string | null
+  sortKey?: string
+  sortOrder?: 'asc' | 'desc'
+  sortKeyProxy?: string
+  sortOptions?: Array<{ value: string; label: string }>
   confirmDelete?: (audiobook: import('@/types').Audiobook) => Promise<void>
   deleteTarget?: import('@/types').Audiobook | null
   deleteCapabilities?: import('@/types').AudiobookDeleteCapabilities | null
@@ -57,6 +72,62 @@ type AudiobooksVm = {
 }
 
 const getVm = (wrapper: ReturnType<typeof mount>) => wrapper.vm as unknown as AudiobooksVm
+
+async function mountLibrary(
+  library: Array<{ id: number; title: string; brokenReasons: string[]; [key: string]: unknown }>,
+  path = '/audiobooks',
+) {
+  if (
+    typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver === 'undefined'
+  ) {
+    ;(globalThis as unknown as Record<string, unknown>).ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    }
+  }
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'home', component: { template: '<div />' } },
+      { path: '/audiobooks', name: 'audiobooks', component: AudiobooksView },
+    ],
+  })
+  await router.push(path)
+  await router.isReady().catch(() => {})
+  const store = useLibraryStore()
+  store.audiobooks = library.map((b) => ({
+    authors: ['Author'],
+    files: [],
+    ...b,
+  })) as unknown as import('@/types').Audiobook[]
+  store.fetchLibrary = vi.fn(async () => undefined)
+  const wrapper = mount(AudiobooksView, {
+    global: {
+      plugins: [pinia, router],
+      stubs: [
+        'BulkEditModal',
+        'EditAudiobookModal',
+        'CustomFilterModal',
+        'FiltersDropdown',
+        'CustomSelect',
+      ],
+    },
+  })
+  await new Promise((r) => setTimeout(r, 0))
+  return { wrapper, router }
+}
+
+const shownIds = (wrapper: ReturnType<typeof mount>) =>
+  (getVm(wrapper).audiobooks ?? []).map((b) => b.id).sort()
+
+const clickSelectAll = async (wrapper: ReturnType<typeof mount>) => {
+  const button = wrapper.findAll('button.toolbar-btn').find((b) => b.text() === 'Select All')
+  expect(button).toBeDefined()
+  await button!.trigger('click')
+  await wrapper.vm.$nextTick()
+}
 
 describe('AudiobooksView', () => {
   beforeEach(() => {
@@ -142,6 +213,109 @@ describe('AudiobooksView', () => {
     expect(wrapper.text()).toContain('2020')
   })
 
+  it('sorts by canonical date added with unknown dates last', async () => {
+    if (
+      typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver === 'undefined'
+    ) {
+      ;(globalThis as unknown as Record<string, unknown>).ResizeObserver = class {
+        observe() {}
+        disconnect() {}
+      }
+    }
+    if (typeof (globalThis as unknown as { WebSocket?: unknown }).WebSocket === 'undefined') {
+      ;(globalThis as unknown as Record<string, unknown>).WebSocket = function () {
+        /* noop */
+      }
+    }
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/audiobooks', name: 'audiobooks', component: AudiobooksView },
+      ],
+    })
+    await router.push('/audiobooks')
+    await router.isReady().catch(() => {})
+
+    const store = useLibraryStore()
+    store.audiobooks = [
+      { id: 1, title: 'Oldest', authors: ['A'], added: '2023-01-01T00:00:00Z', files: [] },
+      { id: 2, title: 'Newest', authors: ['A'], added: '2025-06-01T00:00:00Z', files: [] },
+      { id: 3, title: 'Middle', authors: ['A'], added: '2024-03-15T00:00:00Z', files: [] },
+      { id: 4, title: 'Unknown', authors: ['A'], added: null, files: [] },
+    ] as import('@/types').Audiobook[]
+    store.fetchLibrary = vi.fn(async () => undefined)
+
+    const wrapper = mount(AudiobooksView, {
+      global: {
+        plugins: [pinia, router],
+        stubs: [
+          'BulkEditModal',
+          'EditAudiobookModal',
+          'CustomFilterModal',
+          'FiltersDropdown',
+          'CustomSelect',
+        ],
+      },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    const vm = getVm(wrapper)
+    await vm.setGroupBy?.('books')
+    await wrapper.vm.$nextTick()
+    expect(vm.sortOptions?.map((option) => option.value)).toContain('added')
+
+    vm.sortKey = 'added'
+    vm.sortOrder = 'desc'
+    await wrapper.vm.$nextTick()
+    expect(vm.audiobooks?.map((book) => book.title)).toEqual([
+      'Newest',
+      'Middle',
+      'Oldest',
+      'Unknown',
+    ])
+
+    vm.sortOrder = 'asc'
+    await wrapper.vm.$nextTick()
+    expect(vm.audiobooks?.map((book) => book.title)).toEqual([
+      'Oldest',
+      'Middle',
+      'Newest',
+      'Unknown',
+    ])
+
+    vm.sortKey = 'title'
+    vm.sortOrder = 'asc'
+    vm.sortKeyProxy = 'added'
+    await wrapper.vm.$nextTick()
+    expect(vm.sortKey).toBe('added')
+    expect(vm.sortOrder).toBe('desc')
+
+    const year = new Date().getFullYear()
+    store.audiobooks = [
+      {
+        id: 1,
+        title: 'Old publication',
+        added: new Date(year, 0, 2).toISOString(),
+        publishYear: '1900',
+      },
+      { id: 2, title: 'Previous year', added: new Date(year - 1, 0, 2).toISOString() },
+      {
+        id: 3,
+        title: 'Old addition',
+        added: new Date(year - 2, 0, 2).toISOString(),
+        publishYear: String(year),
+      },
+      { id: 4, title: 'Unknown addition', added: null, publishYear: String(year) },
+    ] as import('@/types').Audiobook[]
+    vm.selectedFilterId = 'recent'
+    await wrapper.vm.$nextTick()
+    expect(vm.audiobooks?.map((book) => book.title)).toEqual(['Old publication', 'Previous year'])
+  })
+
   it('ignores stale delete capabilities when a newer audiobook becomes the target', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -223,6 +397,7 @@ describe('AudiobooksView Grouping', () => {
   beforeEach(() => {
     const pinia = createPinia()
     setActivePinia(pinia)
+    mockGetAuthorLookup.mockReset()
   })
 
   it('groups audiobooks by author when groupBy is authors', async () => {
@@ -317,6 +492,180 @@ describe('AudiobooksView Grouping', () => {
     expect((vm as unknown).sortKey).toBe('author-last')
     expect((vm as unknown).sortOrder).toBe('asc')
   })
+
+  it('uses only the matching author ASIN when the stored ASIN list is misaligned', async () => {
+    if (
+      typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver === 'undefined'
+    ) {
+      ;(globalThis as unknown as Record<string, unknown>).ResizeObserver = class {
+        observe() {}
+        disconnect() {}
+      }
+    }
+    if (typeof (globalThis as unknown as { WebSocket?: unknown }).WebSocket === 'undefined') {
+      ;(globalThis as unknown as Record<string, unknown>).WebSocket = function () {
+        /* noop */
+      }
+    }
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/audiobooks', name: 'audiobooks', component: AudiobooksView },
+      ],
+    })
+    await router.push('/audiobooks')
+    await router.isReady().catch(() => {})
+
+    const store = useLibraryStore()
+    store.audiobooks = [
+      {
+        id: 1,
+        title: 'A Book With Three Authors',
+        authors: ['Jane Doe', 'John Smith', 'Kim Lee'],
+        // Only the first and third authors resolved. Pairing John with list position
+        // one would hand him Kim Lee's picture.
+        authorAsins: ['B00JANEDOE', 'B00KIMLEE1'],
+        files: [],
+      },
+    ] as unknown as import('@/types').Audiobook[]
+
+    store.fetchLibrary = vi.fn(async () => undefined)
+    const wrapper = mount(AudiobooksView, {
+      global: {
+        plugins: [pinia, router],
+        stubs: [
+          'BulkEditModal',
+          'EditAudiobookModal',
+          'CustomFilterModal',
+          'FiltersDropdown',
+          'CustomSelect',
+        ],
+      },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+
+    const vm = getVm(wrapper)
+    await vm.setGroupBy?.('authors')
+    await wrapper.vm.$nextTick()
+
+    const collections = vm.groupedCollections ?? []
+    // The list cannot prove which ASIN belongs to whom, so no card may borrow one;
+    // the per-author portrait is fetched by name instead.
+    expect(collections.find((g) => g.name === 'Jane Doe')?.coverUrl).toBeUndefined()
+    expect(collections.find((g) => g.name === 'John Smith')?.coverUrl).toBeUndefined()
+    expect(collections.find((g) => g.name === 'Kim Lee')?.coverUrl).toBeUndefined()
+  })
+
+  it.each([
+    ['incomplete', ['B00KIMLEE1']],
+    ['reordered', ['B00KIMLEE1', 'B00JOHNSMITH']],
+    ['equal length', ['B00JOHNSMITH', 'B00KIMLEE1']],
+  ])(
+    'uses the name lookup portrait when the legacy ASIN list is %s',
+    async (_label, authorAsins) => {
+      if (
+        typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver ===
+        'undefined'
+      ) {
+        ;(globalThis as unknown as Record<string, unknown>).ResizeObserver = class {
+          observe() {}
+          disconnect() {}
+        }
+      }
+      if (typeof (globalThis as unknown as { WebSocket?: unknown }).WebSocket === 'undefined') {
+        ;(globalThis as unknown as Record<string, unknown>).WebSocket = function () {
+          /* noop */
+        }
+      }
+
+      class ImmediateIntersectionObserver {
+        private readonly callback: IntersectionObserverCallback
+
+        constructor(callback: IntersectionObserverCallback) {
+          this.callback = callback
+        }
+
+        observe(target: Element) {
+          this.callback(
+            [{ isIntersecting: true, target } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          )
+        }
+
+        unobserve() {}
+        disconnect() {}
+      }
+
+      ;(globalThis as unknown as Record<string, unknown>).IntersectionObserver =
+        ImmediateIntersectionObserver
+      const cachedPath = '/config/cache/images/authors/B00JOHNSMITH.jpg'
+      mockGetAuthorLookup.mockReset()
+      mockGetAuthorLookup.mockResolvedValue({
+        asin: 'B00JOHNSMITH',
+        name: 'John Smith',
+        image: 'https://audible.example/john-smith.jpg',
+        cachedPath,
+      })
+
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/', name: 'home', component: { template: '<div />' } },
+          { path: '/audiobooks', name: 'audiobooks', component: AudiobooksView },
+        ],
+      })
+      await router.push('/audiobooks')
+      await router.isReady().catch(() => {})
+
+      const store = useLibraryStore()
+      store.audiobooks = [
+        {
+          id: 1,
+          title: 'A Partially Resolved Book',
+          // Equal lengths cannot establish a name-to-ASIN association after an edit
+          // or rescan. The observer must still resolve John's portrait by name.
+          authors: ['John Smith', 'Kim Lee'],
+          authorAsins,
+          files: [],
+        },
+      ] as unknown as import('@/types').Audiobook[]
+
+      store.fetchLibrary = vi.fn(async () => undefined)
+      const wrapper = mount(AudiobooksView, {
+        attachTo: document.body,
+        global: {
+          plugins: [pinia, router],
+          stubs: [
+            'BulkEditModal',
+            'EditAudiobookModal',
+            'CustomFilterModal',
+            'FiltersDropdown',
+            'CustomSelect',
+          ],
+        },
+      })
+      await new Promise((r) => setTimeout(r, 0))
+
+      const vm = getVm(wrapper)
+      await vm.setGroupBy?.('authors')
+      await wrapper.vm.$nextTick()
+      await flushPromises()
+
+      expect(mockGetAuthorLookup).toHaveBeenCalledWith('John Smith')
+      const portrait = wrapper.find('.author-cover')
+      expect(portrait.exists()).toBe(true)
+      expect(portrait.attributes('src')).toBe(cachedPath)
+
+      wrapper.unmount()
+      delete (globalThis as unknown as { IntersectionObserver?: unknown }).IntersectionObserver
+    },
+  )
 
   it('groups audiobooks by series when groupBy is series', async () => {
     if (
@@ -883,6 +1232,96 @@ describe('AudiobooksView Grouping', () => {
     expect(repair.text()).toContain('Repair Selected (2)')
   })
 
+  describe('Broken books group', () => {
+    // brokenReasons come from the server
+    const books = [
+      { id: 1, title: 'Fine', brokenReasons: [] },
+      { id: 2, title: 'No ASIN', brokenReasons: ['missing_asin'] },
+      {
+        id: 3,
+        title: '',
+        brokenReasons: ['missing_title', 'missing_region'],
+      },
+      { id: 4, title: 'Also fine', brokenReasons: [] },
+    ]
+
+    beforeEach(() => {
+      localStorage.removeItem('listenarr.groupBy')
+    })
+
+    afterEach(() => {
+      // The group is remembered: later tests must not open on it
+      localStorage.removeItem('listenarr.groupBy')
+    })
+
+    it('lists only the books the server gives reasons for, from the last item of the group menu', async () => {
+      const { wrapper, router } = await mountLibrary(books)
+
+      await wrapper.get('.group-btn').trigger('click')
+      expect(wrapper.findAll('.group-menu .menu-item').map((i) => i.text())).toEqual([
+        'Books',
+        'Authors',
+        'Series',
+        'Broken books',
+      ])
+      await wrapper.get('[data-testid="group-broken"]').trigger('click')
+      await new Promise((r) => setTimeout(r, 0))
+
+      expect(shownIds(wrapper)).toEqual([2, 3])
+      expect(wrapper.get('.group-btn').text()).toContain('Broken books')
+      expect(router.currentRoute.value.query.group).toBe('broken')
+      expect(localStorage.getItem('listenarr.groupBy')).toBe('broken')
+
+      await getVm(wrapper).setGroupBy?.('books')
+      await new Promise((r) => setTimeout(r, 0))
+      expect(shownIds(wrapper)).toEqual([1, 2, 3, 4])
+      expect(router.currentRoute.value.query.group).toBe('books')
+    })
+
+    it("shows each book's reasons as the server gives them, only in the broken group", async () => {
+      const { wrapper } = await mountLibrary(books, '/audiobooks?group=broken')
+
+      const tagsPerBook = wrapper
+        .findAll('[data-testid="broken-reasons"]')
+        .map((r) => r.findAll('.broken-reason').map((tag) => tag.text()))
+      expect(tagsPerBook).toEqual(expect.arrayContaining([['No ASIN'], ['No title', 'No region']]))
+
+      await getVm(wrapper).setGroupBy?.('books')
+      await new Promise((r) => setTimeout(r, 0))
+      expect(wrapper.find('[data-testid="broken-reasons"]').exists()).toBe(false)
+    })
+
+    it('opens on the broken books from the address', async () => {
+      const { wrapper } = await mountLibrary(books, '/audiobooks?group=broken')
+
+      expect(shownIds(wrapper)).toEqual([2, 3])
+    })
+
+    it('selects only the broken books with Select All, so Repair leaves the healthy ones out', async () => {
+      const { wrapper } = await mountLibrary(books, '/audiobooks?group=broken')
+
+      await clickSelectAll(wrapper)
+
+      expect([...useLibraryStore().selectedIds].sort()).toEqual([2, 3])
+      expect(wrapper.get('button.repair-btn').text()).toContain('Repair Selected (2)')
+    })
+
+    it('still selects every book with Select All outside the broken group', async () => {
+      const { wrapper } = await mountLibrary(books)
+
+      await clickSelectAll(wrapper)
+
+      expect([...useLibraryStore().selectedIds].sort()).toEqual([1, 2, 3, 4])
+    })
+
+    it('says when no book is broken, keeps the group menu and offers all books', async () => {
+      const { wrapper } = await mountLibrary([books[0]!], '/audiobooks?group=broken')
+
+      expect(wrapper.text()).toContain('No broken books')
+      expect(wrapper.find('.group-btn').exists()).toBe(true)
+    })
+  })
+
   it('series bottom placard is only visible when showItemDetails is enabled', async () => {
     if (
       typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver === 'undefined'
@@ -1014,5 +1453,132 @@ describe('AudiobooksView Grouping', () => {
     expect(organize.props('audiobookIds')).toEqual([123])
     expect(store.fetchLibrary).toHaveBeenCalledTimes(1)
     endRefresh()
+  })
+})
+
+describe('AudiobooksView Select All', () => {
+  const library = [
+    { id: 1, title: 'Alpha one', brokenReasons: [], monitored: true },
+    { id: 2, title: 'Alpha two', brokenReasons: [], monitored: false },
+    { id: 3, title: 'Beta three', brokenReasons: [], monitored: false },
+    { id: 4, title: 'Beta four', brokenReasons: [], monitored: true },
+  ]
+
+  beforeEach(() => {
+    localStorage.removeItem('listenarr.searchQuery')
+    localStorage.removeItem('listenarr.groupBy')
+    mockShowConfirm.mockClear()
+  })
+
+  afterEach(() => {
+    localStorage.removeItem('listenarr.searchQuery')
+    localStorage.removeItem('listenarr.groupBy')
+  })
+
+  it('selects only the books matching the search', async () => {
+    localStorage.setItem('listenarr.searchQuery', 'alpha')
+    const { wrapper } = await mountLibrary(library)
+    expect(shownIds(wrapper)).toEqual([1, 2])
+
+    await clickSelectAll(wrapper)
+
+    expect([...useLibraryStore().selectedIds].sort()).toEqual([1, 2])
+  })
+
+  it('selects only the books matching the active filter', async () => {
+    const { wrapper } = await mountLibrary(library)
+    getVm(wrapper).selectedFilterId = 'unmonitored'
+    await wrapper.vm.$nextTick()
+    expect(shownIds(wrapper)).toEqual([2, 3])
+
+    await clickSelectAll(wrapper)
+
+    expect([...useLibraryStore().selectedIds].sort()).toEqual([2, 3])
+  })
+
+  it('selects only the filtered books in the Authors group', async () => {
+    const { wrapper } = await mountLibrary(library)
+    getVm(wrapper).selectedFilterId = 'monitored'
+    await getVm(wrapper).setGroupBy?.('authors')
+    await wrapper.vm.$nextTick()
+    expect(shownIds(wrapper)).toEqual([1, 4])
+
+    await clickSelectAll(wrapper)
+
+    expect([...useLibraryStore().selectedIds].sort()).toEqual([1, 4])
+  })
+
+  it('deletes only the filtered books after Select All', async () => {
+    const { wrapper } = await mountLibrary(library)
+    const store = useLibraryStore()
+    store.bulkRemoveFromLibrary = vi.fn(async () => ({ success: true, deletedCount: 2 }))
+    getVm(wrapper).selectedFilterId = 'unmonitored'
+    await wrapper.vm.$nextTick()
+    expect(shownIds(wrapper)).toEqual([2, 3])
+
+    await clickSelectAll(wrapper)
+    const deleteButton = wrapper
+      .findAll('button.toolbar-btn')
+      .find((b) => b.text().startsWith('Delete Selected'))
+    expect(deleteButton!.text()).toContain('Delete Selected (2)')
+    await deleteButton!.trigger('click')
+    await flushPromises()
+
+    expect(store.bulkRemoveFromLibrary).toHaveBeenCalledTimes(1)
+    expect(
+      [...(vi.mocked(store.bulkRemoveFromLibrary).mock.calls[0]![0] as number[])].sort(),
+    ).toEqual([2, 3])
+  })
+
+  // Read from the rendered cards, not from the view's own book list that Select All reads
+  const cardBadgeCounts = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAll('.collection-card .series-count-badge').map((badge) => badge.text())
+
+  it('selects only the books that have a series card in the Series group', async () => {
+    const { wrapper } = await mountLibrary([
+      {
+        id: 1,
+        title: 'Alpha one',
+        brokenReasons: [],
+        series: 'Series One',
+        imageUrl: 'https://example.invalid/cover1.jpg',
+      },
+      {
+        id: 2,
+        title: 'Alpha two',
+        brokenReasons: [],
+        series: 'Series One',
+        imageUrl: 'https://example.invalid/cover2.jpg',
+      },
+      { id: 3, title: 'Beta three', brokenReasons: [] },
+      { id: 4, title: 'Beta four', brokenReasons: [] },
+    ])
+    await getVm(wrapper).setGroupBy?.('series')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('.collection-card')).toHaveLength(1)
+    expect(wrapper.get('.collection-card').text()).toContain('Series One')
+    expect(cardBadgeCounts(wrapper)).toEqual(['2'])
+
+    await clickSelectAll(wrapper)
+
+    expect([...useLibraryStore().selectedIds].sort()).toEqual([1, 2])
+  })
+
+  it('selects only the books that have an author card in the Authors group', async () => {
+    const { wrapper } = await mountLibrary([
+      { id: 1, title: 'Alpha one', brokenReasons: [], authors: ['Author One'] },
+      { id: 2, title: 'Alpha two', brokenReasons: [], authors: ['Author One'] },
+      { id: 3, title: 'Beta three', brokenReasons: [], authors: [] },
+      { id: 4, title: 'Beta four', brokenReasons: [], authors: [] },
+    ])
+    await getVm(wrapper).setGroupBy?.('authors')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('.collection-card')).toHaveLength(1)
+    expect(wrapper.get('[data-author-name]').attributes('data-author-name')).toBe('Author One')
+    expect(cardBadgeCounts(wrapper)).toEqual(['2'])
+
+    await clickSelectAll(wrapper)
+
+    expect([...useLibraryStore().selectedIds].sort()).toEqual([1, 2])
   })
 })

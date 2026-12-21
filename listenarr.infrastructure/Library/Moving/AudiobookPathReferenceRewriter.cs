@@ -15,17 +15,28 @@ internal static class AudiobookPathReferenceRewriter
         FileSystemPathSemantics targetSemantics,
         FileSystemCaseSensitivityMode targetCaseSensitivityMode = FileSystemCaseSensitivityMode.Auto,
         IReadOnlyDictionary<string, string>? targetPhysicalObjectIdentities = null,
-        DateTime? targetPhysicalIdentityObservedAtUtc = null)
+        DateTime? targetPhysicalIdentityObservedAtUtc = null,
+        MovePlacementCoordinates? placement = null)
     {
         ArgumentNullException.ThrowIfNull(audiobook);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetBasePath);
 
-        EnsureCurrentBasePathMatchesExpectedState(
-            audiobook.BasePath,
-            sourceBasePath,
-            targetBasePath,
-            sourceSemantics,
-            targetSemantics);
+        if (placement == null)
+        {
+            EnsureCurrentBasePathMatchesExpectedState(
+                audiobook.BasePath, sourceBasePath, targetBasePath,
+                sourceSemantics, targetSemantics);
+        }
+        else if (string.IsNullOrWhiteSpace(sourceBasePath)
+            || !placement.MatchesPhysicalEndpoints(
+                sourceBasePath, targetBasePath, sourceSemantics, targetSemantics)
+            || string.IsNullOrWhiteSpace(audiobook.BasePath)
+            || (!PathsMatch(audiobook.BasePath, placement.SourceBasePath, sourceSemantics)
+                && !PathsMatch(audiobook.BasePath, placement.TargetBasePath, targetSemantics)))
+        {
+            throw new AudiobookPathRewriteException(
+                "The audiobook placement changed or does not match the durable move endpoints.");
+        }
 
         // Legacy physical observations may still be supplied by callers for
         // diagnostics, but path rewrite never persists them as future authority.
@@ -80,6 +91,11 @@ internal static class AudiobookPathReferenceRewriter
                     rewrittenPath,
                     targetBasePath,
                     targetSemantics);
+                if (placement != null && !isRelative && !isAlreadyUnderTarget)
+                {
+                    throw new AudiobookPathRewriteException(
+                        "A tracked file is outside the durable physical move target.");
+                }
                 if (isRelative
                     || !StoredPathsMatch(file.Path!, rewrittenPath)
                     || isAlreadyUnderTarget)
@@ -88,7 +104,8 @@ internal static class AudiobookPathReferenceRewriter
                         rewrittenPath,
                         targetBasePath,
                         targetSemantics,
-                        targetCaseSensitivityMode);
+                        targetCaseSensitivityMode,
+                        placement?.TargetBasePath);
                     rewrittenFiles.Add((
                         file,
                         rewrittenPath,
@@ -110,7 +127,7 @@ internal static class AudiobookPathReferenceRewriter
             file.ClearPhysicalObjectIdentity();
         }
 
-        audiobook.BasePath = targetBasePath;
+        audiobook.BasePath = placement?.TargetBasePath ?? targetBasePath;
     }
 
     private static void EnsureCurrentBasePathMatchesExpectedState(
@@ -250,7 +267,8 @@ internal static class AudiobookPathReferenceRewriter
         string storedPath,
         string targetBasePath,
         FileSystemPathSemantics targetSemantics,
-        FileSystemCaseSensitivityMode targetCaseSensitivityMode)
+        FileSystemCaseSensitivityMode targetCaseSensitivityMode,
+        string? referenceBasePath = null)
     {
         string absolutePath;
         if (FileSystemPathIdentity.TryDetectAbsoluteSyntax(
@@ -268,13 +286,21 @@ internal static class AudiobookPathReferenceRewriter
                 "A rewritten audiobook file path uses a different filesystem syntax than the target root.");
         }
         else if (!FileSystemPathIdentity.TryResolveRelativePathWithinBase(
-                     targetBasePath,
+                     referenceBasePath ?? targetBasePath,
                      storedPath,
                      targetSemantics,
                      out absolutePath))
         {
             throw new AudiobookPathRewriteException(
                 "A relative audiobook file path could not be resolved within the target base path.");
+        }
+
+        if (referenceBasePath != null
+            && !FileSystemPathIdentity.IsSameOrInside(
+                absolutePath, targetBasePath, targetSemantics))
+        {
+            throw new AudiobookPathRewriteException(
+                "A relative tracked file is outside the durable physical move target.");
         }
 
         return AudiobookFilePathIdentity.CreateValid(

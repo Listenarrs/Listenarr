@@ -1,7 +1,9 @@
+using System.Net;
 using System.Reflection;
+using Listenarr.Domain.Downloads.Exceptions;
 using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
-using Listenarr.Tests.Mocks;
+using Listenarr.Tests.Mocks.DownloadClients;
 
 namespace Listenarr.Tests.Features.Infrastructure.Downloads.Monitoring
 {
@@ -170,6 +172,149 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Monitoring
 
             Assert.Null(await _downloadRepository.GetByIdAsync(unlinked.Id));
         }
+
+        [Theory]
+        [Trait("Method", "MonitorDownloadsAsync")]
+        [InlineData(503, null)]
+        [InlineData(null, "{not json")]
+        public async Task MonitorDownloadsAsync_QbittorrentFullQueueFailure_KeepsActiveDownload(int? fullQueueStatus, string? fullQueueBody)
+        {
+            // The ID-filtered monitor poll succeeds, then the full-queue request used by
+            // orphan cleanup fails. That failure must reach the poller as a failure, not as
+            // a live empty snapshot that terminalizes the tracked download.
+            var qbittorrentClient = await SaveQbittorrentClientAsync();
+            var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
+            apiMock.InfoResponseOverride = """
+            [
+                {
+                    "hash": "abcdef",
+                    "name": "Book",
+                    "progress": 0.5,
+                    "size": 1000,
+                    "downloaded": 500,
+                    "state": "downloading"
+                }
+            ]
+            """;
+            apiMock.FullQueueStatusCode = fullQueueStatus is { } status ? (HttpStatusCode)status : null;
+            apiMock.FullQueueResponseOverride = fullQueueBody;
+            var tracked = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("tracked-download")
+                .WithDownloading(0)
+                .WithExternalId("abcdef")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-10))
+                .WithDownloadClientConfiguration(qbittorrentClient)
+                .Build());
+
+            await downloadMonitorService.MonitorDownloadsAsync(CancellationToken.None);
+
+            var persisted = await _downloadRepository.GetByIdAsync(tracked.Id);
+            Assert.NotNull(persisted);
+            Assert.Equal(DownloadStatus.Downloading, persisted.Status);
+        }
+
+        [Fact]
+        [Trait("Method", "MonitorDownloadsAsync")]
+        public async Task MonitorDownloadsAsync_QbittorrentLiveEmptyQueue_RemovesSoleOrphanedDownload()
+        {
+            // The sole active torrent was deleted in qBittorrent: both requests succeed and
+            // return an empty list, so cleanup must remove the stranded record.
+            var qbittorrentClient = await SaveQbittorrentClientAsync();
+            var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
+            apiMock.InfoResponseOverride = "[]";
+            var orphan = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("sole-orphan")
+                .WithDownloading(0)
+                .WithExternalId("abcdef")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-10))
+                .WithDownloadClientConfiguration(qbittorrentClient)
+                .Build());
+
+            await downloadMonitorService.MonitorDownloadsAsync(CancellationToken.None);
+
+            Assert.Null(await _downloadRepository.GetByIdAsync(orphan.Id));
+        }
+
+        [Fact]
+        [Trait("Method", "MonitorDownloadsAsync")]
+        public async Task MonitorDownloadsAsync_TrackedTorrentMovedToOtherCategory_KeepsDownload()
+        {
+            // The torrent moved out of the configured category, so the category-scoped
+            // full snapshot is empty while the torrent is still in qBittorrent. The
+            // tracked lookup ignores the category and keeps the record.
+            var qbittorrentClient = await _downloadClientConfigurationRepository.SaveAsync(new DownloadClientConfigurationBuilder()
+                .WithHost("localhost")
+                .WithPort(443)
+                .WithSsl()
+                .WithUsername("admin")
+                .WithPassword("admin")
+                .WithType("qbittorrent")
+                .WithName("qBittorrent")
+                .WithSettings("category", "audiobooks")
+                .Build());
+            var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
+            apiMock.InfoResponseOverride = """
+            [
+                {
+                    "hash": "abcdef",
+                    "name": "Book",
+                    "progress": 0.5,
+                    "size": 1000,
+                    "downloaded": 500,
+                    "state": "downloading",
+                    "category": "movies"
+                }
+            ]
+            """;
+            apiMock.CategoryFilteredResponseOverride = "[]";
+            var tracked = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("recategorized-download")
+                .WithDownloading(0)
+                .WithExternalId("abcdef")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-10))
+                .WithDownloadClientConfiguration(qbittorrentClient)
+                .Build());
+
+            await downloadMonitorService.MonitorDownloadsAsync(CancellationToken.None);
+
+            var persisted = await _downloadRepository.GetByIdAsync(tracked.Id);
+            Assert.NotNull(persisted);
+            Assert.Equal(DownloadStatus.Downloading, persisted.Status);
+            Assert.Contains(apiMock.RequestHistory, request =>
+                request.RequestUri.AbsolutePath.EndsWith("/torrents/info", StringComparison.Ordinal) &&
+                !request.RequestUri.Query.Contains("category=", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        [Trait("Method", "MonitorDownloadsAsync")]
+        public async Task MonitorDownloadsAsync_TrackedLookupFailure_SkipsOrphanCleanup()
+        {
+            var adapter = _provider.GetServices<IDownloadClientAdapter>().OfType<DownloadCLientAdapterMock>().Single();
+            adapter.TrackedQueueException = new DownloadClientAdapterPollingException("tracked lookup failed");
+            var orphanCandidate = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("unconfirmed-orphan")
+                .WithDownloading(0)
+                .WithExternalId("missing-client-id")
+                .WithStartDate(DateTime.UtcNow.AddMinutes(-10))
+                .WithDownloadClientConfiguration(client)
+                .Build());
+
+            await downloadMonitorService.MonitorDownloadsAsync(CancellationToken.None);
+
+            Assert.Equal(1, adapter.TrackedQueueRequestCount);
+            Assert.NotNull(await _downloadRepository.GetByIdAsync(orphanCandidate.Id));
+        }
+
+        private Task<DownloadClientConfiguration> SaveQbittorrentClientAsync() =>
+            _downloadClientConfigurationRepository.SaveAsync(new DownloadClientConfigurationBuilder()
+                .WithHost("localhost")
+                .WithPort(443)
+                .WithSsl()
+                .WithUsername("admin")
+                .WithPassword("admin")
+                .WithType("qbittorrent")
+                .WithName("qBittorrent")
+                .Build());
 
         [Fact]
         [Trait("Method", "MonitorDownloadsAsync")]
@@ -356,6 +501,75 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Monitoring
                 client,
                 download,
                 "NZBGet failed while unpacking."));
+        }
+
+        [Fact]
+        [Trait("Method", "OnDownloadFailed")]
+        public async Task OnDownloadFailed_WithFailedDownloadHandlingOff_WritesNoBlocklistEntry()
+        {
+            // A blocklist entry is durable state with no expiry and, before the delete endpoints,
+            // no way out at all. Writing one while the operator has failed-download handling
+            // switched off accumulates permanent bans that nothing in the UI hints at.
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettingsBuilder()
+                .WithoutFailedDownloadHandling()
+                .Build());
+
+            var download = await AddFailedDownloadAsync("handling-off");
+            await InvokeOnDownloadFailedAsync(download);
+
+            var blocklist = _provider.GetRequiredService<IBlocklistService>();
+            Assert.Empty(await blocklist.GetForAudiobookAsync(download.AudiobookId!.Value));
+        }
+
+        [Fact]
+        [Trait("Method", "OnDownloadFailed")]
+        public async Task OnDownloadFailed_WithFailedDownloadHandlingOn_WritesTheBlocklistEntry()
+        {
+            // The control for the test above. Without it, a BlockAsync that had stopped being
+            // called at all, or an identity that came back null, would read as a pass there.
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettingsBuilder()
+                .WithFailedDownloadHandling()
+                .Build());
+
+            var download = await AddFailedDownloadAsync("handling-on");
+            await InvokeOnDownloadFailedAsync(download);
+
+            var blocklist = _provider.GetRequiredService<IBlocklistService>();
+            var entry = Assert.Single(await blocklist.GetForAudiobookAsync(download.AudiobookId!.Value));
+            Assert.Equal("The Failing Listing", entry.Title);
+        }
+
+        private async Task<Download> AddFailedDownloadAsync(string id)
+        {
+            var audiobook = await CreateAudiobook();
+            var download = new DownloadBuilder()
+                .WithId(id)
+                .WithStatus(DownloadStatus.Failed)
+                .WithTitle("The Failing Listing")
+                .WithAudiobook(audiobook)
+                .WithDownloadClientConfiguration(client)
+                .Build();
+            // The builder sets no external id, so the client-removal branch below the gate stays
+            // out of this.
+            download.Metadata[ReleaseIdentity.MetadataKey] =
+                ReleaseIdentity.For("ABCDEF1234567890ABCDEF1234567890ABCDEF12", null, null, null)!;
+            return await _downloadRepository.AddAsync(download);
+        }
+
+        private async Task InvokeOnDownloadFailedAsync(Download download)
+        {
+            // The failure handling lives on the processor rather than on the hosted service, and
+            // the only public route to it is a whole poll cycle against a mock client that would
+            // have to be persuaded to report a failure. Reflection keeps the test about the one
+            // branch it is asking after, the way MonitorDownloadsAsync is reached above.
+            var processor = _provider.GetRequiredService<IDownloadMonitorProcessor>();
+            var method = processor.GetType().GetMethod(
+                "OnDownloadFailed",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(method);
+            await (Task)method.Invoke(
+                processor,
+                [download, client, "simulated client failure", CancellationToken.None])!;
         }
 
         private sealed class MutableTimeProvider(DateTimeOffset currentTime) : TimeProvider

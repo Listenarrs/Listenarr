@@ -89,7 +89,11 @@
         :is-provider-record-required="isProviderRecordRequired"
         :other-book-title="otherBookTitle"
         @select="pick"
-      />
+      >
+        <template #result-details="slotProps"
+          ><slot name="result-details" v-bind="slotProps"
+        /></template>
+      </BookMatchResults>
     </fieldset>
 
     <StatusBar
@@ -123,9 +127,7 @@ import {
   matchState,
   noRecordError,
   recordFromResult,
-  addNewQuery,
   searchCacheKey,
-  searchLikeAddNew,
   SEARCH_CACHE,
   type BookMatch,
   type BookRecord,
@@ -145,6 +147,7 @@ import {
   type SearchParameters,
 } from '@/utils/bookSearch'
 import type { SearchResult } from '@/types'
+import { searchLikeAddNew } from '@/services/audiobookSearch'
 
 const props = withDefaults(
   defineProps<{
@@ -171,6 +174,7 @@ const props = withDefaults(
     // card alone in its dialog (Find Match, Repair of one book), so nothing moves when a search
     // answers; with several books, the results open under each one when found
     shouldKeepResultsRoom?: boolean
+    prepareSearchResults?: (results: SearchResult[], signal: AbortSignal) => Promise<SearchResult[]>
   }>(),
   {
     isSearchLocked: false,
@@ -342,8 +346,10 @@ async function search(kind: SearchKind = 'title', fresh = false) {
     author: bookMatch.value.author.trim(),
     region,
   }
-  const query = kind === 'asin' ? asin : addNewQuery(bookMatch.value)
-  const cacheKey = searchCacheKey(query, region)
+  // An ASIN is looked up on its own, the title and author left out
+  const title = kind === 'asin' ? asin : searchParameters.title
+  const author = kind === 'asin' ? '' : searchParameters.author
+  const cacheKey = searchCacheKey(title, author, region)
   lastSearchKind.value = kind
   isEditedSinceSearch.value = false
   // A new search starts over: the record picked in the previous results is no longer selected, and
@@ -353,21 +359,27 @@ async function search(kind: SearchKind = 'title', fresh = false) {
   resultsReveal.end()
   openResultsRoom()
   const cachedSearchResults = fresh ? undefined : searchCache?.get(cacheKey)
-  if (cachedSearchResults) {
-    showResults(kind, searchParameters, cachedSearchResults, null)
-    return
-  }
   // The previous results stay on screen until this search answers
   searchState.value = { ...searchState.value, status: 'searching', kind, error: null }
   runningSearch.value = searchParameters
   const startedAt = performance.now()
-  const searchOutcome = await searchRequest.run((signal) => searchLikeAddNew(query, region, signal))
+  let rawResults: SearchResult[] = []
+  const searchOutcome = await searchRequest.run(async (signal) => {
+    rawResults = cachedSearchResults ?? (await searchLikeAddNew(title, author, region, signal))
+    // Cache provider results, not evidence scoped to another book on a Repair card.
+    return props.prepareSearchResults ? props.prepareSearchResults(rawResults, signal) : rawResults
+  })
   // A canceled search answers to nobody: the card already went back to its fields
   if (searchOutcome.status === 'stale') return
   runningSearch.value = null
   if (searchOutcome.status === 'done') {
-    searchCache?.set(cacheKey, searchOutcome.value)
-    showResults(kind, searchParameters, searchOutcome.value, performance.now() - startedAt)
+    searchCache?.set(cacheKey, rawResults)
+    showResults(
+      kind,
+      searchParameters,
+      searchOutcome.value,
+      cachedSearchResults ? null : performance.now() - startedAt,
+    )
     return
   }
   const errorText = searchErrorText(searchOutcome.error, searchOutcome.hasTimedOut)

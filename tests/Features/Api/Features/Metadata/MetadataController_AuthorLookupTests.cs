@@ -16,7 +16,9 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Listenarr.Infrastructure.Persistence.Repositories;
 
 namespace Listenarr.Tests.Features.Api.Features.Metadata
 {
@@ -715,6 +717,95 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
             Assert.Equal("Author Two Friend", specificPayload.SimilarAuthors[0].Name);
 
             audible.Verify(service => service.GetAuthorByAsinAsync("AUTHOR2", "us"), Times.Once);
+        }
+
+        [Fact]
+        public async Task LookupAuthor_FallsBackToNameLookup_WhenStoredAuthorAsinIsUnavailable()
+        {
+            using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+            var metadataService = new Mock<IAudiobookMetadataService>();
+            var audible = CreateAudibleServiceMock();
+            var audnexus = new Mock<IAudnexusService>();
+            var imageCache = new Mock<IImageCacheService>();
+            var asinLookup = new Mock<IAsinLookupService>();
+            var authorCatalogService = new Mock<IAuthorCatalogService>();
+            var seriesCatalogService = new Mock<ISeriesCatalogService>();
+            var logger = new Mock<ILogger<MetadataController>>();
+
+            // A partially resolved co-authored book leaves John Smith without a usable stored
+            // ASIN: the list holds only the first and third authors' ASINs, so position two
+            // would otherwise hand him the third author's portrait.
+            var options = new DbContextOptionsBuilder<ListenArrDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options;
+            await using var db = new ListenArrDbContext(options);
+            db.Audiobooks.Add(new Audiobook
+            {
+                Title = "A Book With Three Authors",
+                Authors = new List<string> { "Jane Doe", "John Smith", "Kim Lee" },
+                AuthorAsins = new List<string> { "B00JANEDOE", "B00KIMLEE1" }
+            });
+            await db.SaveChangesAsync();
+            var audiobookRepository = new AudiobookRepository(db);
+
+            // If the lookup wrongly trusted position two, this cached portrait would be served
+            // for John Smith instead of his own.
+            imageCache
+                .Setup(service => service.GetCachedImagePathAsync("B00KIMLEE1"))
+                .ReturnsAsync("config/cache/images/authors/B00KIMLEE1.jpg");
+
+            audible
+                .Setup(service => service.LookupAuthorAsync("John Smith", "us"))
+                .ReturnsAsync(new AuthorLookupItem
+                {
+                    Asin = "B00JOHNSMITH",
+                    Name = "John Smith",
+                    Image = "https://example.com/john-smith.jpg",
+                    Description = "John Smith biography"
+                });
+
+            audible
+                .Setup(service => service.GetAuthorByAsinAsync("B00JOHNSMITH", "us"))
+                .ReturnsAsync(new AuthorLookupItem
+                {
+                    Asin = "B00JOHNSMITH",
+                    Name = "John Smith",
+                    Image = "https://example.com/john-smith.jpg",
+                    Description = "John Smith biography"
+                });
+
+            imageCache
+                .Setup(service => service.MoveToAuthorLibraryStorageAsync("B00JOHNSMITH", "https://example.com/john-smith.jpg"))
+                .ReturnsAsync("config/cache/images/authors/B00JOHNSMITH.jpg");
+
+            var controller = new MetadataController(
+                metadataService.Object,
+                audible.Object,
+                audnexus.Object,
+                imageCache.Object,
+                memoryCache,
+                audiobookRepository,
+                asinLookup.Object,
+                authorCatalogService.Object,
+                seriesCatalogService.Object,
+                logger.Object);
+
+            var result = await controller.LookupAuthor("John Smith", "us");
+
+            var ok = Assert.IsType<OkObjectResult>(result.Result);
+            var payload = Assert.IsType<MetadataController.AuthorLookupResponse>(ok.Value);
+
+            Assert.Equal("B00JOHNSMITH", payload.Asin);
+            Assert.Equal("John Smith", payload.Name);
+            Assert.Equal("https://example.com/john-smith.jpg", payload.Image);
+            Assert.Equal("/config/cache/images/authors/B00JOHNSMITH.jpg", payload.CachedPath);
+
+            audible.Verify(service => service.LookupAuthorAsync("John Smith", "us"), Times.Once);
+            audible.Verify(service => service.GetAuthorByAsinAsync("B00KIMLEE1", It.IsAny<string>()), Times.Never);
+            imageCache.Verify(service => service.GetCachedImagePathAsync("B00KIMLEE1"), Times.Never);
+            imageCache.Verify(
+                service => service.MoveToAuthorLibraryStorageAsync("B00JOHNSMITH", "https://example.com/john-smith.jpg"),
+                Times.Once);
         }
     }
 }
