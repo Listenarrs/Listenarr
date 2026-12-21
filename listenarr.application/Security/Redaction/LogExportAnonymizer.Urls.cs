@@ -55,16 +55,36 @@ namespace Listenarr.Application.Security.Redaction
             private static bool TryMatchUrlScheme(ReadOnlySpan<char> span, out int prefixLength)
             {
                 prefixLength = 0;
-                if (!IsAsciiLetter(span[0])) return false;
+                if (span.Length < 3 || !IsAsciiLetter(span[0])) return false;
                 var position = 1;
                 var limit = Math.Min(span.Length, 65);
                 while (position < limit && IsSchemeChar(span[position])) position++;
-                if (position + 2 >= span.Length || position - 0 > 64) return false;
-                if (span[position] != ':' || span[position + 1] != '/' || span[position + 2] != '/')
-                    return false;
-                prefixLength = position + 3;
-                return true;
+                if (position > 64 || position + 2 >= span.Length) return false;
+                if (span[position] != ':') return false;
+                if (span[position + 1] == '/' && span[position + 2] == '/')
+                {
+                    prefixLength = position + 3;
+                    return true;
+                }
+                if (!IsNetworkScheme(span[..position])) return false;
+                if (span[position + 1] == '/')
+                {
+                    prefixLength = position + 2;
+                    return true;
+                }
+                if (span[position + 1] != '\\') return false;
+                prefixLength = span[position + 2] == '\\' ? position + 3 : position + 2;
+                return prefixLength < span.Length;
             }
+
+            private static bool IsNetworkScheme(ReadOnlySpan<char> scheme) =>
+                scheme.Equals("http".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                || scheme.Equals("https".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                || scheme.Equals("ws".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                || scheme.Equals("wss".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                || scheme.Equals("ftp".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                || scheme.Equals("ftps".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                || scheme.Equals("sftp".AsSpan(), StringComparison.OrdinalIgnoreCase);
 
             private static bool IsMagnetStart(ReadOnlySpan<char> span)
             {
@@ -100,6 +120,17 @@ namespace Listenarr.Application.Security.Redaction
                         prefixLength = index + 1;
                         return true;
                     }
+                    if (IsHorizontalSpace(c))
+                    {
+                        var nameEnd = index;
+                        while (index < limit && IsHorizontalSpace(span[index])) index++;
+                        if (index >= limit || span[index] != '=') return false;
+                        if (nameEnd == 1) return false;
+                        if (!TryNormalizeCredentialQueryName(span.Slice(1, nameEnd - 1), out _))
+                            return false;
+                        prefixLength = index + 1;
+                        return true;
+                    }
                     if (char.IsWhiteSpace(c) || c is '&' or ';' or '#' or '<' or '>' or '"' or '\'' or
                         '(' or ')' or '[' or ']' or '`' or '{' or '}')
                         return false;
@@ -113,6 +144,7 @@ namespace Listenarr.Application.Security.Redaction
                 var inAngle = false;
                 var angleLineBreaks = 0;
                 var angleLastWasCr = false;
+                var atValueStart = true;
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -120,6 +152,17 @@ namespace Listenarr.Application.Security.Redaction
                     var span = _reader.Available;
                     if (span.IsEmpty) return;
                     var index = 0;
+                    if (atValueStart)
+                    {
+                        while (index < span.Length && IsHorizontalSpace(span[index])) index++;
+                        if (index == span.Length)
+                        {
+                            Consume(index);
+                            if (!_reader.HasMoreInput) return;
+                            continue;
+                        }
+                        atValueStart = false;
+                    }
                     var stopped = false;
                     while (index < span.Length)
                     {

@@ -53,9 +53,13 @@ namespace Listenarr.Application.Security.Redaction
         private static readonly HashSet<string> CredentialQueryNames = new(StringComparer.Ordinal)
         {
             "apikey", "xapikey", "accesstoken", "refreshtoken", "idtoken", "authtoken", "token",
-            "passkey", "password", "passwd", "pwd", "pass", "secret", "clientsecret", "secretkey",
-            "accesskey", "auth", "authorization", "key", "mamid", "sig", "signature", "session",
-            "sessionid", "sessiontoken", "credential", "credentials"
+            "apitoken", "oauthtoken", "secrettoken", "xapitoken", "bearertoken", "jwttoken",
+            "passkey", "password", "passwd", "pwd", "pass", "passphrase", "passcode", "mapassword",
+            "httppassword", "torrentpass", "trackerpasskey", "authkey", "privatekey",
+            "secret", "clientsecret", "secretkey", "secretaccesskey", "accesskey", "accesskeyid",
+            "auth", "authorization", "proxyauthorization", "cookie", "setcookie", "bearer", "jwt",
+            "key", "mamid", "sig", "signature", "session", "sessionkey", "sessionid", "sessiontoken",
+            "credential", "credentials"
         };
 
         private static readonly string[] VersionFieldNames =
@@ -218,7 +222,8 @@ namespace Listenarr.Application.Security.Redaction
         private static string NormalizeExportHost(string host, out bool isDns)
         {
             var bracketed = host.StartsWith('[');
-            host = host.Trim('[', ']').TrimEnd('.');
+            host = host.Trim().Trim('[', ']', '<', '>', '"', '\'', '`', '(', ')', '{', '}').Trim()
+                .TrimEnd('.');
             var scopeIndex = host.IndexOf('%');
             var address = scopeIndex < 0 ? host : host[..scopeIndex];
             if (IPAddress.TryParse(address, out var ip))
