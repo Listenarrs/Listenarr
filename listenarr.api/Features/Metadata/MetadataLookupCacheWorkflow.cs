@@ -75,7 +75,7 @@ namespace Listenarr.Api.Features.Metadata
             AuthorCacheEntry entry,
             string fallbackName)
         {
-            var cachedPath = await _imageCacheWorkflow.ResolveCachedImagePathAsync(entry.AuthorAsin);
+            var cachedPath = await _imageCacheWorkflow.ResolveCachedAuthorImagePathAsync(entry.AuthorAsin);
             if (string.IsNullOrWhiteSpace(cachedPath) &&
                 !string.IsNullOrWhiteSpace(entry.AuthorAsin) &&
                 !string.IsNullOrWhiteSpace(entry.ImageUrl))
@@ -177,7 +177,7 @@ namespace Listenarr.Api.Features.Metadata
             SeriesCacheEntry entry,
             string fallbackName)
         {
-            var cachedPath = await _imageCacheWorkflow.ResolveCachedImagePathAsync(entry.SeriesAsin);
+            var cachedPath = await _imageCacheWorkflow.ResolveCachedSeriesImagePathAsync(entry.SeriesAsin);
             if (string.IsNullOrWhiteSpace(cachedPath) &&
                 !string.IsNullOrWhiteSpace(entry.SeriesAsin) &&
                 !string.IsNullOrWhiteSpace(entry.ImageUrl))

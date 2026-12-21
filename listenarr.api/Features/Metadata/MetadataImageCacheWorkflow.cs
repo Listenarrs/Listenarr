@@ -67,7 +67,7 @@ namespace Listenarr.Api.Features.Metadata
 
             foreach (var candidateAsin in candidateAsins)
             {
-                var cachedPath = await ResolveCachedImagePathAsync(candidateAsin);
+                var cachedPath = await ResolveCachedAuthorImagePathAsync(candidateAsin);
                 if (!string.IsNullOrWhiteSpace(cachedPath))
                 {
                     return (candidateAsin, cachedPath);
@@ -77,22 +77,52 @@ namespace Listenarr.Api.Features.Metadata
             return (candidateAsins.FirstOrDefault(), null);
         }
 
-        public async Task<string?> ResolveCachedImagePathAsync(string? asin)
+        public Task<string?> ResolveCachedAuthorImagePathAsync(string? asin)
+        {
+            return ResolveCachedImagePathAsync(asin, temporaryAsin => _imageCacheService.MoveToAuthorLibraryStorageAsync(temporaryAsin));
+        }
+
+        public Task<string?> ResolveCachedSeriesImagePathAsync(string? asin)
+        {
+            return ResolveCachedImagePathAsync(asin, temporaryAsin => _imageCacheService.MoveToSeriesLibraryStorageAsync(temporaryAsin));
+        }
+
+        private async Task<string?> ResolveCachedImagePathAsync(string? asin, Func<string, Task<string?>> promoteTemporaryImage)
         {
             if (string.IsNullOrWhiteSpace(asin)) return null;
 
             try
             {
                 var diskPath = await _imageCacheService.GetCachedImagePathAsync(asin);
-                return string.IsNullOrWhiteSpace(diskPath)
-                    ? null
-                    : "/" + diskPath.TrimStart('/');
+                if (string.IsNullOrWhiteSpace(diskPath))
+                {
+                    return null;
+                }
+
+                // Temporary images are deleted by the nightly cleanup. Promote them to their
+                // permanent folder before handing the path to the client.
+                if (IsTemporaryImagePath(diskPath))
+                {
+                    var promotedPath = await promoteTemporaryImage(asin);
+                    if (!string.IsNullOrWhiteSpace(promotedPath))
+                    {
+                        diskPath = promotedPath;
+                    }
+                }
+
+                return "/" + diskPath.TrimStart('/');
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Failed to resolve cached author image path for ASIN {Asin}", asin);
+                _logger.LogWarning(ex, "Failed to resolve cached image path for ASIN {Asin}", asin);
                 return null;
             }
+        }
+
+        private static bool IsTemporaryImagePath(string relativePath)
+        {
+            var normalized = "/" + relativePath.Replace('\\', '/').TrimStart('/');
+            return normalized.Contains("/cache/images/temp/", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

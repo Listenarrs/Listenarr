@@ -25,6 +25,19 @@ namespace Listenarr.Application.Audiobooks.Contracts
         Task<string?> MoveToAuthorLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false);
         Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false);
         Task<string?> GetCachedImagePathAsync(string identifier);
+        /// <summary>
+        /// Returns true when a recent failed image lookup for the identifier is recorded on disk.
+        /// </summary>
+        Task<bool> IsKnownMissingAsync(string identifier);
+        /// <summary>
+        /// Records that no image could be found for the identifier so repeated requests skip
+        /// provider lookups until the marker expires.
+        /// </summary>
+        Task MarkMissingAsync(string identifier);
+        /// <summary>
+        /// Removes a missing-image marker after a real image has been cached for the identifier.
+        /// </summary>
+        Task ClearMissingAsync(string identifier);
         Task ClearTempCacheAsync();
     }
 }

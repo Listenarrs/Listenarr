@@ -148,81 +148,19 @@ namespace Listenarr.Api.Features.Images
 
             try
             {
-                // Get the cached image path (checks library first, then temp)
+                // Get the cached image path (checks library first, then authors, series, and temp)
+                var region = Request.Query["region"].ToString();
+                if (string.IsNullOrWhiteSpace(region)) region = "us";
+
                 var relativePath = await _imageCacheService.GetCachedImagePathAsync(identifier);
                 _logger.LogInformation("ImagesController DEBUG: returned relativePath='{RelativePath}' for identifier {Identifier}", LogRedaction.SanitizeFilePath(relativePath), LogRedaction.SanitizeText(identifier));
-                bool movedAttempted = false;
 
-                // Shortcut: if the returned relative path clearly points to a temp cache
-                // layout, attempt to move it into library storage immediately. This
-                // handles cases where path normalization/validation later could
-                // interfere with detection (unit tests expect the move to be invoked).
-                if (!string.IsNullOrWhiteSpace(relativePath))
-                {
-                    try
-                    {
-                        var preNormalized = relativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
-                        if (preNormalized.IndexOf(Path.Join("cache", "images", "temp"), StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            preNormalized.IndexOf(Path.Join("config", "cache", "images", "temp"), StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            var book = await _audiobookRepository.GetByAsinAsync(identifier);
-                            if (book != null)
-                            {
-                                movedAttempted = true;
-                                var moved = await _imageCacheService.MoveToLibraryStorageAsync(identifier, null);
-                                if (!string.IsNullOrWhiteSpace(moved))
-                                {
-                                    relativePath = moved;
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-                    {
-                        _logger.LogWarning(ex, "Pre-validation move attempt failed for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
-                    }
-                }
-
-                // Track whether we currently have a valid image path. Recompute after
-                // validation/moves because `relativePath` may be nullified or replaced.
+                // Promote temp-cached images into their permanent folders before validation and serving.
+                relativePath = await TryPromoteTempImageAsync(identifier!, relativePath, region, ImageResolutionSource.Unknown);
 
                 // Sanitize/validate the returned relative path to ensure it points inside
                 // known image directories. Treat any unexpected location as not-found.
                 relativePath = _cachedPathValidator.ValidateReturnedPath(identifier, relativePath);
-
-                // If we found a temp cached image but the identifier corresponds to an audiobook in the library,
-                // attempt to move it into permanent library storage so library images don't live in /temp.
-                if (!string.IsNullOrWhiteSpace(relativePath))
-                {
-                    var normalizedRelative = relativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
-                    _logger.LogDebug("ImagesController: normalizedRelative for {Identifier}: {Normalized}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(normalizedRelative));
-                    if (!movedAttempted && normalizedRelative.Contains(Path.Join("cache", "images", "temp")))
-                    {
-                        try
-                        {
-                            var book = await _audiobookRepository.GetByAsinAsync(identifier);
-                            if (book != null)
-                            {
-                                _logger.LogInformation("Found temp cached image for library audiobook {Identifier}, attempting move to library storage", LogRedaction.SanitizeText(identifier));
-                                var moved = await _imageCacheService.MoveToLibraryStorageAsync(identifier, null);
-                                if (!string.IsNullOrWhiteSpace(moved))
-                                {
-                                    // Prefer the moved library path when serving the image
-                                    // Validate moved path as well
-                                    if (_cachedPathValidator.IsValidMovedPath(identifier, moved))
-                                    {
-                                        relativePath = moved;
-                                    }
-                                }
-                            }
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-                        {
-                            _logger.LogWarning(ex, "Failed to move temp image to library for {Identifier}", LogRedaction.SanitizeText(identifier));
-                        }
-                    }
-
-                }
 
                 var hasValidImagePath = !string.IsNullOrWhiteSpace(relativePath);
                 var hasRequestedImageUrl = !string.IsNullOrWhiteSpace(url);
@@ -230,14 +168,37 @@ namespace Listenarr.Api.Features.Images
                 {
                     _logger.LogWarning("Image not found for identifier: {Identifier}", LogRedaction.SanitizeText(identifier));
 
+                    // A recent miss is remembered on disk so provider lookups are not repeated on every request.
+                    if (await _imageCacheService.IsKnownMissingAsync(identifier!))
+                    {
+                        _logger.LogDebug("Skipping image provider lookup for {Identifier}: a recent miss is cached", LogRedaction.SanitizeText(identifier));
+                        return CreatePlaceholderResult(
+                            logContext: "cached missing identifier",
+                            logValue: identifier,
+                            notFoundMessage: "Image not found");
+                    }
+
                     // Cache is missing and caller did not provide a URL. Try metadata providers:
-                    // ASIN => Audible, then Audnexus; ISBN => OpenLibrary cover URL.
-                    relativePath = await _imageCandidateLookupWorkflow.TryResolveAsync(identifier!, relativePath, Request.Query["region"].ToString());
+                    // ASIN => Audible, then Audnexus; ISBN => OpenLibrary cover URL; author name/ASIN => author lookups.
+                    var resolution = await _imageCandidateLookupWorkflow.TryResolveAsync(identifier!, relativePath, region);
+                    relativePath = resolution.RelativePath;
 
                     if (relativePath == null)
                     {
+                        await _imageCacheService.MarkMissingAsync(identifier!);
                         return CreatePlaceholderResult(
                             logContext: "missing identifier",
+                            logValue: identifier,
+                            notFoundMessage: "Image not found");
+                    }
+
+                    // Promote the newly downloaded image in this same request so it survives the daily temp cleanup.
+                    relativePath = await TryPromoteTempImageAsync(identifier!, relativePath, region, resolution.Source);
+                    relativePath = _cachedPathValidator.ValidateReturnedPath(identifier, relativePath);
+                    if (relativePath == null)
+                    {
+                        return CreatePlaceholderResult(
+                            logContext: "invalid resolved identifier",
                             logValue: identifier,
                             notFoundMessage: "Image not found");
                     }
@@ -270,6 +231,142 @@ namespace Listenarr.Api.Features.Images
             {
                 _logger.LogError(ex, "Error retrieving image for identifier: {Identifier}", LogRedaction.SanitizeText(identifier));
                 return StatusCode(500, new { message = "Error retrieving image" });
+            }
+        }
+
+        private async Task<string?> TryPromoteTempImageAsync(
+            string identifier,
+            string? relativePath,
+            string region,
+            ImageResolutionSource resolutionSource)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath))
+            {
+                return relativePath;
+            }
+
+            if (!IsTemporaryImagePath(relativePath))
+            {
+                return relativePath;
+            }
+
+            try
+            {
+                if (resolutionSource == ImageResolutionSource.Book ||
+                    await _audiobookRepository.GetByAsinAsync(identifier) != null ||
+                    await _audiobookRepository.GetByIsbnAsync(identifier) != null)
+                {
+                    _logger.LogInformation("Found temp cached image for library audiobook {Identifier}, attempting move to library storage", LogRedaction.SanitizeText(identifier));
+                    var movedToLibrary = await TryMoveTempImageToLibraryAsync(identifier, relativePath);
+                    if (!string.IsNullOrWhiteSpace(movedToLibrary))
+                    {
+                        return movedToLibrary;
+                    }
+
+                    return relativePath;
+                }
+
+                if (resolutionSource == ImageResolutionSource.Author || await IsKnownAuthorIdentifierAsync(identifier, region))
+                {
+                    var movedToAuthors = await _imageCacheService.MoveToAuthorLibraryStorageAsync(identifier, null);
+                    if (IsValidPromotedPath(identifier, movedToAuthors))
+                    {
+                        _logger.LogInformation("Promoted cached author image for {Identifier} to permanent storage", LogRedaction.SanitizeText(identifier));
+                        return movedToAuthors;
+                    }
+
+                    return relativePath;
+                }
+
+                if (await IsKnownSeriesIdentifierAsync(identifier, region))
+                {
+                    var movedToSeries = await _imageCacheService.MoveToSeriesLibraryStorageAsync(identifier, null);
+                    if (IsValidPromotedPath(identifier, movedToSeries))
+                    {
+                        _logger.LogInformation("Promoted cached series image for {Identifier} to permanent storage", LogRedaction.SanitizeText(identifier));
+                        return movedToSeries;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
+            {
+                _logger.LogWarning(ex, "Failed to promote temp cached image for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
+            }
+
+            return relativePath;
+        }
+
+        private async Task<string?> TryMoveTempImageToLibraryAsync(string identifier, string relativePath)
+        {
+            var moved = await _imageCacheService.MoveToLibraryStorageAsync(identifier, null);
+            if (IsValidPromotedPath(identifier, moved))
+            {
+                return moved;
+            }
+
+            // Alias reuse can hand back a temp file stored under another identifier (for example
+            // an old ASIN). Try moving that file with the file's own identifier as the cache key.
+            var tempFileIdentifier = Path.GetFileNameWithoutExtension(relativePath);
+            if (!string.IsNullOrWhiteSpace(tempFileIdentifier) &&
+                !string.Equals(tempFileIdentifier, identifier, StringComparison.OrdinalIgnoreCase))
+            {
+                moved = await _imageCacheService.MoveToLibraryStorageAsync(tempFileIdentifier, null);
+                if (IsValidPromotedPath(tempFileIdentifier, moved))
+                {
+                    return moved;
+                }
+            }
+
+            return null;
+        }
+
+        private bool IsValidPromotedPath(string identifier, string? movedRelativePath)
+        {
+            return !string.IsNullOrWhiteSpace(movedRelativePath) &&
+                _cachedPathValidator.IsValidMovedPath(identifier, movedRelativePath);
+        }
+
+        private static bool IsTemporaryImagePath(string relativePath)
+        {
+            var normalized = ("/" + relativePath.Replace('\\', '/').TrimStart('/'));
+            return normalized.Contains("/cache/images/temp/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private async Task<bool> IsKnownAuthorIdentifierAsync(string identifier, string region)
+        {
+            if (await SafeProbeAsync(async () => !string.IsNullOrWhiteSpace(await _audiobookRepository.GetAuthorAsinByNameAsync(identifier)), "Author ASIN lookup", identifier))
+            {
+                return true;
+            }
+
+            if (await SafeProbeAsync(async () => await _audiobookRepository.GetCachedAuthorByNameAsync(identifier, region) != null, "Cached author name lookup", identifier))
+            {
+                return true;
+            }
+
+            return await SafeProbeAsync(async () => await _audiobookRepository.GetCachedAuthorByAsinAsync(identifier, region) != null, "Cached author ASIN lookup", identifier);
+        }
+
+        private async Task<bool> IsKnownSeriesIdentifierAsync(string identifier, string region)
+        {
+            if (await SafeProbeAsync(async () => await _audiobookRepository.GetCachedSeriesByNameAsync(identifier, region) != null, "Cached series name lookup", identifier))
+            {
+                return true;
+            }
+
+            return await SafeProbeAsync(async () => await _audiobookRepository.GetCachedSeriesByAsinAsync(identifier, region) != null, "Cached series ASIN lookup", identifier);
+        }
+
+        private async Task<bool> SafeProbeAsync(Func<Task<bool>> probe, string description, string identifier)
+        {
+            try
+            {
+                return await probe();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
+            {
+                _logger.LogDebug(ex, "{Description} failed while promoting image for {Identifier}", description, LogRedaction.SanitizeText(identifier));
+                return false;
             }
         }
 

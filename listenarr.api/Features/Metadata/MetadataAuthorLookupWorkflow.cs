@@ -116,7 +116,7 @@ namespace Listenarr.Api.Features.Metadata
                     string? cachedPath = cachedEntry.CachedPath;
                     if (!string.IsNullOrWhiteSpace(cachedEntry.Asin))
                     {
-                        cachedPath = await _imageCacheWorkflow.ResolveCachedImagePathAsync(cachedEntry.Asin) ?? cachedPath;
+                        cachedPath = await _imageCacheWorkflow.ResolveCachedAuthorImagePathAsync(cachedEntry.Asin) ?? cachedPath;
                     }
 
                     cachedEntry.CachedPath = cachedPath;
@@ -307,7 +307,7 @@ namespace Listenarr.Api.Features.Metadata
                         string.IsNullOrWhiteSpace(cached) &&
                         !string.IsNullOrWhiteSpace(resolvedAsin))
                     {
-                        cached = await _imageCacheWorkflow.ResolveCachedImagePathAsync(resolvedAsin);
+                        cached = await _imageCacheWorkflow.ResolveCachedAuthorImagePathAsync(resolvedAsin);
                     }
 
                     if ((refresh || string.IsNullOrWhiteSpace(cached)) &&
