@@ -456,6 +456,63 @@ public sealed class SystemLogExportTests : BaseTests
         Assert.Equal(expected, exported);
     }
 
+    [Theory]
+    [InlineData("password=\"prefix S3CR3T\" next=1", "password=\"[redacted]\" next=1")]
+    [InlineData("password='prefix S3CR3T' next=1", "password='[redacted]' next=1")]
+    [InlineData("password=\"prefix&S3CR3T\"", "password=\"[redacted]\"")]
+    [InlineData("password=\"prefix \\\"S3CR3T\\\" tail\" next=1", "password=\"[redacted]\" next=1")]
+    [InlineData("--password=\"prefix S3CR3T\" next=1", "--password=\"[redacted]\" next=1")]
+    [InlineData("password=\"prefix S3CR3T\"&ok=visible", "password=\"[redacted]\"&ok=visible")]
+    [InlineData("{\"password\":\n\"S3CR3T\"}", "{\"password\":\n\"[redacted]\"}")]
+    [InlineData("{\"password\"\n: \"S3CR3T\"}", "{\"password\"\n: \"[redacted]\"}")]
+    [InlineData("{\"password\"\n:\n\"S3CR3T\"}", "{\"password\"\n:\n\"[redacted]\"}")]
+    [InlineData("{\"password\"\r\n :\t \"S3CR3T\",\"ok\":true}", "{\"password\"\r\n :\t \"[redacted]\",\"ok\":true}")]
+    [InlineData("{\"pass\\u0077ord\":\"S3CR3T\"}", "{\"pass\\u0077ord\":\"[redacted]\"}")]
+    [InlineData("{\"\\u0070assword\":\"S3CR3T\"}", "{\"\\u0070assword\":\"[redacted]\"}")]
+    [InlineData("{\"api\\u005fkey\":\"S3CR3T\"}", "{\"api\\u005fkey\":\"[redacted]\"}")]
+    [InlineData("{\"\\u0050ASSWORD\":\"S3CR3T\"}", "{\"\\u0050ASSWORD\":\"[redacted]\"}")]
+    [InlineData("{\"password\":'S3CR3T'}", "{\"password\":'[redacted]'}")]
+    [InlineData("{\"password\":\"a\\\"b\"}", "{\"password\":\"[redacted]\"}")]
+    public async Task DownloadLogs_RedactsQuotedCredentialValuesAndJsonWhitespaceOrEscapes(
+        string raw, string expected)
+    {
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(expected, exported);
+    }
+
+    [Theory]
+    [InlineData('"')]
+    [InlineData('\'')]
+    public async Task DownloadLogs_RedactsLongQuotedAssignmentValueAcrossBufferBoundaries(char quote)
+    {
+        var raw = "password=" + quote + "prefix " + new string('x', 64 * 1024) + "S3CR3T" + quote + " next=1";
+        var expected = "password=" + quote + "[redacted]" + quote + " next=1";
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(expected, exported);
+    }
+
+    [Fact]
+    public async Task DownloadLogs_RedactsJsonCredentialAcrossBufferBoundaryWhitespace()
+    {
+        var gap = new string(' ', 64 * 1024);
+        var raw = "{\"password\"" + gap + ": \"S3CR3T\"}";
+        var expected = "{\"password\"" + gap + ": \"[redacted]\"}";
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(expected, exported);
+    }
+
     [Fact]
     public async Task DownloadLogs_ScansAfterLongUnbrokenTextWithoutBufferingWholeLine()
     {

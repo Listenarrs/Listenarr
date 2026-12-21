@@ -25,6 +25,8 @@ namespace Listenarr.Application.Security.Redaction
             private static bool IsAssignmentKeyChar(char c) =>
                 char.IsAsciiLetterOrDigit(c) || c is '_' or '-';
 
+            private static bool IsJsonWhitespace(char c) => c is ' ' or '\t' or '\r' or '\n';
+
             private static bool IsCredentialAssignmentBoundary(char previous) =>
                 IsHostRunBoundary(previous) || previous == '-';
 
@@ -65,6 +67,18 @@ namespace Listenarr.Application.Security.Redaction
                     return true;
                 }
 
+                await _reader.EnsureAsync(1, cancellationToken);
+                var valueStart = _reader.Available;
+                if (!valueStart.IsEmpty && (valueStart[0] is '"' or '\''))
+                {
+                    var quote = valueStart[0];
+                    Append(quote);
+                    Consume(1);
+                    Append("[redacted]");
+                    await ConsumeQuotedStringBodyAsync(quote, cancellationToken);
+                    return true;
+                }
+
                 Append("[redacted]");
                 var closer = GetClosingDelimiter(previous);
                 await ConsumeBareQueryValueAsync(closer, previous, cancellationToken);
@@ -75,42 +89,124 @@ namespace Listenarr.Application.Security.Redaction
                 CancellationToken cancellationToken)
             {
                 var span = _reader.Available;
-                if (span.Length < 4 || span[0] != '"') return false;
-                var limit = Math.Min(span.Length, MaxQueryNameChars + 3);
-                var position = 1;
-                while (position < limit && IsAssignmentKeyChar(span[position])) position++;
-                if (position == 1 || position >= span.Length || span[position] != '"') return false;
-                if (!TryNormalizeCredentialQueryName(span[1..position], out _)) return false;
-                position++;
-                while (position < span.Length && IsHorizontalSpace(span[position])) position++;
-                if (position >= span.Length || span[position] != ':') return false;
-                position++;
-                while (position < span.Length && IsHorizontalSpace(span[position])) position++;
-                if (position >= span.Length) return false;
-                var first = span[position];
+                if (!TryReadQuotedCredentialKey(span, out var keyEnd)) return false;
+
+                Append(span[..keyEnd]);
+                Consume(keyEnd);
+
+                await ConsumeJsonWhitespaceAsync(cancellationToken);
+                span = _reader.Available;
+                if (span.IsEmpty || span[0] != ':') return true;
+                Append(':');
+                Consume(1);
+
+                await ConsumeJsonWhitespaceAsync(cancellationToken);
+                span = _reader.Available;
+                if (span.IsEmpty) return true;
+                var first = span[0];
                 if (first is '"' or '\'')
                 {
-                    Append(span[..(position + 1)]);
-                    Consume(position + 1);
+                    Append(first);
+                    Consume(1);
                     Append("[redacted]");
                     await ConsumeQuotedStringBodyAsync(first, cancellationToken);
                     return true;
                 }
                 if (first is '{' or '[')
                 {
-                    Append(span[..position]);
-                    Consume(position);
                     Append("[redacted]");
                     await ConsumeJsonContainerAsync(cancellationToken);
                     return true;
                 }
-                if (first is '}' or ']' or ',' or '\r' or '\n') return false;
+                if (first is '}' or ']' or ',') return true;
 
-                Append(span[..position]);
-                Consume(position);
                 Append("[redacted]");
                 await ConsumeScalarValueAsync(cancellationToken);
                 return true;
+            }
+
+            private static bool TryReadQuotedCredentialKey(ReadOnlySpan<char> span, out int keyEnd)
+            {
+                keyEnd = 0;
+                if (span.Length < 3 || span[0] != '"') return false;
+                var limit = Math.Min(span.Length, MaxQueryNameChars * 6 + 2);
+                Span<char> decoded = stackalloc char[MaxQueryNameChars];
+                var decodedLength = 0;
+                var position = 1;
+                while (position < limit)
+                {
+                    var c = span[position];
+                    if (c == '"')
+                    {
+                        keyEnd = position + 1;
+                        return decodedLength > 0 &&
+                            TryNormalizeCredentialQueryName(decoded[..decodedLength], out _);
+                    }
+                    if (c == '\\')
+                    {
+                        if (!TryDecodeJsonPropertyEscape(span, ref position, decoded,
+                            ref decodedLength))
+                            return false;
+                        continue;
+                    }
+                    if (!IsAssignmentKeyChar(c)) return false;
+                    if (decodedLength >= MaxQueryNameChars) return false;
+                    decoded[decodedLength++] = c;
+                    position++;
+                }
+                return false;
+            }
+
+            private static bool TryDecodeJsonPropertyEscape(ReadOnlySpan<char> span, ref int position,
+                Span<char> decoded, ref int decodedLength)
+            {
+                if (position + 1 >= span.Length) return false;
+                char value;
+                switch (span[position + 1])
+                {
+                    case '"': value = '"'; position += 2; break;
+                    case '\\': value = '\\'; position += 2; break;
+                    case '/': value = '/'; position += 2; break;
+                    case 'b': value = '\b'; position += 2; break;
+                    case 'f': value = '\f'; position += 2; break;
+                    case 'n': value = '\n'; position += 2; break;
+                    case 'r': value = '\r'; position += 2; break;
+                    case 't': value = '\t'; position += 2; break;
+                    case 'u':
+                        if (position + 5 >= span.Length) return false;
+                        var code = 0;
+                        for (var index = 0; index < 4; index++)
+                        {
+                            if (!TryHexValue(span[position + 2 + index], out var digit)) return false;
+                            code = (code << 4) | digit;
+                        }
+                        value = (char)code;
+                        position += 6;
+                        break;
+                    default:
+                        return false;
+                }
+                if (decodedLength >= MaxQueryNameChars) return false;
+                decoded[decodedLength++] = value;
+                return true;
+            }
+
+            private async ValueTask ConsumeJsonWhitespaceAsync(CancellationToken cancellationToken)
+            {
+                while (true)
+                {
+                    await _reader.EnsureAsync(1, cancellationToken);
+                    var span = _reader.Available;
+                    if (span.IsEmpty) return;
+                    var length = 0;
+                    while (length < span.Length && IsJsonWhitespace(span[length])) length++;
+                    if (length == 0) return;
+                    var consumedAll = length == span.Length;
+                    Append(span[..length]);
+                    Consume(length);
+                    await FlushOutputIfNeededAsync(cancellationToken);
+                    if (!consumedAll) return;
+                }
             }
 
             private async ValueTask ConsumeJsonContainerAsync(CancellationToken cancellationToken)
