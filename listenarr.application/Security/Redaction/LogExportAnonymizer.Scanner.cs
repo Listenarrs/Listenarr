@@ -71,9 +71,14 @@ namespace Listenarr.Application.Security.Redaction
 
             private async ValueTask<bool> ProcessCurrentAsync(CancellationToken cancellationToken)
             {
-                var span = _reader.Available;
-                var current = span[0];
+                var current = _reader.Available[0];
                 var previous = _previousChar;
+
+                if (IsAsciiLetter(current) && IsCredentialAssignmentBoundary(previous) &&
+                    await TryProcessCredentialAssignmentAsync(previous, cancellationToken))
+                    return true;
+
+                var span = _reader.Available;
 
                 if (current == '\\' && span.Length > 1 && span[1] == '\\')
                     return TryProcessUncHost(span);
@@ -85,7 +90,7 @@ namespace Listenarr.Application.Security.Redaction
                     return true;
                 }
 
-                if (IsAsciiLetter(current) && !IsWordChar(previous) &&
+                if (IsAsciiLetter(current) && IsUrlSchemeBoundary(previous) &&
                     TryMatchUrlScheme(span, out var schemePrefixLength))
                 {
                     await ProcessUrlAsync(schemePrefixLength, cancellationToken);
@@ -129,6 +134,9 @@ namespace Listenarr.Application.Security.Redaction
                 if (IsHostRunStart(current) && IsHostRunBoundary(previous) &&
                     await TryProcessHostRunAsync(previous, cancellationToken))
                     return true;
+
+                if (current == '"')
+                    return await TryProcessQuotedCredentialAssignmentAsync(cancellationToken);
 
                 if (current == '<')
                     return await TryProcessStandaloneAngleAsync(cancellationToken);
@@ -259,7 +267,13 @@ namespace Listenarr.Application.Security.Redaction
                 if (span.IsEmpty) return false;
                 var limit = Math.Min(span.Length, MaxHostChars + 1);
                 var length = 0;
-                while (length < limit && IsHostRunChar(span[length])) length++;
+                while (length < limit && IsHostRunChar(span[length]))
+                {
+                    if (length > 0 && IsAsciiLetter(span[length]) &&
+                        TryMatchUrlScheme(span[length..], out _))
+                        break;
+                    length++;
+                }
                 if (length > MaxHostChars)
                 {
                     await StreamLongHostRunAsync(cancellationToken);

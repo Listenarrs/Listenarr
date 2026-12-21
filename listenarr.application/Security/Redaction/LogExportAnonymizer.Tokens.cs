@@ -72,7 +72,18 @@ namespace Listenarr.Application.Security.Redaction
             private static int MatchResolvePrefix(ReadOnlySpan<char> span)
             {
                 var position = 0;
-                if (ConsumeWord(span, ref position, "could"))
+                var hostConsumed = false;
+                if (ConsumeWord(span, ref position, "getaddrinfo"))
+                {
+                    if (!SkipRequiredHorizontalSpace(span, ref position) ||
+                        !ConsumeWord(span, ref position, "failed") ||
+                        !SkipRequiredHorizontalSpace(span, ref position) ||
+                        !ConsumeWord(span, ref position, "for") ||
+                        !SkipRequiredHorizontalSpace(span, ref position) ||
+                        !ConsumeWord(span, ref position, "host")) return -1;
+                    hostConsumed = true;
+                }
+                else if (ConsumeWord(span, ref position, "could"))
                 {
                     if (!SkipRequiredHorizontalSpace(span, ref position) ||
                         !ConsumeWord(span, ref position, "not")) return -1;
@@ -87,10 +98,11 @@ namespace Listenarr.Application.Security.Redaction
                     return -1;
                 }
 
-                if (!SkipRequiredHorizontalSpace(span, ref position) ||
-                    !ConsumeWord(span, ref position, "resolve") ||
-                    !SkipRequiredHorizontalSpace(span, ref position) ||
-                    !ConsumeWord(span, ref position, "host"))
+                if (!hostConsumed &&
+                    (!SkipRequiredHorizontalSpace(span, ref position) ||
+                     !ConsumeWord(span, ref position, "resolve") ||
+                     !SkipRequiredHorizontalSpace(span, ref position) ||
+                     !ConsumeWord(span, ref position, "host")))
                     return -1;
 
                 var afterHost = position;
@@ -111,8 +123,12 @@ namespace Listenarr.Application.Security.Redaction
             {
                 length = 0;
                 if (start >= span.Length) return false;
-                if (span[start] == '[') return TryReadBracketedHost(span[start..], out length);
+                if (span[start] == '[')
+                    return TryReadBracketedHost(span[start..], out length) ||
+                        TryReadDelimitedHost(span, start, out length);
                 if (span[start] == '<') return TryReadAngleHost(span, start, out length);
+                if (span[start] is '"' or '\'' or '`' or '(' or '{')
+                    return TryReadDelimitedHost(span, start, out length);
                 if (TryScanIpv6Literal(span, start, out var ipv6Length))
                 {
                     length = ipv6Length;
@@ -151,6 +167,37 @@ namespace Listenarr.Application.Security.Redaction
                     position++;
                 }
                 if (position == start + 1) return false;
+                length = position - start;
+                return true;
+            }
+
+            private static bool TryReadDelimitedHost(ReadOnlySpan<char> span, int start, out int length)
+            {
+                length = 0;
+                var closer = span[start] switch
+                {
+                    '"' => '"',
+                    '\'' => '\'',
+                    '`' => '`',
+                    '(' => ')',
+                    '{' => '}',
+                    '[' => ']',
+                    _ => '\0'
+                };
+                if (closer == '\0') return false;
+                var limit = Math.Min(span.Length, start + MaxHostChars);
+                var position = start + 1;
+                while (position < limit)
+                {
+                    var c = span[position++];
+                    if (c is '\r' or '\n')
+                    {
+                        position--;
+                        break;
+                    }
+                    if (c == closer) break;
+                }
+                if (position <= start + 1) return false;
                 length = position - start;
                 return true;
             }
@@ -315,7 +362,10 @@ namespace Listenarr.Application.Security.Redaction
             };
 
             private static bool IsProtocolRelativeBoundary(char previous) =>
-                !IsWordChar(previous) && previous is not ':' and not '/' and not '\\';
+                previous is not ':' and not '/' and not '\\';
+
+            private static bool IsUrlSchemeBoundary(char previous) =>
+                !IsWordChar(previous) || previous == '_' || previous > 0x7F;
 
             private static bool IsProtocolRelativeAuthorityStart(ReadOnlySpan<char> span)
             {

@@ -369,6 +369,93 @@ public sealed class SystemLogExportTests : BaseTests
             "Connecting (https://[HOST-1]:8080/api?[redacted]).", exported);
     }
 
+    [Theory]
+    [InlineData("?ma_password=S3CR3T&ok=1", "?ma_password=[redacted]&ok=1")]
+    [InlineData("?api_token=S3CR3T&ok=1", "?api_token=[redacted]&ok=1")]
+    [InlineData("?oauth_token=S3CR3T&ok=1", "?oauth_token=[redacted]&ok=1")]
+    [InlineData("?torrent_pass=S3CR3T&ok=1", "?torrent_pass=[redacted]&ok=1")]
+    [InlineData("?tracker_passkey=S3CR3T&ok=1", "?tracker_passkey=[redacted]&ok=1")]
+    [InlineData("?auth_key=S3CR3T&ok=1", "?auth_key=[redacted]&ok=1")]
+    [InlineData("?private_key=S3CR3T&ok=1", "?private_key=[redacted]&ok=1")]
+    [InlineData("?passphrase=S3CR3T&ok=1", "?passphrase=[redacted]&ok=1")]
+    [InlineData("?bearer=S3CR3T&ok=1", "?bearer=[redacted]&ok=1")]
+    [InlineData("?jwt=S3CR3T&ok=1", "?jwt=[redacted]&ok=1")]
+    [InlineData("?secret_token=S3CR3T&ok=1", "?secret_token=[redacted]&ok=1")]
+    [InlineData("?x-api-token=S3CR3T&ok=1", "?x-api-token=[redacted]&ok=1")]
+    [InlineData("?HTTP_PASSWORD=S3CR3T&ok=1", "?HTTP_PASSWORD=[redacted]&ok=1")]
+    [InlineData("?token =S3CR3T&ok=1", "?token =[redacted]&ok=1")]
+    [InlineData("?token= S3CR3T&ok=1", "?token=[redacted]&ok=1")]
+    public async Task DownloadLogs_RedactsExtendedQueryCredentialsAndSpacedEquals(string raw,
+        string expected)
+    {
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(expected, exported);
+    }
+
+    [Theory]
+    [InlineData("token=S3CR3T&ok=1", "token=[redacted]&ok=1")]
+    [InlineData("password=S3CR3T ok=1", "password=[redacted] ok=1")]
+    [InlineData("api_key=S3CR3T ok=1", "api_key=[redacted] ok=1")]
+    [InlineData("#token=S3CR3T", "#token=[redacted]")]
+    [InlineData(",token=S3CR3T", ",token=[redacted]")]
+    [InlineData(":token=S3CR3T", ":token=[redacted]")]
+    [InlineData("/token=S3CR3T", "/token=[redacted]")]
+    [InlineData("x-api-key: S3CR3T", "x-api-key: [redacted]")]
+    [InlineData("X-Api-Key: S3CR3T", "X-Api-Key: [redacted]")]
+    [InlineData("Authorization: Bearer S3CR3T", "Authorization: [redacted]")]
+    [InlineData("Cookie: session=S3CR3T", "Cookie: [redacted]")]
+    [InlineData("Authorization: \"Bearer S3CR3T\"", "Authorization: \"[redacted]\"")]
+    [InlineData("\"apiKey\":\"S3CR3T\"", "\"apiKey\":\"[redacted]\"")]
+    [InlineData("\"api_key\": \"S3CR3T\"", "\"api_key\": \"[redacted]\"")]
+    [InlineData("\"password\":\"S3CR3T\"", "\"password\":\"[redacted]\"")]
+    [InlineData("\"token\":\"S3CR3T\"", "\"token\":\"[redacted]\"")]
+    [InlineData("\"apiKey\":'S3CR3T'", "\"apiKey\":'[redacted]'")]
+    [InlineData("\"apiKey\":S3CR3T", "\"apiKey\":[redacted]")]
+    [InlineData("--token=S3CR3T", "--token=[redacted]")]
+    [InlineData("--password=S3CR3T --api-key=S3CR3T2", "--password=[redacted] --api-key=[redacted]")]
+    [InlineData("Set-Cookie: session=S3CR3T", "Set-Cookie: [redacted]")]
+    [InlineData("Proxy-Authorization: Basic S3CR3T", "Proxy-Authorization: [redacted]")]
+    [InlineData("{\"credentials\":[\"S3CR3T\"]}", "{\"credentials\":[redacted]}")]
+    [InlineData("{\"auth\":{\"token\":\"S3CR3T\"},\"ok\":true}", "{\"auth\":[redacted],\"ok\":true}")]
+    [InlineData("{\"token\":\"a\\\"b\"}", "{\"token\":\"[redacted]\"}")]
+    [InlineData("Host=\"S3CR3T\"", "Host=[HOST-1]")]
+    [InlineData("Host='S3CR3T'", "Host=[HOST-1]")]
+    [InlineData("Host=`S3CR3T`", "Host=[HOST-1]")]
+    [InlineData("Host=(S3CR3T)", "Host=[HOST-1]")]
+    [InlineData("Host=[S3CR3T]", "Host=[HOST-1]")]
+    [InlineData("Host={S3CR3T}", "Host=[HOST-1]")]
+    [InlineData("Host = \"S3CR3T\"", "Host = [HOST-1]")]
+    [InlineData("Host: \"S3CR3T\"", "Host: [HOST-1]")]
+    [InlineData("Host: \"S3CR3T\", next", "Host: [HOST-1], next")]
+    [InlineData("RemoteIpAddress='S3CR3T'", "RemoteIpAddress=[HOST-1]")]
+    [InlineData("ServerName=\"S3CR3T\"", "ServerName=[HOST-1]")]
+    [InlineData("Failed to resolve host \"S3CR3T\"", "Failed to resolve host [HOST-1]")]
+    [InlineData("Failed to resolve host 'S3CR3T'", "Failed to resolve host [HOST-1]")]
+    [InlineData("Failed to resolve host: \"S3CR3T\"", "Failed to resolve host: [HOST-1]")]
+    [InlineData("Unable to resolve host \"S3CR3T\"", "Unable to resolve host [HOST-1]")]
+    [InlineData("Could not resolve host 'S3CR3T'", "Could not resolve host [HOST-1]")]
+    [InlineData("http:/host.example/S3CR3T", "http:/[HOST-1]/<redacted>")]
+    [InlineData("http:\\\\host.example\\S3CR3T", "http:\\\\[HOST-1]/<redacted>")]
+    [InlineData("日志https://host.example/S3CR3T", "日志https://[HOST-1]/<redacted>")]
+    [InlineData("éhttps://host.example/S3CR3T", "éhttps://[HOST-1]/<redacted>")]
+    [InlineData("_https://host.example/S3CR3T", "_https://[HOST-1]/<redacted>")]
+    [InlineData("x//host.example/S3CR3T", "x//[HOST-1]/<redacted>")]
+    [InlineData("getaddrinfo failed for host S3CR3T", "getaddrinfo failed for host [HOST-1]")]
+    public async Task DownloadLogs_RedactsCredentialAssignmentsHeadersQuotedHostsAndMalformedSchemes(
+        string raw, string expected)
+    {
+        var input = new SnapshotFixture(raw);
+        using var output = new MemoryStream();
+        var (controller, _) = CreateStreamingController(input, output);
+
+        var exported = Encoding.UTF8.GetString(await ReadExportAsync(controller));
+        Assert.Equal(expected, exported);
+    }
+
     [Fact]
     public async Task DownloadLogs_ScansAfterLongUnbrokenTextWithoutBufferingWholeLine()
     {
