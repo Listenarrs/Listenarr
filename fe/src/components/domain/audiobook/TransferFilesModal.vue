@@ -212,11 +212,12 @@ async function confirmTransfer() {
 
   transferring.value = true
   try {
-    const allSelected = selectedFileIds.value.size === sourceFiles.value.length
+    // Always name the files: "all files" would mean whatever the source owns when the
+    // request arrives, which can be more than this dialog showed.
     const result = await apiService.transferAudiobookFiles(
       book.id,
       targetId,
-      allSelected ? null : Array.from(selectedFileIds.value),
+      Array.from(selectedFileIds.value),
     )
     if (result.warnings?.length) {
       toast.warning('Files moved with warnings', result.warnings.join(' '))

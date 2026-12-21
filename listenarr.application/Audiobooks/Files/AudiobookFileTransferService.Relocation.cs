@@ -214,9 +214,9 @@ public sealed partial class AudiobookFileTransferService
         await audiobookRepository.UpdateAsync(tracked);
     }
 
-    // The destination's own folder when it has one; otherwise the canonical folder
-    // the organize planner proposes for the transferred files. A record parked at a
-    // library root must never receive files there.
+    // The destination's own folder when it has one; otherwise the canonical book folder
+    // the organize planner proposes. A record parked at a library root must never
+    // receive files there.
     private async Task<string?> ResolveDestinationFolderAsync(
         Audiobook target,
         RenamePreview preview,
@@ -235,12 +235,20 @@ public sealed partial class AudiobookFileTransferService
             .Where(item => item.Transferred)
             .Select(item => item.FileId)
             .ToHashSet();
-        var proposed = preview.FileRenames.FirstOrDefault(file =>
+        var hasProposal = preview.FileRenames.Any(file =>
             transferredIds.Contains(file.FileId)
             && !string.IsNullOrWhiteSpace(file.NewPath));
-        return proposed?.NewPath == null
-            ? null
-            : Path.GetDirectoryName(proposed.NewPath);
+        // The book folder is the preview's own folder, not a proposed file's parent: a
+        // file pattern with a directory part (CD 01/Title) puts files below the book folder.
+        var proposedFolder = preview.NewFolderPath;
+        if (!hasProposal
+            || string.IsNullOrWhiteSpace(proposedFolder)
+            || await IsLibraryRootAsync(proposedFolder, semantics))
+        {
+            return null;
+        }
+
+        return proposedFolder;
     }
 
     private async Task<bool> IsLibraryRootAsync(

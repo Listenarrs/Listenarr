@@ -1475,7 +1475,7 @@ class ApiService {
   async transferAudiobookFiles(
     sourceId: number,
     targetAudiobookId: number,
-    fileIds: number[] | null,
+    fileIds: number[],
   ): Promise<{
     message: string
     sourceId: number

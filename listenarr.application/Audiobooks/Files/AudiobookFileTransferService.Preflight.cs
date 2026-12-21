@@ -76,10 +76,12 @@ public sealed partial class AudiobookFileTransferService
 
         var allowedRoot = ContainingRoot(current, organizeRoots, semantics) ?? current;
         var existingFiles = await audiobookFileRepository.GetByAudiobookIdAsync(target.Id, cancellationToken);
+        // Files may sit in subfolders of the book folder (Disc 1, Disc 2), so the folder
+        // is the destination's own whenever every file it owns is somewhere beneath it.
         var ownsFolder = !await IsLibraryRootAsync(current, semantics)
             && (!string.IsNullOrWhiteSpace(target.BasePath)
                 || existingFiles.All(file => string.IsNullOrWhiteSpace(file.Path)
-                    || PathsEqual(Path.GetDirectoryName(file.Path), current, semantics)));
+                    || IsSameOrInside(file.Path, current, semantics)));
         return new DestinationPlan(
             semantics,
             allowedRoot,

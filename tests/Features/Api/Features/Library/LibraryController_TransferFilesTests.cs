@@ -43,14 +43,15 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         /// from the persisted root semantics and organize may move files between them.
         /// </summary>
         private async Task<(Audiobook source, Audiobook target, string root)> CreateSourceAndTargetAsync(
-            bool targetHasFolder = true)
+            bool targetHasFolder = true,
+            string fileNamingPattern = "{Title}")
         {
             var root = FileService.GetTempDirectory("transfer-root");
             await AddAuthorizedRootAsync(root);
             await _applicationSettingsRepository.SaveAsync(new ApplicationSettingsBuilder()
                 .WithOutputPath(root)
                 .WithFolderNamingPattern("{Author}/{Title}")
-                .WithFileNamingPattern("{Title}")
+                .WithFileNamingPattern(fileNamingPattern)
                 .Build());
 
             var source = await _audiobookRepository.AddAsync(new AudiobookBuilder()
@@ -79,7 +80,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         private async Task<AudiobookFile> ClaimFileAsync(Audiobook owner, string fileName, bool onDisk = true)
         {
             var path = Path.Join(owner.BasePath, fileName);
-            Directory.CreateDirectory(owner.BasePath!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (onDisk)
             {
                 await File.WriteAllTextAsync(path, "audio");
@@ -617,6 +618,104 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.False(File.Exists(Path.Join(root, "incoming.m4b")));
             Assert.False(File.Exists(Path.Join(Path.GetDirectoryName(folder)!, "incoming.m4b")));
             Assert.Equal(folder, (await _audiobookRepository.GetByIdAsync(target.Id))!.BasePath);
+        }
+
+        [Fact]
+        [Trait("Method", "TransferFiles")]
+        [Trait("Scenario", "DestinationWithDiscSubfoldersButNoSavedFolder_KeepsTheBookFolder")]
+        public async Task TransferFiles_DestinationWithDiscSubfoldersButNoSavedFolder_KeepsTheBookFolder()
+        {
+            var controller = _provider.GetRequiredService<LibraryController>();
+            var (source, target, _) = await CreateSourceAndTargetAsync();
+            var folder = target.BasePath!;
+            var discOne = await ClaimFileAsync(target, Path.Join("Disc 1", "track1.m4b"));
+            var discTwo = await ClaimFileAsync(target, Path.Join("Disc 2", "track1.m4b"));
+            target.BasePath = null;
+            await _audiobookRepository.UpdateAsync(target);
+            target = (await _audiobookRepository.GetByIdAsync(target.Id))!;
+            Assert.Null(target.BasePath);
+            var first = await ClaimFileAsync(source, "incoming1.m4b");
+            var later = await ClaimFileAsync(source, "incoming2.m4b");
+
+            var result = await controller.TransferFiles(
+                source.Id,
+                new LibraryController.TransferFilesRequest
+                {
+                    TargetAudiobookId = target.Id,
+                    FileIds = [first.Id]
+                },
+                CancellationToken.None);
+
+            var payload = ToJson(Assert.IsType<OkObjectResult>(result).Value);
+            Assert.Equal(1, payload.GetProperty("transferred").GetInt32());
+            Assert.Equal(1, payload.GetProperty("physicallyMoved").GetInt32());
+            Assert.Empty(Warnings(payload));
+
+            // The disc folders sit beneath the book folder, so the book folder stays the
+            // destination and is what gets saved, not the author folder the books share.
+            var authorFolder = Path.GetDirectoryName(folder)!;
+            Assert.Equal(folder, (await _audiobookRepository.GetByIdAsync(target.Id))!.BasePath);
+            Assert.True(File.Exists(Path.Join(folder, "incoming1.m4b")));
+            Assert.False(File.Exists(Path.Join(authorFolder, "incoming1.m4b")));
+
+            var second = await controller.TransferFiles(
+                source.Id,
+                new LibraryController.TransferFilesRequest
+                {
+                    TargetAudiobookId = target.Id,
+                    FileIds = [later.Id]
+                },
+                CancellationToken.None);
+
+            var secondPayload = ToJson(Assert.IsType<OkObjectResult>(second).Value);
+            Assert.Equal(1, secondPayload.GetProperty("physicallyMoved").GetInt32());
+            Assert.Empty(Warnings(secondPayload));
+            Assert.True(File.Exists(Path.Join(folder, "incoming2.m4b")));
+            Assert.False(File.Exists(Path.Join(authorFolder, "incoming2.m4b")));
+            Assert.Equal(folder, (await _audiobookRepository.GetByIdAsync(target.Id))!.BasePath);
+
+            var owned = await _audiobookFileRepository.GetByAudiobookIdAsync(target.Id);
+            Assert.Equal(
+                new[]
+                {
+                    discOne.Path!,
+                    discTwo.Path!,
+                    Path.Join(folder, "incoming1.m4b"),
+                    Path.Join(folder, "incoming2.m4b")
+                }.Order(),
+                owned.Select(f => f.Path!).Order());
+            Assert.All(owned, f => Assert.True(File.Exists(f.Path!)));
+        }
+
+        [Fact]
+        [Trait("Method", "TransferFiles")]
+        [Trait("Scenario", "TargetWithoutFolder_FilePatternWithDirectory_LandsInTheBookFolder")]
+        public async Task TransferFiles_TargetWithoutFolder_FilePatternWithDirectory_LandsInTheBookFolder()
+        {
+            var controller = _provider.GetRequiredService<LibraryController>();
+            var (source, target, root) = await CreateSourceAndTargetAsync(
+                targetHasFolder: false,
+                fileNamingPattern: "CD {DiskNumber:00}/{Title}");
+            var file = await ClaimFileAsync(source, "part1.m4b");
+
+            var result = await controller.TransferFiles(
+                source.Id,
+                await AllFilesTo(target),
+                CancellationToken.None);
+
+            var payload = ToJson(Assert.IsType<OkObjectResult>(result).Value);
+            Assert.Equal(1, payload.GetProperty("transferred").GetInt32());
+            Assert.Equal(1, payload.GetProperty("physicallyMoved").GetInt32());
+
+            // The file pattern's directory part belongs to the file, not the book: the
+            // file lands in the book folder and that folder is the one saved.
+            var expectedFolder = Path.Join(root, "Brandon Sanderson", "Warbreaker");
+            var moved = Assert.Single(await _audiobookFileRepository.GetByAudiobookIdAsync(target.Id));
+            Assert.Equal(file.Id, moved.Id);
+            Assert.Equal(Path.Join(expectedFolder, "part1.m4b"), moved.Path);
+            Assert.True(File.Exists(moved.Path!));
+            Assert.Empty(Directory.GetDirectories(expectedFolder));
+            Assert.Equal(expectedFolder, (await _audiobookRepository.GetByIdAsync(target.Id))!.BasePath);
         }
 
         [Fact]
