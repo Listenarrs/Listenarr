@@ -227,14 +227,27 @@ public class DownloadsController : ControllerBase
             }
 
             // The download must be ImportPending before its job runs, or the processor rejects it as not ready.
-            await _downloadProcessingJobService.RequeueAsync(current);
+            var jobId = await _downloadProcessingJobService.RequeueAsync(current);
+            var job = await _downloadProcessingJobService.GetJobAsync(jobId);
+            var jobStatus = job?.Status;
+            var message = jobStatus switch
+            {
+                ProcessingJobStatus.Completed => "Import already completed",
+                ProcessingJobStatus.Processing => "Import job is already active",
+                ProcessingJobStatus.Retry => "Import retry scheduled",
+                ProcessingJobStatus.Failed => "Import retry did not queue a job",
+                ProcessingJobStatus.Pending => "Import retry queued",
+                _ => "Import retry job status is unavailable"
+            };
 
-            _logger.LogInformation("Reset blocked import {DownloadId} back to ImportPending", LogRedaction.SanitizeText(id));
+            _logger.LogInformation("Reset blocked import {DownloadId} back to ImportPending; job {JobId} is {JobStatus}", LogRedaction.SanitizeText(id), jobId, jobStatus);
             return Ok(new
             {
-                message = "Import retry queued",
+                message,
                 id,
-                status = current.Status.ToString()
+                status = current.Status.ToString(),
+                jobId,
+                jobStatus = jobStatus?.ToString()
             });
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
