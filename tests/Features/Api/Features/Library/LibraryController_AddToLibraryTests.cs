@@ -279,6 +279,96 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             Assert.Empty(await _audiobookRepository.GetAllAsync());
         }
 
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        public async Task AddToLibrary_FolderPatternRendersNothingForTheBook_IsRefusedInsteadOfClaimingTheRoot(
+            bool sendDestinationPath,
+            bool sendDestinationRoot)
+        {
+            // A {Series} folder pattern renders nothing for a book without a
+            // series, which would make the root itself the book's folder.
+            var settings = await _applicationSettingsRepository.GetAsync();
+            settings.FolderNamingPattern = "{Series}";
+            await _applicationSettingsRepository.SaveAsync(settings);
+            var controller = _provider.GetRequiredService<LibraryController>();
+
+            var result = await controller.AddToLibrary(new LibraryController.AddToLibraryRequest
+            {
+                Metadata = new AudibleBookMetadata
+                {
+                    Title = "No Series Probe",
+                    Authors = ["Rooted Author"]
+                },
+                DestinationPath = sendDestinationPath ? tempRoot : null,
+                DestinationRoot = sendDestinationRoot ? tempRoot : null,
+                Monitored = true
+            });
+
+            var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+            using var document = System.Text.Json.JsonDocument.Parse(
+                System.Text.Json.JsonSerializer.Serialize(badRequest.Value));
+            Assert.Equal("destination_path_invalid", document.RootElement.GetProperty("code").GetString());
+            Assert.Contains(
+                "folder naming pattern",
+                document.RootElement.GetProperty("message").GetString(),
+                StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(await _audiobookRepository.GetAllAsync());
+        }
+
+        [WindowsFact]
+        public async Task AddToLibrary_DestinationIsConfiguredRootInAnotherLetterCase_PlansFolderUnderRoot()
+        {
+            // On case-insensitive storage another letter case names the same
+            // root, so it is still a root selection.
+            var controller = _provider.GetRequiredService<LibraryController>();
+
+            var result = await controller.AddToLibrary(new LibraryController.AddToLibraryRequest
+            {
+                Metadata = new AudibleBookMetadata
+                {
+                    Title = "Root Selection Probe",
+                    Authors = ["Rooted Author"]
+                },
+                DestinationPath = tempRoot.ToUpperInvariant(),
+                Monitored = true
+            });
+
+            Assert.IsType<OkObjectResult>(result);
+            var audiobook = Assert.Single(await _audiobookRepository.GetAllAsync());
+            Assert.Equal(
+                Path.GetFullPath(Path.Join(tempRoot, "Rooted Author")),
+                Path.GetFullPath(audiobook.BasePath!),
+                ignoreCase: true);
+        }
+
+        [UnixFact]
+        public async Task AddToLibrary_DestinationDiffersFromConfiguredRootOnlyByLetterCase_IsNotTheRoot()
+        {
+            // Without proof that both spellings are one directory, another
+            // letter case is a different path. It is outside every root here.
+            var controller = _provider.GetRequiredService<LibraryController>();
+
+            var result = await controller.AddToLibrary(new LibraryController.AddToLibraryRequest
+            {
+                Metadata = new AudibleBookMetadata
+                {
+                    Title = "Root Selection Probe",
+                    Authors = ["Rooted Author"]
+                },
+                DestinationPath = tempRoot.ToUpperInvariant(),
+                Monitored = true
+            });
+
+            var badRequest = Assert.IsType<BadRequestObjectResult>(result);
+            using var document = System.Text.Json.JsonDocument.Parse(
+                System.Text.Json.JsonSerializer.Serialize(badRequest.Value));
+            Assert.Equal("destination_path_outside_roots", document.RootElement.GetProperty("code").GetString());
+            Assert.Empty(await _audiobookRepository.GetAllAsync());
+        }
+
         [Fact]
         public void AddToLibrary_UsesOneControllerAndWorkflowPerRequestScope()
         {

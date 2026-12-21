@@ -51,10 +51,11 @@ public static class AudiobookDestinationPlanner
             && !FileUtils.HasLeadingWhitespaceBeforeRootedPath(candidate)
             && FileUtils.TryNormalizeUserProvidedDirectoryPathForCurrentOs(candidate,
                 out var requested, out _, rejectParentTraversal: true)
-            && ExactRoot(requested, allowedRoots) is { } requestedRoot
-            && (selectedRoot == null || ExactRoot(selectedRoot, [requestedRoot]) != null))
+            && EquivalentRoot(requested, allowedRoots, fileSystem) is { } requestedRoot
+            && (selectedRoot == null || EquivalentRoot(selectedRoot, [requestedRoot], fileSystem) != null))
         {
-            selectedRoot ??= requestedRoot;
+            // Plan under the root as configured, whichever spelling named it.
+            selectedRoot = requestedRoot;
             candidate = null;
         }
 
@@ -78,15 +79,31 @@ public static class AudiobookDestinationPlanner
             return new(null, null, "destination_path_outside_roots", "DestinationPath must be inside a configured root folder or output path", normalized);
         if (selectedRoot != null && !fileSystem.TryValidateMutationTarget(normalized, [selectedRoot], out _, out _))
             return new(null, null, "destination_path_outside_roots", "DestinationPath must be inside DestinationRoot.", normalized);
+        // Whatever produced the destination, it must be a folder below a root. A folder
+        // pattern can render to nothing for a book (a {Series} pattern, no series).
+        if (EquivalentRoot(normalized, allowedRoots, fileSystem) != null)
+            return generated && EquivalentRoot(normalized, [selectedRoot!], fileSystem) != null
+                ? new(null, null, "destination_path_invalid", "The folder naming pattern produces no folder name for this audiobook, so it would be placed directly in the library root. Enter a destination folder or change the folder naming pattern.", normalized)
+                : new(null, null, "destination_path_invalid", "DestinationPath must be a folder inside a library root, not the root itself.", normalized);
         return new(normalized, selectedRoot);
     }
 
-    // Exact canonical spelling is the conservative test: a root selection arrives as the
-    // root's stored path. A case-alias spelling skips this and is validated as before.
-    private static string? ExactRoot(string path, IReadOnlyCollection<string> roots)
+    // The root a path names, if any. The same canonical spelling always counts. Another
+    // letter case counts only when the filesystem confirms both spellings are one
+    // directory, so case-distinct directories on case-sensitive storage stay distinct.
+    private static string? EquivalentRoot(string path, IReadOnlyCollection<string> roots, IFileSystem fileSystem)
     {
         var canonical = Canonical(path);
-        return roots.FirstOrDefault(root => string.Equals(Canonical(root), canonical, StringComparison.Ordinal));
+        return roots.FirstOrDefault(root =>
+        {
+            var canonicalRoot = Canonical(root);
+            if (string.Equals(canonicalRoot, canonical, StringComparison.Ordinal))
+                return true;
+            // Each spelling validated inside the other is the same directory.
+            return string.Equals(canonicalRoot, canonical, StringComparison.OrdinalIgnoreCase)
+                && fileSystem.TryValidateMutationTarget(canonical, [canonicalRoot], out _, out _)
+                && fileSystem.TryValidateMutationTarget(canonicalRoot, [canonical], out _, out _);
+        });
 
         static string Canonical(string value) =>
             FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(value, out var normalized, out _)
