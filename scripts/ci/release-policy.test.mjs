@@ -283,7 +283,7 @@ test('publication queue and trusted status are wired separately from PR preview 
   assert.match(publisher, /checkout_ref: \$\{\{ needs\.canary-build\.outputs\.publish_sha \}\}/)
   assert.match(publisher, /if: needs\.canary-build\.outputs\.publish == 'true'/)
   assert.match(trusted, /pull_request_target:/)
-  assert.match(trusted, /ref: \$\{\{ github\.sha \}\}/)
+  assert.match(trusted, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/)
   assert.match(trusted, /statuses: write/)
   assert.doesNotMatch(trusted, /pull_request\.head\.sha|allow-unsafe-pr-checkout|secrets\.GH_PAT/)
   assert.doesNotMatch(preview, /statuses: write|pull_request_target:/)
