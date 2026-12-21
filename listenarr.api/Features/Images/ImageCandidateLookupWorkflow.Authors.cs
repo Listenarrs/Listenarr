@@ -30,8 +30,10 @@ namespace Listenarr.Api.Features.Images
                                 var diskPath = await _imageCacheService.GetCachedImagePathAsync(authorAsin);
                                 if (!string.IsNullOrWhiteSpace(diskPath))
                                 {
-                                    // Use cached author image by ASIN (prefer authors storage path)
-                                    relativePath = "/" + diskPath.TrimStart('/');
+                                    // Promote a temporary image for the stored ASIN and keep the path relative so the
+                                    // controller's path validator accepts it.
+                                    var promotedPath = await _imageCacheService.MoveToAuthorLibraryStorageAsync(authorAsin);
+                                    relativePath = (string.IsNullOrWhiteSpace(promotedPath) ? diskPath : promotedPath).TrimStart('/');
                                     _logger.LogInformation("Found cached author image for identifier {Identifier} via stored ASIN {Asin}: {Path}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(authorAsin), LogRedaction.SanitizeText(relativePath));
                                 }
                             }

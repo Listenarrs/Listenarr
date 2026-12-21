@@ -11,6 +11,15 @@
 
 namespace Listenarr.Api.Features.Images
 {
+    internal enum ImageResolutionSource
+    {
+        Unknown,
+        Book,
+        Author
+    }
+
+    internal sealed record ImageCandidateResolution(string? RelativePath, ImageResolutionSource Source);
+
     internal sealed partial class ImageCandidateLookupWorkflow
     {
         private readonly IImageCacheService _imageCacheService;
@@ -42,8 +51,9 @@ namespace Listenarr.Api.Features.Images
             _logger = logger;
         }
 
-        public async Task<string?> TryResolveAsync(string identifier, string? relativePath, string? requestedRegion)
+        public async Task<ImageCandidateResolution> TryResolveAsync(string identifier, string? relativePath, string? requestedRegion)
         {
+            var resolutionSource = ImageResolutionSource.Unknown;
             try
             {
                 var region = requestedRegion ?? string.Empty;
@@ -424,16 +434,29 @@ namespace Listenarr.Api.Features.Images
                         }
                     }
 
+                    var hadBookCandidate = !string.IsNullOrWhiteSpace(candidateUrl);
+                    var relativePathBeforeAuthorFallback = relativePath;
                     relativePath = await TryResolveAuthorFallbackAsync(
                         identifier!,
                         region,
                         relativePath,
                         AddCandidateUrl,
                         () => candidateUrl);
+                    var authorFallbackResolvedPath = !string.IsNullOrWhiteSpace(relativePath) &&
+                        !string.Equals(relativePath, relativePathBeforeAuthorFallback, StringComparison.Ordinal);
 
                     if (candidateUrls.Count > 0)
                     {
+                        resolutionSource = hadBookCandidate ? ImageResolutionSource.Book : ImageResolutionSource.Author;
                         relativePath = await _fallbackDownloadWorkflow.TryDownloadFirstCachedAsync(identifier!, candidateUrls);
+                        if (string.IsNullOrWhiteSpace(relativePath))
+                        {
+                            resolutionSource = ImageResolutionSource.Unknown;
+                        }
+                    }
+                    else if (authorFallbackResolvedPath)
+                    {
+                        resolutionSource = ImageResolutionSource.Author;
                     }
                 }
             }
@@ -446,7 +469,9 @@ namespace Listenarr.Api.Features.Images
                 _logger.LogDebug(ex, "Metadata-driven image download failed for {Identifier}", LogRedaction.SanitizeText(identifier));
             }
 
-            return relativePath;
+            return new ImageCandidateResolution(
+                relativePath,
+                string.IsNullOrWhiteSpace(relativePath) ? ImageResolutionSource.Unknown : resolutionSource);
         }
     }
 }

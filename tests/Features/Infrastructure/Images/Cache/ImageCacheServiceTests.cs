@@ -96,5 +96,152 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
             Assert.Null(relativePath);
             Assert.False(File.Exists(outsidePath));
         }
+
+        [Fact]
+        public async Task MarkMissingAsync_WritesMarkerInNegativeCacheFolder_AndIsKnownMissingReturnsTrue()
+        {
+            var layout = CreateCacheLayout();
+            using var service = layout.Service;
+
+            Assert.False(await service.IsKnownMissingAsync("B000MISS01"));
+
+            await service.MarkMissingAsync("B000MISS01");
+
+            Assert.True(await service.IsKnownMissingAsync("B000MISS01"));
+            Assert.True(File.Exists(Path.Join(layout.NegativeCachePath, "B000MISS01.missing")));
+        }
+
+        [Fact]
+        public async Task IsKnownMissingAsync_ReturnsFalse_WhenMarkerIsOlderThanTheNegativeCacheWindow()
+        {
+            var layout = CreateCacheLayout();
+            using var service = layout.Service;
+
+            await service.MarkMissingAsync("B000OLD001");
+            var markerPath = Path.Join(layout.NegativeCachePath, "B000OLD001.missing");
+            File.SetLastWriteTimeUtc(markerPath, DateTime.UtcNow - TimeSpan.FromHours(25));
+
+            Assert.False(await service.IsKnownMissingAsync("B000OLD001"));
+            Assert.False(File.Exists(markerPath));
+        }
+
+        [Fact]
+        public async Task ClearMissingAsync_RemovesTheMarker()
+        {
+            var layout = CreateCacheLayout();
+            using var service = layout.Service;
+
+            await service.MarkMissingAsync("B000CLEAR1");
+            await service.ClearMissingAsync("B000CLEAR1");
+
+            Assert.False(await service.IsKnownMissingAsync("B000CLEAR1"));
+            Assert.False(File.Exists(Path.Join(layout.NegativeCachePath, "B000CLEAR1.missing")));
+        }
+
+        [Fact]
+        public async Task MoveToAuthorLibraryStorageAsync_ClearsTheMissingMarker()
+        {
+            var layout = CreateCacheLayout();
+            using var service = layout.Service;
+
+            await service.MarkMissingAsync("AUTHOR123");
+            var tempImage = Path.Join(layout.TempCachePath, "AUTHOR123.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(tempImage)!);
+            await File.WriteAllBytesAsync(tempImage, new byte[] { 1, 2, 3, 4 });
+
+            var relativePath = await service.MoveToAuthorLibraryStorageAsync("AUTHOR123");
+
+            Assert.Equal("config/cache/images/authors/AUTHOR123.jpg", relativePath);
+            Assert.False(await service.IsKnownMissingAsync("AUTHOR123"));
+        }
+
+        [Fact]
+        public async Task MoveToLibraryStorageAsync_PreservesSourceFileExtension()
+        {
+            var layout = CreateCacheLayout();
+            using var service = layout.Service;
+
+            var tempImage = Path.Join(layout.TempCachePath, "BOOKPNG001.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(tempImage)!);
+            await File.WriteAllBytesAsync(tempImage, new byte[] { 1, 2, 3, 4 });
+
+            var relativePath = await service.MoveToLibraryStorageAsync("BOOKPNG001");
+
+            Assert.Equal("config/cache/images/library/BOOKPNG001.png", relativePath);
+            Assert.True(File.Exists(Path.Join(layout.LibraryCachePath, "BOOKPNG001.png")));
+            Assert.False(File.Exists(tempImage));
+        }
+
+        [Fact]
+        public async Task MoveToSeriesLibraryStorageAsync_PreservesSourceFileExtension()
+        {
+            var layout = CreateCacheLayout();
+            using var service = layout.Service;
+
+            var tempImage = Path.Join(layout.TempCachePath, "SERIESPNG1.webp");
+            Directory.CreateDirectory(Path.GetDirectoryName(tempImage)!);
+            await File.WriteAllBytesAsync(tempImage, new byte[] { 1, 2, 3, 4 });
+
+            var relativePath = await service.MoveToSeriesLibraryStorageAsync("SERIESPNG1");
+
+            Assert.Equal("config/cache/images/series/SERIESPNG1.webp", relativePath);
+            Assert.True(File.Exists(Path.Join(layout.SeriesCachePath, "SERIESPNG1.webp")));
+            Assert.False(File.Exists(tempImage));
+        }
+
+        [Fact]
+        public async Task MarkMissingAsync_DoesNotEscapeNegativeCacheRootForTraversalIdentifier()
+        {
+            var layout = CreateCacheLayout();
+            using var service = layout.Service;
+
+            await service.MarkMissingAsync("../outside");
+
+            var outsideMarker = Path.Join(layout.RepoApiRoot, "config", "cache", "images", "outside.missing");
+            Assert.False(File.Exists(outsideMarker));
+            Assert.True(await service.IsKnownMissingAsync("../outside"));
+        }
+
+        private sealed record CacheLayout(
+            ImageCacheService Service,
+            string RepoApiRoot,
+            string TempCachePath,
+            string LibraryCachePath,
+            string AuthorCachePath,
+            string SeriesCachePath,
+            string NegativeCachePath);
+
+        private CacheLayout CreateCacheLayout()
+        {
+            var tempRoot = Path.Join(FileService.GetTempPath(), Guid.NewGuid().ToString("N"));
+            var repoApiRoot = Path.Join(tempRoot, "listenarr.api");
+            var tempCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "temp");
+            var libraryCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "library");
+            var authorCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "authors");
+            var seriesCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "series");
+            var negativeCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "negative");
+
+            var applicationPathService = new Mock<IApplicationPathService>();
+            applicationPathService.SetupGet(service => service.ContentRootPath).Returns(repoApiRoot);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "temp")).Returns(tempCachePath);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "library")).Returns(libraryCachePath);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "authors")).Returns(authorCachePath);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "series")).Returns(seriesCachePath);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "negative")).Returns(negativeCachePath);
+
+            var service = new ImageCacheService(
+                Mock.Of<ILogger<ImageCacheService>>(),
+                new HttpClient(),
+                applicationPathService.Object);
+
+            return new CacheLayout(
+                service,
+                repoApiRoot,
+                tempCachePath,
+                libraryCachePath,
+                authorCachePath,
+                seriesCachePath,
+                negativeCachePath);
+        }
     }
 }

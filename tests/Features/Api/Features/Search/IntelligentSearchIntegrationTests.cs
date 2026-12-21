@@ -191,6 +191,21 @@ namespace Listenarr.Tests.Features.Api.Features.Search
             return Task.FromResult<string?>("cache/images/test.jpg");
         }
 
+        public Task<bool> IsKnownMissingAsync(string identifier)
+        {
+            return Task.FromResult(false);
+        }
+
+        public Task MarkMissingAsync(string identifier)
+        {
+            return Task.CompletedTask;
+        }
+
+        public Task ClearMissingAsync(string identifier)
+        {
+            return Task.CompletedTask;
+        }
+
         public Task ClearTempCacheAsync()
         {
             return Task.CompletedTask;

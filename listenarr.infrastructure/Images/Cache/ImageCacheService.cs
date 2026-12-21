@@ -24,6 +24,7 @@ namespace Listenarr.Infrastructure.Images.Cache
     public partial class ImageCacheService : IImageCacheService, IDisposable
     {
         private const long MaxDownloadedImageBytes = 10L * 1024L * 1024L;
+        private static readonly TimeSpan NegativeCacheDuration = TimeSpan.FromHours(24);
         private readonly ILogger<ImageCacheService> _logger;
         private readonly HttpClient _httpClient;
         private readonly ImageDownloadValidator _downloadValidator;
@@ -31,6 +32,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         private readonly string _libraryImagePath;
         private readonly string _authorImagePath;
         private readonly string _seriesImagePath;
+        private readonly string _negativeCachePath;
         private readonly string _contentRootPath;
         private readonly ImageCachePathResolver _pathResolver;
         private readonly ImageCacheStorageLookup _storageLookup;
@@ -49,6 +51,10 @@ namespace Listenarr.Infrastructure.Images.Cache
             _libraryImagePath = applicationPathService.ResolveFromConfig("cache", "images", "library");
             _authorImagePath = applicationPathService.ResolveFromConfig("cache", "images", "authors");
             _seriesImagePath = applicationPathService.ResolveFromConfig("cache", "images", "series");
+            var negativeCachePath = applicationPathService.ResolveFromConfig("cache", "images", "negative");
+            _negativeCachePath = string.IsNullOrWhiteSpace(negativeCachePath)
+                ? Path.Join(Path.GetDirectoryName(_tempCachePath) ?? string.Empty, "negative")
+                : negativeCachePath;
             _pathResolver = new ImageCachePathResolver(_contentRootPath);
             _storageLookup = new ImageCacheStorageLookup(
                 _pathResolver,
@@ -62,6 +68,7 @@ namespace Listenarr.Infrastructure.Images.Cache
             Directory.CreateDirectory(_libraryImagePath);
             Directory.CreateDirectory(_authorImagePath);
             Directory.CreateDirectory(_seriesImagePath);
+            Directory.CreateDirectory(_negativeCachePath);
         }
 
         /// <summary>
@@ -87,6 +94,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!string.IsNullOrEmpty(libraryPath))
                 {
                     _logger.LogInformation("Image already in library storage: {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(libraryPath);
                 }
 
@@ -95,6 +103,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!string.IsNullOrEmpty(authorPath))
                 {
                     _logger.LogInformation("Image already in author storage: {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(authorPath);
                 }
 
@@ -102,6 +111,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!string.IsNullOrEmpty(seriesPath))
                 {
                     _logger.LogInformation("Image already in series storage: {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(seriesPath);
                 }
 
@@ -110,6 +120,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!string.IsNullOrEmpty(tempExisting))
                 {
                     _logger.LogInformation("Image already cached: {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(tempExisting);
                 }
 
@@ -130,6 +141,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!string.IsNullOrEmpty(libraryPath))
                 {
                     _logger.LogInformation("Image already in library storage (after wait): {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(libraryPath);
                 }
 
@@ -138,6 +150,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!string.IsNullOrEmpty(authorPath))
                 {
                     _logger.LogInformation("Image already in author storage (after wait): {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(authorPath);
                 }
 
@@ -145,6 +158,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!string.IsNullOrEmpty(seriesPath))
                 {
                     _logger.LogInformation("Image already in series storage (after wait): {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(seriesPath);
                 }
 
@@ -152,6 +166,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!string.IsNullOrEmpty(tempExisting))
                 {
                     _logger.LogInformation("Image already cached (after wait): {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await ClearMissingAsync(identifier);
                     return GetRelativePath(tempExisting);
                 }
 
@@ -204,6 +219,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 }
 
                 await File.WriteAllBytesAsync(filePath, imageBytes);
+                await ClearMissingAsync(identifier);
 
                 _logger.LogInformation("Image cached successfully: {FilePath}", LogRedaction.SanitizeText(filePath));
                 return GetRelativePath(filePath);
