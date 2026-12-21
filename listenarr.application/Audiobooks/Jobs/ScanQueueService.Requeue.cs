@@ -77,7 +77,8 @@ public partial class ScanQueueService
             original.CorrelationId,
             original.DownloadId,
             original.IsAuthoritativeScope,
-            original.AuthorizationMode));
+            original.AuthorizationMode,
+            original.TrackedFilesOnly));
     }
 
     private async Task CompleteReservationAsync(
@@ -173,6 +174,7 @@ public partial class ScanQueueService
         Error = job.Error,
         CorrelationId = job.CorrelationId,
         DownloadId = job.DownloadId,
+        TrackedFilesOnly = job.TrackedFilesOnly,
         MoveScanHandoffId = job.MoveScanHandoffId,
         MoveScanAttemptGeneration = job.MoveScanAttemptGeneration,
         ExpectedMoveBasePath = job.ExpectedMoveBasePath,

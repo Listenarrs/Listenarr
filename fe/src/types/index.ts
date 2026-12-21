@@ -152,6 +152,7 @@ export interface Download {
     | 'Moved'
     | 'ImportPending'
     | 'ImportBlocked'
+    | 'QualitySkipped'
   progress: number
   totalSize: number
   downloadedSize: number

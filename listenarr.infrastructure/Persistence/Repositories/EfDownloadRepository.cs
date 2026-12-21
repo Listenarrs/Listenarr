@@ -66,7 +66,7 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             await using var transaction = ctx.Database.IsRelational()
                 ? await ctx.Database.BeginTransactionAsync(ct) : null;
             var current = await ctx.Downloads.AsNoTracking().SingleOrDefaultAsync(download => download.Id == expected.Id, ct);
-            if (!MatchesClientPollState(current, expected))
+            if (current?.Status == DownloadStatus.QualitySkipped || !MatchesClientPollState(current, expected))
             {
                 return false;
             }
@@ -114,7 +114,7 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             try
             {
                 var affected = await ctx.Downloads
-                    .Where(d => d.Id == id && d.Status == DownloadStatus.ImportBlocked)
+                    .Where(d => d.Id == id && (d.Status == DownloadStatus.ImportBlocked || d.Status == DownloadStatus.QualitySkipped))
                     .ExecuteUpdateAsync(updates => updates
                         .SetProperty(d => d.Status, DownloadStatus.ImportPending)
                         .SetProperty(d => d.ImportBlockReason, (string?)null)
@@ -252,12 +252,12 @@ namespace Listenarr.Infrastructure.Persistence.Repositories
             await using var ctx = await _dbFactory.CreateDbContextAsync();
             var ddl = await ctx.Downloads
                 .AsNoTracking()
-                .Where(d => d.DownloadClientId == DirectDownloadMetadataKeys.ClientId && d.Status != DownloadStatus.Moved)
+                .Where(d => d.DownloadClientId == DirectDownloadMetadataKeys.ClientId && d.Status != DownloadStatus.QualitySkipped && d.Status != DownloadStatus.Moved)
                 .ToListAsync();
             var nonDdl = await ctx.Downloads
                 .AsNoTracking()
                 .Where(d => d.DownloadClientId != DirectDownloadMetadataKeys.ClientId)
-                .Where(d => d.Status != DownloadStatus.Moved && d.Status != DownloadStatus.Failed)
+                .Where(d => d.Status != DownloadStatus.QualitySkipped && d.Status != DownloadStatus.Moved && d.Status != DownloadStatus.Failed)
                 .Where(d => d.Status != DownloadStatus.Completed || string.IsNullOrEmpty(d.FinalPath))
                 .ToListAsync();
             return ddl.Concat(nonDdl).ToList();

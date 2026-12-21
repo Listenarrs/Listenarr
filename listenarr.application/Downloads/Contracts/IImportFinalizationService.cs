@@ -11,6 +11,18 @@ namespace Listenarr.Application.Downloads.Contracts
 {
     public interface IImportFinalizationService
     {
+        Task ReplaceReleaseAsync(Audiobook book, DownloadProcessingJob job, IReadOnlyList<UpgradeFile> files,
+            IReadOnlyList<UpgradeFile> originals, CancellationToken ct);
+
+        Task RecoverReplacementsAsync(CancellationToken ct);
+
+        Task SkipQualityAsync(
+            string jobId,
+            string correlationId,
+            IReadOnlyCollection<ImportResult> results,
+            CancellationToken ct);
+
+
         Task FinalizeAsync(
             string jobId,
             string downloadId,

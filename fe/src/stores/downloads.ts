@@ -46,6 +46,7 @@ export const useDownloadsStore = defineStore('downloads', () => {
     if (normalized === 'moved') return 'Moved'
     if (normalized === 'importpending') return 'ImportPending'
     if (normalized === 'importblocked') return 'ImportBlocked'
+    if (normalized === 'qualityskipped') return 'QualitySkipped'
     return 'Queued'
   }
 

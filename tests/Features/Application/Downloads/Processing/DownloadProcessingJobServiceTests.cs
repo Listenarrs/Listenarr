@@ -279,9 +279,11 @@ namespace Listenarr.Tests.Features.Application.Downloads.Processing
             Assert.Equal(existingFile, file.Path);
             Assert.Equal(320000, file.Bitrate);
 
-            // Download should be imported
+            // Rejection is terminal without an import.
             download = await _downloadRepository.GetByIdAsync(download.Id);
-            Assert.Equal(DownloadStatus.Moved, download.Status);
+            Assert.Equal(DownloadStatus.QualitySkipped, download.Status);
+            Assert.Null(download.LastImportedAt);
+            Assert.True(job.HasCheckpoint("QualitySkipped"));
         }
 
         [Fact]

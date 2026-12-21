@@ -67,17 +67,18 @@ namespace Listenarr.Application.Downloads.Processing
                 return existingActive.Id;
             }
 
-            var failedJob = (await jobRepository.GetByDownloadIdAsync(download.Id))
-                .Where(j => j.Status == ProcessingJobStatus.Failed)
+            var lastAttempt = (await jobRepository.GetByDownloadIdAsync(download.Id))
+                .Where(j => j.Status is ProcessingJobStatus.Failed or ProcessingJobStatus.Completed)
                 .OrderByDescending(j => j.CreatedAt)
                 .FirstOrDefault();
+            var failedJob = lastAttempt?.Status == ProcessingJobStatus.Failed ? lastAttempt : null;
             if (failedJob == null)
             {
                 // A late request can arrive after the import already finished (for example a stale retry that
                 // overwrote the download status). The completed job holds the checkpoints, so adding a fresh
                 // job without them would re-run the import against a source that has already been moved.
                 var recentCompleted = await jobRepository.GetRecentCompletedByDownloadIdAsync(download.Id, DateTime.UtcNow.AddSeconds(-300));
-                if (recentCompleted != null)
+                if (recentCompleted != null && !recentCompleted.HasCheckpoint(HistoryEvents.QualitySkipped))
                 {
                     logger.LogInformation("Download {DownloadId} has a recent completed job {JobId}, not requeuing", download.Id, recentCompleted.Id);
                     return recentCompleted.Id;
@@ -160,19 +161,16 @@ namespace Listenarr.Application.Downloads.Processing
 
         public async Task<DownloadProcessingJob?> GetNextJobAsync()
         {
-            try
-            {
-                var jobs = await jobRepository.GetJobsByStatusAsync(ProcessingJobStatus.Pending);
-                return jobs
-                    .Where(j => j.NextRetryAt == null || j.NextRetryAt <= DateTime.UtcNow)
-                    .OrderByDescending(j => j.Priority)
-                    .ThenBy(j => j.CreatedAt)
-                    .First();
-            }
-            catch (Exception)
-            {
-                return null;
-            }
+            var jobs = await jobRepository.GetJobsByStatusAsync(ProcessingJobStatus.Pending);
+            var now = timeProvider.GetUtcNow().UtcDateTime;
+            return jobs
+                .Where(j => j.NextRetryAt == null || j.NextRetryAt <= now)
+                .OrderByDescending(j => j.Priority)
+                // Rejoin the queue when the delay expires, behind jobs already waiting.
+                .ThenBy(j => j.NextRetryAt ?? j.CreatedAt)
+                .ThenBy(j => j.NextRetryAt.HasValue)
+                .ThenBy(j => j.Id, StringComparer.Ordinal)
+                .FirstOrDefault();
         }
 
         public async Task<List<DownloadProcessingJob>> GetRetryJobsAsync()

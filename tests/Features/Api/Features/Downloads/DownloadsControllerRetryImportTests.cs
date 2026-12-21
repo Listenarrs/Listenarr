@@ -18,6 +18,7 @@
 using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Listenarr.Tests.Features.Api.Features.Downloads
 {
@@ -138,6 +139,50 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
 
             var badRequest = Assert.IsType<BadRequestObjectResult>(result);
             Assert.Equal("Downloading", ReadProperty(badRequest.Value, "status"));
+        }
+
+        [Fact]
+        public async Task ManualRetryAfterSkip_CreatesOneFreshJob()
+        {
+            var d = await _downloadRepository.AddAsync(new DownloadBuilder().WithId("manual").WithStatus(DownloadStatus.QualitySkipped).Build());
+            var oldFailure = new DownloadProcessingJobBuilder().WithDownload(d)
+                .WithCreatedAt(DateTime.UtcNow.AddHours(-1)).WithFailed(DateTime.UtcNow.AddMinutes(-20)).Build();
+            oldFailure.SetCheckpoint("FilesImported");
+            await _downloadProcessingJobRepository.AddAsync(oldFailure);
+            var previous = new DownloadProcessingJobBuilder().WithDownload(d).WithCompleted(DateTime.UtcNow).Build();
+            previous.SetCheckpoint("QualitySkipped");
+            await _downloadProcessingJobRepository.AddAsync(previous);
+            Assert.IsType<OkObjectResult>(await CreateController().RetryBlockedImport(d.Id));
+            Assert.IsType<OkObjectResult>(await CreateController().RetryBlockedImport(d.Id));
+            Assert.Equal(DownloadStatus.ImportPending, (await _downloadRepository.GetByIdAsync(d.Id))!.Status);
+            var jobs = await _downloadProcessingJobRepository.GetByDownloadIdAsync(d.Id);
+            var pending = Assert.Single(jobs, j => j.Status == ProcessingJobStatus.Pending);
+            Assert.False(pending.HasCheckpoint("FilesImported"));
+            Assert.False(pending.HasCheckpoint("QualitySkipped"));
+        }
+
+        [Fact]
+        public async Task InterruptedSkip_RollsBackThenReplaysExactlyOnce()
+        {
+            var d = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithId("rollback").WithStatus(DownloadStatus.ImportPending).Build());
+            var job = await _downloadProcessingJobRepository.AddAsync(new DownloadProcessingJobBuilder()
+                .WithDownload(d).WithProcessing(DateTime.UtcNow).Build());
+            var service = _provider.GetRequiredService<IImportFinalizationService>();
+            await using var db = await _provider.GetRequiredService<IDbContextFactory<ListenArrDbContext>>().CreateDbContextAsync();
+            await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER fail_skip BEFORE INSERT ON History WHEN NEW.EventType='QualitySkipped' BEGIN SELECT RAISE(ABORT,'simulated write failure'); END;");
+            Task Save() => service.SkipQualityAsync(job.Id, "rollback", [ImportResult.QualitySkip("quality rejected", "source.mp3")], default);
+            var error = await Assert.ThrowsAsync<Listenarr.Application.Common.PersistenceException>(Save);
+            Assert.Contains("simulated write failure", error.GetBaseException().Message);
+            Assert.Equal(DownloadStatus.ImportPending, (await _downloadRepository.GetByIdAsync(d.Id))!.Status);
+            Assert.Equal(ProcessingJobStatus.Processing, (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!.Status);
+            Assert.False(await db.History.AnyAsync(h => h.CorrelationId == "rollback"));
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_skip");
+            await Save();
+            await Save();
+            Assert.Equal(2, await db.History.CountAsync(h => h.CorrelationId == "rollback"));
+            Assert.Equal(DownloadStatus.QualitySkipped, (await _downloadRepository.GetByIdAsync(d.Id))!.Status);
+            Assert.Equal(ProcessingJobStatus.Completed, (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!.Status);
         }
 
         private async Task<Download> AddBlockedDownloadAsync(string id, int? audiobookId = null)
