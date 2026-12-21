@@ -135,7 +135,7 @@ namespace Listenarr.Application.Security.Redaction
                     await TryProcessHostRunAsync(previous, cancellationToken))
                     return true;
 
-                if (current == '"')
+                if (current is '"' or '\'')
                     return await TryProcessQuotedCredentialAssignmentAsync(cancellationToken);
 
                 if (current == '<')

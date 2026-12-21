@@ -473,6 +473,9 @@ public sealed class SystemLogExportTests : BaseTests
     [InlineData("{\"\\u0050ASSWORD\":\"S3CR3T\"}", "{\"\\u0050ASSWORD\":\"[redacted]\"}")]
     [InlineData("{\"password\":'S3CR3T'}", "{\"password\":'[redacted]'}")]
     [InlineData("{\"password\":\"a\\\"b\"}", "{\"password\":\"[redacted]\"}")]
+    [InlineData("'password':'S3CR3T'", "'password':'[redacted]'")]
+    [InlineData("'api_key': 'S3CR3T'", "'api_key': '[redacted]'")]
+    [InlineData("'pass\\u0077ord':'S3CR3T'", "'pass\\u0077ord':'[redacted]'")]
     public async Task DownloadLogs_RedactsQuotedCredentialValuesAndJsonWhitespaceOrEscapes(
         string raw, string expected)
     {

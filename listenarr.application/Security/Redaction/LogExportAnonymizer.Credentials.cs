@@ -89,7 +89,7 @@ namespace Listenarr.Application.Security.Redaction
                 CancellationToken cancellationToken)
             {
                 var span = _reader.Available;
-                if (!TryReadQuotedCredentialKey(span, out var keyEnd)) return false;
+                if (!TryReadQuotedCredentialKey(span, span[0], out var keyEnd)) return false;
 
                 Append(span[..keyEnd]);
                 Consume(keyEnd);
@@ -125,10 +125,11 @@ namespace Listenarr.Application.Security.Redaction
                 return true;
             }
 
-            private static bool TryReadQuotedCredentialKey(ReadOnlySpan<char> span, out int keyEnd)
+            private static bool TryReadQuotedCredentialKey(ReadOnlySpan<char> span, char quote,
+                out int keyEnd)
             {
                 keyEnd = 0;
-                if (span.Length < 3 || span[0] != '"') return false;
+                if (span.Length < 3 || span[0] != quote) return false;
                 var limit = Math.Min(span.Length, MaxQueryNameChars * 6 + 2);
                 Span<char> decoded = stackalloc char[MaxQueryNameChars];
                 var decodedLength = 0;
@@ -136,7 +137,7 @@ namespace Listenarr.Application.Security.Redaction
                 while (position < limit)
                 {
                     var c = span[position];
-                    if (c == '"')
+                    if (c == quote)
                     {
                         keyEnd = position + 1;
                         return decodedLength > 0 &&
