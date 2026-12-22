@@ -17,6 +17,7 @@
  */
 import { computed, onScopeDispose, ref } from 'vue'
 import { apiService } from '@/services/api'
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import type { Audiobook, SearchResult } from '@/types'
 import { logger } from '@/utils/logger'
 import { useConfigurationStore } from '@/stores/configuration'
@@ -161,7 +162,7 @@ export function useRepairBooks(audiobookIds: () => number[]) {
       repairRows.value = loadedRepairRows
     } catch (e) {
       if (!isLatestLoad()) return
-      loadError.value = e instanceof Error ? e.message : 'Failed to load the selected audiobooks'
+      loadError.value = getApiDisplayMessage(e, 'Failed to load the selected audiobooks')
     } finally {
       if (isLatestLoad()) isLoading.value = false
     }
@@ -314,7 +315,7 @@ export function useRepairBooks(audiobookIds: () => number[]) {
   // saying so, so step 2 shows them and each can be retried; nothing is left "repairing"
   function stopRun(queuedRepairRows: RepairRow[], error: unknown) {
     logger.error('Repair Books: the repairs stopped', error)
-    const reason = error instanceof Error ? error.message : 'unknown error'
+    const reason = getApiDisplayMessage(error, 'unknown error')
     for (const repairRow of queuedRepairRows) {
       const state = repairRow.repairTask?.state
       if (state && state !== 'waiting' && state !== 'running') continue
@@ -392,7 +393,7 @@ export function useRepairBooks(audiobookIds: () => number[]) {
         try {
           book = await apiService.getAudiobook(repairRow.audiobookId)
         } catch (e) {
-          readBackError = e instanceof Error ? e.message : 'unknown error'
+          readBackError = getApiDisplayMessage(e, 'unknown error')
         }
       const shownRecord = book ?? (isOtherRecord ? null : repairRow.plannedRecord)
       if (shownRecord) {
@@ -426,7 +427,7 @@ export function useRepairBooks(audiobookIds: () => number[]) {
       // Ticked for Organize as soon as it is repaired
       audiobookIdsToOrganize.value = [...audiobookIdsToOrganize.value, repairRow.audiobookId]
     } catch (e) {
-      const errorMessage = e instanceof Error ? e.message : 'Repair failed'
+      const errorMessage = getApiDisplayMessage(e, 'Repair failed')
       // Something saved but its metadata not read: repaired in part, pointing at the picked record
       if (isAsinSaved || isEmptied)
         repairRow.recordAfter = {

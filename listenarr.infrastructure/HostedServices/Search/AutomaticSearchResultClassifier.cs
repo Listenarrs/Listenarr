@@ -72,8 +72,8 @@ namespace Listenarr.Infrastructure.HostedServices.Search
                 return true;
             }
 
-            _logger.LogWarning("Unable to determine result type for '{Title}' from source '{Source}'. No MagnetLink, TorrentUrl, or NzbUrl found. Defaulting to NZB.",
-                result.Title, result.Source);
+            _logger.LogWarning("Unable to determine result type from source '{Source}'. No MagnetLink, TorrentUrl, or NzbUrl found. Defaulting to NZB.",
+                result.Source);
             return false;
         }
     }

@@ -34,20 +34,19 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             ArgumentNullException.ThrowIfNull(client);
             if (string.IsNullOrEmpty(id)) throw new ArgumentNullException(nameof(id));
 
-            var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
-
             try
             {
+                var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
                 using var httpClient = _httpClientFactory.CreateClient(_clientType);
                 using var loginData = QbittorrentCookieSession.CreateLoginContent(client);
 
-                using var loginResp = await httpClient.PostAsync($"{baseUrl}/api/v2/auth/login", loginData, ct);
+                using var loginResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/auth/login", DiagnosticHttpRoute.QbittorrentLogin, client, ct, loginData);
                 if (!loginResp.IsSuccessStatusCode)
                 {
                     if (loginResp.StatusCode == HttpStatusCode.Forbidden)
                     {
                         // 403 may mean auth is disabled — probe a version endpoint to confirm
-                        using var testResp = await httpClient.GetAsync($"{baseUrl}/api/v2/app/version", ct);
+                        using var testResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/app/version", DiagnosticHttpRoute.QbittorrentVersion, client, ct);
                         if (!testResp.IsSuccessStatusCode)
                         {
                             _logger.LogWarning("qBittorrent auth appears enabled and credentials are invalid for client {ClientId}", client.Id);
@@ -68,20 +67,19 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     new KeyValuePair<string, string>("deleteFiles", deleteFiles ? "true" : "false")
                 });
 
-                using var deleteResp = await httpClient.PostAsync($"{baseUrl}/api/v2/torrents/delete", deleteData, ct);
+                using var deleteResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/torrents/delete", DiagnosticHttpRoute.QbittorrentDelete, client, ct, deleteData);
                 if (!deleteResp.IsSuccessStatusCode)
                 {
-                    var body = await deleteResp.Content.ReadAsStringAsync(ct);
-                    _logger.LogWarning("qBittorrent delete returned {Status}: {Body}", deleteResp.StatusCode, LogRedaction.RedactText(body, LogRedaction.GetSensitiveValuesFromEnvironment()));
+                    _logger.LogWarning("qBittorrent delete returned {Status}", deleteResp.StatusCode);
                     return false;
                 }
 
-                _logger.LogInformation("Removed torrent {Id} from qBittorrent (deleteFiles={DeleteFiles})", LogRedaction.SanitizeText(id), deleteFiles);
+                _logger.LogInformation("Removed torrent from qBittorrent (deleteFiles={DeleteFiles})", deleteFiles);
                 return true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error removing torrent from qBittorrent: {Id}", LogRedaction.SanitizeText(id));
+                _logger.LogError("Error removing torrent from qBittorrent ({ExceptionType})", ex.GetType().Name);
                 return false;
             }
         }

@@ -39,10 +39,10 @@ namespace Listenarr.Api.Middleware
 
         public async Task InvokeAsync(HttpContext context)
         {
-            var method = context.Request.Method;
+            var method = RequestLogDiagnostics.Method(context);
             var path = context.Request.Path.Value ?? string.Empty;
             var normalizedApiPath = NormalizeApiVersionedPath(path);
-            _logger?.LogDebug("AntiforgeryMiddleware: incoming request {Method} {Path}", method, path);
+            _logger?.LogDebug("AntiforgeryMiddleware: incoming request {Method} {Route}", method, RequestLogDiagnostics.Route(context));
 
             // Only validate for unsafe HTTP methods
             if (HttpMethods.IsPost(context.Request.Method)
@@ -98,63 +98,12 @@ namespace Listenarr.Api.Middleware
                 }
                 catch (AntiforgeryValidationException ex)
                 {
-                    // Log safe debug info to help diagnose antiforgery mismatches during development.
-                    try
-                    {
-                        var hdr = context.Request.Headers["X-XSRF-TOKEN"].FirstOrDefault();
-                        var hdrLen = hdr?.Length ?? 0;
-                        var cookieNames = string.Join(',', context.Request.Cookies.Keys);
-                        // Try to capture the antiforgery cookie value prefix (masked) for diagnosis.
-                        string? cookiePrefix = null;
-                        try
-                        {
-                            var afCookie = context.Request.Cookies.FirstOrDefault(kv => kv.Key?.StartsWith(".AspNetCore.Antiforgery") == true);
-                            var cookieVal = afCookie.Value;
-                            if (!string.IsNullOrEmpty(cookieVal))
-                            {
-                                cookiePrefix = cookieVal.Length <= 8 ? cookieVal : cookieVal.Substring(0, 8);
-                            }
-                        }
-                        catch (Exception cookieEx) when (cookieEx is not OperationCanceledException && cookieEx is not OutOfMemoryException && cookieEx is not StackOverflowException)
-                        {
-                            _logger?.LogDebug(cookieEx, "Failed reading antiforgery cookie prefix for diagnostics");
-                        }
-
-                        var headerPrefix = string.Empty;
-                        if (!string.IsNullOrEmpty(hdr))
-                        {
-                            headerPrefix = hdr.Length <= 8 ? hdr : hdr.Substring(0, 8);
-                        }
-
-                        var equalPrefixes = string.Equals(headerPrefix, cookiePrefix, System.StringComparison.Ordinal);
-
-                        // Capture a masked view of the current principal for diagnostics
-                        bool principalAuthenticated = false;
-                        string? principalNameMask = null;
-                        int principalClaims = 0;
-                        var hasAuthorizationHeader = !string.IsNullOrWhiteSpace(context.Request.Headers["Authorization"].FirstOrDefault());
-                        try
-                        {
-                            var user = context.User;
-                            principalAuthenticated = user?.Identity?.IsAuthenticated ?? false;
-                            principalClaims = user?.Claims?.Count() ?? 0;
-                            if (principalAuthenticated)
-                            {
-                                var pname = user?.Identity?.Name ?? user?.FindFirst("sub")?.Value ?? user?.FindFirst("name")?.Value;
-                                if (!string.IsNullOrEmpty(pname)) principalNameMask = pname.Length <= 8 ? pname : pname.Substring(0, 8);
-                            }
-                        }
-                        catch (Exception ex2) when (ex2 is not OperationCanceledException && ex2 is not OutOfMemoryException && ex2 is not StackOverflowException)
-                        {
-                            _logger?.LogDebug(ex2, "Failed capturing principal diagnostics during antiforgery validation failure");
-                        }
-
-                        _logger?.LogWarning(ex, "Antiforgery validation failed. Method={Method}, Path={Path}, HeaderLength={HeaderLength}, CookieNames={CookieNames}, HeaderPrefix={HeaderPrefix}, CookiePrefix={CookiePrefix}, PrefixesEqual={PrefixesEqual}, PrincipalAuthenticated={PrincipalAuthenticated}, PrincipalNameMask={PrincipalNameMask}, PrincipalClaims={PrincipalClaims}, HasAuthorizationHeader={HasAuthorizationHeader}", method, path, hdrLen, cookieNames, headerPrefix, cookiePrefix, equalPrefixes, principalAuthenticated, principalNameMask, principalClaims, hasAuthorizationHeader);
-                    }
-                    catch (Exception logEx) when (logEx is not OperationCanceledException && logEx is not OutOfMemoryException && logEx is not StackOverflowException)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"AntiforgeryValidationMiddleware logging failed: {logEx.Message}");
-                    }
+                    // Never record token fragments or validation exceptions: malformed inputs
+                    // and exception messages can contain complete credentials.
+                    _logger?.LogWarning("Antiforgery validation failed. Method={Method}, HeaderPresent={HeaderPresent}, AntiforgeryCookiePresent={CookiePresent}, PrincipalAuthenticated={PrincipalAuthenticated}, ExceptionType={ExceptionType}",
+                        method, context.Request.Headers.ContainsKey("X-XSRF-TOKEN"),
+                        context.Request.Cookies.Keys.Any(key => key.StartsWith(".AspNetCore.Antiforgery", StringComparison.Ordinal)),
+                        context.User?.Identity?.IsAuthenticated == true, ex.GetType().Name);
 
                     context.Response.StatusCode = StatusCodes.Status400BadRequest;
                     await context.Response.WriteAsJsonAsync(new { message = "Invalid or missing CSRF token" });

@@ -293,6 +293,7 @@
 import { ref, reactive, onMounted, nextTick } from 'vue'
 import { useConfigurationStore } from '@/stores/configuration'
 import { useToast } from '@/services/toastService'
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { errorTracking } from '@/services/errorTracking'
 import type { DownloadClientConfiguration, RemotePathMapping } from '@/types'
 import DownloadClientFormModal from '@/components/domain/download/DownloadClientFormModal.vue'
@@ -339,22 +340,6 @@ const mappingToEdit = ref<RemotePathMapping | null>(null)
 const mappingToDelete = ref<RemotePathMapping | null>(null)
 
 // Functions
-const formatApiError = (error: unknown): string => {
-  const e = error as { response?: { data?: unknown }; message?: unknown } | undefined
-  const data = e?.response?.data
-  if (data) {
-    if (typeof data === 'string') return data
-    if (data && typeof data === 'object') {
-      const obj = data as Record<string, unknown>
-      if (typeof obj.message === 'string') return obj.message
-      if (typeof obj.error === 'string') return obj.error
-      if (typeof obj.title === 'string') return obj.title
-    }
-  }
-  if (typeof e?.message === 'string') return e!.message as string
-  return 'An unknown error occurred'
-}
-
 const getMappingsForClient = (client: DownloadClientConfiguration): RemotePathMapping[] => {
   const assignedIds = new Set<number>()
   try {
@@ -392,7 +377,7 @@ const toggleDownloadClientFunc = async (client: DownloadClientConfiguration) => 
       component: 'DownloadClientsTab',
       operation: 'toggleDownloadClient',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Toggle failed', errorMessage)
   }
 }
@@ -422,7 +407,7 @@ const testClient = async (client: DownloadClientConfiguration) => {
       )
       await nextTick()
     } else {
-      const errorMessage = formatApiError({ response: { data: result.message } })
+      const errorMessage = result.message || 'Download client test failed'
       toast.error('Download client test failed', errorMessage)
       const index = configStore.downloadClientConfigurations.findIndex((c) => c.id === client.id)
       if (index !== -1 && result.client) {
@@ -441,7 +426,7 @@ const testClient = async (client: DownloadClientConfiguration) => {
       component: 'DownloadClientsTab',
       operation: 'testDownloadClient',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Download client test failed', errorMessage)
     lastClientTestResults[client.id] = 'fail'
     console.debug(
@@ -476,7 +461,7 @@ const executeDeleteClient = async (id?: string) => {
       component: 'DownloadClientsTab',
       operation: 'deleteDownloadClient',
     })
-    const errorMessage = formatApiError(error)
+    const errorMessage = getApiDisplayMessage(error, 'An unknown error occurred')
     toast.error('Delete failed', errorMessage)
   } finally {
     clientToDelete.value = null

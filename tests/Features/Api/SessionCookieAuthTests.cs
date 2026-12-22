@@ -18,6 +18,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Listenarr.Application.Security.Outbound;
 using Listenarr.Tests.Common;
 using Listenarr.Tests.Mocks.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -34,6 +35,30 @@ namespace Listenarr.Tests.Features.Api
         public SessionCookieAuthTests(ListenarrWebApplicationFactory factory)
         {
             _factory = factory;
+        }
+
+        [Fact]
+        public async Task Logout_UsesSessionCookieWithoutLoggingPrincipalOrCredential()
+        {
+            const string marker = "synthetic-logout-credential";
+            var logs = new CredentialLogRecorder<AccountController>();
+            var sessions = new Mock<ISessionService>();
+            var context = new DefaultHttpContext();
+            context.Request.Headers.Cookie = "listenarr_session=" + marker;
+            context.User = new System.Security.Claims.ClaimsPrincipal(
+                new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, marker)], "Session"));
+            var controller = new AccountController(
+                new StartupConfigServiceMock(new StartupConfig { AuthenticationRequired = "Enabled" }),
+                logs, Mock.Of<IUserService>(), Mock.Of<ILoginRateLimiter>(), sessions.Object)
+            {
+                ControllerContext = new ControllerContext { HttpContext = context }
+            };
+
+            Assert.IsType<OkObjectResult>(await controller.Logout());
+            sessions.Verify(service => service.InvalidateSessionAsync(marker), Times.Once);
+            logs.AssertNoCredentials(marker, SecurityRequestUtils.HashSecretForLog(marker));
+            Assert.Contains(logs.Lines, line => line.Contains("Session invalidated", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -393,6 +418,28 @@ namespace Listenarr.Tests.Features.Api
             var resp = await client.SendAsync(request);
 
             Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        }
+
+        [Theory]
+        [InlineData(false, HttpStatusCode.Forbidden)]
+        [InlineData(true, HttpStatusCode.OK)]
+        public async Task LogEndpoints_RequireElevatedSession(bool administrator, HttpStatusCode expected)
+        {
+            using var factory = CreateAuthEnabledFactory("true", apiKey: "synthetic-log-key");
+            var apiBase = TestUtils.ResolveApiBasePath(factory.Services);
+            using var scope = factory.Services.CreateScope();
+            var sessions = scope.ServiceProvider.GetRequiredService<ISessionService>();
+            var token = await sessions.CreateSessionAsync("log-user", administrator, false);
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+            client.DefaultRequestHeaders.Add("Cookie", $"listenarr_session={token}");
+
+            using var recent = await client.GetAsync($"{apiBase}/system/logs");
+            using var export = await client.GetAsync($"{apiBase}/system/logs/download");
+            using var content = new StringContent("");
+            using var negotiate = await client.PostAsync("/HUBS/LOGS/NEGOTIATE?negotiateVersion=1", content);
+            Assert.Equal(expected, recent.StatusCode);
+            Assert.Equal(expected, export.StatusCode);
+            Assert.Equal(expected, negotiate.StatusCode);
         }
 
         [Fact]

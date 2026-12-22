@@ -15,10 +15,33 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-using System.Text.RegularExpressions;
 
 namespace Listenarr.Application.Security.Redaction
 {
+    public enum DiagnosticHttpRoute
+    {
+        IndexerApi,
+        SabnzbdApi,
+        TransmissionRpc,
+        QbittorrentLogin,
+        QbittorrentAdd,
+        QbittorrentVersion,
+        QbittorrentInfo,
+        QbittorrentFiles,
+        QbittorrentProperties,
+        QbittorrentPreferences,
+        QbittorrentDelete,
+        QbittorrentSetCategory,
+        QbittorrentForceStart,
+        QbittorrentAddTrackers,
+        DelugeRpc,
+        NzbgetRpc,
+        ProwlarrIndexers,
+        ProwlarrTags,
+        MamSearch,
+        MamDetails
+    }
+
     public static class LogRedaction
     {
         // Default secret environment keys we consider sensitive
@@ -32,44 +55,76 @@ namespace Listenarr.Application.Security.Redaction
             "TOKEN"
         ];
 
-        // Redact occurrences of known secret values in a freeform text block.
+        // Match the original text rather than repeatedly rewriting it. Overlapping secrets
+        // (for example "abc" and "bcdef") must not leave a suffix behind after masking.
         public static string RedactText(string? text, IEnumerable<string?>? secretValues = null)
         {
             if (string.IsNullOrEmpty(text)) return string.Empty;
 
-            var redacted = text!;
-
-            // Combine provided secret values with any values discovered in the environment.
-            // This ensures callers that don't pass explicit secrets still redact known env vars.
-            var envSecrets = GetSensitiveValuesFromEnvironment();
-            var combined = (secretValues ?? Enumerable.Empty<string?>())
-                .Concat(envSecrets)
-                .Where(v => !string.IsNullOrEmpty(v))
-                .Select(v => v!)
-                .Distinct(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var s in combined)
+            int[]? matchEnds = null;
+            foreach (var value in GetSecretRepresentations(secretValues))
             {
+                var start = 0;
+                while (start < text.Length)
+                {
+                    var index = text.IndexOf(value, start, StringComparison.OrdinalIgnoreCase);
+                    if (index < 0) break;
+                    matchEnds ??= new int[text.Length];
+                    matchEnds[index] = Math.Max(matchEnds[index], index + value.Length);
+                    start = index + 1;
+                }
+            }
+
+            if (matchEnds == null) return text;
+
+            var result = new System.Text.StringBuilder(text.Length);
+            for (var index = 0; index < text.Length;)
+            {
+                var end = matchEnds[index];
+                if (end == 0)
+                {
+                    result.Append(text[index++]);
+                    continue;
+                }
+
+                // Extend over any overlapping match before emitting one placeholder.
+                for (var next = index + 1; next < end; next++)
+                    end = Math.Max(end, matchEnds[next]);
+
+                result.Append("<redacted>");
+                index = end;
+            }
+
+            return result.ToString();
+        }
+
+        // Known-secret matching is defense in depth for approved diagnostic fields, not
+        // permission to log arbitrary third-party payloads. No secret catalog is retained.
+        private static HashSet<string> GetSecretRepresentations(IEnumerable<string?>? secretValues)
+        {
+            var values = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var secret in (secretValues ?? Enumerable.Empty<string?>()).Concat(GetSensitiveValuesFromEnvironment()))
+            {
+                if (string.IsNullOrEmpty(secret)) continue;
+                values.Add(secret);
                 try
                 {
-                    if (string.IsNullOrEmpty(s)) continue;
-                    // Use Regex.Replace with escaped secret for robust, case-insensitive replacement
-                    redacted = Regex.Replace(redacted, Regex.Escape(s), "<redacted>", RegexOptions.IgnoreCase);
+                    var escaped = Uri.EscapeDataString(secret);
+                    values.Add(escaped);
+                    values.Add(Uri.EscapeDataString(escaped));
+                    values.Add(System.Net.WebUtility.UrlEncode(secret));
+                    values.Add(System.Text.Json.JsonEncodedText.Encode(secret).ToString());
+                    values.Add(System.Text.Json.JsonEncodedText.Encode(secret,
+                        System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString());
                 }
-                catch (Exception caughtEx_1) when (caughtEx_1 is not OperationCanceledException && caughtEx_1 is not OutOfMemoryException && caughtEx_1 is not StackOverflowException)
+                catch (Exception ex) when (ex is ArgumentException or UriFormatException)
                 {
-                    System.Diagnostics.Debug.WriteLine("Suppressed non-fatal exception in catch block.");
+                    // The original literal is still registered if an encoder rejects it.
                 }
             }
 
-            // If there are known secrets in the environment but none were replaced (edge cases),
-            // append a generic marker to ensure logs cannot leak values and tests reliably observe redaction.
-            if (combined.Any() && !redacted.Contains("<redacted>", StringComparison.OrdinalIgnoreCase))
-            {
-                redacted = redacted + " <redacted>";
-            }
-
-            return redacted;
+            values.Remove(string.Empty);
+            return values;
         }
 
         // Mask environment dictionary values for logging. Caller can map StringDictionary to IEnumerable of keys/values.
@@ -106,24 +161,121 @@ namespace Listenarr.Application.Security.Redaction
             return vals;
         }
 
-        // Sanitize URL for logging by removing query parameters and credentials
-        public static string SanitizeUrl(string? url)
+        // URLs are diagnostic representations only. Never use them to construct requests.
+        // Unknown paths, query names and values may contain bearer credentials.
+        public static string SanitizeUrl(string? url, IEnumerable<string?>? secretValues = null)
         {
-            if (string.IsNullOrWhiteSpace(url))
-                return "[empty-url]";
+            if (string.IsNullOrWhiteSpace(url)) return "[empty-url]";
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                return "[invalid-url]";
 
+            var portSuffix = uri.IsDefaultPort ? string.Empty : $":{uri.Port}";
+            var origin = $"{uri.Scheme}://{uri.Host}{portSuffix}";
+            string dnsOrigin;
             try
             {
-                var uri = new Uri(url);
-                // Remove userinfo (username:password@) and query parameters, but preserve port
-                var portSuffix = uri.IsDefaultPort ? string.Empty : $":{uri.Port}";
-                return $"{uri.Scheme}://{uri.Host}{portSuffix}{uri.AbsolutePath}";
+                dnsOrigin = $"{uri.Scheme}://{uri.IdnHost}{portSuffix}";
             }
-            catch (Exception caughtEx_3) when (caughtEx_3 is not OperationCanceledException && caughtEx_3 is not OutOfMemoryException && caughtEx_3 is not StackOverflowException)
+            catch (UriFormatException)
             {
-                // If URL parsing fails, return sanitized placeholder
                 return "[invalid-url]";
             }
+            var authorityStart = url.IndexOf("://", StringComparison.Ordinal);
+            if (authorityStart < 0) return "[redacted-url]";
+            var authorityEnd = url.IndexOfAny(['/', '\\', '?', '#'], authorityStart + 3);
+            if (authorityEnd < 0) authorityEnd = url.Length;
+
+            // Check both the original boundary and normalized host. A secret crossing the
+            // authority/path boundary must not expose its prefix in the diagnostic origin.
+            foreach (var value in GetSecretRepresentations(secretValues))
+            {
+                var index = url.IndexOf(value, StringComparison.OrdinalIgnoreCase);
+                if ((index >= 0 && index < authorityEnd)
+                    || origin.Contains(value, StringComparison.OrdinalIgnoreCase)
+                    || dnsOrigin.Contains(value, StringComparison.OrdinalIgnoreCase))
+                    return "[redacted-url]";
+            }
+
+            return origin;
+        }
+
+        // Route names come from the integration code, not from the configured URL.
+        public static string SanitizeEndpointUrl(string? url, DiagnosticHttpRoute route,
+            IEnumerable<string?>? secretValues = null)
+        {
+            var origin = SanitizeUrl(url, secretValues);
+            if (origin.StartsWith('[') || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                return origin;
+
+            var knownPath = route switch
+            {
+                DiagnosticHttpRoute.IndexerApi or DiagnosticHttpRoute.SabnzbdApi => "/api",
+                DiagnosticHttpRoute.TransmissionRpc => "/transmission/rpc",
+                DiagnosticHttpRoute.QbittorrentLogin => "/api/v2/auth/login",
+                DiagnosticHttpRoute.QbittorrentAdd => "/api/v2/torrents/add",
+                DiagnosticHttpRoute.QbittorrentVersion => "/api/v2/app/version",
+                DiagnosticHttpRoute.QbittorrentInfo => "/api/v2/torrents/info",
+                DiagnosticHttpRoute.QbittorrentFiles => "/api/v2/torrents/files",
+                DiagnosticHttpRoute.QbittorrentProperties => "/api/v2/torrents/properties",
+                DiagnosticHttpRoute.QbittorrentPreferences => "/api/v2/app/preferences",
+                DiagnosticHttpRoute.QbittorrentDelete => "/api/v2/torrents/delete",
+                DiagnosticHttpRoute.QbittorrentSetCategory => "/api/v2/torrents/setCategory",
+                DiagnosticHttpRoute.QbittorrentForceStart => "/api/v2/torrents/setForceStart",
+                DiagnosticHttpRoute.QbittorrentAddTrackers => "/api/v2/torrents/addTrackers",
+                DiagnosticHttpRoute.DelugeRpc => "/json",
+                DiagnosticHttpRoute.NzbgetRpc => "/xmlrpc",
+                DiagnosticHttpRoute.ProwlarrIndexers => "/api/v1/indexer",
+                DiagnosticHttpRoute.ProwlarrTags => "/api/v1/tag",
+                DiagnosticHttpRoute.MamSearch => "/tor/js/loadSearchJSONbasic.php",
+                DiagnosticHttpRoute.MamDetails => "/tor/js/loadTorrentJSONBasic.php",
+                _ => null
+            };
+            if (knownPath != null && uri.AbsolutePath.Equals(knownPath, StringComparison.OrdinalIgnoreCase))
+                return origin + knownPath;
+            if (knownPath != null && uri.AbsolutePath.EndsWith(knownPath, StringComparison.OrdinalIgnoreCase))
+                return origin + "/<redacted>" + knownPath;
+            return origin + "/<redacted>";
+        }
+
+        private static readonly HashSet<string> KnownWebhookHosts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "discord.com", "discordapp.com", "hooks.slack.com", "api.telegram.org",
+            "api.pushover.net", "api.pushbullet.com", "ntfy.sh"
+        };
+
+        // Provider routes are fixed templates, not a copy of the input path. Generic and
+        // unfamiliar destinations may carry capabilities in their authorities as well as paths.
+        public static string SanitizeWebhookUrl(string? url, IEnumerable<string?>? secretValues = null)
+        {
+            var origin = SanitizeUrl(url, secretValues);
+            if (origin.StartsWith('[')
+                || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                return origin;
+
+            var host = uri.IdnHost.TrimEnd('.');
+            if (!KnownWebhookHosts.Contains(host))
+                return "[webhook destination omitted]";
+
+            var path = uri.AbsolutePath;
+            if ((host.Equals("discord.com", StringComparison.OrdinalIgnoreCase)
+                || host.Equals("discordapp.com", StringComparison.OrdinalIgnoreCase))
+                && path.StartsWith("/api/webhooks/", StringComparison.OrdinalIgnoreCase))
+                return origin + "/api/webhooks/<redacted>/<redacted>";
+            if (host.Equals("hooks.slack.com", StringComparison.OrdinalIgnoreCase)
+                && path.StartsWith("/services/", StringComparison.OrdinalIgnoreCase))
+                return origin + "/services/<redacted>/<redacted>/<redacted>";
+            if (host.Equals("api.telegram.org", StringComparison.OrdinalIgnoreCase)
+                && path.StartsWith("/bot", StringComparison.OrdinalIgnoreCase)
+                && path.EndsWith("/sendMessage", StringComparison.OrdinalIgnoreCase))
+                return origin + "/bot<redacted>/sendMessage";
+            if (host.Equals("api.pushover.net", StringComparison.OrdinalIgnoreCase)
+                && path.Equals("/1/messages.json", StringComparison.OrdinalIgnoreCase))
+                return origin + "/1/messages.json";
+            if (host.Equals("api.pushbullet.com", StringComparison.OrdinalIgnoreCase)
+                && path.Equals("/v2/pushes", StringComparison.OrdinalIgnoreCase))
+                return origin + "/v2/pushes";
+            return origin;
         }
 
         // Sanitize user-provided text for logging (prevent log injection)

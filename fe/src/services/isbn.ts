@@ -37,6 +37,7 @@ interface OpenLibraryAuthorRef {
 import { useConfigurationStore } from '@/stores/configuration'
 import { createAmazonSearchUrl } from '@/utils/marketDomains'
 import { errorTracking } from '@/services/errorTracking'
+import { getApiDisplayMessage } from '@/services/apiErrors'
 
 export interface ISBNBook {
   isbn: string
@@ -233,7 +234,7 @@ class ISBNService {
       return {
         book: null,
         found: false,
-        error: error instanceof Error ? error.message : 'Search failed',
+        error: getApiDisplayMessage(error, 'Search failed'),
       }
     }
   }

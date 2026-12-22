@@ -161,7 +161,7 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
                 .WithType("qbittorrent")
                 .WithUsername("admin")
                 .WithPassword("admin")
-                .WithUrlBase("https://seedbox.example.com/qbittorrent")
+                .WithUrlBase("https://admin:super-secret@seedbox.example.com/qbittorrent")
                 .Build());
 
             var adapter = _provider.GetRequiredService<IDownloadClientGateway>();
@@ -169,6 +169,29 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
 
             Assert.False(success);
             Assert.Contains("URL Base must be a path", message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("super-secret", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("seedbox.example.com", message, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task GetQueueAsync_WithCredentialUrlBase_DoesNotLogTheUrlBase()
+        {
+            var logs = new RecordingLoggerProvider();
+            Init(builder => builder
+                .WithSingleton<ILoggerProvider>(logs)
+                .WithMocks(RecordingLoggerProvider.CaptureEveryLevel));
+            _client.Settings = new Dictionary<string, object>
+            {
+                ["urlBase"] = "https://admin:super-secret@seedbox.example.com/qbittorrent"
+            };
+            await _downloadClientConfigurationRepository.SaveAsync(_client);
+            var gateway = (DownloadClientGateway)_provider.GetRequiredService<IDownloadClientGateway>();
+            var adapter = (QbittorrentAdapter)gateway.ResolveAdapter(_client);
+
+            await Assert.ThrowsAsync<DownloadClientAdapterPollingException>(() => adapter.GetQueueAsync(_client));
+
+            Assert.Empty(logs.EntriesContaining("super-secret"));
+            Assert.Empty(logs.EntriesContaining("seedbox.example.com"));
         }
 
         [Fact]
@@ -892,6 +915,41 @@ namespace Listenarr.Tests.Features.Infrastructure.DownloadClients.Qbittorrent
             var skips = logs.EntriesContaining("Skipping unreadable qBittorrent torrent");
             Assert.NotEmpty(skips);
             Assert.All(skips, entry => Assert.Equal(LogLevel.Debug, entry.Level));
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, false)]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        public async Task CredentialBearingHash_DoesNotLogCredential(bool queue, bool readable)
+        {
+            const string secret = "synthetic-qbit-private-tracker-passkey";
+            var logs = new RecordingLoggerProvider();
+            Init(builder => builder
+                .WithSingleton<ILoggerProvider>(logs)
+                .WithMocks(RecordingLoggerProvider.CaptureEveryLevel));
+            var apiMock = _provider.GetRequiredService<QbittorrentApiMock>();
+            apiMock.InfoResponseOverride = QueueWithMalformedMiddleTorrent(readable ? "600" : "\"600\"")
+                .Replace("bbbb2222", "https://tracker.example/announce?passkey=" + secret);
+            var gateway = (DownloadClientGateway)_provider.GetRequiredService<IDownloadClientGateway>();
+            var adapter = (QbittorrentAdapter)gateway.ResolveAdapter(_client);
+
+            if (queue)
+            {
+                var items = await adapter.GetQueueAsync(_client);
+                Assert.Equal(readable ? 3 : 2, items.Count);
+                Assert.Equal(readable, items.Any(item => item.Id.Contains(secret, StringComparison.Ordinal)));
+            }
+            else
+            {
+                var items = await adapter.GetItemsAsync(_client);
+                Assert.Equal(readable ? 3 : 2, items.Count);
+                Assert.Equal(readable, items.Any(item => item.DownloadId.Contains(secret, StringComparison.Ordinal)));
+            }
+
+            Assert.Equal(!readable, logs.EntriesContaining("Skipping unreadable qBittorrent torrent").Any());
+            Assert.Empty(logs.EntriesContaining(secret));
         }
 
         // The hash is read out of the client's own JSON and then interpolated into the files

@@ -129,7 +129,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error resolving import item for Deluge torrent {TorrentId}", torrentId);
+                logger.LogWarning("Error resolving import item for Deluge torrent. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 throw new DownloadClientAdapterPollingException("Unable to verify the current Deluge import source.", ex);
             }
 

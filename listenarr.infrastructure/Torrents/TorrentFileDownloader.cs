@@ -91,8 +91,8 @@ namespace Listenarr.Infrastructure.Torrents
                         var location = response.Headers.Location;
                         if (location == null)
                         {
-                            _logger.LogWarning("Pre-download got {StatusCode} with no Location header from {Url}",
-                                response.StatusCode, LogRedaction.SanitizeUrl(currentUrl));
+                            _logger.LogWarning("Pre-download got {StatusCode} with no Location header: Hop={Hop}",
+                                response.StatusCode, hop);
                             return TorrentDownloadResult.Failed("The torrent download redirected without a destination.");
                         }
 
@@ -103,13 +103,12 @@ namespace Listenarr.Infrastructure.Torrents
                         // If the redirect target is a magnet link, return it directly — HttpClient can't fetch magnets
                         if (nextUrl.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))
                         {
-                            _logger.LogInformation("Pre-download resolved to magnet link from {Url} (after {Hops} hop(s))",
-                                LogRedaction.SanitizeUrl(torrentUrl), hop + 1);
+                            _logger.LogInformation("Pre-download resolved to magnet link after {Hops} hop(s)",
+                                hop + 1);
                             return TorrentDownloadResult.FromMagnet(nextUrl);
                         }
 
-                        _logger.LogDebug("Pre-download following {StatusCode} redirect: {From} → {To}",
-                            response.StatusCode, LogRedaction.SanitizeUrl(currentUrl), LogRedaction.SanitizeUrl(nextUrl));
+                        _logger.LogDebug("Pre-download following {StatusCode} redirect: Hop={Hop}", response.StatusCode, hop + 1);
                         currentUrl = nextUrl;
                         hop++;
                         attempt = 1;
@@ -122,25 +121,24 @@ namespace Listenarr.Infrastructure.Torrents
                         {
                             var delay = GetRetryDelay(response.Headers.RetryAfter, attempt);
                             _logger.LogWarning(
-                                "Pre-download attempt {Attempt}/{MaxAttempts} failed ({StatusCode}) from {Url}; retrying in {DelayMs}ms",
+                                "Pre-download attempt {Attempt}/{MaxAttempts} failed ({StatusCode}); retrying in {DelayMs}ms",
                                 attempt,
                                 MaxAttempts,
                                 response.StatusCode,
-                                LogRedaction.SanitizeUrl(currentUrl),
                                 delay.TotalMilliseconds);
                             await _delayAsync(delay, downloadCts.Token);
                             attempt++;
                             continue;
                         }
 
-                        _logger.LogWarning("Pre-download failed ({StatusCode}) from {Url}",
-                            response.StatusCode, LogRedaction.SanitizeUrl(currentUrl));
+                        _logger.LogWarning("Pre-download failed ({StatusCode}): Hop={Hop}",
+                            response.StatusCode, hop);
                         return TorrentDownloadResult.Failed($"Torrent metadata download failed with HTTP {(int)response.StatusCode}.");
                     }
 
                     var bytes = await response.Content.ReadAsByteArrayAsync(downloadCts.Token);
-                    _logger.LogDebug("Pre-download fetched {Bytes} bytes from {Url} (hops: {Hops})",
-                        bytes.Length, LogRedaction.SanitizeUrl(currentUrl), hop);
+                    _logger.LogDebug("Pre-download fetched {Bytes} bytes (hops: {Hops})",
+                        bytes.Length, hop);
 
                     // Validate that the response is actually a .torrent file (bencoded dictionary
                     // starts with 'd') rather than HTML, error pages, or other non-torrent content.
@@ -152,30 +150,30 @@ namespace Listenarr.Infrastructure.Torrents
                             prefix.StartsWith("{", StringComparison.Ordinal) ||
                             prefix.StartsWith("error", StringComparison.OrdinalIgnoreCase))
                         {
-                            _logger.LogWarning("Pre-download returned non-torrent content ({Bytes} bytes, prefix='{Prefix}') from {Url}",
-                                bytes.Length, prefix.Substring(0, Math.Min(prefix.Length, 30)), LogRedaction.SanitizeUrl(currentUrl));
+                            _logger.LogWarning("Pre-download returned non-torrent content ({Bytes} bytes)",
+                                bytes.Length);
                             return TorrentDownloadResult.Failed("The torrent URL returned non-torrent content.");
                         }
 
-                        _logger.LogWarning("Pre-download response is not valid bencoded torrent data (first byte=0x{FirstByte:X2})",
-                            bytes.Length > 0 ? bytes[0] : 0);
+                        _logger.LogWarning("Pre-download response is not valid bencoded torrent data ({Bytes} bytes)",
+                            bytes.Length);
                         return TorrentDownloadResult.Failed("The torrent URL returned invalid torrent data.");
                     }
 
                     return TorrentDownloadResult.FromBytes(bytes);
                 }
 
-                _logger.LogWarning("Pre-download exceeded maximum redirects ({MaxRedirects}) starting from {Url}", MaxRedirects, LogRedaction.SanitizeUrl(torrentUrl));
+                _logger.LogWarning("Pre-download exceeded maximum redirects ({MaxRedirects})", MaxRedirects);
                 return TorrentDownloadResult.Failed("The torrent download exceeded the redirect limit.");
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                _logger.LogWarning("Torrent metadata download timed out for {Url}", LogRedaction.SanitizeUrl(torrentUrl));
+                _logger.LogWarning("Torrent metadata download timed out");
                 return TorrentDownloadResult.Failed("Torrent metadata download timed out.");
             }
             catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
             {
-                _logger.LogWarning(exception, "Failed to pre-download torrent file from {Url}", LogRedaction.SanitizeUrl(torrentUrl));
+                _logger.LogWarning("Failed to pre-download torrent file ({ExceptionType})", exception.GetType().Name);
                 return TorrentDownloadResult.Failed("Torrent metadata download failed.");
             }
         }

@@ -45,7 +45,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
 
             try
             {
-                var response = await rpcClient.InvokeAsync(client, payload, ct, allowDuplicateProperties: ids.Count > 0 && !ignoreCategory);
+                var response = await rpcClient.InvokeAsync(client, payload, ct, allowDuplicateProperties: ids.Count > 0 && !ignoreCategory, diagnosticMethod: "torrent-get");
 
                 // HTTP 200 only means the RPC call was answered. An RPC error can still
                 // carry an empty torrents array, which must not read as an empty queue.
@@ -100,7 +100,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                             throw new DownloadClientAdapterPollingException(IncompleteSnapshotMessage, ex);
                         }
 
-                        logger.LogDebug(ex, "Failed to map Transmission torrent entry (non-fatal)");
+                        logger.LogDebug("Failed to map Transmission torrent entry (non-fatal) Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                     }
                 }
             }
@@ -110,7 +110,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Failed to retrieve Transmission queue for client {ClientName}", LogRedaction.SanitizeText(client.Name ?? client.Id));
+                logger.LogWarning("Failed to retrieve Transmission queue for client {ClientName} Failure={Failure}", LogRedaction.SanitizeText(client.Name ?? client.Id), ExceptionLogDiagnostics.Describe(ex));
                 throw new DownloadClientAdapterPollingException("Error polling Transmission queue.", ex);
             }
 

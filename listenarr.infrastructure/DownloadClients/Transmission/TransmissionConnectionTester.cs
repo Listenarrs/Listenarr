@@ -8,7 +8,6 @@
  * (at your option) any later version.
  */
 using System.Net;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.DownloadClients.Transmission
@@ -27,35 +26,34 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                     arguments = new { },
                     tag = 1
                 };
-                var response = await rpcClient.InvokeAsync(client, payload, ct);
+                var response = await rpcClient.InvokeAsync(client, payload, ct, diagnosticMethod: "session-get");
 
                 if (!response.TryGetProperty("result", out var resultProp) ||
                     !string.Equals(resultProp.GetString(), "success", StringComparison.OrdinalIgnoreCase))
                 {
-                    var hint = resultProp.ValueKind == JsonValueKind.String ? resultProp.GetString() : "unexpected response";
-                    return (false, $"Transmission: RPC endpoint did not return a valid session response ({hint})");
+                    return (false, "Transmission: RPC endpoint did not return a valid session response");
                 }
 
                 return (true, "Transmission: connected");
             }
             catch (HttpRequestException httpEx) when (httpEx.StatusCode == HttpStatusCode.Unauthorized || httpEx.StatusCode == HttpStatusCode.Forbidden)
             {
-                logger.LogDebug(httpEx, "Transmission authentication failed for client {ClientId}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type));
+                logger.LogDebug("Transmission authentication failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type), ExceptionLogDiagnostics.Describe(httpEx));
                 return (false, "Transmission: authentication failed");
             }
             catch (HttpRequestException httpEx)
             {
-                logger.LogDebug(httpEx, "Transmission test failed for client {ClientId}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type));
+                logger.LogDebug("Transmission test failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type), ExceptionLogDiagnostics.Describe(httpEx));
                 return (false, $"Transmission: network error ({httpEx.StatusCode?.ToString() ?? "unavailable"})");
             }
             catch (TaskCanceledException tce)
             {
-                logger.LogDebug(tce, "Transmission test timed out for client {ClientId}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type));
+                logger.LogDebug("Transmission test timed out for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type), ExceptionLogDiagnostics.Describe(tce));
                 return (false, "Transmission: connection timed out");
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogDebug(ex, "Transmission test failed for client {ClientId}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type));
+                logger.LogDebug("Transmission test failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client?.Id ?? client?.Name ?? client?.Type), ExceptionLogDiagnostics.Describe(ex));
                 return (false, "Transmission: connection failed");
             }
         }

@@ -26,11 +26,10 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             var items = new List<DownloadClientItem>();
             if (client == null) return items;
 
-            var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
-            var categoryFilter = QBittorrentHelpers.BuildCategoryParameter(client.Settings, "&");
-
             try
             {
+                var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
+                var categoryFilter = QBittorrentHelpers.BuildCategoryParameter(client.Settings, "&");
                 using var httpClient = httpClientFactory.CreateClient(clientType);
                 try
                 {
@@ -38,7 +37,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 }
                 catch (QbittorrentException exception)
                 {
-                    logger.LogWarning(exception, "qBittorrent authentication failed for client {ClientId}", LogRedaction.SanitizeText(client.Id));
+                    logger.LogWarning("qBittorrent authentication failed for client {ClientId} Failure={Failure}", LogRedaction.SanitizeText(client.Id), ExceptionLogDiagnostics.Describe(exception));
                     return items;
                 }
 
@@ -51,7 +50,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 var seedPolicyKnown = false;
                 try
                 {
-                    using var prefsResp = await httpClient.GetAsync($"{baseUrl}/api/v2/app/preferences", ct);
+                    using var prefsResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/app/preferences", DiagnosticHttpRoute.QbittorrentPreferences, client, ct);
                     if (prefsResp.IsSuccessStatusCode)
                     {
                         var prefsJson = await prefsResp.Content.ReadAsStringAsync(ct);
@@ -75,14 +74,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogDebug(ex, "Failed to fetch qBittorrent preferences for seed limit evaluation, will use conservative defaults");
+                    logger.LogDebug("Failed to fetch qBittorrent preferences for seed limit evaluation, will use conservative defaults Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
 
                 var removeCompletedDownloads = !string.IsNullOrEmpty(client.RemoveCompletedDownloads) &&
                     client.RemoveCompletedDownloads != "none";
 
                 var fields = "name,progress,size,downloaded,dlspeed,eta,state,hash,added_on,num_seeds,num_leechs,ratio,save_path,category,content_path,ratio_limit,seeding_time_limit,seeding_time";
-                using var torrentsResp = await httpClient.GetAsync($"{baseUrl}/api/v2/torrents/info?fields={Uri.EscapeDataString(fields)}{categoryFilter}", ct);
+                using var torrentsResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/torrents/info?fields={Uri.EscapeDataString(fields)}{categoryFilter}", DiagnosticHttpRoute.QbittorrentInfo, client, ct);
                 if (!torrentsResp.IsSuccessStatusCode) return items;
 
                 var json = await torrentsResp.Content.ReadAsStringAsync(ct);
@@ -115,22 +114,18 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        var hash = torrent.TryGetValue("hash", out var hashEl) && hashEl.ValueKind == JsonValueKind.String
-                            ? hashEl.GetString() ?? string.Empty
-                            : string.Empty;
                         // Debug for the same reason as the queue fetch: the condition recurs on
                         // every poll and there is no operator action it calls for.
                         logger.LogDebug(
-                            ex,
-                            "Skipping unreadable qBittorrent torrent {TorrentHash} for client {ClientId}; the rest of the item list is unaffected",
-                            LogRedaction.SanitizeText(hash),
-                            LogRedaction.SanitizeText(client.Id));
+                            "Skipping unreadable qBittorrent torrent for client {ClientId}; the rest of the item list is unaffected. Failure={Failure}",
+                            LogRedaction.SanitizeText(client.Id),
+                            ExceptionLogDiagnostics.Describe(ex));
                     }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error getting qBittorrent items - client may be unreachable");
+                logger.LogWarning("Error getting qBittorrent items - client may be unreachable Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             return items;

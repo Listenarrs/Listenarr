@@ -39,14 +39,25 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
             DownloadClientConfiguration client,
             object payload,
             CancellationToken ct,
-            bool allowDuplicateProperties = true)
+            bool allowDuplicateProperties = true, string? diagnosticMethod = null)
         {
             var httpClient = _httpClientFactory.CreateClient(_clientType);
             var baseUrl = BuildBaseUrl(client);
             var serializedPayload = JsonSerializer.Serialize(payload, s_rpcJsonOptions);
             string? sessionId = null;
 
-            _logger.LogDebug("Transmission RPC request to {Url}: {Payload}", LogRedaction.SanitizeUrl(baseUrl), LogRedaction.SanitizeText(serializedPayload, 500));
+            var operation = diagnosticMethod switch
+            {
+                "torrent-add" => HttpDiagnosticOperation.TransmissionTorrentAdd,
+                "torrent-get" => HttpDiagnosticOperation.TransmissionTorrentGet,
+                "torrent-remove" => HttpDiagnosticOperation.TransmissionTorrentRemove,
+                "session-get" => HttpDiagnosticOperation.TransmissionSessionGet,
+                _ => HttpDiagnosticOperation.TransmissionOther
+            };
+            var diagnostic = HttpDiagnosticContext.Create(operation, baseUrl, [client.Username, client.Password]);
+            var destination = diagnostic.Destination;
+            _logger.LogDebug("Transmission RPC request to {Url} Method={RpcMethod} AuthenticationConfigured={AuthenticationConfigured}",
+                destination, diagnostic.Operation, !string.IsNullOrEmpty(client.Username));
 
             for (var attempt = 0; attempt < 2; attempt++)
             {
@@ -55,10 +66,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                     Content = new StringContent(serializedPayload, Encoding.UTF8, "application/json")
                 };
 
+                diagnostic.Apply(request);
+                _logger.LogTrace("Transmission RPC attempt {Attempt} SessionIdentifierPresent={SessionIdentifierPresent}",
+                    attempt + 1, !string.IsNullOrEmpty(sessionId));
+
                 if (!string.IsNullOrEmpty(sessionId))
                 {
                     request.Headers.Add("X-Transmission-Session-Id", sessionId);
-                    _logger.LogDebug("Using X-Transmission-Session-Id: {SessionId}", LogRedaction.SanitizeText(sessionId));
+                    _logger.LogDebug("Using Transmission session identifier");
                 }
 
                 var authHeader = BuildAuthHeader(client);
@@ -73,19 +88,17 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                 if (response.StatusCode == HttpStatusCode.Conflict && attempt == 0 && response.Headers.TryGetValues("X-Transmission-Session-Id", out var values))
                 {
                     sessionId = values.FirstOrDefault();
-                    _logger.LogDebug("Received 409 Conflict, retrying with session ID: {SessionId}", LogRedaction.SanitizeText(sessionId));
+                    _logger.LogDebug("Received 409 Conflict; retrying with a session identifier");
                     continue;
                 }
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    var sensitiveValues = LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { client.Password ?? string.Empty });
-                    var redacted = LogRedaction.RedactText(body, sensitiveValues);
-                    _logger.LogWarning("Transmission returned {StatusCode}: {Body}", response.StatusCode, redacted);
-                    throw new HttpRequestException($"Transmission returned {response.StatusCode}: {redacted}", null, response.StatusCode);
+                    _logger.LogWarning("Transmission returned {StatusCode} (content omitted)", response.StatusCode);
+                    throw new HttpRequestException($"Transmission returned {response.StatusCode}.", null, response.StatusCode);
                 }
 
-                _logger.LogDebug("Transmission RPC response ({StatusCode}): {Body}", response.StatusCode, body);
+                _logger.LogDebug("Transmission RPC response ({StatusCode}, length={Length})", response.StatusCode, body.Length);
 
                 if (string.IsNullOrWhiteSpace(body))
                 {
@@ -97,13 +110,21 @@ namespace Listenarr.Infrastructure.DownloadClients.Transmission
                 var trimmedBody = body.TrimStart();
                 if (trimmedBody.Length > 0 && trimmedBody[0] != '{' && trimmedBody[0] != '[')
                 {
-                    var preview = trimmedBody.Length > 100 ? trimmedBody[..100] + "..." : trimmedBody;
-                    _logger.LogWarning("Transmission RPC returned non-JSON response: {Preview}", LogRedaction.SanitizeText(preview));
+                    _logger.LogWarning("Transmission RPC returned a non-JSON response (content omitted)");
                     throw new HttpRequestException("Transmission RPC endpoint returned a non-JSON response. Verify the host and port point to the Transmission RPC endpoint (default port 9091).");
                 }
 
-                using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = allowDuplicateProperties });
-                return doc.RootElement.Clone();
+                try
+                {
+                    using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = allowDuplicateProperties });
+                    return doc.RootElement.Clone();
+                }
+                catch (JsonException ex)
+                {
+                    _logger.LogWarning("Transmission RPC JSON invalid: Line={Line} Position={Position}", ex.LineNumber, ex.BytePositionInLine);
+                    // Parser paths may contain credential-bearing property names from the response.
+                    throw new HttpRequestException("Transmission RPC endpoint returned invalid JSON.");
+                }
             }
 
             throw new InvalidOperationException("Transmission did not supply a session identifier after retrying.");

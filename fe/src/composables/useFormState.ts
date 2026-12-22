@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { ref, computed } from 'vue'
 import { useToast } from '@/services/toastService'
 
@@ -34,7 +35,7 @@ export function useFormState<T>(initialData: T) {
   }
 
   const handleSaveError = (error: unknown) => {
-    const message = error instanceof Error ? error.message : 'Failed to save changes'
+    const message = getApiDisplayMessage(error, 'Failed to save changes')
     saveError.value = message
     toast.error('Error', message)
   }

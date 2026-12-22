@@ -57,7 +57,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     (status.Equals("Completed", StringComparison.OrdinalIgnoreCase) ||
                         status.Equals("Complete", StringComparison.OrdinalIgnoreCase)))
                 {
-                    logger.LogInformation("SABnzbd history slot parsed: nzo_id={NzoId}, name={Name}, status={Status}, path={Path}, completed={Completed}", nzoId, LogRedaction.SanitizeText(name), LogRedaction.SanitizeText(status), LogRedaction.SanitizeFilePath(path), completedTime);
+                    logger.LogInformation("SABnzbd completed history slot parsed: completed={Completed}", completedTime);
                     completedItems.Add(new SabnzbdCompletedHistoryItem(name, status, path, completedTime, nzoId));
                 }
                 else if (!string.IsNullOrEmpty(name) && status.Equals("Failed", StringComparison.OrdinalIgnoreCase))

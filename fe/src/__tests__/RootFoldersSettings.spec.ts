@@ -630,6 +630,24 @@ describe('RootFoldersSettings', () => {
     expect(retryToast?.message).not.toContain('409')
   })
 
+  it('shows the validation message when setting a default folder fails', async () => {
+    vi.mocked(apiService.getRootFolders).mockResolvedValue([
+      { ...rootFolder(null), isDefault: false },
+    ])
+    vi.mocked(apiService.updateRootFolder).mockRejectedValueOnce(
+      Object.assign(new Error('API error: 409'), {
+        status: 409,
+        body: JSON.stringify({ message: 'Resolve the active relocation first.' }),
+      }),
+    )
+    const pinia = createReadyPinia()
+    const wrapper = mount(RootFoldersSettings, { global: { plugins: [pinia] } })
+    await flushPromises()
+    await wrapper.get('button[title="Set as Default"]').trigger('click')
+    await flushPromises()
+    expect(useToast().toasts[0]?.message).toBe('Resolve the active relocation first.')
+  })
+
   it('disables set-default while a relocation owns the root metadata state', async () => {
     vi.mocked(apiService.getRootFolders).mockResolvedValue([
       {

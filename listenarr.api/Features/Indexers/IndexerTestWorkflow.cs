@@ -59,7 +59,7 @@ namespace Listenarr.Api.Features.Indexers
                 var version = typeof(IndexerTestWorkflow).Assembly.GetName().Version?.ToString() ?? "0.0.0";
                 var userAgent = $"Listenarr/{version} (+https://github.com/listenarrs/listenarr)";
 
-                _logger.LogInformation("[IndexerTest] GET {Url} UA={UserAgent}", LogRedaction.SanitizeUrl(testUrl), LogRedaction.SanitizeText(userAgent));
+                _logger.LogInformation("[IndexerTest] GET {Url} UA={UserAgent}", LogRedaction.SanitizeEndpointUrl(testUrl, DiagnosticHttpRoute.IndexerApi, [indexer.ApiKey]), LogRedaction.SanitizeText(userAgent));
 
                 var blockedReason = ValidateOutboundUrl(testUrl);
                 if (!string.IsNullOrWhiteSpace(blockedReason))
@@ -98,7 +98,7 @@ namespace Listenarr.Api.Features.Indexers
                 if (isNewznabStyle)
                 {
                     var xmlContent = await response.Content.ReadAsStringAsync();
-                    var errorMessage = NewznabErrorParser.Parse(xmlContent);
+                    var errorMessage = NewznabErrorParser.Parse(xmlContent, out var errorCode);
 
                     if (errorMessage != null)
                     {
@@ -108,7 +108,14 @@ namespace Listenarr.Api.Features.Indexers
                                           errorMessage.Contains("invalid", StringComparison.OrdinalIgnoreCase) ||
                                           errorMessage.Contains("authentication", StringComparison.OrdinalIgnoreCase);
 
-                        var failureMessage = isAuthError ? $"Authentication failed: {errorMessage}" : errorMessage;
+                        // Recognize error categories, but never echo the server's description.
+                        var failureMessage = errorMessage.Contains("invalid api key", StringComparison.OrdinalIgnoreCase)
+                            ? "Authentication failed: Invalid API Key"
+                            : errorMessage.Contains("unauthorized", StringComparison.OrdinalIgnoreCase)
+                                ? "Authentication failed: Unauthorized access"
+                                : isAuthError ? "Indexer authentication failed" : "Indexer returned an error response";
+                        if (errorCode.HasValue)
+                            failureMessage += $" (code={errorCode.Value})";
                         await SaveTestResultAsync(indexer, persist, false, failureMessage);
                         return IndexerTestWorkflowResult.Failure(failureMessage);
                     }
@@ -156,7 +163,7 @@ namespace Listenarr.Api.Features.Indexers
                     }
                     catch (JsonException ex)
                     {
-                        _logger.LogWarning(ex, "Failed to parse AdditionalSettings for Internet Archive indexer");
+                        _logger.LogWarning("Failed to parse AdditionalSettings for Internet Archive indexer: Line={Line} Position={Position}", ex.LineNumber, ex.BytePositionInLine);
                     }
                 }
 
@@ -274,16 +281,20 @@ namespace Listenarr.Api.Features.Indexers
 
         private async Task<IndexerTestWorkflowResult> BuildGenericFailureAsync(Indexer indexer, bool persist, Exception ex)
         {
-            _logger.LogWarning(ex, "Generic indexer test failed for {Name}", LogRedaction.SanitizeText(indexer.Name));
-            await SaveTestResultAsync(indexer, persist, false, ex.Message);
-            return IndexerTestWorkflowResult.Failure("Indexer test failed", error: ex.Message);
+            var failure = ExceptionLogDiagnostics.Describe(ex);
+            var reason = failure.HttpStatus is int status ? $"HTTP {status}" : failure.Type;
+            _logger.LogWarning("Generic indexer test failed for {IndexerId}: {Reason}", indexer.Id, reason);
+            await SaveTestResultAsync(indexer, persist, false, reason);
+            return IndexerTestWorkflowResult.Failure("Indexer test failed", error: reason);
         }
 
         private async Task<IndexerTestWorkflowResult> BuildInternetArchiveFailureAsync(Indexer indexer, bool persist, Exception ex)
         {
-            _logger.LogWarning(ex, "Internet Archive indexer '{Name}' test failed", LogRedaction.SanitizeText(indexer.Name));
-            await SaveTestResultAsync(indexer, persist, false, ex.Message);
-            return IndexerTestWorkflowResult.Failure("Internet Archive test failed", error: ex.Message);
+            var failure = ExceptionLogDiagnostics.Describe(ex);
+            var reason = failure.HttpStatus is int status ? $"HTTP {status}" : failure.Type;
+            _logger.LogWarning("Internet Archive indexer {IndexerId} test failed: {Reason}", indexer.Id, reason);
+            await SaveTestResultAsync(indexer, persist, false, reason);
+            return IndexerTestWorkflowResult.Failure("Internet Archive test failed", error: reason);
         }
 
         private string? ValidateOutboundUrl(string url)

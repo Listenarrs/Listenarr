@@ -55,6 +55,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 
             if (ReferenceEquals(httpClientNoRedirect, httpClient))
             {
+                HttpDiagnosticContext.Create(HttpDiagnosticOperation.NotificationDelivery, request.RequestUri.OriginalString).Apply(request);
                 var directResponse = await httpClient.SendAsync(request, cancellationToken);
                 var finalUri = directResponse.RequestMessage?.RequestUri ?? request.RequestUri;
                 if (!OutboundRequestSecurity.TryValidateExternalHttpUri(finalUri, out var finalReason, allowPrivateTargets))
@@ -111,6 +112,7 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
                         retryRequest.Content = retryContent;
                     }
 
+                    HttpDiagnosticContext.Create(HttpDiagnosticOperation.NotificationDelivery, currentUri.OriginalString).Apply(retryRequest);
                     return retryRequest;
                 },
                 request.RequestUri,

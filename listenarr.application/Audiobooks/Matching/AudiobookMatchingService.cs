@@ -49,8 +49,8 @@ namespace Listenarr.Application.Audiobooks.Matching
 
             if (bestMatch != null)
             {
-                _logger.LogInformation("Found audiobook match for download '{Title}': {AudiobookTitle} (confidence: {Confidence:P1})",
-                    download.Title, bestMatch.Audiobook.Title, bestMatch.Confidence);
+                _logger.LogInformation("Found audiobook match for download: {AudiobookTitle} (confidence: {Confidence:P1})",
+                    bestMatch.Audiobook.Title, bestMatch.Confidence);
             }
 
             return bestMatch?.Audiobook;
@@ -68,8 +68,8 @@ namespace Listenarr.Application.Audiobooks.Matching
 
             if (bestMatch != null)
             {
-                _logger.LogInformation("Found audiobook match for search result '{Title}': {AudiobookTitle} (confidence: {Confidence:P1})",
-                    searchResult.Title, bestMatch.Audiobook.Title, bestMatch.Confidence);
+                _logger.LogInformation("Found audiobook match for search result: {AudiobookTitle} (confidence: {Confidence:P1})",
+                    bestMatch.Audiobook.Title, bestMatch.Confidence);
             }
 
             return bestMatch?.Audiobook;

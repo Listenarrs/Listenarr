@@ -962,6 +962,7 @@
 </template>
 
 <script setup lang="ts">
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import {
   PhPlusCircle,
@@ -1860,7 +1861,7 @@ const performAdvancedSearch = async () => {
       })
     } catch (err) {
       if (!searchStore.isCurrent(searchRequestId)) return
-      advancedSearchError.value = err instanceof Error ? err.message : 'Search failed'
+      advancedSearchError.value = getApiDisplayMessage(err, 'Search failed')
       errorMessage.value = advancedSearchError.value
     } finally {
       // Ended without results to keep (failed, or stopped early): nothing saved
@@ -1893,7 +1894,7 @@ const performAdvancedSearch = async () => {
     searchStore.complete(searchRequestId)
   } catch (err) {
     if (!searchStore.isCurrent(searchRequestId)) return
-    advancedSearchError.value = err instanceof Error ? err.message : 'Search failed'
+    advancedSearchError.value = getApiDisplayMessage(err, 'Search failed')
     errorMessage.value = advancedSearchError.value
   } finally {
     searchStore.settle(searchRequestId)

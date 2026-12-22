@@ -58,7 +58,10 @@ namespace Listenarr.Infrastructure.Images.Cache
                     throw new InvalidOperationException("Blocked image URL: DNS resolved to private or loopback address");
                 }
 
-                response = await _httpClient.GetAsync(currentUri, HttpCompletionOption.ResponseHeadersRead);
+                using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                HttpDiagnosticContext.Create(HttpDiagnosticOperation.ImageDownload, null).Apply(request);
+                response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+                _logger.LogDebug("Image download response: Status={StatusCode} RedirectCount={RedirectCount}", (int)response.StatusCode, redirectCount);
 
                 if (IsRedirectStatusCode(response.StatusCode))
                 {
@@ -124,7 +127,7 @@ namespace Listenarr.Infrastructure.Images.Cache
             if (!string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
             {
-                reason = $"Unsupported URL scheme '{uri.Scheme}'";
+                reason = "Unsupported URL scheme";
                 return false;
             }
 
@@ -170,7 +173,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 var addresses = await Dns.GetHostAddressesAsync(host);
                 if (addresses == null || addresses.Length == 0)
                 {
-                    _logger.LogWarning("Blocked image URL because DNS resolution returned no addresses: {Host}", LogRedaction.SanitizeText(host));
+                    _logger.LogWarning("Blocked image URL because DNS resolution returned no addresses");
                     return false;
                 }
 
@@ -178,9 +181,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (privateOrLoopback != null)
                 {
                     _logger.LogWarning(
-                        "Blocked image URL because DNS resolved to private/loopback address. Host={Host}, Address={Address}",
-                        LogRedaction.SanitizeText(host),
-                        privateOrLoopback);
+                        "Blocked image URL because DNS resolved to private/loopback address");
                     return false;
                 }
 
@@ -188,12 +189,12 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
             catch (SocketException ex)
             {
-                _logger.LogWarning(ex, "Blocked image URL because DNS resolution failed for host {Host}", LogRedaction.SanitizeText(uri.Host));
+                _logger.LogWarning("Blocked image URL because DNS resolution failed: SocketError={SocketError}", ex.SocketErrorCode);
                 return false;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Blocked image URL due to unexpected DNS validation error for host {Host}", LogRedaction.SanitizeText(uri.Host));
+                _logger.LogWarning("Blocked image URL due to unexpected DNS validation error ({ExceptionType})", ex.GetType().Name);
                 return false;
             }
         }

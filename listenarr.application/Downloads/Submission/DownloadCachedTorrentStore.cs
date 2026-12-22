@@ -71,7 +71,7 @@ namespace Listenarr.Application.Downloads.Submission
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to retrieve cached announces for download {DownloadId} (non-fatal)", downloadId);
+                _logger.LogDebug("Failed to retrieve cached announces (non-fatal). Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return Task.FromResult<List<string>?>(null);
             }
         }
@@ -93,12 +93,7 @@ namespace Listenarr.Application.Downloads.Submission
         public void LogCachedAnnounces(string title, IReadOnlyCollection<string>? announces)
         {
             var count = announces?.Count ?? 0;
-            var unique = count > 0 ? string.Join(", ", announces?.Take(10) ?? Enumerable.Empty<string>()) : "(none)";
-            _logger.LogInformation(
-                "Cached MyAnonamouse torrent announces for '{Title}' - count={Count}: {Announces}",
-                title,
-                count,
-                LogRedaction.RedactText(unique, LogRedaction.GetSensitiveValuesFromEnvironment()));
+            _logger.LogInformation("Cached MyAnonamouse torrent announces - count={Count}", count);
         }
 
         private static MemoryCacheEntryOptions CreateOptions()
