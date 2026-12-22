@@ -118,7 +118,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                 catch (JsonException)
                 {
                     // A malformed targeted response must not skip the paged scan below.
-                    logger.LogWarning("SABnzbd returned malformed JSON for the targeted history lookup of {NzoId}; falling back to the paged scan", nzoId);
+                    logger.LogWarning("SABnzbd returned malformed JSON for the targeted history lookup; falling back to the paged scan");
                 }
 
                 if (byId is { Found: true })
