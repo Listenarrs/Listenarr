@@ -427,6 +427,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record) =>
             inner.TryFindRecord(jobExternalId, out record);
 
+        public UnmatchedScanFound Find(Guid jobExternalId) => inner.Find(jobExternalId);
+
         public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job, string status) => inner.FindBlocker(job, status);
 
         public string Fail(Guid jobExternalId, string reason, JobEventOrigin? origin = null) => inner.Fail(jobExternalId, reason, origin);

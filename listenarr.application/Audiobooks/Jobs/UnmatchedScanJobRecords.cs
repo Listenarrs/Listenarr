@@ -37,6 +37,13 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // after the records are made)
         IReadOnlyList<Guid>? JoinedIds = null);
 
+    // What a status or results query reads, found in one step: the held job the id leads to, else the record of it (and,
+    // for the record of a joined id whose scan is still held, that scan's latest sent event, which the record follows)
+    public sealed record UnmatchedScanFound(
+        UnmatchedScanJob? Job,
+        UnmatchedScanJobRecord? Record,
+        JobEventId? ScanLatestEventId);
+
     // The records of the ids the server holds no job for, oldest first. Not thread-safe: the queue
     // guards it with its _enqueueGate (a cancel or a start checks and records in one step with the job)
     internal sealed class UnmatchedScanJobRecords
@@ -49,27 +56,37 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // The records of ids no start ever reached (a cancel or a fail sent first): a store of their own, so a
         // flood of them evicts only each other and never what became of a job the server held
         internal const int MaxPreStartRecords = 500;
+        // The records of the ids that joined a scan (up to MaxJoinedIds of them per scan, so more than a day of scans
+        // makes): a store of their own, so joins evict only each other and never what became of a job
+        internal const int MaxJoinedRecords = 5000;
 
         private readonly RecordStore _held = new(MaxRecords);
         private readonly RecordStore _preStart = new(MaxPreStartRecords);
+        private readonly RecordStore _joined = new(MaxJoinedRecords);
 
         public void Purge(DateTime now)
         {
             _held.Purge(now);
             _preStart.Purge(now);
+            _joined.Purge(now);
         }
 
         // The id of the latest event sent for a job already recorded (its drop was announced, and sent after)
         public void SetLatestEventId(Guid jobExternalId, JobEventId eventId)
         {
-            if (!_held.TrySetLatestEventId(jobExternalId, eventId) && !_preStart.TrySetLatestEventId(jobExternalId, eventId)) return;
+            if (!_held.TrySetLatestEventId(jobExternalId, eventId)
+                && !_preStart.TrySetLatestEventId(jobExternalId, eventId)
+                && !_joined.TrySetLatestEventId(jobExternalId, eventId))
+                return;
             // A joined id's own record has no joined ids, so this goes one level only
             if (TryGet(jobExternalId, out var record) && record?.JoinedIds is { } joinedIds)
                 foreach (var joinedId in joinedIds) SetLatestEventId(joinedId, eventId);
         }
 
         public bool TryGet(Guid jobExternalId, out UnmatchedScanJobRecord? record) =>
-            _held.TryGet(jobExternalId, out record) || _preStart.TryGet(jobExternalId, out record);
+            _held.TryGet(jobExternalId, out record)
+            || _preStart.TryGet(jobExternalId, out record)
+            || _joined.TryGet(jobExternalId, out record);
 
         // The first record of an id stands, in whichever store: what became of a job is never rewritten. The
         // empty id can never be started (a start refuses it): nothing to remember
@@ -78,6 +95,17 @@ namespace Listenarr.Application.Audiobooks.Jobs
             if (jobExternalId == Guid.Empty || TryGet(jobExternalId, out _)) return;
             (beforeStart ? _preStart : _held).Add(jobExternalId, record);
         }
+
+        // The record of an id that joined a scan, in its own store; the first record of an id stands, as in Add
+        public void AddJoined(Guid jobExternalId, UnmatchedScanJobRecord record)
+        {
+            if (jobExternalId == Guid.Empty || TryGet(jobExternalId, out _)) return;
+            _joined.Add(jobExternalId, record);
+        }
+
+        // A failed joined id's record, made when it failed, joins the scan's end: the scan's actors and latest event
+        public void FollowScan(Guid joinedId, UnmatchedScanActors? actors, JobEventId? latestEventId) =>
+            _joined.TryFollow(joinedId, actors, latestEventId);
 
         // One capped, ageing set of records
         private sealed class RecordStore(int cap)
@@ -106,6 +134,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (record.LatestEventId is not { } known || known.CompareTo(eventId) < 0)
                     _byJobExternalId[jobExternalId] = record with { LatestEventId = eventId };
                 return true;
+            }
+
+            public void TryFollow(Guid jobExternalId, UnmatchedScanActors? actors, JobEventId? latestEventId)
+            {
+                if (_byJobExternalId.TryGetValue(jobExternalId, out var record))
+                    _byJobExternalId[jobExternalId] = record with { Actors = actors, LatestEventId = latestEventId ?? record.LatestEventId };
             }
 
             public void Add(Guid jobExternalId, UnmatchedScanJobRecord record)

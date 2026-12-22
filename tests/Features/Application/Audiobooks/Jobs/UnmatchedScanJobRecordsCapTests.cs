@@ -57,6 +57,22 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.True(records.TryGet(preStart, out _));
         }
 
+        // The ids that joined a scan are many (up to MaxJoinedIds per scan): their own store, so filling it evicts only
+        // the oldest joined records, never the record of a job
+        [Fact]
+        public void JoinedRecords_PastTheirCap_EvictOnlyTheOldestJoinedRecord_NeverAJobsRecord()
+        {
+            var records = new UnmatchedScanJobRecords();
+            var job = Guid.NewGuid();
+            records.Add(job, RecordOf(UnmatchedScanStatus.Expired));
+            var joined = Enumerable.Range(0, UnmatchedScanJobRecords.MaxJoinedRecords + 1).Select(_ => Guid.NewGuid()).ToList();
+            foreach (var id in joined) records.AddJoined(id, RecordOf(UnmatchedScanStatus.Expired));
+
+            Assert.False(records.TryGet(joined[0], out _));
+            Assert.True(records.TryGet(joined[1], out _));
+            Assert.True(records.TryGet(job, out _));
+        }
+
         [Fact]
         public void PreStartRecords_AreForgottenAfterADay_LikeTheOthers()
         {

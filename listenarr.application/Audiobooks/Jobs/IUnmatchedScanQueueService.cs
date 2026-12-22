@@ -41,6 +41,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
         Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId, JobEventOrigin? origin = null, bool resend = false);
         // What the server remembers of an id it holds no job for (see UnmatchedScanJobRecord)
         bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record);
+        // What the server holds or remembers of an id, read in one step with a single purge (see UnmatchedScanFound)
+        UnmatchedScanFound Find(Guid jobExternalId);
         // The active job a queued job waits behind (the running one, else the oldest queued ahead of it).
         // status is the job's status in the snapshot the answer is made of: it is never read again, so
         // the answer can't tell a status and a blocker taken at two moments

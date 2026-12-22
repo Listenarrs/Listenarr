@@ -94,6 +94,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 _jobIdByJobExternalId.TryRemove(
                     KeyValuePair.Create(unmatchedScanJob.JobExternalId, unmatchedScanJob.Id));
                 List<Guid> joinedIds;
+                List<Guid> failedJoinedIds;
                 // Told in the same step as the record, so what the announcer tells is what a status
                 // answers. Only a drop the page can't see coming: a failed or canceled job's end was announced.
                 // The server made the change itself, so the event has no triggeredBy
@@ -108,19 +109,29 @@ namespace Listenarr.Application.Audiobooks.Jobs
                             unmatchedScanJob,
                             new UnmatchedScanJobChange(unmatchedScanJob.JobExternalId, record.Status, record.ReplacedBy, End: end),
                             null);
-                    record = record with { Actors = unmatchedScanJob.ActorsLocked(), LatestEventId = unmatchedScanJob.LatestEventId, End = end };
                     joinedIds = unmatchedScanJob.JoinedIdsLocked();
-                    record = record with { JoinedIds = joinedIds };
+                    failedJoinedIds = unmatchedScanJob.FailedJoinedIdsLocked();
+                    record = record with
+                    {
+                        Actors = unmatchedScanJob.ActorsLocked(),
+                        LatestEventId = unmatchedScanJob.LatestEventId,
+                        End = end,
+                        JoinedIds = [.. joinedIds, .. failedJoinedIds],
+                    };
                 }
 
                 _records.Add(unmatchedScanJob.JobExternalId, record);
                 // Each joined id gets the same record, naming the scan whose end it is: the id keeps answering what
-                // became of the scan it joined. They count in the records' cap like any record
+                // became of the scan it joined. They have a store of their own (see UnmatchedScanJobRecords), so they never push out a job's record
                 foreach (var joinedId in joinedIds)
                 {
                     _jobIdByJobExternalId.TryRemove(KeyValuePair.Create(joinedId, unmatchedScanJob.Id));
-                    _records.Add(joinedId, record with { ScanJobExternalId = unmatchedScanJob.JobExternalId, JoinedIds = null });
+                    _records.AddJoined(joinedId, record with { ScanJobExternalId = unmatchedScanJob.JobExternalId, JoinedIds = null });
                 }
+
+                // A failed joined id already has its record (Failed, with its reason): it keeps both and follows the scan from
+                // now on, with its actors and latest event
+                foreach (var failedId in failedJoinedIds) _records.FollowScan(failedId, record.Actors, record.LatestEventId);
             }
         }
 

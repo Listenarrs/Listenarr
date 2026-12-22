@@ -68,7 +68,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
                     // event of its stop
                     if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status)) return unmatchedScanJob.Status;
                     // Only a participant fails an active scan: a mistake or a stranger changes nothing. A cancel is open
-                    // to every browser (the Jobs page asks first)
+                    // to every browser (the Jobs page asks first). A joiner past the cap of joiners is no participant:
+                    // its fail is refused too (not_a_participant), and the page treats that refusal as the start's end
                     if (status == UnmatchedScanStatus.Failed && !unmatchedScanJob.IsParticipantLocked(origin))
                         throw new UnmatchedScanNotParticipantException(jobExternalId);
 
@@ -111,19 +112,20 @@ namespace Listenarr.Application.Audiobooks.Jobs
             return status;
         }
 
-        // Called under _enqueueGate and the job's lock. The joined id leaves the scan and gets its own record, which names the scan
+        // Called under _enqueueGate and the job's lock. The joined id stops leading to the scan and gets its own record,
+        // which names the scan and carries its actors
         private void EndJoinedId(UnmatchedScanJob unmatchedScanJob, Guid joinedId, string? errorReason, JobEventOrigin? origin)
         {
-            unmatchedScanJob.RemoveJoinedId(joinedId);
+            unmatchedScanJob.FailJoinedId(joinedId);
             _jobIdByJobExternalId.TryRemove(KeyValuePair.Create(joinedId, unmatchedScanJob.Id));
-            _records.Add(
+            _records.AddJoined(
                 joinedId,
                 new UnmatchedScanJobRecord(
                     UnmatchedScanStatus.Failed,
                     null,
                     errorReason,
                     UtcNow,
-                    UnmatchedScanActors.None with { LastChangeBy = origin },
+                    unmatchedScanJob.ActorsLocked(),
                     ScanJobExternalId: unmatchedScanJob.JobExternalId));
             _logger.LogInformation(
                 "The start {JobExternalId} that joined unmatched scan job {JobId} failed on its own: the scan goes on",

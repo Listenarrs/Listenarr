@@ -35,23 +35,23 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // an id it has no trace of: after a restart, or before its start arrived)
         public JobHandlerResult Status(Guid jobExternalId)
         {
-            if (queue.TryFindJob(jobExternalId, out var unmatchedScanJob) && unmatchedScanJob != null)
-                return JobHandlerResult.Ok(StatusOfJob(unmatchedScanJob, jobExternalId));
-            if (queue.TryFindRecord(jobExternalId, out var record) && record != null)
-                return JobHandlerResult.Ok(StatusOfRecord(jobExternalId, record));
+            var found = queue.Find(jobExternalId);
+            if (found.Job != null) return JobHandlerResult.Ok(StatusOfJob(found.Job, jobExternalId));
+            if (found.Record != null) return JobHandlerResult.Ok(StatusOfRecord(jobExternalId, found));
             return JobNotFound();
         }
 
         // The results of a scan: its own while the server holds it, none (with what became of it) after
         public JobHandlerResult Results(Guid jobExternalId)
         {
-            if (!queue.TryFindJob(jobExternalId, out var unmatchedScanJob) || unmatchedScanJob == null)
+            var found = queue.Find(jobExternalId);
+            if (found.Job is not { } unmatchedScanJob)
             {
-                if (!queue.TryFindRecord(jobExternalId, out var record) || record == null) return JobNotFound();
+                if (found.Record is not { } record) return JobNotFound();
                 return JobHandlerResult.Ok(new UnmatchedScanResultsResponse(
                     jobExternalId,
                     record.Actors ?? UnmatchedScanActors.None,
-                    LatestEventOf(record),
+                    LatestEventOf(found),
                     record.Status,
                     [])
                 {
@@ -139,13 +139,14 @@ namespace Listenarr.Application.Audiobooks.Jobs
             askedId == snapshot.JobExternalId ? null : snapshot.JobExternalId;
 
         // The record of a joined id follows the scan while the scan is still held (its drop moves the record itself)
-        private JobEventId? LatestEventOf(UnmatchedScanJobRecord record) =>
-            record.ScanJobExternalId is { } scanId && queue.TryFindJob(scanId, out var scan) && scan != null
-                ? scan.Snapshot().LatestEventId ?? record.LatestEventId
-                : record.LatestEventId;
+        private static JobEventId? LatestEventOf(UnmatchedScanFound found) =>
+            found.ScanLatestEventId ?? found.Record!.LatestEventId;
 
-        private UnmatchedScanStatusResponse StatusOfRecord(Guid jobExternalId, UnmatchedScanJobRecord record) =>
-            new(jobExternalId, record.Actors ?? UnmatchedScanActors.None, LatestEventOf(record), record.Status)
+        private static UnmatchedScanStatusResponse StatusOfRecord(Guid jobExternalId, UnmatchedScanFound found) =>
+            StatusOfRecord(jobExternalId, found.Record!, LatestEventOf(found));
+
+        private static UnmatchedScanStatusResponse StatusOfRecord(Guid jobExternalId, UnmatchedScanJobRecord record, JobEventId? latestEventId) =>
+            new(jobExternalId, record.Actors ?? UnmatchedScanActors.None, latestEventId, record.Status)
             {
                 ScanJobExternalId = record.ScanJobExternalId,
                 ReplacedBy = record.ReplacedBy,

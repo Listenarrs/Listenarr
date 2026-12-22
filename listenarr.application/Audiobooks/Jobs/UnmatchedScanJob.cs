@@ -117,8 +117,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // Set at its creation: it waits behind another scan. Told with the worker's taking it, so a page can
         // say it was "settled automatically" when nobody answered "Queue my scan"
         public bool WaitedBehindAnotherScan { get; init; }
-        // The joiners (joinedBy) and the joined ids a job keeps at most, each (see JoinedIds): a page joins a scan a few times, so this only stops a
-        // client from growing the server memory by joining one running scan with endless ids
+        // The most joiners (joinedBy) a job keeps, and the most joined ids (live and failed together): a page joins a
+        // scan a few times, so this only stops a client from growing the server's memory by joining one running scan
+        // with endless origins or ids
         internal const int MaxJoinedIds = 100;
 
         // The starts that joined it, each once. Under the job's lock, like the fields below
@@ -132,18 +133,28 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // The external ids of the starts that joined it (never its own): kept as long as the job, and found like its own
         // id (see UnmatchedScanQueueService). Under the job's lock
         private readonly List<Guid> _joinedIds = [];
+        // The joined ids whose start gave up (a fail under them): off the scan's lookups, but still counted in the cap,
+        // so a join-then-fail loop can't free slots; recorded with the others when the scan is dropped
+        private readonly List<Guid> _failedJoinedIds = [];
 
         // True when the id is kept: there is room (MaxJoinedIds), or it already is. Called under the job's lock
         internal bool TryAddJoinedId(Guid joinedId)
         {
-            if (_joinedIds.Contains(joinedId)) return true;
-            if (_joinedIds.Count >= MaxJoinedIds) return false;
+            if (_joinedIds.Contains(joinedId) || _failedJoinedIds.Contains(joinedId)) return true;
+            if (_joinedIds.Count + _failedJoinedIds.Count >= MaxJoinedIds) return false;
             _joinedIds.Add(joinedId);
             return true;
         }
 
-        // A joining tab gave up on its own start: its id leaves the scan. Called under the job's lock
-        internal void RemoveJoinedId(Guid joinedId) => _joinedIds.Remove(joinedId);
+        // A joining tab gave up on its own start: its id stops leading to the scan but keeps its slot. Called under the
+        // job's lock
+        internal void FailJoinedId(Guid joinedId)
+        {
+            if (_joinedIds.Remove(joinedId)) _failedJoinedIds.Add(joinedId);
+        }
+
+        // Called under the job's lock
+        internal List<Guid> FailedJoinedIdsLocked() => _failedJoinedIds.ToList();
 
         // Called under the job's lock
         internal List<Guid> JoinedIdsLocked() => _joinedIds.ToList();

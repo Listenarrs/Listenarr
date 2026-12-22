@@ -466,6 +466,30 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(later.ToString(), status.EventId);
         }
 
+        // The failed joined id's status after the scan was dropped: the scan's latest event is the drop's own
+        [Fact]
+        public async Task Status_UnderAFailedJoinedIdAfterTheDrop_AnswersFailed_WithTheDropsEvent()
+        {
+            var harness = new Harness();
+            var scan = Guid.NewGuid();
+            var failedId = Guid.NewGuid();
+            await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
+            await harness.Handler.StartAsync(ImportFolderId, failedId, OtherBrowser, default);
+            harness.Queue.Fail(failedId, "start-unanswered", OtherBrowser);
+            Assert.True(harness.Queue.TryFindJob(scan, out var job));
+            harness.Queue.UpdateJob(job!.Id, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
+            await harness.Handler.StartAsync(ImportFolderId, Guid.NewGuid(), OtherBrowser, default);
+            var dropEvent = harness.Events.TakePending().Last(jobEvent => jobEvent.JobExternalId == scan);
+            harness.Queue.OnSent(dropEvent);
+
+            var status = Success<UnmatchedScanStatusResponse>(harness.Handler.Status(failedId));
+
+            Assert.Equal(UnmatchedScanStatus.Failed, status.Status);
+            Assert.Equal(scan, status.ScanJobExternalId);
+            Assert.Equal(dropEvent.EventId.ToString(), status.EventId);
+            Assert.Equal(FirstTab, status.Origin);
+        }
+
         private static Task<JobHandlerResult> StartThroughItsDescriptorAsync(Harness harness, Guid jobExternalId, bool resend) =>
             harness.Handler.Commands.Single(command => command.Name == UnmatchedScanJobEventHandler.StartCommand)
                 .Handle(

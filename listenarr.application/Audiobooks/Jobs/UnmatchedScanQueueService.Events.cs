@@ -74,15 +74,24 @@ namespace Listenarr.Application.Audiobooks.Jobs
             {
                 lock (unmatchedScanJob)
                 {
-                    if (unmatchedScanJob.LatestEventId is not { } known || known.CompareTo(jobEvent.EventId) < 0)
-                        unmatchedScanJob.LatestEventId = jobEvent.EventId;
+                    // The job was found before its lock was taken: a drop in between has already copied the latest
+                    // event id into the scan's record, so this one goes there instead (below)
+                    if (IsHeld(unmatchedScanJob))
+                    {
+                        if (unmatchedScanJob.LatestEventId is not { } known || known.CompareTo(jobEvent.EventId) < 0)
+                            unmatchedScanJob.LatestEventId = jobEvent.EventId;
+                        return;
+                    }
                 }
-
-                return;
             }
 
             lock (_enqueueGate) _records.SetLatestEventId(jobExternalId, jobEvent.EventId);
         }
+
+        // The drop takes the job out of _jobs before it copies the job's latest event id, so a job missing there under
+        // its own lock has been, or is being, copied to its record
+        private bool IsHeld(UnmatchedScanJob unmatchedScanJob) =>
+            _jobs.TryGetValue(unmatchedScanJob.Id, out var held) && ReferenceEquals(held, unmatchedScanJob);
 
         // A change of the job the page can't see coming (see UnmatchedScanJobChange). Called under the job's lock
         private void AnnounceChange(UnmatchedScanJob unmatchedScanJob, UnmatchedScanJobChange change, JobEventOrigin? triggeredBy) =>

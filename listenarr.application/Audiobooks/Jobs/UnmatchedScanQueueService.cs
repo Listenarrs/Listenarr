@@ -209,10 +209,27 @@ namespace Listenarr.Application.Audiobooks.Jobs
             lock (_enqueueGate) return _records.TryGet(jobExternalId, out record);
         }
 
-        // Under the gate, as a start: a job made or ended meanwhile is either seen or not, never half
-        public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob unmatchedScanJob, string status)
+        public UnmatchedScanFound Find(Guid jobExternalId)
         {
             PurgeExpired();
+            // Under the gate: the job is seen whole or not at all, and the record it falls back to is the one the drop made
+            lock (_enqueueGate)
+            {
+                if (TryResolve(jobExternalId, out var unmatchedScanJob) && unmatchedScanJob != null)
+                    return new UnmatchedScanFound(unmatchedScanJob, null, null);
+                if (!_records.TryGet(jobExternalId, out var record) || record == null)
+                    return new UnmatchedScanFound(null, null, null);
+                JobEventId? scanLatestEventId = null;
+                if (record.ScanJobExternalId is { } scanId && TryResolve(scanId, out var scan) && scan != null)
+                    lock (scan) scanLatestEventId = scan.LatestEventId;
+                return new UnmatchedScanFound(null, record, scanLatestEventId);
+            }
+        }
+
+        // Under the gate, as a start: a job made or ended meanwhile is either seen or not, never half. Purges nothing:
+        // its callers have just read the job (and purged) in the same request
+        public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob unmatchedScanJob, string status)
+        {
             lock (_enqueueGate)
                 return status == UnmatchedScanStatus.Queued ? FindBlockerAhead(unmatchedScanJob) : null;
         }

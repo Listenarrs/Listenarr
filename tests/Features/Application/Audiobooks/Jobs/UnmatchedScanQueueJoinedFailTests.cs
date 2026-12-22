@@ -132,6 +132,64 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Empty(queue.TakeEvents());
         }
 
+        // A failed joined id keeps its slot (it counts in the cap), so a tab that joins and gives up in a loop can't make
+        // room for more ids than the scan holds
+        [Fact]
+        public async Task Fail_AJoinedId_KeepsItsSlot_SoAJoinAndFailLoopCannotFreeSlots()
+        {
+            var queue = CreateQueue();
+            var scan = Guid.NewGuid();
+            await queue.EnqueueAsync(RootFolderPath, scan, FirstTab);
+            for (var joiner = 0; joiner < UnmatchedScanJob.MaxJoinedIds; joiner++)
+            {
+                var joinedId = Guid.NewGuid();
+                await queue.EnqueueAsync(RootFolderPath, joinedId, Joiner);
+                queue.Fail(joinedId, PageReason, Joiner);
+            }
+
+            var past = Guid.NewGuid();
+            var joined = await queue.EnqueueAsync(RootFolderPath, past, Joiner);
+
+            Assert.Equal(UnmatchedScanStartOutcome.Joined, joined.Outcome);
+            Assert.Equal(scan, joined.JobExternalId);
+            Assert.False(queue.TryFindJob(past, out _));
+        }
+
+        // After the drop the failed id follows the scan like the other joined ids: its record carries the scan's actors and
+        // its latest event, and keeps Failed with its own reason
+        [Fact]
+        public async Task Forget_AScanWithAFailedJoinedId_GivesThatIdTheScansActorsAndLatestEvent_KeepingItsFailure()
+        {
+            var clock = new MovableClock();
+            var queue = UnmatchedScanQueueEvents.CreateObserved(
+                NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object,
+                clock);
+            var scan = Guid.NewGuid();
+            var failedId = Guid.NewGuid();
+            await queue.EnqueueAsync(RootFolderPath, scan, FirstTab);
+            await queue.EnqueueAsync(RootFolderPath, failedId, Joiner);
+            queue.Fail(failedId, PageReason, Joiner);
+            // Joined after the failure: the scan's actors at its end hold it, so the failed id's record must too
+            await queue.EnqueueAsync(RootFolderPath, Guid.NewGuid(), Stranger);
+            Assert.True(queue.TryFindJob(scan, out var job));
+            queue.UpdateJob(job!.Id, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
+            clock.Advance(UnmatchedScanJob.RetainedFor + TimeSpan.FromMinutes(1));
+            Assert.True(queue.TryFindRecord(scan, out _));
+            var dropEvent = queue.TakeEvents().Last(jobEvent => jobEvent.JobExternalId == scan);
+
+            queue.OnSent(dropEvent);
+
+            Assert.True(queue.TryFindRecord(failedId, out var record));
+            Assert.Equal(UnmatchedScanStatus.Failed, record!.Status);
+            Assert.Equal(PageReason, record.ErrorReason);
+            Assert.Equal(scan, record.ScanJobExternalId);
+            Assert.Equal(dropEvent.EventId, record.LatestEventId);
+            Assert.Equal(FirstTab, record.Actors!.Origin);
+            Assert.Contains(Joiner, record.Actors.JoinedBy);
+            Assert.Contains(Stranger, record.Actors.JoinedBy);
+        }
+
         private static JobEventOrigin OriginOf(int index) => new($"joiner-browser-{index}", "joiner-session");
 
         private static async Task<(Guid Scan, Guid JoinedId)> StartAndJoinAsync(UnmatchedScanQueueService queue)
