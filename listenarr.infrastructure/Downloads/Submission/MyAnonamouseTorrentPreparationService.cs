@@ -47,24 +47,23 @@ namespace Listenarr.Infrastructure.Downloads.Submission
         {
             ArgumentNullException.ThrowIfNull(searchResult);
 
-            _logger.LogInformation("TryPrepareMyAnonamouseTorrentAsync called for '{Title}', IndexerId: {IndexerId}, TorrentUrl: '{TorrentUrl}'",
-                LogRedaction.SanitizeText(searchResult.Title), searchResult.IndexerId, LogRedaction.SanitizeUrl(searchResult.TorrentUrl));
+            _logger.LogInformation("Preparing MyAnonamouse torrent: IndexerId={IndexerId} TorrentUrlPresent={TorrentUrlPresent}", searchResult.IndexerId, !string.IsNullOrEmpty(searchResult.TorrentUrl));
 
             if (searchResult.IndexerId == null)
             {
-                _logger.LogWarning("TryPrepareMyAnonamouseTorrentAsync: No IndexerId for '{Title}' - skipping", searchResult.Title);
+                _logger.LogWarning("TryPrepareMyAnonamouseTorrentAsync: No IndexerId - skipping");
                 return;
             }
 
             if (string.IsNullOrEmpty(searchResult.TorrentUrl))
             {
-                _logger.LogDebug("Skipping MyAnonamouse cache: no TorrentUrl for '{Title}'", LogRedaction.SanitizeText(searchResult.Title));
+                _logger.LogDebug("Skipping MyAnonamouse cache: no TorrentUrl");
                 return;
             }
 
             if (searchResult.TorrentFileContent != null && searchResult.TorrentFileContent.Length > 0)
             {
-                _logger.LogDebug("MyAnonamouse torrent already cached for '{Title}'", searchResult.Title);
+                _logger.LogDebug("MyAnonamouse torrent already cached");
                 return;
             }
 
@@ -73,7 +72,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 var indexer = await _indexerRepository.GetByIdAsync(searchResult.IndexerId.Value);
                 if (indexer == null)
                 {
-                    _logger.LogWarning("Unable to cache MyAnonamouse torrent for '{Title}': indexer configuration not found", searchResult.Title);
+                    _logger.LogWarning("Unable to cache MyAnonamouse torrent: indexer configuration not found");
                     return;
                 }
 
@@ -87,25 +86,25 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 if (!Uri.TryCreate(searchResult.TorrentUrl, UriKind.Absolute, out var torrentUri) ||
                     !Uri.TryCreate(indexer.Url, UriKind.Absolute, out var indexerUri))
                 {
-                    _logger.LogWarning("Unable to cache MyAnonamouse torrent for '{Title}': invalid URL(s). Torrent={Url}, Indexer={IndexerUrl}", searchResult.Title, LogRedaction.SanitizeUrl(searchResult.TorrentUrl), indexer.Url);
+                    _logger.LogWarning("Unable to cache MyAnonamouse torrent: invalid torrent or indexer URL. IndexerId={IndexerId}", indexer.Id);
                     return;
                 }
 
                 if (!string.Equals(torrentUri.Host, indexerUri.Host, StringComparison.OrdinalIgnoreCase))
                 {
-                    _logger.LogDebug("MyAnonamouse torrent host {TorrentHost} differs from indexer host {IndexerHost}. Proceeding with explicit cookie header.", torrentUri.Host, indexerUri.Host);
+                    _logger.LogDebug("MyAnonamouse torrent host differs from indexer host. Proceeding with explicit cookie header.");
                 }
 
                 var mamId = MyAnonamouseHelper.TryGetMamId(indexer.AdditionalSettings);
                 if (string.IsNullOrEmpty(mamId))
                 {
-                    _logger.LogWarning("Unable to cache MyAnonamouse torrent for '{Title}': mam_id missing from indexer {IndexerName}", searchResult.Title, indexer.Name);
+                    _logger.LogWarning("Unable to cache MyAnonamouse torrent: mam_id missing from indexer {IndexerName}", indexer.Name);
                     return;
                 }
 
                 var httpClientToUse = _httpClientFactory.CreateClient();
 
-                _logger.LogDebug("Downloading MyAnonamouse torrent for '{Title}' from {Url}", searchResult.Title, LogRedaction.SanitizeUrl(searchResult.TorrentUrl));
+                _logger.LogDebug("Downloading MyAnonamouse torrent: IndexerId={IndexerId} SessionCookiePresent={SessionCookiePresent}", indexer.Id, true);
 
                 var currentUri = torrentUri;
                 HttpResponseMessage? response = null;
@@ -113,22 +112,24 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 {
                     using var req = BuildTorrentRequest(currentUri, indexerUri, mamId);
 
-                    _logger.LogDebug("Downloading MyAnonamouse torrent for '{Title}' from {Url} (attempt {Attempt})", searchResult.Title, LogRedaction.SanitizeUrl(currentUri.ToString()), redirectAttempt + 1);
+                    HttpDiagnosticContext.Create(HttpDiagnosticOperation.MamTorrentDownload, null).Apply(req);
+                    _logger.LogDebug("Downloading MyAnonamouse torrent: Attempt={Attempt}", redirectAttempt + 1);
 
                     response = await httpClientToUse.SendAsync(req, cancellationToken);
+                    _logger.LogDebug("MyAnonamouse torrent response: Status={StatusCode} Attempt={Attempt}", (int)response.StatusCode, redirectAttempt + 1);
                     mamId = await PersistUpdatedMamIdAsync(response, indexer, mamId);
 
                     if (IsRedirect(response))
                     {
                         if (response.Headers.Location == null)
                         {
-                            _logger.LogWarning("MyAnonamouse torrent download redirect without Location header for '{Title}'", searchResult.Title);
+                            _logger.LogWarning("MyAnonamouse torrent download redirect without Location header");
                             response.Dispose();
                             return;
                         }
 
                         var next = response.Headers.Location.IsAbsoluteUri ? response.Headers.Location : new Uri(currentUri, response.Headers.Location);
-                        _logger.LogDebug("Following MyAnonamouse redirect to {Next}", LogRedaction.SanitizeUrl(next.ToString()));
+                        _logger.LogDebug("Following MyAnonamouse redirect: Attempt={Attempt}", redirectAttempt + 1);
                         response.Dispose();
                         currentUri = next;
                         continue;
@@ -139,13 +140,13 @@ namespace Listenarr.Infrastructure.Downloads.Submission
 
                 if (response == null)
                 {
-                    _logger.LogWarning("Failed to download MyAnonamouse torrent for '{Title}': no response", searchResult.Title);
+                    _logger.LogWarning("Failed to download MyAnonamouse torrent: no response");
                     return;
                 }
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("MyAnonamouse torrent download failed for '{Title}' with status {Status}", searchResult.Title, response.StatusCode);
+                    _logger.LogWarning("MyAnonamouse torrent download failed with status {Status}", response.StatusCode);
                     response.Dispose();
                     return;
                 }
@@ -153,7 +154,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 var torrentBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
                 if (torrentBytes == null || torrentBytes.Length == 0)
                 {
-                    _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned empty payload", searchResult.Title);
+                    _logger.LogWarning("MyAnonamouse torrent download returned empty payload");
                     response.Dispose();
                     return;
                 }
@@ -161,7 +162,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 var looksLikeTorrent = LooksLikeTorrent(torrentBytes);
                 if (!looksLikeTorrent)
                 {
-                    _logger.LogDebug("Factory client returned non-torrent payload for '{Title}', retrying with authenticated MAM client", searchResult.Title);
+                    _logger.LogDebug("Factory client returned non-torrent payload, retrying with authenticated MAM client");
                     response.Dispose();
                     response = null;
 
@@ -172,7 +173,10 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                         for (int retryHop = 0; retryHop < 6; retryHop++)
                         {
                             using var retryReq = BuildTorrentRequest(retryUri, indexerUri, mamId);
+                            HttpDiagnosticContext.Create(HttpDiagnosticOperation.MamTorrentDownload, null).Apply(retryReq);
+                            var started = System.Diagnostics.Stopwatch.GetTimestamp();
                             response = await authClient.SendAsync(retryReq, cancellationToken);
+                            _logger.LogDebug("MyAnonamouse authenticated retry: Status={StatusCode} Attempt={Attempt} DurationMs={DurationMs}", (int)response.StatusCode, retryHop + 1, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 
                             if (IsRedirect(response) && response.Headers.Location != null)
                             {
@@ -193,13 +197,13 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                             looksLikeTorrent = torrentBytes != null && torrentBytes.Length > 0 && LooksLikeTorrent(torrentBytes);
                             if (looksLikeTorrent)
                             {
-                                _logger.LogInformation("Authenticated MAM client successfully downloaded torrent for '{Title}' ({Bytes} bytes)", searchResult.Title, torrentBytes!.Length);
+                                _logger.LogInformation("Authenticated MAM client successfully downloaded torrent ({Bytes} bytes)", torrentBytes!.Length);
                             }
                         }
                     }
                     catch (Exception retryEx) when (retryEx is not OperationCanceledException && retryEx is not OutOfMemoryException && retryEx is not StackOverflowException)
                     {
-                        _logger.LogDebug(retryEx, "Retry with authenticated MAM client also failed (non-fatal)");
+                        _logger.LogDebug("Retry with authenticated MAM client also failed (non-fatal) ({ExceptionType})", retryEx.GetType().Name);
                     }
                 }
 
@@ -208,11 +212,11 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     var snippet = System.Text.Encoding.UTF8.GetString((torrentBytes ?? Array.Empty<byte>()).Take(Math.Min(512, torrentBytes?.Length ?? 0)).ToArray());
                     if (Regex.IsMatch(snippet, "Unrecognized host|PassKey|Pass Key|Unrecognized", RegexOptions.IgnoreCase))
                     {
-                        _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned an authorization error page from tracker: {Snippet}", searchResult.Title, LogRedaction.RedactText(snippet, LogRedaction.GetSensitiveValuesFromEnvironment()));
+                        _logger.LogWarning("MyAnonamouse torrent download returned an authorization error page from tracker: {Snippet}", "<omitted>");
                     }
                     else
                     {
-                        _logger.LogWarning("MyAnonamouse torrent download for '{Title}' returned unexpected non-torrent payload (first 200 chars): {Snippet}", searchResult.Title, LogRedaction.RedactText(snippet, LogRedaction.GetSensitiveValuesFromEnvironment()));
+                        _logger.LogWarning("MyAnonamouse torrent download returned unexpected non-torrent payload (content omitted): {Snippet}", "<omitted>");
                     }
 
                     response?.Dispose();
@@ -224,20 +228,20 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     return;
                 }
 
-                LogTorrentPayloadDebug(searchResult.Title, response, torrentBytes);
+                LogTorrentPayloadDebug(response, torrentBytes);
                 torrentBytes = RewriteTrackerHosts(searchResult.Title, torrentBytes, torrentUri, indexerUri);
                 torrentBytes = AppendMamIdToAnnounces(searchResult.Title, torrentBytes, mamId);
 
                 searchResult.TorrentFileContent = torrentBytes;
                 searchResult.TorrentFileName = response != null ? MyAnonamouseHelper.ResolveTorrentFileName(response, searchResult.TorrentUrl) : "myanonamouse.torrent";
-                _logger.LogInformation("Cached MyAnonamouse torrent for '{Title}' ({Bytes} bytes)", searchResult.Title, torrentBytes.Length);
+                _logger.LogInformation("Cached MyAnonamouse torrent ({Bytes} bytes)", torrentBytes.Length);
 
                 CachePreparedTorrent(searchResult.Title, torrentBytes, searchResult.TorrentFileName, downloadId);
                 response?.Dispose();
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Failed to cache MyAnonamouse torrent for '{Title}'", searchResult.Title);
+                _logger.LogWarning("Failed to cache MyAnonamouse torrent ({ExceptionType})", ex.GetType().Name);
             }
         }
 
@@ -272,7 +276,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
             }
             catch (Exception exMam) when (exMam is not OperationCanceledException && exMam is not OutOfMemoryException && exMam is not StackOverflowException)
             {
-                _logger.LogDebug(exMam, "Failed to persist updated mam_id from MyAnonamouse redirect response");
+                _logger.LogDebug("Failed to persist updated mam_id from MyAnonamouse redirect response ({ExceptionType})", exMam.GetType().Name);
             }
 
             return mamId;
@@ -295,12 +299,17 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     .IndexOf("announce", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private void LogTorrentPayloadDebug(string title, HttpResponseMessage? response, byte[] torrentBytes)
+        private void LogTorrentPayloadDebug(HttpResponseMessage? response, byte[] torrentBytes)
         {
-            var contentType = response?.Content.Headers.ContentType?.ToString() ?? "(none)";
-            var firstBytesHex = BitConverter.ToString(torrentBytes.Take(Math.Min(16, torrentBytes.Length)).ToArray()).Replace("-", " ");
-            var containsAnnounce = System.Text.Encoding.ASCII.GetString(torrentBytes.Take(Math.Min(512, torrentBytes.Length)).ToArray()).IndexOf("announce", StringComparison.OrdinalIgnoreCase) >= 0;
-            _logger.LogDebug("MyAnonamouse torrent payload debug: ContentType={ContentType}, FirstBytes={FirstBytesHex}, ContainsAnnounce={ContainsAnnounce}", contentType, firstBytesHex, containsAnnounce);
+            if (!_logger.IsEnabled(LogLevel.Debug)) return;
+
+            var contentType = response?.Content.Headers.ContentType?.MediaType;
+            var mediaCategory = contentType == null ? "missing"
+                : contentType.Equals("application/x-bittorrent", StringComparison.OrdinalIgnoreCase) ? "torrent"
+                : contentType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase) ? "binary"
+                : "other";
+            var containsAnnounce = System.Text.Encoding.ASCII.GetString(torrentBytes.AsSpan(0, Math.Min(512, torrentBytes.Length))).Contains("announce", StringComparison.OrdinalIgnoreCase);
+            _logger.LogDebug("MyAnonamouse torrent payload debug: MediaCategory={MediaCategory}, Bytes={Bytes}, ContainsAnnounce={ContainsAnnounce}", mediaCategory, torrentBytes.Length, containsAnnounce);
         }
 
         private byte[] RewriteTrackerHosts(string title, byte[] torrentBytes, Uri torrentUri, Uri indexerUri)
@@ -321,7 +330,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     if (replaced != null && replaced.Length > 0)
                     {
                         torrentBytes = replaced;
-                        _logger.LogInformation("Rewrote torrent tracker host from {OldHost} to {NewHost} for '{Title}'", torrentUri.Host, indexerUri.Host, title);
+                        _logger.LogInformation("Rewrote torrent tracker host");
                         ascii = System.Text.Encoding.ASCII.GetString(torrentBytes);
                     }
                 }
@@ -341,13 +350,13 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                         if (replaced != null && replaced.Length > 0)
                         {
                             torrentBytes = replaced;
-                            _logger.LogInformation("Rewrote torrent IP host {Ip} to indexer host {Host} for '{Title}'", ip, indexerUri.Host, title);
+                            _logger.LogInformation("Rewrote torrent IP host");
                         }
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug(ex, "Failed to rewrite numeric IPs inside torrent (non-fatal)");
+                    _logger.LogDebug("Failed to rewrite numeric IPs inside torrent (non-fatal) ({ExceptionType})", ex.GetType().Name);
                 }
 
                 try
@@ -355,17 +364,17 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     var announces = MyAnonamouseHelper.ExtractAnnounceUrls(torrentBytes);
                     if (announces != null && announces.Count > 0)
                     {
-                        _logger.LogDebug("Torrent announce URLs for '{Title}': {Announces}", title, string.Join(", ", announces.Distinct()));
+                        _logger.LogDebug("Torrent contains {Count} announce URLs", announces.Count);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug(ex, "Failed to extract announce URLs from torrent (non-fatal)");
+                    _logger.LogDebug("Failed to extract announce URLs from torrent (non-fatal) ({ExceptionType})", ex.GetType().Name);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to rewrite torrent tracker hosts (non-fatal)");
+                _logger.LogDebug("Failed to rewrite torrent tracker hosts (non-fatal) ({ExceptionType})", ex.GetType().Name);
             }
 
             return torrentBytes;
@@ -381,7 +390,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 }
 
                 var normalizedMamId = MyAnonamouseHelper.NormalizeMamId(mamId);
-                _logger.LogInformation("MyAnonamouse: normalizing mam_id from '{Raw}' to '{Normalized}' for '{Title}'", LogRedaction.RedactText(mamId, LogRedaction.GetSensitiveValuesFromEnvironment()), LogRedaction.RedactText(normalizedMamId, LogRedaction.GetSensitiveValuesFromEnvironment()), title);
+                _logger.LogDebug("Normalizing MyAnonamouse session credential for torrent preparation");
 
                 var currentAnnounces = MyAnonamouseHelper.ExtractAnnounceUrls(torrentBytes);
                 var updatedAnnounces = new List<string>();
@@ -393,7 +402,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 {
                     if (!announce.Contains("/announce", StringComparison.OrdinalIgnoreCase) && !announce.Contains("/tracker", StringComparison.OrdinalIgnoreCase))
                     {
-                        _logger.LogDebug("Skipping non-tracker URL for mam_id append: {Url}", announce);
+                        _logger.LogDebug("Skipping a non-tracker announce URL");
                         continue;
                     }
 
@@ -419,19 +428,19 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogDebug(ex, "Non-fatal failure while attempting to append mam_id to announce {Ann} for '{Title}'", announce, title);
+                        _logger.LogDebug("Non-fatal failure while attempting to append mam_id to announce ({ExceptionType})", ex.GetType().Name);
                         updatedAnnounces.Add(announce);
                     }
                 }
 
                 if (modified)
                 {
-                    _logger.LogInformation("Appended mam_id to MyAnonamouse announce URLs for '{Title}' - count={Count}", title, updatedAnnounces.Count);
+                    _logger.LogInformation("Appended mam_id to MyAnonamouse announce URLs - count={Count}", updatedAnnounces.Count);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to append mam_id to MyAnonamouse announces (non-fatal)");
+                _logger.LogDebug("Failed to append mam_id to MyAnonamouse announces (non-fatal) ({ExceptionType})", ex.GetType().Name);
             }
 
             return torrentBytes;
@@ -448,7 +457,7 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogDebug(ex, "Failed to place cached MyAnonamouse torrent into memory cache (non-fatal)");
+                    _logger.LogDebug("Failed to place cached MyAnonamouse torrent into memory cache (non-fatal) ({ExceptionType})", ex.GetType().Name);
                 }
             }
 
@@ -466,13 +475,13 @@ namespace Listenarr.Infrastructure.Downloads.Submission
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogDebug(ex, "Failed to place cached MyAnonamouse announces into memory cache (non-fatal)");
+                        _logger.LogDebug("Failed to place cached MyAnonamouse announces into memory cache (non-fatal) ({ExceptionType})", ex.GetType().Name);
                     }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to extract announce URLs from cached torrent (non-fatal)");
+                _logger.LogDebug("Failed to extract announce URLs from cached torrent (non-fatal) ({ExceptionType})", ex.GetType().Name);
             }
         }
     }

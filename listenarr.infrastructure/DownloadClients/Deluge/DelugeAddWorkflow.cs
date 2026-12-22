@@ -77,8 +77,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                     }
                     catch (Exception cleanupError) when (cleanupError is not OutOfMemoryException && cleanupError is not StackOverflowException)
                     {
-                        logger.LogWarning(cleanupError, "Unable to roll back unlabeled Deluge torrent {TorrentId}", id);
-                        throw new DownloadClientSubmissionException($"Deluge added torrent {id} but could not label or remove it. Check the torrent in Deluge before retrying.", ex);
+                        logger.LogWarning("Unable to roll back unlabeled Deluge torrent. Failure={Failure}", ExceptionLogDiagnostics.Describe(cleanupError));
+                        throw new DownloadClientSubmissionException("Deluge added the torrent but could not label or remove it. Check the torrent in Deluge before retrying.", ex);
                     }
 
                     ct.ThrowIfCancellationRequested();

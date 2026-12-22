@@ -191,6 +191,7 @@
 </template>
 
 <script setup lang="ts">
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { ref, onMounted } from 'vue'
 import {
   PhWarningCircle,
@@ -242,7 +243,7 @@ const loadMappings = async () => {
   try {
     mappings.value = await getRemotePathMappingsByClient(props.downloadClientId)
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to load path mappings'
+    error.value = getApiDisplayMessage(err, 'Failed to load path mappings')
   } finally {
     loading.value = false
   }
@@ -288,7 +289,7 @@ const handleSave = async (
       successMessage.value = null
     }, 3000)
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to save path mapping'
+    error.value = getApiDisplayMessage(err, 'Failed to save path mapping')
   } finally {
     loading.value = false
   }
@@ -320,7 +321,7 @@ const handleDelete = async (mapping: RemotePathMapping) => {
       successMessage.value = null
     }, 3000)
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to delete path mapping'
+    error.value = getApiDisplayMessage(err, 'Failed to delete path mapping')
   } finally {
     loading.value = false
   }
@@ -338,7 +339,7 @@ const handleTestPath = async () => {
       remotePath: testPath.value.trim(),
     })
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to test path translation'
+    error.value = getApiDisplayMessage(err, 'Failed to test path translation')
     testResult.value = null
   } finally {
     testing.value = false

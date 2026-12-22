@@ -213,6 +213,7 @@
 </template>
 
 <script setup lang="ts">
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { computed, ref, watch } from 'vue'
 import {
   PhArrowLeft,
@@ -294,7 +295,7 @@ async function load() {
     selected.value = new Set(changedPreviews.value.map((preview) => preview.audiobookId))
     loaded.value = true
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to load organize preview.'
+    error.value = getApiDisplayMessage(err, 'Failed to load organize preview.')
   } finally {
     loading.value = false
   }
@@ -327,7 +328,7 @@ async function confirm() {
     results.value = await apiService.executeRename(operations)
     finished.value = true
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to organize files.'
+    error.value = getApiDisplayMessage(err, 'Failed to organize files.')
   } finally {
     executing.value = false
   }

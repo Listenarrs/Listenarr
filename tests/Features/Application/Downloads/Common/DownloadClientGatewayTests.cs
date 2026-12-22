@@ -60,6 +60,27 @@ namespace Listenarr.Tests.Features.Application.Downloads.Common
             Assert.Null(item.CanMoveFiles);
         }
 
+
+        [Fact]
+        public async Task GetQueueItemAsync_ClientFailureRetainsSourceAndOmitsCredentialDetails()
+        {
+            const string marker = "synthetic-gateway-capability";
+            var adapter = (DownloadCLientAdapterMock)((DownloadClientGateway)downloadClientGateway).ResolveAdapter(client);
+            adapter.ItemsException = new HttpRequestException(marker, new Exception(marker), System.Net.HttpStatusCode.ServiceUnavailable);
+            var logs = new CredentialLogRecorder<DownloadClientGateway>();
+            var gateway = new DownloadClientGateway(
+                _provider.GetRequiredService<IRemotePathMappingService>(),
+                _provider.GetRequiredService<IDownloadClientAdapterFactory>(),
+                _provider.GetRequiredService<IFileSystem>(),
+                _provider.GetRequiredService<IFileSystemSemanticsResolver>(),
+                logs);
+            var item = await gateway.GetQueueItemAsync(client,
+                new DownloadBuilder().WithExternalId("exact").Build(), new QueueItem { CanMoveFiles = true });
+            Assert.Null(item.CanMoveFiles);
+            logs.AssertNoCredentials(marker);
+            Assert.Contains(logs.Lines, line => line.Contains("HttpStatus = 503", StringComparison.Ordinal));
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]

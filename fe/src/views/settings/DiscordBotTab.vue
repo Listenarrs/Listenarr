@@ -256,6 +256,7 @@
 import { ref, computed, toRefs } from 'vue'
 import { apiService } from '@/services/api'
 import { useToast } from '@/services/toastService'
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { errorTracking } from '@/services/errorTracking'
 import type { ApplicationSettings } from '@/types'
 import {
@@ -317,8 +318,8 @@ const copyInviteLink = async () => {
   try {
     await navigator.clipboard.writeText(inviteLinkPreview.value)
     toast.success('Copied', 'Invite link copied to clipboard.')
-  } catch (err) {
-    errorTracking.captureException(err as Error, {
+  } catch {
+    errorTracking.captureException(new Error('Unable to copy Discord invite link'), {
       component: 'DiscordBotTab',
       operation: 'copyInviteLink',
     })
@@ -337,13 +338,6 @@ const discordStatus = ref<{
 const checkingDiscord = ref(false)
 const registeringCommands = ref(false)
 
-const formatApiError = (err: unknown): string => {
-  if (err && typeof err === 'object' && 'message' in err) {
-    return String((err as { message: string }).message)
-  }
-  return 'An unknown error occurred'
-}
-
 const checkDiscordStatus = async () => {
   if (!settings.value?.discordBotToken) {
     toast.error('Missing token', 'Please enter the bot token to check install status.')
@@ -354,11 +348,11 @@ const checkDiscordStatus = async () => {
     const resp = await apiService.getDiscordStatus()
     discordStatus.value = resp
   } catch (err) {
-    errorTracking.captureException(err as Error, {
+    errorTracking.captureException(new Error('Discord status check failed'), {
       component: 'DiscordBotTab',
       operation: 'checkDiscordStatus',
     })
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Status failed', errorMessage)
   } finally {
     checkingDiscord.value = false
@@ -377,14 +371,14 @@ const registerCommands = async () => {
       toast.success('Registered', resp.message || 'Commands registered')
       await checkDiscordStatus()
     } else {
-      toast.error('Register failed', JSON.stringify(resp?.body || resp?.message || resp))
+      toast.error('Register failed', resp?.message || 'Failed to register commands')
     }
   } catch (err) {
-    errorTracking.captureException(err as Error, {
+    errorTracking.captureException(new Error('Discord command registration failed'), {
       component: 'DiscordBotTab',
       operation: 'registerCommands',
     })
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Register failed', errorMessage)
   } finally {
     registeringCommands.value = false
@@ -440,12 +434,12 @@ const checkBotStatus = async () => {
       toast.error('Status check failed', resp.status || 'Failed to check bot status')
     }
   } catch (err) {
-    errorTracking.captureException(err as Error, {
+    errorTracking.captureException(new Error('Discord bot status check failed'), {
       component: 'DiscordBotTab',
       operation: 'checkBotStatus',
     })
     botStatus.value = 'error'
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Status check failed', errorMessage)
   } finally {
     checkingBotStatus.value = false
@@ -471,12 +465,12 @@ const startBot = async () => {
       toast.error('Start failed', resp.message || 'Failed to start Discord bot')
     }
   } catch (err) {
-    errorTracking.captureException(err as Error, {
+    errorTracking.captureException(new Error('Discord bot start failed'), {
       component: 'DiscordBotTab',
       operation: 'startBot',
     })
     botStatus.value = 'error'
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Start failed', errorMessage)
   } finally {
     startingBot.value = false
@@ -498,12 +492,12 @@ const stopBot = async () => {
       toast.error('Stop failed', resp.message || 'Failed to stop Discord bot')
     }
   } catch (err) {
-    errorTracking.captureException(err as Error, {
+    errorTracking.captureException(new Error('Discord bot stop failed'), {
       component: 'DiscordBotTab',
       operation: 'stopBot',
     })
     botStatus.value = 'error'
-    const errorMessage = formatApiError(err)
+    const errorMessage = getApiDisplayMessage(err, 'An unknown error occurred')
     toast.error('Stop failed', errorMessage)
   } finally {
     stoppingBot.value = false

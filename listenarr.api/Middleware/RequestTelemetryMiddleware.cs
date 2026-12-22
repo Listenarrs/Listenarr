@@ -26,17 +26,21 @@ public sealed class RequestTelemetryMiddleware(
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var correlationId = GetCorrelationId(context);
-        context.TraceIdentifier = correlationId;
-        context.Response.Headers[CorrelationHeader] = correlationId;
-        Activity.Current?.SetTag("listenarr.correlation_id", correlationId);
+        // Use one trace identifier in the response and diagnostic scope.
+        var serverTraceId = Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
+        context.TraceIdentifier = serverTraceId;
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers[CorrelationHeader] = serverTraceId;
+            return Task.CompletedTask;
+        });
+        Activity.Current?.SetTag("listenarr.correlation_id", serverTraceId);
 
         var started = Stopwatch.GetTimestamp();
         using var scope = logger.BeginScope(new Dictionary<string, object?>
         {
-            ["CorrelationId"] = correlationId,
-            ["RequestMethod"] = context.Request.Method,
-            ["RequestPath"] = context.Request.Path.Value
+            ["ServerTraceId"] = serverTraceId,
+            ["RequestMethod"] = RequestLogDiagnostics.Method(context)
         });
         try
         {
@@ -46,7 +50,7 @@ public sealed class RequestTelemetryMiddleware(
         {
             var tags = new TagList
             {
-                { "http.request.method", context.Request.Method },
+                { "http.request.method", RequestLogDiagnostics.Method(context) },
                 { "http.response.status_code", context.Response.StatusCode }
             };
             Duration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds, tags);
@@ -57,19 +61,18 @@ public sealed class RequestTelemetryMiddleware(
         }
     }
 
-    private static string GetCorrelationId(HttpContext context)
+}
+
+public sealed class RequestRouteTelemetryMiddleware(
+    RequestDelegate next,
+    ILogger<RequestTelemetryMiddleware> logger)
+{
+    public async Task InvokeAsync(HttpContext context)
     {
-        var supplied = context.Request.Headers[CorrelationHeader].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(supplied) &&
-            supplied.Length <= 128 &&
-            supplied.All(IsCorrelationCharacter))
+        using var scope = logger.BeginScope(new Dictionary<string, object?>
         {
-            return supplied;
-        }
-
-        return Activity.Current?.TraceId.ToString() ?? Guid.NewGuid().ToString("N");
+            ["RequestRoute"] = RequestLogDiagnostics.Route(context)
+        });
+        await next(context);
     }
-
-    private static bool IsCorrelationCharacter(char value) =>
-        char.IsAsciiLetterOrDigit(value) || value is '-' or '_' or '.';
 }

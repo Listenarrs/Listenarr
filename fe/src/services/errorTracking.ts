@@ -15,13 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-/**
- * Error Tracking Service
- *
- * Centralized error tracking and logging service for production use.
- * In production, errors can be sent to external services (e.g., Sentry, LogRocket).
- * In development, errors are logged to the console for debugging.
- */
+import { diagnosticContext, diagnosticFailure } from './diagnosticContext'
 
 export interface ErrorContext {
   component?: string
@@ -32,7 +26,6 @@ export interface ErrorContext {
 
 export interface TrackedError {
   message: string
-  stack?: string
   context?: ErrorContext
   timestamp: Date
 }
@@ -41,132 +34,79 @@ class ErrorTrackingService {
   private errors: TrackedError[] = []
   private maxStoredErrors = 100
 
-  /**
-   * Capture an exception with optional context
-   */
-  captureException(error: Error | unknown, context?: ErrorContext): void {
-    const trackedError: TrackedError = {
-      message: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
-      context,
-      timestamp: new Date(),
-    }
-
-    // Store for potential retrieval
-    this.errors.push(trackedError)
-    if (this.errors.length > this.maxStoredErrors) {
-      this.errors.shift()
-    }
-
-    // In development, log to console
-    if (import.meta.env.DEV) {
-      console.error('[ErrorTracking]', {
-        error: trackedError.message,
-        context: trackedError.context,
-        stack: trackedError.stack,
-      })
-    }
-
-    // In production, send to external service (TODO: implement when ready)
-    if (import.meta.env.PROD) {
-      this.sendToExternalService(trackedError)
-    }
+  captureException(error: unknown, context?: ErrorContext): void {
+    const failure = diagnosticFailure(error)
+    this.record(
+      {
+        message:
+          failure.category +
+          (failure.statusCode === undefined ? '' : ' HTTP ' + failure.statusCode),
+        context: diagnosticContext(context?.component, context?.operation),
+        timestamp: new Date(),
+      },
+      'error',
+    )
   }
 
-  /**
-   * Capture a message with severity level
-   */
   captureMessage(
-    message: string,
+    _message: string,
     level: 'info' | 'warning' | 'error' = 'info',
     context?: ErrorContext,
   ): void {
-    const trackedError: TrackedError = {
-      message: `[${level.toUpperCase()}] ${message}`,
-      context,
-      timestamp: new Date(),
-    }
+    const severity = level === 'error' || level === 'warning' ? level : 'info'
+    this.record(
+      {
+        message: 'Diagnostic message (content omitted)',
+        context: diagnosticContext(context?.component, context?.operation),
+        timestamp: new Date(),
+      },
+      severity,
+    )
+  }
 
-    this.errors.push(trackedError)
-    if (this.errors.length > this.maxStoredErrors) {
-      this.errors.shift()
-    }
+  private record(error: TrackedError, level: 'info' | 'warning' | 'error'): void {
+    this.errors.push(error)
+    if (this.errors.length > this.maxStoredErrors) this.errors.shift()
 
     if (import.meta.env.DEV) {
-      const logFn =
+      const log =
         level === 'error' ? console.error : level === 'warning' ? console.warn : console.info
-      logFn('[ErrorTracking]', message, context)
+      log('[ErrorTracking]', error.message, error.context)
     }
-
-    if (import.meta.env.PROD) {
-      this.sendToExternalService(trackedError)
-    }
+    // No external reporting service is configured. Any future reporter must use this
+    // safe projection rather than the original exception or request context.
   }
 
-  /**
-   * Get recent errors for debugging
-   */
   getRecentErrors(count = 10): TrackedError[] {
-    return this.errors.slice(-count)
+    // Return copies so callers cannot mutate the stored safe projection.
+    return this.errors.slice(-count).map((error) => ({
+      ...error,
+      timestamp: new Date(error.timestamp),
+      context: error.context ? { ...error.context } : undefined,
+    }))
   }
 
-  /**
-   * Clear stored errors
-   */
   clearErrors(): void {
     this.errors = []
   }
 
-  /**
-   * Send error to external tracking service (e.g., Sentry)
-   * TODO: Implement integration with external service when ready
-   */
-  private sendToExternalService(error: TrackedError): void {
-    // Placeholder for external service integration
-    // Example with Sentry:
-    // Sentry.captureException(new Error(error.message), {
-    //   contexts: {
-    //     custom: error.context
-    //   }
-    // })
-
-    // For now, just log that we would send it
-    if (import.meta.env.DEV) {
-      console.log('[ErrorTracking] Would send to external service:', error.message)
-    }
+  setUserContext(_userId: string, _email?: string, _username?: string): void {
+    void _userId
+    void _email
+    void _username
+    if (import.meta.env.DEV) console.log('[ErrorTracking] User context set')
   }
 
-  /**
-   * Set user context for error tracking
-   */
-  setUserContext(userId: string, email?: string, username?: string): void {
-    // TODO: Implement user context tracking
-    // Example with Sentry:
-    // Sentry.setUser({ id: userId, email, username })
-
-    if (import.meta.env.DEV) {
-      console.log('[ErrorTracking] User context set:', { userId, email, username })
-    }
-  }
-
-  /**
-   * Add breadcrumb for debugging user actions
-   */
-  addBreadcrumb(message: string, category?: string, data?: Record<string, unknown>): void {
-    // TODO: Implement breadcrumb tracking
-    // Example with Sentry:
-    // Sentry.addBreadcrumb({ message, category, data })
-
-    if (import.meta.env.DEV) {
-      console.log('[ErrorTracking] Breadcrumb:', { message, category, data })
-    }
+  addBreadcrumb(_message: string, _category?: string, _data?: Record<string, unknown>): void {
+    void _message
+    void _category
+    void _data
+    if (import.meta.env.DEV) console.log('[ErrorTracking] Breadcrumb recorded')
   }
 }
 
-// Export singleton instance
 export const errorTracking = new ErrorTrackingService()
 
-// Setup global error handler
 if (typeof window !== 'undefined') {
   window.addEventListener('error', (event) => {
     errorTracking.captureException(event.error, {
@@ -174,7 +114,6 @@ if (typeof window !== 'undefined') {
       operation: 'unhandledError',
     })
   })
-
   window.addEventListener('unhandledrejection', (event) => {
     errorTracking.captureException(event.reason, {
       component: 'Global',

@@ -55,12 +55,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                     var done = GetLong(t, "total_done");
                     var state = GetString(t, "state");
                     var progress = GetDouble(t, "progress");
+                    var status = MapStatus(state, total, done);
 
                     var queueItem = new QueueItem
                     {
                         Id = torrent.Name,
                         Title = GetString(t, "name"),
-                        Status = MapStatus(state, total, done).ToString().ToLowerInvariant(),
+                        Status = status.ToString().ToLowerInvariant(),
                         Progress = progress,
                         Size = total,
                         Downloaded = done,
@@ -70,7 +71,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
                         DownloadClientId = client.Id,
                         DownloadClientType = client.Type,
                         AddedAt = FromUnix(GetDouble(t, "time_added")),
-                        ErrorMessage = GetString(t, "message"),
+                        ErrorMessage = status == DownloadItemStatus.Failed ? FailureMessage : null,
                         Seeders = (int)GetLong(t, "num_seeds"),
                         Leechers = (int)GetLong(t, "num_peers"),
                         Ratio = GetDouble(t, "ratio"),
@@ -89,7 +90,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Failed to retrieve Deluge queue for client {ClientName}", LogRedaction.SanitizeText(client.Name ?? client.Id));
+                logger.LogWarning("Failed to retrieve Deluge queue for client {ClientName} Failure={Failure}", LogRedaction.SanitizeText(client.Name ?? client.Id), ExceptionLogDiagnostics.Describe(ex));
                 throw new DownloadClientAdapterPollingException("Error polling Deluge queue.", ex);
             }
 
@@ -136,6 +137,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Deluge
             var idSet = ids.ToHashSet(StringComparer.OrdinalIgnoreCase);
             return [.. items.Where(item => !string.IsNullOrWhiteSpace(item.Id) && idSet.Contains(item.Id))];
         }
+
+        internal const string FailureMessage = "Deluge reported a failed download. Check Deluge for details.";
 
         internal static DownloadItemStatus MapStatus(string state, long total, long done)
         {

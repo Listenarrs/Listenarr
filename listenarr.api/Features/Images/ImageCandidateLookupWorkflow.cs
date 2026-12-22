@@ -77,7 +77,7 @@ namespace Listenarr.Api.Features.Images
                     if (candidateUrlSet.Add(normalized))
                     {
                         candidateUrls.Add(normalized);
-                        _logger.LogDebug("Queued image candidate for {Identifier} from {Source}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(source), LogRedaction.SanitizeText(normalized));
+                        _logger.LogDebug("Queued image candidate for {Identifier} from {Source}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(source));
                     }
                     if (string.IsNullOrWhiteSpace(candidateUrl))
                     {
@@ -174,7 +174,7 @@ namespace Listenarr.Api.Features.Images
                 }
                 catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                 {
-                    _logger.LogDebug(ex, "Failed to seed image fallback metadata from local library record for {Identifier}", LogRedaction.SanitizeText(identifier));
+                    _logger.LogDebug("Failed to seed image fallback metadata from local library record for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                 }
 
                 // If the requested identifier key has no cached image, reuse an existing
@@ -210,7 +210,7 @@ namespace Listenarr.Api.Features.Images
                         }
                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                         {
-                            _logger.LogDebug(ex, "Failed probing alternate cached image identifier {AliasIdentifier} for {Identifier}", LogRedaction.SanitizeText(aliasIdentifier), LogRedaction.SanitizeText(identifier));
+                            _logger.LogDebug("Failed probing alternate cached image identifier {AliasIdentifier} for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(aliasIdentifier), LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
                 }
@@ -267,7 +267,7 @@ namespace Listenarr.Api.Features.Images
                         }
                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                         {
-                            _logger.LogDebug(ex, "Audnexus ASIN lookup failed for {Identifier}", LogRedaction.SanitizeText(identifier));
+                            _logger.LogDebug("Audnexus ASIN lookup failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
 
@@ -298,7 +298,7 @@ namespace Listenarr.Api.Features.Images
                             }
                             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                             {
-                                _logger.LogDebug(ex, "Audible alternate ASIN lookup failed for {Identifier} via {AltAsin}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(altAsin));
+                                _logger.LogDebug("Audible alternate ASIN lookup failed for {Identifier} via {AltAsin} ({ExceptionType})", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(altAsin), ex.GetType().Name);
                             }
 
                             try
@@ -319,7 +319,7 @@ namespace Listenarr.Api.Features.Images
                             }
                             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                             {
-                                _logger.LogDebug(ex, "Audnexus alternate ASIN lookup failed for {Identifier} via {AltAsin}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(altAsin));
+                                _logger.LogDebug("Audnexus alternate ASIN lookup failed for {Identifier} via {AltAsin} ({ExceptionType})", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(altAsin), ex.GetType().Name);
                             }
                         }
                     }
@@ -368,7 +368,7 @@ namespace Listenarr.Api.Features.Images
 
                                 if (!string.IsNullOrWhiteSpace(candidateUrl))
                                 {
-                                    _logger.LogInformation("Found image URL in fallback metadata source for identifier {Identifier}: {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(candidateUrl));
+                                    _logger.LogInformation("Found image URL in fallback metadata source for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                                 }
                                 else
                                 {
@@ -386,7 +386,7 @@ namespace Listenarr.Api.Features.Images
                         }
                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                         {
-                            _logger.LogDebug(ex, "Fallback metadata lookup failed for {Identifier}", LogRedaction.SanitizeText(identifier));
+                            _logger.LogDebug("Fallback metadata lookup failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
 
@@ -447,7 +447,7 @@ namespace Listenarr.Api.Features.Images
                         }
                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                         {
-                            _logger.LogDebug(ex, "OpenLibrary title/author ISBN fallback failed for {Identifier}", LogRedaction.SanitizeText(identifier));
+                            _logger.LogDebug("OpenLibrary title/author ISBN fallback failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
 
@@ -483,7 +483,7 @@ namespace Listenarr.Api.Features.Images
             }
             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
             {
-                _logger.LogDebug(ex, "Metadata-driven image download failed for {Identifier}", LogRedaction.SanitizeText(identifier));
+                _logger.LogDebug("Metadata-driven image download failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
             }
 
             return new ImageCandidateResolution(

@@ -26,10 +26,10 @@ namespace Listenarr.Api.Features.Images
         {
             foreach (var urlCandidate in candidateUrls)
             {
-                _logger.LogInformation("Attempting metadata-driven image download for identifier {Identifier} from {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(urlCandidate));
+                _logger.LogInformation("Attempting metadata-driven image download for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
                 try
                 {
-                    _logger.LogDebug("Calling DownloadAndCacheImageAsync for {Identifier} from {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(urlCandidate));
+                    _logger.LogDebug("Calling DownloadAndCacheImageAsync for {Identifier}", LogRedaction.SanitizeText(identifier));
                     // The marker check runs before the provider lookup. A failed candidate must not
                     // block the remaining candidates in this same lookup, so skip the marker here.
                     var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(urlCandidate, identifier, honorMissingMarker: false);
@@ -49,7 +49,7 @@ namespace Listenarr.Api.Features.Images
                 }
                 catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                 {
-                    _logger.LogWarning(ex, "Failed to download metadata-driven image for {Identifier} from {Url}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(urlCandidate));
+                    _logger.LogWarning("Failed to download metadata-driven image for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                 }
             }
 

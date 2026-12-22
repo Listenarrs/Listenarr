@@ -77,8 +77,8 @@ async function onCopy() {
     setTimeout(() => {
       copySuccess.value = false
     }, 2000)
-  } catch (e) {
-    console.error('Clipboard write failed', e)
+  } catch {
+    console.error('Clipboard write failed')
   }
 }
 
@@ -110,8 +110,8 @@ async function onRegenerate() {
         }, 2000)
       }
     }
-  } catch (e) {
-    console.error('Failed to (re)generate API key', e)
+  } catch {
+    console.error('Failed to (re)generate API key')
   }
 }
 </script>

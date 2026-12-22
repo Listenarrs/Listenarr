@@ -81,7 +81,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                job.AddLogEntry($"Failed to extract metadata: {ex.Message}");
+                job.AddLogEntry($"Failed to extract metadata ({ex.GetType().Name})");
             }
 
             // Make sure we have Artist/AlbumArtist set to something
@@ -141,7 +141,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error fetching metadata for title: {Title}, artist: {Artist}", LogRedaction.SanitizeText(title), LogRedaction.SanitizeText(artist));
+                _logger.LogError("Error fetching metadata for title: {Title}, artist: {Artist}. Failure={Failure}", LogRedaction.SanitizeText(title), LogRedaction.SanitizeText(artist), ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }
@@ -198,8 +198,8 @@ namespace Listenarr.Application.Metadata.Extraction
                 catch (FfmpegException ex)
                 {
                     _logger.LogWarning(
-                        ex,
-                        "Unable to extract metadata using ffprobe; using public filename metadata");
+                        "Unable to extract metadata using ffprobe; using public filename metadata. Failure={Failure}",
+                        ExceptionLogDiagnostics.Describe(ex));
                 }
 
                 _logger.LogInformation(
@@ -212,9 +212,9 @@ namespace Listenarr.Application.Metadata.Extraction
                 && ex is not StackOverflowException)
             {
                 _logger.LogError(
-                    ex,
-                    "Error extracting metadata from file: {File}",
-                    LogRedaction.SanitizeFilePath(fileSource.PublicPath));
+                    "Error extracting metadata from file: {File}. Failure={Failure}",
+                    LogRedaction.SanitizeFilePath(fileSource.PublicPath),
+                    ExceptionLogDiagnostics.Describe(ex));
                 return CreateFilenameFallback(fileSource.PublicPath);
             }
         }
@@ -238,7 +238,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error applying metadata to file: {File}", LogRedaction.SanitizeText(filePath));
+                _logger.LogError("Error applying metadata to file: {File}. Failure={Failure}", LogRedaction.SanitizeText(filePath), ExceptionLogDiagnostics.Describe(ex));
             }
         }
 
@@ -260,7 +260,8 @@ namespace Listenarr.Application.Metadata.Extraction
         {
             try
             {
-                var response = await _httpClient.GetAsync(coverArtUrl);
+                using var response = await _httpClient.GetAsync(coverArtUrl);
+                _logger.LogDebug("Cover art download response: Status={StatusCode}", (int)response.StatusCode);
                 if (response.IsSuccessStatusCode)
                 {
                     return await response.Content.ReadAsByteArrayAsync();
@@ -269,7 +270,7 @@ namespace Listenarr.Application.Metadata.Extraction
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error downloading cover art from: {Url}", LogRedaction.SanitizeUrl(coverArtUrl));
+                _logger.LogError("Error downloading cover art ({ExceptionType}) Status={StatusCode}", ex.GetType().Name, (ex as HttpRequestException)?.StatusCode);
                 return null;
             }
         }

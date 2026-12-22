@@ -37,7 +37,7 @@ namespace Listenarr.Application.Notifications.Diagnostics
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        System.Diagnostics.Debug.WriteLine($"NotificationService.AggressiveRedact regex replace failed: {ex.Message}");
+                        System.Diagnostics.Debug.WriteLine($"NotificationService.AggressiveRedact regex replace failed: {ex.GetType().Name}");
                     }
                 }
 
@@ -55,27 +55,17 @@ namespace Listenarr.Application.Notifications.Diagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogDebug(ex, "Could not read HTTP content for diagnostic logging");
+                logger.LogDebug("Could not read HTTP content for diagnostic logging ({ExceptionType})", ex.GetType().Name);
                 return string.Empty;
             }
         }
 
-        public static async Task LogFailedResponseAsync(HttpResponseMessage response, string webhookUrl, ILogger logger)
+        public static Task LogFailedResponseAsync(HttpResponseMessage response, string webhookUrl, ILogger logger)
         {
-            string body = string.Empty;
-            try { body = await response.Content.ReadAsStringAsync(); }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                logger.LogDebug(ex, "Failed to read notification response body for diagnostic logging");
-            }
-
-            var redactedUrl = LogRedaction.RedactText(webhookUrl, LogRedaction.GetSensitiveValuesFromEnvironment());
-            var redactedBody = LogRedaction.RedactText(body, LogRedaction.GetSensitiveValuesFromEnvironment());
-            redactedBody = AggressiveRedact(redactedBody);
-            if (string.IsNullOrEmpty(redactedBody)) redactedBody = "<redacted>";
-
-            logger.LogWarning("Failed to send notification to {WebhookUrl}: {Status} - {Body}", redactedUrl, response.StatusCode, redactedBody);
-            logger.LogWarning("BodyRedacted: {Body}", "<redacted>");
+            // Remote bodies can echo URL credentials in arbitrary encodings. Do not log them.
+            logger.LogWarning("Failed to send notification to {WebhookUrl}: {Status} - {Body}",
+                LogRedaction.SanitizeWebhookUrl(webhookUrl), response.StatusCode, "<redacted>");
+            return Task.CompletedTask;
         }
 
         public static bool TryValidateWebhookTarget(string webhookUrl, out string reason, bool allowPrivateTargets = false)

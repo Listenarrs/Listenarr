@@ -34,9 +34,7 @@ public sealed class ReadinessEndpointTests(ListenarrWebApplicationFactory factor
         Assert.True(readiness.IsReady);
         Assert.True(readiness.DatabaseConnected);
         Assert.True(readiness.MigrationsCurrent);
-        Assert.Equal(
-            "readiness-test-correlation",
-            response.Headers.GetValues("X-Correlation-ID").Single());
+        Assert.Matches("^[0-9a-f]{32}$", response.Headers.GetValues("X-Correlation-ID").Single());
     }
 
     [Fact]

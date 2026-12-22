@@ -252,7 +252,7 @@ namespace Listenarr.Application.Search.Scoring
             {
                 if (isNzb && string.IsNullOrEmpty(normalizedLanguage))
                 {
-                    _logger.LogDebug("NZB/Usenet missing language: no penalty applied for title '{Title}'", searchResult.Title);
+                    _logger.LogDebug("NZB/Usenet missing language: no penalty applied");
                 }
                 else if (string.IsNullOrEmpty(normalizedLanguage))
                 {
@@ -287,7 +287,7 @@ namespace Listenarr.Application.Search.Scoring
             {
                 if (isNzb && string.IsNullOrEmpty(normalizedFormat))
                 {
-                    _logger.LogDebug("NZB/Usenet missing format: no penalty applied for title '{Title}'", searchResult.Title);
+                    _logger.LogDebug("NZB/Usenet missing format: no penalty applied");
                 }
                 else if (string.IsNullOrEmpty(normalizedFormat))
                 {

@@ -27,30 +27,30 @@ import sanitizeHtml from 'sanitize-html'
 import { fileURLToPath } from 'url'
 import path from 'path'
 import readline from 'readline'
+import { emitDiagnostic } from './diagnostics.js'
+import { createBotFetch, createBotHubOptions } from './api-fetch.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 // node-fetch + fetch-cookie + tough-cookie to persist cookies across requests
 const jar = new CookieJar()
-let fetch = makeFetchCookie(nodeFetch, jar)
-console.log('Initialized cookie-aware fetch for antiforgery support')
+const baseFetch = makeFetchCookie(nodeFetch, jar)
+
+// listenarrUrl is resolved at startup; the fetch policy reads it lazily.
+let listenarrUrl = 'http://localhost:4545'
 
 // Read server-provided API key (if any) so we can authenticate programmatic requests
 const LISTENARR_API_KEY = process.env.LISTENARR_API_KEY || null
+const { fetch: apiFetch, fetchPublic } = createBotFetch({
+  baseFetch,
+  apiKey: LISTENARR_API_KEY,
+  getApiBaseUrl: () => listenarrUrl
+})
+let fetch = apiFetch
+emitDiagnostic('discord.antiforgery.initialized')
 if (LISTENARR_API_KEY) {
-  // Wrap the fetch implementation to automatically add X-Api-Key header when not present
-  const rawFetch = fetch
-  fetch = async (url, opts) => {
-    opts = opts || {}
-    opts.headers = opts.headers || {}
-    // Do not overwrite an explicit X-Api-Key header set by the caller
-    if (!opts.headers['X-Api-Key'] && !opts.headers['x-api-key']) {
-      opts.headers['X-Api-Key'] = LISTENARR_API_KEY
-    }
-    return rawFetch(url, opts)
-  }
-  console.log('Configured bot to use LISTENARR_API_KEY for backend requests')
+  emitDiagnostic('discord.api.auth_configured')
 }
 
 // Compatibility shim: translate deprecated `flags: 64` option to `flags: 64`
@@ -109,9 +109,9 @@ function writeLocalEnvFile(envPath, url) {
   try {
     const content = `LISTENARR_URL=${url}\n`
     fs.writeFileSync(envPath, content, { encoding: 'utf8', flag: 'w' })
-    console.log(`Saved LISTENARR_URL to ${envPath}`)
+    emitDiagnostic('discord.config.url_saved')
   } catch (e) {
-    console.warn('Failed to write .env file for listenarr url:', e && e.message ? e.message : e)
+    emitDiagnostic('discord.config.url_save_failed')
   }
 }
 
@@ -148,7 +148,6 @@ async function resolveListenarrUrl() {
 }
 
 // listenarrUrl will be resolved at startup (may prompt once and write tools/discord-bot/.env)
-let listenarrUrl = 'http://localhost:4545'
 resolveListenarrUrl().then(u => { listenarrUrl = (u || listenarrUrl).replace(/\/$/, '') }).catch(() => {})
 let listenarrApiVersion = normalizeApiVersion(process.env.LISTENARR_API_VERSION || '1')
 
@@ -165,7 +164,7 @@ function applyApiVersionFromPayload(payload) {
     const next = normalizeApiVersion(payload.apiVersion || payload.ApiVersion || '')
     if (!next || next === listenarrApiVersion) return
     listenarrApiVersion = next
-    console.log(`Discord bot API version updated to v${listenarrApiVersion}`)
+    emitDiagnostic('discord.api.version_updated')
   } catch {}
 }
 
@@ -199,7 +198,7 @@ async function fetchAntiforgeryTokenForBot() {
   try {
     const resp = await fetch(buildApiUrl('/antiforgery/token'), { method: 'GET' })
     if (!resp.ok) {
-      console.warn('Failed to fetch antiforgery token for bot:', resp.status)
+      emitDiagnostic('discord.antiforgery.fetch_failed', { statusCode: resp.status })
       return null
     }
     const json = await resp.json()
@@ -209,23 +208,14 @@ async function fetchAntiforgeryTokenForBot() {
       cachedXsrfTokenExpires = Date.now() + (1000 * 60 * 5)
     }
     // Log for debugging
-    logSessionEvent(`Fetched antiforgery token for bot (len=${token?token.length:0})`)
+    emitDiagnostic('discord.antiforgery.fetched', { present: !!token })
     return token
   } catch (err) {
-    console.warn('Error fetching antiforgery token for bot', err)
+    emitDiagnostic('discord.antiforgery.fetch_error')
     return null
   }
 }
 
-// Simple file-backed session event logger to aid debugging when console output is missing
-function logSessionEvent(msg) {
-  try {
-    fs.appendFileSync('bot-session.log', `${new Date().toISOString()} ${msg}\n`)
-  } catch (err) {
-    // If file logging fails, still print to console so we don't lose the event
-    console.error('Failed to write session log:', err)
-  }
-}
 function stripHtml(html) {
   if (!html) return ''
   // Sanitize HTML and return plain text (no tags)
@@ -283,7 +273,7 @@ function extractSeriesInfo(md) {
 
     return null
   } catch (err) {
-    console.warn('extractSeriesInfo failed', err)
+    emitDiagnostic('discord.metadata.series_parse_failed')
     return null
   }
 }
@@ -292,14 +282,14 @@ async function fetchSettings() {
   try {
     const resp = await fetch(buildApiUrl('/configuration/settings'))
     if (!resp.ok) {
-      console.error('Failed to fetch settings:', resp.status, resp.statusText)
+      emitDiagnostic('discord.settings.http_failed', { statusCode: resp.status })
       return null
     }
     const settings = await resp.json()
     applyApiVersionFromPayload(settings)
     return settings
   } catch (err) {
-    console.error('Error fetching settings:', err)
+    emitDiagnostic('discord.settings.fetch_failed')
     return null
   }
 }
@@ -310,23 +300,22 @@ async function createSignalRConnection() {
   }
 
   const hubUrl = `${listenarrUrl.replace(/\/$/, '')}/hubs/settings`
-  console.log(`Connecting to SignalR hub: ${hubUrl}`)
+  emitDiagnostic('discord.signalr.connecting')
 
-  // Include API key as access token for SignalR negotiate when provided so the
-  // hub negotiate endpoint accepts the connection in auth-required environments.
+  // Authenticate the hub using the same API key header as other Listenarr requests.
   const hubBuilder = new signalR.HubConnectionBuilder()
   if (LISTENARR_API_KEY) {
-    hubBuilder.withUrl(hubUrl, { accessTokenFactory: () => LISTENARR_API_KEY })
+    hubBuilder.withUrl(hubUrl, createBotHubOptions(baseFetch, hubUrl, LISTENARR_API_KEY))
   } else {
     hubBuilder.withUrl(hubUrl)
   }
   signalRConnection = hubBuilder
     .withAutomaticReconnect()
-    .configureLogging(signalR.LogLevel.Information)
+    .configureLogging(signalR.LogLevel.None)
     .build()
 
   signalRConnection.on('SettingsUpdated', async (settings) => {
-    console.log('Received settings update via SignalR')
+    emitDiagnostic('discord.signalr.settings_updated')
     if (JSON.stringify(settings) !== JSON.stringify(currentSettings)) {
       currentSettings = settings
       await ensureClient(settings)
@@ -334,18 +323,18 @@ async function createSignalRConnection() {
   })
 
   signalRConnection.onclose(() => {
-    console.log('SignalR connection closed')
+    emitDiagnostic('discord.signalr.closed')
   })
 
   signalRConnection.onreconnected(() => {
-    console.log('SignalR connection reconnected')
+    emitDiagnostic('discord.signalr.reconnected')
   })
 
   try {
     await signalRConnection.start()
-    console.log('SignalR connection established')
+    emitDiagnostic('discord.signalr.connected')
   } catch (err) {
-    console.error('Failed to start SignalR connection:', err)
+    emitDiagnostic('discord.signalr.connect_failed')
   }
 }
 
@@ -360,41 +349,42 @@ async function updateBotAppearance(client, settings) {
       const newUsername = settings.discordBotUsername.trim()
       if (client.user.username !== newUsername) {
         updates.username = newUsername
-        console.log(`Updating bot username to: ${newUsername}`)
+        emitDiagnostic('discord.appearance.username_update')
       }
     }
 
     // Update avatar if configured
     if (settings.discordBotAvatar && settings.discordBotAvatar.trim()) {
       updates.avatar = settings.discordBotAvatar.trim()
-      console.log(`Updating bot avatar to: ${settings.discordBotAvatar}`)
+      emitDiagnostic('discord.appearance.avatar_update')
     }
 
     // Apply updates if any changes needed
     if (Object.keys(updates).length > 0) {
       await client.user.setUsername(updates.username)
       if (updates.avatar) {
-        // For avatar, we need to fetch the image and convert to buffer
-        const avatarResponse = await fetch(updates.avatar)
+        // For avatar, we need to fetch the image and convert to buffer.
+        // Never send the Listenarr API key to an external avatar URL.
+        const avatarResponse = await fetchPublic(updates.avatar)
         if (avatarResponse.ok) {
           const avatarBuffer = await avatarResponse.buffer()
           await client.user.setAvatar(avatarBuffer)
-          console.log('Bot avatar updated successfully')
+          emitDiagnostic('discord.appearance.avatar_updated')
         } else {
-          console.warn(`Failed to fetch avatar from URL: ${updates.avatar}`)
+          emitDiagnostic('discord.appearance.avatar_fetch_failed')
         }
       }
-      console.log('Bot appearance updated')
+      emitDiagnostic('discord.appearance.updated')
     }
   } catch (err) {
-    console.error('Failed to update bot appearance:', err)
+    emitDiagnostic('discord.appearance.update_failed')
   }
 }
 
 async function ensureClient(settings) {
   if (!settings?.discordBotEnabled) return
   if (!settings?.discordBotToken) {
-    console.warn('Discord bot enabled in settings but no token provided')
+    emitDiagnostic('discord.auth.token_missing')
     return
   }
 
@@ -444,13 +434,13 @@ async function ensureClient(settings) {
         await handleButtonInteraction(interaction)
       }
     } catch (err) {
-      console.error('interaction handler failed', err)
+      emitDiagnostic('discord.interaction.failed')
       try { await interaction.reply({ content: 'An error occurred handling your interaction.', flags: 64 }) } catch {}
     }
   })
 
   client.once('clientReady', () => {
-    console.log('Discord client ready as', client.user?.tag)
+    emitDiagnostic('discord.client.ready')
   })
 
   await client.login(settings.discordBotToken)
@@ -467,28 +457,17 @@ async function ensureClient(settings) {
         // Set runtime flag based on actual permissions
         canManageMessages = !!(perms && perms.has(PermissionsBitField.Flags.ManageMessages))
         if (!canManageMessages) {
-            console.warn(`Bot does not have Manage Messages in configured channel ${settings.discordChannelId}. Embed deletion may fail.`)
-            logSessionEvent(`Warning: missing ManageMessages permission in channel ${settings.discordChannelId}`)
-            try {
-              // If we have the application id, show an OAuth invite URL that includes the Manage Messages permission
-              const appId = settings.discordApplicationId || process.env.DISCORD_APPLICATION_ID || process.env.DISCORD_APP_ID
-              const manageBit = Number(PermissionsBitField.Flags?.ManageMessages) || 8192
-              if (appId) {
-                const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${appId}&permissions=${manageBit}&scope=bot%20applications.commands`
-                console.warn(`Invite link to grant Manage Messages: ${inviteUrl}`)
-                logSessionEvent(`Invite link for ManageMessages: ${inviteUrl}`)
-              }
-            } catch (e) {
-              // fail silently - this logging is best-effort
-            }
+            emitDiagnostic('discord.permissions.manage_messages_missing')
+
+            emitDiagnostic('discord.permissions.grant_manage_messages')
           } else {
-            console.log(`Bot has Manage Messages permission in configured channel ${settings.discordChannelId}`)
-            logSessionEvent(`Bot has ManageMessages permission in channel ${settings.discordChannelId}`)
+            emitDiagnostic('discord.permissions.manage_messages_present')
+
           }
       }
     }
   } catch (err) {
-    console.warn('Failed to verify channel permissions for bot', err)
+    emitDiagnostic('discord.permissions.check_failed')
   }
 
   // Register slash command
@@ -498,7 +477,7 @@ async function ensureClient(settings) {
 async function registerCommands(settings) {
   const appId = settings.discordApplicationId
   if (!appId) {
-    console.warn('discordApplicationId not configured - skipping command registration')
+    emitDiagnostic('discord.commands.application_id_missing')
     return
   }
 
@@ -515,17 +494,17 @@ async function registerCommands(settings) {
 
   try {
     if (settings.discordGuildId) {
-      console.log(`Registering commands in guild ${settings.discordGuildId}`)
+      emitDiagnostic('discord.commands.registering', { guild: true })
       // Commented out admin/debug commands for now: only register the main request command
       await rest.put(Routes.applicationGuildCommands(appId, settings.discordGuildId), { body: [command.toJSON()] })
     } else {
-      console.log('Registering global commands')
+      emitDiagnostic('discord.commands.registering', { guild: false })
       // Commented out admin/debug commands for now: only register the main request command
       await rest.put(Routes.applicationCommands(appId), { body: [command.toJSON()] })
     }
-    console.log('Commands registered')
+    emitDiagnostic('discord.commands.registered')
   } catch (err) {
-    console.error('Failed to register commands', err)
+    emitDiagnostic('discord.commands.registration_failed', { statusCode: Number.isInteger(err?.status) && err.status >= 100 && err.status <= 599 ? err.status : null })
   }
 }
 
@@ -558,6 +537,7 @@ async function handleSearchCommand(interaction, title, author) {
   try {
     const resp = await fetch(buildApiUrl(`/search/title?query=${encodeURIComponent(query)}&limit=10`))
     if (!resp.ok) {
+      emitDiagnostic('discord.search.http_failed', { statusCode: resp.status })
       await interaction.editReply({ content: `Search failed: ${resp.status}` })
       return
     }
@@ -568,11 +548,10 @@ async function handleSearchCommand(interaction, title, author) {
     try {
       results = JSON.parse(bodyText)
     } catch (parseErr) {
-      // Log the bad response to a local file for debugging and return a friendly message
-      const snippet = bodyText ? bodyText.slice(0, 2000) : '<empty>'
-      const msg = `Failed to parse search response for query=${title}: ${parseErr.message}\nResponse snippet:\n${snippet}\n`
-      try { fs.appendFileSync('bot-search-errors.log', `${new Date().toISOString()} ${msg}\n`) } catch (fileErr) { console.error('Failed to append to log', fileErr) }
-      console.error(msg)
+      // Record the failure without including the response body.
+      // Never log untrusted response content or parser exception details.
+
+      emitDiagnostic('discord.search.parse_failed')
       await interaction.editReply({ content: 'Search failed while parsing server response. See server logs.' })
       return
     }
@@ -612,9 +591,8 @@ async function handleSearchCommand(interaction, title, author) {
         const value = md.asin || r.asin || `idx:${idx}`
         if (label && value) options.push({ label, value })
       } catch (optErr) {
-        const msg = `Failed to build select option for result index ${idx} (query=${title}): ${optErr.stack || optErr}`
-        try { fs.appendFileSync('bot-search-errors.log', `${new Date().toISOString()} ${msg}\n`) } catch (fileErr) { console.error('Failed to append to log', fileErr) }
-        console.error(msg)
+
+        emitDiagnostic('discord.search.option_failed', { index: idx })
         // skip this option
       }
     }
@@ -632,8 +610,7 @@ async function handleSearchCommand(interaction, title, author) {
   // Store the interaction token so we can delete the ephemeral reply later (if needed)
   const appIdForEphemeral = (currentSettings && currentSettings.discordApplicationId) || process.env.DISCORD_APPLICATION_ID || process.env.DISCORD_APP_ID || (client && client.application && client.application.id)
   sessions.set(confirmSessionId, { metadata: md, timestamp: Date.now(), requestingUserId: interaction.user?.id, ephemeralReplyToken: interaction.token, ephemeralAppId: appIdForEphemeral })
-      console.log(`Created session: ${confirmSessionId} for book: ${md.title}`)
-  logSessionEvent(`Created confirm session ${confirmSessionId} title="${(md.title||'').replace(/\n/g,' ')}" (single-result)`)
+      emitDiagnostic('discord.session.single_result')
 
       // Fetch quality profiles
       let profiles = []
@@ -641,7 +618,7 @@ async function handleSearchCommand(interaction, title, author) {
         const qp = await fetch(buildApiUrl('/qualityprofile'))
         if (qp.ok) profiles = await qp.json()
       } catch (err) {
-        console.warn('Failed to fetch quality profiles', err)
+        emitDiagnostic('discord.quality.fetch_failed')
       }
 
       const embed = new EmbedBuilder()
@@ -681,7 +658,7 @@ async function handleSearchCommand(interaction, title, author) {
           if (lb.ok) existingBook = await lb.json()
         }
       } catch (err) {
-        console.warn('Failed to query library for existing audiobook', err)
+        emitDiagnostic('discord.library.lookup_failed')
       }
 
       // Build the confirm button; if the book exists, show green 'Already Added!' or 'Available!'
@@ -720,7 +697,7 @@ async function handleSearchCommand(interaction, title, author) {
           try { await interaction.reply({ content: 'See details below. Optionally choose a quality profile, then press Request.', embeds: [embed], components: [row1, row2], flags: 64 }) } catch {}
         }
       } catch (err) {
-        console.warn('Failed to post confirm embed to channel, falling back to ephemeral reply', err)
+        emitDiagnostic('discord.interaction.confirm_fallback')
         try { await interaction.editReply({ content: 'See details below. Optionally choose a quality profile, then press Request.', embeds: [embed], components: [row1, row2] }) } catch {}
       }
 
@@ -736,7 +713,7 @@ async function handleSearchCommand(interaction, title, author) {
     // store mapping from session id -> results list for later resolution
   const id = select.data?.custom_id || select.data?.customId || select.customId
   sessions.set(id, { results, timestamp: Date.now(), requestingUserId: interaction.user?.id })
-    logSessionEvent(`Created results session ${id} (results=${results.length})`)
+    emitDiagnostic('discord.session.results_created', { count: results.length })
 
     const row = new ActionRowBuilder().addComponents(select)
     // Post the select menu as a regular channel message so the resulting confirm can be deleted
@@ -750,21 +727,20 @@ async function handleSearchCommand(interaction, title, author) {
           sessions.set(id, s)
           await interaction.editReply({ content: 'Select a result from the list below:', components: [row] })
         } catch (err) {
-          logSessionEvent(`Failed to send ephemeral select for session ${id}: ${err && err.message ? err.message : err}`)
+          emitDiagnostic('discord.interaction.ephemeral_select_failed')
           try { await interaction.editReply({ content: 'Select a result from the list below:' }) } catch {}
         }
     } catch (err) {
-      console.warn('Failed to post select menu to channel, falling back to ephemeral reply', err)
+      emitDiagnostic('discord.interaction.select_fallback')
       try { await interaction.editReply({ content: 'Select a result from the list below:', components: [row] }) } catch {}
     }
 
     // Cleanup stale sessions periodically
     cleanupSessions()
   } catch (err) {
-    // Log full error to disk for investigation and show friendly message
-    const logMsg = `Search handler error for query=${title}: ${err.stack || err}\n`
-    try { fs.appendFileSync('bot-search-errors.log', `${new Date().toISOString()} ${logMsg}\n`) } catch (fileErr) { console.error('Failed to append to log', fileErr) }
-    console.error('Search failed', err)
+    // Record the failure without including the exception or query.
+
+    emitDiagnostic('discord.search.failed')
     await interaction.editReply({ content: 'Search failed. See server logs.' })
   }
 }
@@ -805,7 +781,7 @@ async function handleSelectMenuInteraction(interaction) {
         }
       }
     } catch (err) {
-      console.warn('Metadata fetch failed', err)
+      emitDiagnostic('discord.metadata.fetch_failed')
     }
 
     // If API metadata fetch failed, fall back to search result metadata
@@ -814,7 +790,7 @@ async function handleSelectMenuInteraction(interaction) {
       const originalResult = session.results.find(r => (r.metadata?.asin || r.asin) === selected)
       if (originalResult) {
         metadata = originalResult.metadata || originalResult
-        console.log('Using fallback metadata from search results for ASIN:', selected)
+        emitDiagnostic('discord.metadata.fallback')
       }
     }
   }
@@ -829,8 +805,7 @@ async function handleSelectMenuInteraction(interaction) {
   // Store the interaction token so we can delete the ephemeral reply later (if needed)
   const appIdForEphemeral2 = (currentSettings && currentSettings.discordApplicationId) || process.env.DISCORD_APPLICATION_ID || process.env.DISCORD_APP_ID || (client && client.application && client.application.id)
   sessions.set(confirmSessionId, { metadata, timestamp: Date.now(), ackMessageId: session.ackMessageId, messageId: session.messageId, ephemeralReplyToken: interaction.token, ephemeralAppId: appIdForEphemeral2 })
-  console.log(`Created session: ${confirmSessionId} for book: ${metadata.title}`)
-  logSessionEvent(`Created confirm session ${confirmSessionId} title="${(metadata.title||'').replace(/\n/g,' ')}"`)
+  emitDiagnostic('discord.session.confirm_created')
 
   // Fetch quality profiles
   let profiles = []
@@ -838,7 +813,7 @@ async function handleSelectMenuInteraction(interaction) {
     const qp = await fetch(buildApiUrl('/qualityprofile'))
     if (qp.ok) profiles = await qp.json()
   } catch (err) {
-    console.warn('Failed to fetch quality profiles', err)
+    emitDiagnostic('discord.quality.fetch_failed')
   }
 
   const embed = new EmbedBuilder()
@@ -886,7 +861,7 @@ async function handleSelectMenuInteraction(interaction) {
       if (lb.ok) existingBook = await lb.json()
     }
   } catch (err) {
-    console.warn('Failed to query library for existing audiobook', err)
+    emitDiagnostic('discord.library.lookup_failed')
   }
 
   // Button should use the same session key we stored (confirmSessionId).
@@ -932,11 +907,11 @@ async function handleQualitySelectInteraction(interaction) {
   // Extract the confirm session ID from the quality select customId
   // customId is 'quality_confirm_${sessionId}', so we need to remove 'quality_' prefix
   const confirmSessionId = interaction.customId.replace('quality_', '')
-  console.log(`Quality select: looking for session ${confirmSessionId}`)
+  emitDiagnostic('discord.quality.session_lookup')
   const session = sessions.get(confirmSessionId)
   if (!session) {
-    console.log(`Session not found. Available sessions:`, Array.from(sessions.keys()))
-    logSessionEvent(`Quality select: session not found ${confirmSessionId} available=[${Array.from(sessions.keys()).join(',')}]`)
+    emitDiagnostic('discord.session.not_found')
+
     await interaction.reply({ content: 'Session expired or invalid. Please run the command again.', flags: 64 })
     return
   }
@@ -944,8 +919,7 @@ async function handleQualitySelectInteraction(interaction) {
   // Store the selected quality profile in the session
   const selectedQualityId = interaction.values && interaction.values[0]
   session.selectedQualityId = selectedQualityId ? Number(selectedQualityId) : 0
-  console.log(`Quality selected: ${session.selectedQualityId}`)
-  logSessionEvent(`Quality select: session=${confirmSessionId} selected=${session.selectedQualityId}`)
+  emitDiagnostic('discord.quality.selected')
 
   // Update the session timestamp
   session.timestamp = Date.now()
@@ -959,7 +933,7 @@ async function handleButtonInteraction(interaction) {
   cleanupSessions()
 
   const customId = interaction.customId
-  console.log(`Button interaction: customId=${customId}`)
+  emitDiagnostic('discord.interaction.button_received')
   if (!customId.startsWith('confirm_')) {
     await interaction.reply({ content: 'Unknown confirmation action', flags: 64 })
     return
@@ -967,16 +941,15 @@ async function handleButtonInteraction(interaction) {
 
   // The customId is already 'confirm_${sessionId}', which matches how we stored it
   const session = sessions.get(customId)
-  console.log(`Looking for session: ${customId}, found: ${!!session}`)
+  emitDiagnostic('discord.session.lookup', { found: !!session })
   if (!session) {
-    console.log(`Session not found. Available sessions:`, Array.from(sessions.keys()))
-    logSessionEvent(`Button click: session not found ${customId} available=[${Array.from(sessions.keys()).join(',')}]`)
+    emitDiagnostic('discord.session.not_found')
+
     await interaction.reply({ content: 'Session expired. Please run the command again.', flags: 64 })
     return
   }
 
-  console.log(`Session found, metadata title: ${session.metadata?.title || 'unknown'}`)
-  logSessionEvent(`Button click: session found ${customId} title="${(session.metadata?.title||'').replace(/\n/g,' ')}" selectedQuality=${session.selectedQualityId ?? 'unset'}`)
+  emitDiagnostic('discord.session.confirm_found')
 
   // Update session timestamp to prevent cleanup
   session.timestamp = Date.now()
@@ -1023,7 +996,7 @@ async function handleButtonInteraction(interaction) {
 
   // Use the selected quality profile from the session (defaults to 0 if not selected)
   const qualityProfileId = session.selectedQualityId !== undefined ? session.selectedQualityId : 0
-  console.log(`Using quality profile ID: ${qualityProfileId}`)
+  emitDiagnostic('discord.quality.profile_resolved', { present: qualityProfileId != null })
 
   // Make API call to add to library
   try {
@@ -1107,7 +1080,7 @@ async function handleButtonInteraction(interaction) {
     }
     // Generate an idempotency key for this request so the server can deduplicate retries
     const idempotencyKey = crypto.randomBytes(12).toString('hex')
-    console.log(`Making API call to add book: ${session.metadata.title}`)
+    emitDiagnostic('discord.library.add_started')
     const resp = await fetch(buildApiUrl('/library/add'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
@@ -1118,7 +1091,7 @@ async function handleButtonInteraction(interaction) {
       const txt = await resp.text().catch(() => '')
       // If server rejects due to missing CSRF, try fetching antiforgery token and retry once
       if (resp.status === 400 && txt && txt.includes('CSRF')) {
-        console.log('Library add failed due to CSRF; attempting token fetch and retry')
+        emitDiagnostic('discord.library.csrf_retry')
         const xsrf = await fetchAntiforgeryTokenForBot()
         if (xsrf) {
           const retryResp = await fetch(buildApiUrl('/library/add'), {
@@ -1127,11 +1100,12 @@ async function handleButtonInteraction(interaction) {
             body: JSON.stringify(body)
           })
           if (!retryResp.ok) {
-            const txt2 = await retryResp.text().catch(() => '')
-            if (didDefer) await interaction.editReply({ content: `Failed to request book: ${retryResp.status} ${txt2}` })
-            else await interaction.reply({ content: `Failed to request book: ${retryResp.status} ${txt2}`, flags: 64 })
+            emitDiagnostic('discord.library.retry_failed', { statusCode: retryResp.status })
+            if (didDefer) await interaction.editReply({ content: `Failed to request book: ${retryResp.status}` })
+            else await interaction.reply({ content: `Failed to request book: ${retryResp.status}`, flags: 64 })
             return
           }
+          emitDiagnostic('discord.library.retry_succeeded', { statusCode: retryResp.status })
           const json2 = await retryResp.json()
           // Friendly response: show title and first author instead of internal id
           const addedTitle2 = session.metadata?.title || json2.audiobook?.title || 'Unknown Title'
@@ -1152,13 +1126,13 @@ async function handleButtonInteraction(interaction) {
           return
         }
       }
-      console.error(`API call failed: ${resp.status} ${txt}`)
-      if (didDefer) await interaction.editReply({ content: `Failed to request book: ${resp.status} ${txt}` })
-      else await interaction.reply({ content: `Failed to request book: ${resp.status} ${txt}`, flags: 64 })
+      emitDiagnostic('discord.library.add_failed', { statusCode: resp.status })
+      if (didDefer) await interaction.editReply({ content: `Failed to request book: ${resp.status}` })
+      else await interaction.reply({ content: `Failed to request book: ${resp.status}`, flags: 64 })
       return
     }
     const json = await resp.json()
-    console.log(`API call successful, response:`, json)
+    emitDiagnostic('discord.library.add_succeeded')
     const addedTitle = session.metadata?.title || json.audiobook?.title || 'Unknown Title'
     let addedAuthor = 'Unknown Author'
     const sourceAuthors = session.metadata?.authors || session.metadata?.Authors || json.audiobook?.authors || json.audiobook?.Authors
@@ -1175,7 +1149,7 @@ async function handleButtonInteraction(interaction) {
     if (didDefer) await interaction.editReply({ content: `Request submitted! Added ${addedTitle} by ${addedAuthor}.`, components: [successRow] })
     else await interaction.reply({ content: `Request submitted! Added ${addedTitle} by ${addedAuthor}.`, components: [successRow], flags: 64 })
   } catch (err) {
-    console.error('Failed to submit request', err)
+    emitDiagnostic('discord.library.submit_failed')
     try {
       if (didDefer) await interaction.editReply({ content: 'Failed to submit request. See server logs.' })
       else await interaction.reply({ content: 'Failed to submit request. See server logs.', flags: 64 })
@@ -1189,23 +1163,23 @@ async function handleButtonInteraction(interaction) {
 function cleanupSessions() {
   const now = Date.now()
   const beforeCount = sessions.size
-  console.log(`Running session cleanup, ${beforeCount} sessions before cleanup`)
+  emitDiagnostic('discord.session.cleanup_started', { count: beforeCount })
   for (const [k, v] of sessions.entries()) {
     if (now - v.timestamp > SESSION_TIMEOUT_MS) {
-      console.log(`Cleaning up expired session: ${k} (age: ${(now - v.timestamp)/1000}s)`)
+
       sessions.delete(k)
     }
   }
   const afterCount = sessions.size
   if (beforeCount !== afterCount) {
-    console.log(`Cleaned up ${beforeCount - afterCount} expired sessions. ${afterCount} remaining.`)
+    emitDiagnostic('discord.session.cleanup_completed', { count: beforeCount - afterCount, remaining: afterCount })
   } else {
-    console.log(`No sessions cleaned up. ${afterCount} sessions remain.`)
+    emitDiagnostic('discord.session.cleanup_completed', { count: 0, remaining: afterCount })
   }
 }
 
 async function start() {
-  console.log('Starting Listenarr Discord bot (tools/discord-bot)')
+  emitDiagnostic('discord.bot.starting')
   // Resolve the Listenarr URL synchronously from env/.env before making any requests.
   // This avoids a race where the module-level resolver runs async and the initial
   // fetchSettings() call happens with the default 'http://localhost:4545'.
@@ -1225,7 +1199,7 @@ async function start() {
 
   // Graceful shutdown
   process.on('SIGINT', async () => {
-    console.log('Shutting down...')
+    emitDiagnostic('discord.bot.stopping')
     if (signalRConnection) {
       try { await signalRConnection.stop() } catch {}
     }
@@ -1236,7 +1210,7 @@ async function start() {
   })
 
   process.on('SIGTERM', async () => {
-    console.log('Shutting down...')
+    emitDiagnostic('discord.bot.stopping')
     if (signalRConnection) {
       try { await signalRConnection.stop() } catch {}
     }
@@ -1247,4 +1221,4 @@ async function start() {
   })
 }
 
-start().catch(err => console.error('failed to start bot', err))
+start().catch(() => emitDiagnostic('discord.bot.start_failed'))

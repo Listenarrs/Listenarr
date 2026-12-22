@@ -49,25 +49,13 @@ namespace Listenarr.Api.Features.Identity
             {
                 var user = HttpContext.User;
                 var isAuthenticated = user?.Identity?.IsAuthenticated ?? false;
-                string? nameMask = null;
-                if (isAuthenticated)
-                {
-                    var name = user?.Identity?.Name ?? user?.FindFirst("sub")?.Value ?? user?.FindFirst("name")?.Value;
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        nameMask = name.Length <= 8 ? name : name.Substring(0, 8);
-                    }
-                }
-                var hasAuthorizationHeader = !string.IsNullOrWhiteSpace(HttpContext.Request.Headers["Authorization"].FirstOrDefault());
-                var cookieNames = string.Join(',', HttpContext.Request.Cookies.Keys);
-                var afCookie = HttpContext.Request.Cookies.FirstOrDefault(kv => kv.Key?.StartsWith(".AspNetCore.Antiforgery") == true);
-                var cookiePrefix = afCookie.Value != null && afCookie.Value.Length > 8 ? afCookie.Value.Substring(0, 8) : afCookie.Value;
-                _logger.LogInformation("Issuing antiforgery token. Authenticated={Authenticated}, NameMask={NameMask}, ClaimsCount={ClaimsCount}, HasAuthorizationHeader={HasAuthorizationHeader}, CookieNames={CookieNames}, AntiforgeryCookiePrefix={CookiePrefix}", isAuthenticated, nameMask, user?.Claims?.Count() ?? 0, hasAuthorizationHeader, cookieNames, cookiePrefix);
+                _logger.LogInformation("Issuing antiforgery token. Authenticated={Authenticated}, HasAuthorizationHeader={HasAuthorizationHeader}, CookieHeaderPresent={CookieHeaderPresent}",
+                    isAuthenticated, HttpContext.Request.Headers.ContainsKey("Authorization"),
+                    HttpContext.Request.Headers.ContainsKey("Cookie"));
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                // Non-fatal diagnostic logging
-                _logger.LogDebug(ex, "Failed to log antiforgery principal details");
+                _logger.LogDebug("Failed to log antiforgery principal details ({ExceptionType})", ex.GetType().Name);
             }
 
             var tokens = _antiforgery.GetAndStoreTokens(HttpContext);

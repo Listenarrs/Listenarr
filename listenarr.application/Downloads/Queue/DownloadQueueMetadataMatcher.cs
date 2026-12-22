@@ -54,9 +54,7 @@ namespace Listenarr.Application.Downloads.Queue
             if (bestMatch.Score == 1 && matches.Skip(1).Any(x => x.Score == bestMatch.Score))
             {
                 logger.LogDebug(
-                    "Queue item {QueueId} '{QueueTitle}' had ambiguous title-only matches on client {ClientId}; leaving unmatched",
-                    queueItem.Id,
-                    queueItem.Title,
+                    "Queue item had ambiguous title-only matches on client {ClientId}; leaving unmatched",
                     client.Id);
                 return null;
             }

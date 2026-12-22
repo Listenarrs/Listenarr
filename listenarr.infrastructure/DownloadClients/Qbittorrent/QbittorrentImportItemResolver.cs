@@ -33,7 +33,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
 
             if (!string.IsNullOrEmpty(result.OutputPath))
             {
-                logger.LogDebug("Using existing OutputPath for import: {Path}", result.OutputPath);
+                logger.LogDebug("Using existing OutputPath for import");
                 return result;
             }
 
@@ -47,12 +47,12 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             var outputPath = QbittorrentImportPathResolver.ResolveContentPath(resolved.Value.SavePath, resolved.Value.Files);
             if (string.IsNullOrEmpty(outputPath))
             {
-                logger.LogWarning("Unable to resolve content path from torrent files for hash {Hash}", hash);
+                logger.LogWarning("Unable to resolve content path from torrent files");
                 return result;
             }
 
             result.OutputPath = outputPath;
-            logger.LogInformation("Resolved import path for {Hash}: {Path}", hash, result.OutputPath);
+            logger.LogInformation("Resolved torrent import path");
             return result;
         }
 
@@ -74,7 +74,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                     resolvedExistingContentPath = localPath;
                 }
 
-                logger.LogDebug("Using existing ContentPath for import: {Path}", result.ContentPath);
+                logger.LogDebug("Using existing ContentPath for import");
             }
 
             var hash = download.Metadata?.GetValueOrDefault("TorrentHash")?.ToString();
@@ -98,7 +98,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             var outputPath = QbittorrentImportPathResolver.ResolveContentPath(resolved.Value.SavePath, resolved.Value.Files);
             if (string.IsNullOrEmpty(outputPath) && string.IsNullOrWhiteSpace(resolvedExistingContentPath))
             {
-                logger.LogWarning("Unable to resolve content path from torrent files for hash {Hash}", hash);
+                logger.LogWarning("Unable to resolve content path from torrent files");
                 return result;
             }
 
@@ -109,7 +109,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
                 result.ContentPath = outputPath;
             }
 
-            logger.LogInformation("Resolved import path for {Hash}: {Path}", hash, result.ContentPath);
+            logger.LogInformation("Resolved torrent import path");
             return result;
         }
 
@@ -118,24 +118,23 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             string hash,
             CancellationToken ct)
         {
-            var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
-
             try
             {
+                var baseUrl = QBittorrentHelpers.BuildBaseUrl(client);
                 using var httpClient = QbittorrentCookieSession.CreateClient();
                 using var loginData = QbittorrentCookieSession.CreateLoginContent(client);
 
-                using var loginResp = await httpClient.PostAsync($"{baseUrl}/api/v2/auth/login", loginData, ct);
+                using var loginResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Post, $"{baseUrl}/api/v2/auth/login", DiagnosticHttpRoute.QbittorrentLogin, client, ct, loginData);
                 if (!loginResp.IsSuccessStatusCode && loginResp.StatusCode != HttpStatusCode.Forbidden)
                 {
                     logger.LogWarning("qBittorrent login failed for import resolution");
                     return null;
                 }
 
-                using var filesResp = await httpClient.GetAsync($"{baseUrl}/api/v2/torrents/files?hash={hash}", ct);
+                using var filesResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/torrents/files?hash={Uri.EscapeDataString(hash)}", DiagnosticHttpRoute.QbittorrentFiles, client, ct);
                 if (!filesResp.IsSuccessStatusCode)
                 {
-                    logger.LogWarning("Failed to query torrent files for hash {Hash}", hash);
+                    logger.LogWarning("Failed to query torrent files");
                     return null;
                 }
 
@@ -144,14 +143,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
 
                 if (files == null || !files.Any())
                 {
-                    logger.LogDebug("No files found for torrent {Hash}", hash);
+                    logger.LogDebug("No files found for torrent");
                     return null;
                 }
 
-                using var propsResp = await httpClient.GetAsync($"{baseUrl}/api/v2/torrents/properties?hash={hash}", ct);
+                using var propsResp = await HttpDiagnosticContext.SendQbittorrentAsync(httpClient, HttpMethod.Get, $"{baseUrl}/api/v2/torrents/properties?hash={Uri.EscapeDataString(hash)}", DiagnosticHttpRoute.QbittorrentProperties, client, ct);
                 if (!propsResp.IsSuccessStatusCode)
                 {
-                    logger.LogWarning("Failed to query torrent properties for hash {Hash}", hash);
+                    logger.LogWarning("Failed to query torrent properties");
                     return null;
                 }
 
@@ -163,7 +162,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
 
                 if (string.IsNullOrEmpty(savePath))
                 {
-                    logger.LogWarning("No save_path found for torrent {Hash}", hash);
+                    logger.LogWarning("No save_path found for torrent");
                     return null;
                 }
 
@@ -171,7 +170,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Qbittorrent
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Error resolving import item for torrent {Hash}", hash);
+                logger.LogError("Error resolving import item for torrent Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }

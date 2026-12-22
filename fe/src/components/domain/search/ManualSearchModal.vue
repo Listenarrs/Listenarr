@@ -270,6 +270,7 @@
 </template>
 
 <script setup lang="ts">
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import { ref, computed, watch } from 'vue'
 import { Modal, ModalHeader, ModalBody } from '@/components/feedback'
 import {
@@ -285,6 +286,7 @@ import {
 import { useToast } from '@/services/toastService'
 import { apiService } from '@/services/api'
 import { logger } from '@/utils/logger'
+import { diagnosticFailure } from '@/services/diagnosticContext'
 import type {
   Audiobook,
   SearchResult,
@@ -683,7 +685,7 @@ async function search() {
       sortFrontendResults()
     }
   } catch (err) {
-    console.error('Manual search failed:', err)
+    logger.error('Manual search failed:', diagnosticFailure(err))
   } finally {
     searching.value = false
   }
@@ -763,8 +765,8 @@ async function downloadResult(result: SearchResult) {
       }, 2000)
     }
   } catch (err) {
-    console.error('Download failed:', err)
-    const errorMessage = err instanceof Error ? err.message : 'Unknown error'
+    logger.error('Download failed:', diagnosticFailure(err))
+    const errorMessage = getApiDisplayMessage(err, 'Unknown error')
 
     // Show error in alert with more context
     let userMessage = `Download failed: ${errorMessage}`

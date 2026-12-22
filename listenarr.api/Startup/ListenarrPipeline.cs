@@ -32,6 +32,7 @@ public static class ListenarrPipeline
         app.UseForwardedHeaders();
         app.MapListenarrStaticAssets();
         app.UseRouting();
+        app.UseMiddleware<RequestRouteTelemetryMiddleware>();
         app.UseMiddleware<RequestBodyLoggingMiddleware>();
         app.UseListenarrDevelopmentCors();
         app.UseListenarrSecurityMiddleware();

@@ -55,11 +55,11 @@ namespace Listenarr.Infrastructure.Downloads.Processing
             }
             catch (OperationCanceledException ex)
             {
-                logger.LogWarning(ex, "Download processing startup reset canceled/timed out; continuing");
+                logger.LogWarning("Download processing startup reset canceled/timed out; continuing. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Failed to reset stuck jobs on startup");
+                logger.LogError("Failed to reset stuck jobs on startup. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             while (!stoppingToken.IsCancellationRequested)
@@ -74,11 +74,11 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 }
                 catch (OperationCanceledException ex)
                 {
-                    logger.LogWarning(ex, "Download processing cycle canceled/timed out; continuing");
+                    logger.LogWarning("Download processing cycle canceled/timed out; continuing. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogError(ex, "Error processing download queue");
+                    logger.LogError("Error processing download queue. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
 
                 try
@@ -121,8 +121,8 @@ namespace Listenarr.Infrastructure.Downloads.Processing
             }
             catch (DownloadProcessingException exception)
             {
-                logger.LogError($"Job {job.Id} failed: {exception.Message}");
-                await downloadProcessingJobService.UpdateJobAsync(job.MarkAsFailed(exception.Message));
+                logger.LogError("Job {JobId} failed. Failure={Failure}", job.Id, ExceptionLogDiagnostics.Describe(exception));
+                await downloadProcessingJobService.UpdateJobAsync(job.MarkAsFailed(exception.SafeDetail));
             }
 
             if (job.Status == ProcessingJobStatus.Failed)
@@ -160,7 +160,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
             var download = await downloadRepository.GetByIdAsync(job.DownloadId);
             if (download == null)
             {
-                throw new DownloadProcessingException($"The download {job.DownloadId} does not exist anymore");
+                throw new DownloadProcessingException(DownloadProcessingFailure.MissingDownload);
             }
 
             if (download.Status == DownloadStatus.Moved)
@@ -172,29 +172,29 @@ namespace Listenarr.Infrastructure.Downloads.Processing
 
             if (!download.AwaitsImportation())
             {
-                throw new DownloadProcessingException($"Inconsistency: Download {download.Id} is not ready for importation. Current status: {download.Status}");
+                throw new DownloadProcessingException(DownloadProcessingFailure.NotReady);
             }
 
             if (string.IsNullOrEmpty(download.DownloadPath))
             {
-                throw new DownloadProcessingException($"Inconsistency: Download {download.Id} has no path set");
+                throw new DownloadProcessingException(DownloadProcessingFailure.MissingPath);
             }
 
             if (download.AudiobookId == null)
             {
-                throw new DownloadProcessingException($"Inconsistency: Download {download.Id} has no audiobook related to it");
+                throw new DownloadProcessingException(DownloadProcessingFailure.MissingAudiobook);
             }
 
             if (download.DownloadClientId == null)
             {
-                throw new DownloadProcessingException($"Inconsistency: Download {download.Id} has no download client");
+                throw new DownloadProcessingException(DownloadProcessingFailure.MissingClient);
             }
 
             var audiobookRepository = scope.ServiceProvider.GetRequiredService<IAudiobookRepository>();
             var audiobook = await audiobookRepository.GetByIdAsync((int)download.AudiobookId);
             if (audiobook == null)
             {
-                throw new DownloadProcessingException($"Inconsistency: Download {download.Id}'s audiobook {download.AudiobookId} cannot be retrieved");
+                throw new DownloadProcessingException(DownloadProcessingFailure.AudiobookUnavailable);
             }
 
             var isDirectDownload = string.Equals(download.DownloadClientId, DirectDownloadMetadataKeys.ClientId, StringComparison.OrdinalIgnoreCase);
@@ -205,7 +205,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 client = await configurationService.GetDownloadClientConfigurationAsync(download.DownloadClientId);
                 if (client == null)
                 {
-                    throw new DownloadProcessingException($"Inconsistency: Download {download.Id}'s client {download.DownloadClientId} cannot be retrieved");
+                    throw new DownloadProcessingException(DownloadProcessingFailure.ClientUnavailable);
                 }
             }
 
@@ -262,7 +262,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 catch (DownloadProcessingException exception)
                 {
                     await ScheduleRetryAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                        correlationId, exception.Message, cancellationToken);
+                        correlationId, exception.SafeDetail, cancellationToken);
                     return;
                 }
 
@@ -309,7 +309,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 catch (InvalidOperationException exception)
                 {
                     await FailImportAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                        correlationId, exception.Message, cancellationToken);
+                        correlationId, DescribeImportOperationFailure(exception), cancellationToken);
                     return;
                 }
                 catch (ApplicationConflictException exception)
@@ -428,7 +428,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                 catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException or StackOverflowException))
                 {
                     await ScheduleRetryAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                        correlationId, $"Unable to enqueue the post-import library scan: {exception.Message}", cancellationToken);
+                        correlationId, DescribePostImportFailure("Unable to enqueue the post-import library scan", exception), cancellationToken);
                     return;
                 }
                 job.SetCheckpoint("ScanEnqueued", scanJobId.ToString());
@@ -473,7 +473,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
             catch (InvalidOperationException exception)
             {
                 await ScheduleRetryAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
-                    correlationId, $"Unable to commit import finalization: {exception.Message}", cancellationToken);
+                    correlationId, DescribePostImportFailure("Unable to commit import finalization", exception), cancellationToken);
             }
         }
 

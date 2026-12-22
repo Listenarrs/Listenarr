@@ -36,7 +36,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["limit"] = limit.ToString(CultureInfo.InvariantCulture)
                 });
                 var http = httpFactory.CreateClient(clientType);
-                var historyResp = await http.GetAsync(historyUrl, ct);
+                var historyResp = await HttpDiagnosticContext.GetSabnzbdAsync(http, historyUrl, "history", requestContext.ApiKey, ct);
                 if (!historyResp.IsSuccessStatusCode) return result;
 
                 var historyText = await historyResp.Content.ReadAsStringAsync(ct);
@@ -55,7 +55,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Failed to fetch SABnzbd history (non-fatal)");
+                logger.LogWarning("Failed to fetch SABnzbd history (non-fatal) Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             return result;

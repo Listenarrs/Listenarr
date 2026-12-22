@@ -149,7 +149,7 @@ namespace Listenarr.Api.Features.Search
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    logger.LogWarning(ex, "Failed to convert search result for title: {Title}", searchResult.Title);
+                    logger.LogWarning("Failed to convert search result. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 }
             }
 

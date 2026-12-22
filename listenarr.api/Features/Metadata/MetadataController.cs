@@ -114,8 +114,8 @@ namespace Listenarr.Api.Features.Metadata
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error fetching metadata for ASIN: {Asin}", asin);
-                return StatusCode(500, $"Error fetching metadata: {ex.Message}");
+                _logger.LogError("Error fetching metadata for ASIN: {Asin}. Failure={Failure}", asin, ExceptionLogDiagnostics.Describe(ex));
+                return StatusCode(500, "Error fetching metadata");
             }
         }
 
@@ -149,7 +149,7 @@ namespace Listenarr.Api.Features.Metadata
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error fetching Audible metadata for ASIN: {Asin}", asin);
+                _logger.LogError("Error fetching Audible metadata for ASIN: {Asin}. Failure={Failure}", asin, ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, "Internal server error");
             }
         }
@@ -290,7 +290,7 @@ namespace Listenarr.Api.Features.Metadata
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error fetching author catalog for {Name}", name);
+                _logger.LogError("Error fetching author catalog for {Name}. Failure={Failure}", name, ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, "Internal server error");
             }
         }
@@ -415,7 +415,7 @@ namespace Listenarr.Api.Features.Metadata
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error fetching series catalog for {Name}", name);
+                _logger.LogError("Error fetching series catalog for {Name}. Failure={Failure}", name, ExceptionLogDiagnostics.Describe(ex));
                 return StatusCode(500, "Internal server error");
             }
         }

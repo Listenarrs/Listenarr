@@ -91,7 +91,7 @@ public class FileSystemController : ControllerBase
             }
             catch (UnauthorizedAccessException ex)
             {
-                _logger.LogWarning(ex, "Access denied to directory: {Path}", LogRedaction.SanitizeFilePath(normalizedPath));
+                _logger.LogWarning("Access denied to directory: {Path}. Failure={Failure}", LogRedaction.SanitizeFilePath(normalizedPath), ExceptionLogDiagnostics.Describe(ex));
             }
 
             return new FileSystemBrowseResponse
@@ -103,7 +103,7 @@ public class FileSystemController : ControllerBase
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            _logger.LogError(ex, "Error browsing directory: {Path}", LogRedaction.SanitizeFilePath(path));
+            _logger.LogError("Error browsing directory: {Path}. Failure={Failure}", LogRedaction.SanitizeFilePath(path), ExceptionLogDiagnostics.Describe(ex));
             return StatusCode(500, new { error = "Error browsing directory" });
         }
     }
@@ -166,11 +166,11 @@ public class FileSystemController : ControllerBase
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            _logger.LogError(ex, "Error validating path: {Path}", LogRedaction.SanitizeFilePath(path));
+            _logger.LogError("Error validating path: {Path}. Failure={Failure}", LogRedaction.SanitizeFilePath(path), ExceptionLogDiagnostics.Describe(ex));
             return new FileSystemValidateResponse
             {
                 IsValid = false,
-                Message = $"Error validating path: {ex.Message}"
+                Message = "Error validating path"
             };
         }
     }
@@ -268,7 +268,7 @@ public class FileSystemController : ControllerBase
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
         {
-            _logger.LogError(ex, "Error checking volume for paths: {Source} -> {Dest}", LogRedaction.SanitizeFilePath(sourcePath), LogRedaction.SanitizeFilePath(destPath));
+            _logger.LogError("Error checking volume for paths: {Source} -> {Dest}. Failure={Failure}", LogRedaction.SanitizeFilePath(sourcePath), LogRedaction.SanitizeFilePath(destPath), ExceptionLogDiagnostics.Describe(ex));
             return Ok(new VolumeCheckResponse
             {
                 SameVolume = false,

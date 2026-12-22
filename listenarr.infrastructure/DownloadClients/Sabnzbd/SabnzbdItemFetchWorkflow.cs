@@ -40,7 +40,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["output"] = "json"
                 });
                 var http = httpFactory.CreateClient(clientType);
-                var response = await http.GetAsync(requestUrl, ct);
+                var response = await HttpDiagnosticContext.GetSabnzbdAsync(http, requestUrl, "queue", requestContext.ApiKey, ct);
                 if (!response.IsSuccessStatusCode)
                 {
                     logger.LogWarning("SABnzbd queue request failed with status {Status}", response.StatusCode);
@@ -77,14 +77,14 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        logger.LogError(ex, "Error parsing SABnzbd queue item");
+                        logger.LogError("Error parsing SABnzbd queue item Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                     }
                 }
                 logger.LogInformation("Retrieved {Count} items from SABnzbd queue", items.Count);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogError(ex, "Error getting SABnzbd items");
+                logger.LogError("Error getting SABnzbd items Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
             return items;

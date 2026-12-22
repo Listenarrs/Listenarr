@@ -40,8 +40,14 @@ public sealed class MyAnonamouseConnectionTester : IMyAnonamouseConnectionTester
                 : MyAnonamouseHelper.CreateAuthenticatedHttpClient(mamId, indexer.Url);
             var client = authenticatedClient ?? _httpClient;
 
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var (response, _) = await OutboundRequestSecurity.SendWithValidatedRedirectsAsync(
-                uri => MyAnonamouseRequestFactory.CreateSearchRequest(uri, mamId, useInjectedClient),
+                uri =>
+                {
+                    var outgoing = MyAnonamouseRequestFactory.CreateSearchRequest(uri, mamId, useInjectedClient);
+                    HttpDiagnosticContext.Create(HttpDiagnosticOperation.MamConnectionTest, uri.OriginalString, [mamId, indexer.ApiKey]).Apply(outgoing);
+                    return outgoing;
+                },
                 searchUri,
                 client,
                 _logger,
@@ -49,6 +55,7 @@ public sealed class MyAnonamouseConnectionTester : IMyAnonamouseConnectionTester
                 cancellationToken: cancellationToken);
             using (response)
             {
+                _logger.LogDebug("MyAnonamouse connection test: Status={StatusCode} DurationMs={DurationMs}", (int)response.StatusCode, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
                 {
                     return MyAnonamouseConnectionTestResult.Failure(
@@ -94,7 +101,8 @@ public sealed class MyAnonamouseConnectionTester : IMyAnonamouseConnectionTester
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or UriFormatException)
         {
-            _logger.LogWarning(ex, "MyAnonamouse connection test request failed");
+            var failure = ExceptionLogDiagnostics.Describe(ex);
+            _logger.LogWarning("MyAnonamouse connection test request failed: Type={ExceptionType} Status={StatusCode} SocketError={SocketError}", failure.Type, failure.HttpStatus, failure.SocketError);
             return MyAnonamouseConnectionTestResult.Failure(
                 "The MyAnonamouse connection request failed.");
         }

@@ -78,37 +78,37 @@ namespace Listenarr.Application.Downloads.Import
             try
             {
                 // Phase 1: Check
-                _logger.LogInformation("Pipeline Phase 1/3: Checking download {DownloadId}", download.DownloadId);
+                _logger.LogInformation("Pipeline Phase 1/3: Checking download");
                 var checkResult = await CheckPhaseAsync(download, ct);
                 result.CheckPhase = checkResult;
 
                 if (!checkResult.Success)
                 {
-                    _logger.LogWarning("Check phase failed for {DownloadId}: {Reason}", download.DownloadId, checkResult.ErrorMessage);
+                    _logger.LogWarning("Check phase failed");
                     result.CompletedAt = DateTime.UtcNow;
                     return result;
                 }
 
                 // Phase 2: Import
-                _logger.LogInformation("Pipeline Phase 2/3: Importing download {DownloadId}", download.DownloadId);
+                _logger.LogInformation("Pipeline Phase 2/3: Importing download");
                 var importResult = await ImportPhaseAsync(download, audiobookId, ct);
                 result.ImportPhase = importResult;
 
                 if (!importResult.Success)
                 {
-                    _logger.LogWarning("Import phase failed for {DownloadId}: {Reason}", download.DownloadId, importResult.ErrorMessage);
+                    _logger.LogWarning("Import phase failed");
                     result.CompletedAt = DateTime.UtcNow;
                     return result;
                 }
 
                 // Phase 3: Verify
-                _logger.LogInformation("Pipeline Phase 3/3: Verifying download {DownloadId}", download.DownloadId);
+                _logger.LogInformation("Pipeline Phase 3/3: Verifying download");
                 var verifyResult = await VerifyPhaseAsync(download, importResult.ImportedPath, ct);
                 result.VerifyPhase = verifyResult;
 
                 if (!verifyResult.Success)
                 {
-                    _logger.LogWarning("Verify phase failed for {DownloadId}: {Reason}", download.DownloadId, verifyResult.ErrorMessage);
+                    _logger.LogWarning("Verify phase failed");
                 }
 
                 result.CompletedAt = DateTime.UtcNow;
@@ -116,8 +116,7 @@ namespace Listenarr.Application.Downloads.Import
 
                 if (result.Success)
                 {
-                    _logger.LogInformation("✅ Pipeline completed successfully for {DownloadId} in {Duration:F1}s",
-                        download.DownloadId, (result.CompletedAt.Value - result.StartedAt).TotalSeconds);
+                    _logger.LogInformation("Pipeline completed successfully in {Duration:F1}s", (result.CompletedAt.Value - result.StartedAt).TotalSeconds);
 
                     // Mark as imported in history
                     await _historyRepository.MarkAsImportedAsync(download.DownloadId, ct);
@@ -127,7 +126,7 @@ namespace Listenarr.Application.Downloads.Import
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Pipeline execution failed for {DownloadId}", download.DownloadId);
+                _logger.LogError("Pipeline execution failed. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 result.CompletedAt = DateTime.UtcNow;
                 result.Success = false;
                 result.GlobalError = ex.Message;
@@ -199,12 +198,12 @@ namespace Listenarr.Application.Downloads.Import
                     ct: ct);
 
                 result.Success = true;
-                _logger.LogDebug("Check phase passed for {DownloadId}", download.DownloadId);
+                _logger.LogDebug("Check phase passed");
                 return result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error in check phase for {DownloadId}", download.DownloadId);
+                _logger.LogError("Error in check phase. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 result.ErrorMessage = ex.Message;
                 return result;
             }
@@ -248,12 +247,12 @@ namespace Listenarr.Application.Downloads.Import
                     ct: ct);
 
                 result.Success = true;
-                _logger.LogDebug("Import phase passed for {DownloadId}", download.DownloadId);
+                _logger.LogDebug("Import phase passed");
                 return result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error in import phase for {DownloadId}", download.DownloadId);
+                _logger.LogError("Error in import phase. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 result.ErrorMessage = ex.Message;
                 return result;
             }
@@ -302,12 +301,12 @@ namespace Listenarr.Application.Downloads.Import
                     ct: ct);
 
                 result.Success = true;
-                _logger.LogDebug("Verify phase passed for {DownloadId}", download.DownloadId);
+                _logger.LogDebug("Verify phase passed");
                 return result;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error in verify phase for {DownloadId}", download.DownloadId);
+                _logger.LogError("Error in verify phase. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 result.ErrorMessage = ex.Message;
                 return result;
             }

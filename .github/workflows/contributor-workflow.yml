@@ -29,9 +29,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Use the trusted event revision, not the potentially pre-merge
-          # payload base SHA or the untrusted PR head/merge ref.
-          ref: ${{ github.sha }}
+          # Use the trusted base-branch revision. On pull_request_target,
+          # github.sha is the PR merge commit (refs/pull/N/merge), which
+          # actions/checkout refuses to fetch in this privileged workflow.
+          # The PR base SHA is trusted base-branch code, not fork code.
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:

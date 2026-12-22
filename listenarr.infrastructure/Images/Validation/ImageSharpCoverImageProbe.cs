@@ -36,17 +36,21 @@ namespace Listenarr.Infrastructure.Images.Validation
         {
             try
             {
-                using var resp = await _httpClient.GetAsync(url, cancellationToken);
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                HttpDiagnosticContext.Create(HttpDiagnosticOperation.CoverProbe, null).Apply(request);
+                using var resp = await _httpClient.SendAsync(request, cancellationToken);
+                _logger.LogDebug("Cover probe response: Status={StatusCode}", (int)resp.StatusCode);
                 if (!resp.IsSuccessStatusCode)
                     return null;
 
                 using var ms = new MemoryStream(await resp.Content.ReadAsByteArrayAsync(cancellationToken));
                 using var img = Image.Load(ms);
+                _logger.LogDebug("Cover probe dimensions: Width={Width} Height={Height}", img.Width, img.Height);
                 return img.Height == 0 ? null : new ImageDimensions(img.Width, img.Height);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Failed to measure image dimensions for cover {Url}", url);
+                _logger.LogDebug("Failed to measure cover image dimensions ({ExceptionType}) Status={StatusCode}", ex.GetType().Name, (ex as HttpRequestException)?.StatusCode);
                 return null;
             }
         }

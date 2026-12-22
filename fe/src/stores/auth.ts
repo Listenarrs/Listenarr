@@ -94,7 +94,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.log('[AuthStore] Loading current user...')
       try {
         const u = await apiService.getCurrentUser()
-        console.log('[AuthStore] Current user loaded:', u)
+        console.log('[AuthStore] Current user loaded', { authenticated: u.authenticated === true })
         user.value = u
         loaded.value = true
 
@@ -105,11 +105,13 @@ export const useAuthStore = defineStore('auth', () => {
           sessionTokenManager.clearToken()
         }
       } catch (error) {
-        console.warn('[AuthStore] Failed to load current user:', error)
         const status =
           error && typeof error === 'object' && 'status' in error
             ? ((error as unknown as { status?: number }).status ?? 0)
             : 0
+        console.warn('[AuthStore] Failed to load current user', {
+          status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined,
+        })
         if (status === 401 || status === 403) {
           console.log('[AuthStore] Authentication error - clearing session')
           // Clear any stale cross-tab auth marker when we get auth errors.
@@ -178,15 +180,15 @@ export const useAuthStore = defineStore('auth', () => {
       // Ensure all client-side auth data is cleared even if the API call failed
       try {
         sessionTokenManager.clearToken()
-      } catch (e) {
-        console.warn('[AuthStore] Failed to clear sessionTokenManager:', e)
+      } catch {
+        console.warn('[AuthStore] Failed to clear sessionTokenManager')
       }
 
       try {
         // Comprehensive cleanup (removes any lingering storage keys)
         clearAllAuthData()
-      } catch (e) {
-        console.warn('[AuthStore] Failed to run clearAllAuthData:', e)
+      } catch {
+        console.warn('[AuthStore] Failed to run clearAllAuthData')
       }
 
       user.value = { authenticated: false }

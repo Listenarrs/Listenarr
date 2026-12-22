@@ -50,9 +50,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             {
                 result.OutputPath = storage;
                 logger.LogDebug(
-                    "Resolved SABnzbd content path for {NzoId}: {ContentPath}",
-                    item.DownloadId,
-                    storage);
+                    "Resolved SABnzbd content path");
             }
 
             return result;
@@ -81,7 +79,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
             if (!string.IsNullOrWhiteSpace(storage))
             {
                 result.ContentPath = storage;
-                logger.LogDebug($"Resolved SABnzbd content path for {queueItem.Id}: {result.ContentPath}");
+                logger.LogDebug("Resolved SABnzbd content path");
             }
 
             return result;
@@ -107,11 +105,11 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     ["output"] = "json"
                 });
                 var http = httpFactory.CreateClient(clientType);
-                var historyResp = await http.GetAsync(historyUrl, ct);
+                var historyResp = await HttpDiagnosticContext.GetSabnzbdAsync(http, historyUrl, "history", requestContext.ApiKey, ct);
 
                 if (!historyResp.IsSuccessStatusCode)
                 {
-                    logger.LogWarning("Failed to query SABnzbd history for download {NzoId}", nzoId);
+                    logger.LogWarning("Failed to query SABnzbd history for download");
                     return null;
                 }
 
@@ -138,19 +136,19 @@ namespace Listenarr.Infrastructure.DownloadClients.Sabnzbd
                     var storage = SabnzbdImportPathResolver.GetStoragePath(slot);
                     if (string.IsNullOrWhiteSpace(storage))
                     {
-                        logger.LogWarning("No storage path found for SABnzbd download {NzoId}", nzoId);
+                        logger.LogWarning("No storage path found for SABnzbd download");
                         return null;
                     }
 
                     return storage;
                 }
 
-                logger.LogWarning("Download {NzoId} not found in SABnzbd history", nzoId);
+                logger.LogWarning("Download not found in SABnzbd history");
                 return null;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                logger.LogWarning(ex, "Error resolving import item for SABnzbd download {NzoId}", nzoId);
+                logger.LogWarning("Error resolving import item for SABnzbd download. Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
                 return null;
             }
         }

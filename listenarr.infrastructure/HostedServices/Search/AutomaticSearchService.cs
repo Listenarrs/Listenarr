@@ -310,8 +310,8 @@ namespace Listenarr.Infrastructure.HostedServices.Search
             foreach (var scoredResult in scoredResults.OrderByDescending(s => s.TotalScore))
             {
                 var status = scoredResult.IsRejected ? "REJECTED" : (scoredResult.TotalScore > 0 ? "ACCEPTABLE" : "LOW SCORE");
-                _logger.LogInformation("  [{Status}] Score: {Score} | Title: {Title} | Source: {Source} | Size: {Size}MB | Seeders: {Seeders} | Quality: {Quality}",
-                    status, scoredResult.TotalScore, scoredResult.SearchResult.Title, scoredResult.SearchResult.Source,
+                _logger.LogInformation("  [{Status}] Score: {Score} | Source: {Source} | Size: {Size}MB | Seeders: {Seeders} | Quality: {Quality}",
+                    status, scoredResult.TotalScore, scoredResult.SearchResult.Source,
                     scoredResult.SearchResult.Size / 1024 / 1024, scoredResult.SearchResult.Seeders, scoredResult.SearchResult.Quality);
 
                 if (scoredResult.IsRejected && scoredResult.RejectionReasons.Any())
@@ -328,8 +328,8 @@ namespace Listenarr.Infrastructure.HostedServices.Search
                 return 0;
             }
 
-            _logger.LogInformation("Found top result for audiobook '{Title}': {ResultTitle} (Score: {Score}, Quality: {Quality})",
-                audiobook.Title, topResult.SearchResult.Title, topResult.TotalScore, topResult.SearchResult.Quality);
+            _logger.LogInformation("Found top result for audiobook '{Title}' (Score: {Score}, Quality: {Quality})",
+                audiobook.Title, topResult.TotalScore, topResult.SearchResult.Quality);
 
             // Check if the found result is better quality than what we already have
             if (!string.IsNullOrEmpty(bestExistingQuality))
@@ -370,8 +370,8 @@ namespace Listenarr.Infrastructure.HostedServices.Search
                 await downloadService.StartDownloadAsync(topResult.SearchResult, downloadClientId, audiobook.Id);
                 downloadsQueued++;
 
-                _logger.LogInformation("Queued download for audiobook '{Title}': {ResultTitle} (Score: {Score})",
-                    audiobook.Title, topResult.SearchResult.Title, topResult.TotalScore);
+                _logger.LogInformation("Queued download for audiobook '{Title}' (Score: {Score})",
+                    audiobook.Title, topResult.TotalScore);
             }
             catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
             {
@@ -379,14 +379,14 @@ namespace Listenarr.Infrastructure.HostedServices.Search
                 // (HttpClient timeouts surface as TaskCanceledException). Name the submission step here,
                 // then rethrow: the per-book handler skips the LastSearchTime write, so the book
                 // stays eligible for the next cycle instead of waiting out the cooldown.
-                _logger.LogWarning("Canceled/timed out queuing download for audiobook '{Title}': {ResultTitle}. The book stays eligible for the next cycle",
-                    audiobook.Title, topResult.SearchResult.Title);
+                _logger.LogWarning("Canceled/timed out queuing download for audiobook '{Title}'. The book stays eligible for the next cycle",
+                    audiobook.Title);
                 throw;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Failed to queue download for audiobook '{Title}': {ResultTitle}",
-                    audiobook.Title, topResult.SearchResult.Title);
+                _logger.LogError("Failed to queue download for audiobook {AudiobookId}. Failure={Failure}",
+                    audiobook.Id, ExceptionLogDiagnostics.Describe(ex));
             }
 
             return downloadsQueued;

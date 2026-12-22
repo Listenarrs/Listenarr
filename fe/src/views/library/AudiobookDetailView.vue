@@ -688,6 +688,7 @@
 </template>
 
 <script setup lang="ts">
+import { getApiDisplayMessage } from '@/services/apiErrors'
 import type { AudibleBookMetadata } from '@/types'
 import { ref, onMounted, onUnmounted, watch, computed, type Component } from 'vue'
 import { useToast } from '@/services/toastService'
@@ -1472,7 +1473,7 @@ async function loadAudiobook({ isQuiet = false } = {}) {
       error.value = 'Audiobook not found'
     }
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to load audiobook'
+    error.value = getApiDisplayMessage(err, 'Failed to load audiobook')
     errorTracking.captureException(err as Error, {
       component: 'AudiobookDetailView',
       operation: 'loadAudiobook',
@@ -1596,7 +1597,7 @@ async function rescanMetadata() {
       operation: 'rescanMetadata',
       metadata: { audiobookId: audiobook.value?.id },
     })
-    toast.error('Metadata rescan failed', err instanceof Error ? err.message : String(err))
+    toast.error('Metadata rescan failed', getApiDisplayMessage(err, String(err)))
   } finally {
     rescanningMetadata.value = false
   }
@@ -1612,7 +1613,7 @@ async function loadHistory() {
     historyEntries.value = await apiService.getHistoryByAudiobookId(audiobook.value.id)
     logger.debug('Loaded history:', historyEntries.value)
   } catch (err) {
-    historyError.value = err instanceof Error ? err.message : 'Failed to load history'
+    historyError.value = getApiDisplayMessage(err, 'Failed to load history')
     logger.error('Failed to load history:', err)
   } finally {
     historyLoading.value = false
@@ -1668,7 +1669,7 @@ async function scanFiles() {
     })
     // Show a non-blocking toast instead of an alert
     const toast = useToast()
-    toast.error('Scan failed', err instanceof Error ? err.message : String(err))
+    toast.error('Scan failed', getApiDisplayMessage(err, String(err)))
   } finally {
     scanning.value = false
   }
@@ -1720,7 +1721,7 @@ async function confirmMissingFileRecords() {
     const toast = useToast()
     toast.error(
       'Missing records changed',
-      error instanceof Error ? error.message : 'Scan the audiobook again and retry.',
+      getApiDisplayMessage(error, 'Scan the audiobook again and retry.'),
     )
   }
 }

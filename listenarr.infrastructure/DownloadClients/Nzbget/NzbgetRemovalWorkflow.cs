@@ -33,8 +33,7 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             if (!numericId.HasValue)
             {
                 _logger.LogWarning(
-                    "NZBGet removal skipped because item id {ItemId} is not a numeric NZBGet id",
-                    LogRedaction.SanitizeText(id));
+                    "NZBGet removal skipped because the item identifier is not numeric");
 
                 return false;
             }
@@ -53,13 +52,13 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
 
                 if (historySuccess)
                 {
-                    _logger.LogInformation("Removed NZB {Id} from NZBGet history (deleteFiles={DeleteFiles})", LogRedaction.SanitizeText(id), deleteFiles);
+                    _logger.LogInformation("Removed NZB from NZBGet history (deleteFiles={DeleteFiles})", deleteFiles);
                     return true;
                 }
             }
             catch (Exception histEx) when (histEx is not OperationCanceledException && histEx is not OutOfMemoryException && histEx is not StackOverflowException)
             {
-                _logger.LogDebug(histEx, "Could not remove {Id} from NZBGet history (may not be in history)", LogRedaction.SanitizeText(id));
+                _logger.LogDebug("Could not remove item from NZBGet history (may not be in history) Failure={Failure}", ExceptionLogDiagnostics.Describe(histEx));
             }
 
             try
@@ -70,32 +69,30 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
 
                 if (success)
                 {
-                    _logger.LogInformation("Removed NZB {Id} from NZBGet queue (deleteFiles={DeleteFiles})", LogRedaction.SanitizeText(id), deleteFiles);
+                    _logger.LogInformation("Removed NZB from NZBGet queue (deleteFiles={DeleteFiles})", deleteFiles);
                     return true;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogDebug(ex, "Could not remove {Id} from NZBGet queue (may not be active)", LogRedaction.SanitizeText(id));
+                _logger.LogDebug("Could not remove item from NZBGet queue (may not be active) Failure={Failure}", ExceptionLogDiagnostics.Describe(ex));
             }
 
-            var absent = await IsAbsentFromHistoryAndQueueAsync(client, numericId.Value, id, ct);
+            var absent = await IsAbsentFromHistoryAndQueueAsync(client, numericId.Value, ct);
             if (absent)
             {
                 _logger.LogInformation(
-                    "NZBGet item {Id} is already absent after removal check; treating cleanup as complete",
-                    LogRedaction.SanitizeText(id));
+                    "NZBGet item is already absent after removal check; treating cleanup as complete");
                 return true;
             }
 
-            _logger.LogWarning("NZBGet reported failure when removing {Id} from both history and queue", LogRedaction.SanitizeText(id));
+            _logger.LogWarning("NZBGet reported failure when removing item from both history and queue");
             return false;
         }
 
         private async Task<bool> IsAbsentFromHistoryAndQueueAsync(
             DownloadClientConfiguration client,
             int numericId,
-            string originalId,
             CancellationToken ct)
         {
             try
@@ -117,9 +114,8 @@ namespace Listenarr.Infrastructure.DownloadClients.Nzbget
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 _logger.LogDebug(
-                    ex,
-                    "Could not verify whether NZBGet item {Id} is absent after cleanup failure",
-                    LogRedaction.SanitizeText(originalId));
+                    "Could not verify whether NZBGet item is absent after cleanup failure. Failure={Failure}",
+                    ExceptionLogDiagnostics.Describe(ex));
                 return false;
             }
         }

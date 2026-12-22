@@ -92,7 +92,7 @@ namespace Listenarr.Infrastructure.Notifications.Discord
                 // Determine the Listenarr API URL with proper fallbacks for Docker
                 var listenarrUrl = GetListenarrUrl();
 
-                _logger.LogInformation("Starting Discord bot with LISTENARR_URL: {Url}", listenarrUrl);
+                _logger.LogInformation("Starting Discord bot with configured LISTENARR_URL");
                 startInfo.EnvironmentVariables["LISTENARR_URL"] = listenarrUrl;
 
                 // Pass the server API key into the helper process so it can authenticate
@@ -111,7 +111,7 @@ namespace Listenarr.Infrastructure.Notifications.Discord
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogWarning(ex, "Failed to read startup config for API key passthrough");
+                    _logger.LogWarning("Failed to read startup config for API key passthrough ({ExceptionType})", ex.GetType().Name);
                 }
 
                 startInfo.Arguments = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "/c node index.js" : "-c \"node index.js\"";
@@ -146,16 +146,16 @@ namespace Listenarr.Infrastructure.Notifications.Discord
                         }
                         else if (check.ExitCode != 0)
                         {
-                            _logger.LogWarning("Pre-flight node --version returned non-zero (ExitCode={Code}). Stderr: {Err}", check.ExitCode, LogRedaction.RedactText(check.Stderr, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { _botApiKey ?? string.Empty })));
+                            _logger.LogWarning("Pre-flight node --version returned non-zero (ExitCode={Code})", check.ExitCode);
                         }
                         else
                         {
-                            _logger.LogDebug("Detected node: {Out}", LogRedaction.RedactText(check.Stdout, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { _botApiKey ?? string.Empty }))?.Trim());
+                            _logger.LogDebug("Node pre-flight check succeeded");
                         }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                     {
-                        _logger.LogDebug(ex, "node --version pre-flight check failed (node may not be available in PATH)");
+                        _logger.LogDebug("node --version pre-flight check failed ({ExceptionType})", ex.GetType().Name);
                     }
                 }
 
@@ -233,7 +233,7 @@ namespace Listenarr.Infrastructure.Notifications.Discord
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Failed to start Discord bot");
+                _logger.LogError("Failed to start Discord bot ({ExceptionType})", ex.GetType().Name);
                 return false;
             }
         }
@@ -244,7 +244,7 @@ namespace Listenarr.Infrastructure.Notifications.Discord
             var envUrl = Environment.GetEnvironmentVariable("LISTENARR_PUBLIC_URL");
             if (!string.IsNullOrWhiteSpace(envUrl))
             {
-                _logger.LogInformation("Using LISTENARR_PUBLIC_URL from environment: {Url}", envUrl);
+                _logger.LogInformation("Using LISTENARR_PUBLIC_URL from environment");
                 return envUrl.TrimEnd('/');
             }
 
@@ -258,13 +258,13 @@ namespace Listenarr.Infrastructure.Notifications.Discord
                     var host = requestContext.Host;
 
                     var url = $"{scheme}://{host}";
-                    _logger.LogInformation("Constructed URL from request context: {Url}", url);
+                    _logger.LogInformation("Constructed URL from request context");
                     return url;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Failed to construct URL from request context");
+                _logger.LogWarning("Failed to construct URL from request context ({ExceptionType})", ex.GetType().Name);
             }
 
             // Priority 3: Use startup config
@@ -283,13 +283,13 @@ namespace Listenarr.Infrastructure.Notifications.Discord
                         : "localhost";
 
                     var url = $"{protocol}://{host}:{port}{urlBase}";
-                    _logger.LogInformation("Constructed URL from startup config: {Url}", url);
+                    _logger.LogInformation("Constructed URL from startup config");
                     return url;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Failed to construct URL from startup config");
+                _logger.LogWarning("Failed to construct URL from startup config ({ExceptionType})", ex.GetType().Name);
             }
 
             // Priority 4: Final fallback - try host.docker.internal first in Docker, then localhost
@@ -334,7 +334,7 @@ namespace Listenarr.Infrastructure.Notifications.Discord
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                 {
-                    _logger.LogWarning(ex, "Error killing bot process (may have exited already)");
+                    _logger.LogWarning("Error killing bot process ({ExceptionType})", ex.GetType().Name);
                 }
 
                 // Wait up to 5 seconds for process exit
@@ -357,7 +357,7 @@ namespace Listenarr.Infrastructure.Notifications.Discord
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Failed to stop Discord bot");
+                _logger.LogError("Failed to stop Discord bot ({ExceptionType})", ex.GetType().Name);
                 return false;
             }
         }
@@ -389,46 +389,85 @@ namespace Listenarr.Infrastructure.Notifications.Discord
             return "unknown";
         }
 
-        private async Task ReadOutputAsync(Process process)
+        // Only exact, fixed messages emitted by the bot are safe to forward. In particular,
+        // never accept prefixes or arbitrary structured fields from child-process output.
+        private static readonly HashSet<string> SafeBotEvents = new(StringComparer.Ordinal)
+        {
+            "Starting Listenarr Discord bot (tools/discord-bot)",
+            "Initialized cookie-aware fetch for antiforgery support",
+            "Configured bot to use LISTENARR_API_KEY for backend requests",
+            "Connecting to SignalR hub",
+            "SignalR connection established",
+            "SignalR connection closed",
+            "SignalR connection reconnected",
+            "Failed to start SignalR connection",
+            "Received settings update via SignalR",
+            "Discord client ready",
+            "Discord bot enabled in settings but no token provided",
+            "discordApplicationId not configured - skipping command registration",
+            "Registering commands in configured guild",
+            "Registering global commands",
+            "Commands registered",
+            "Failed to register commands",
+            "Error fetching settings",
+            "Failed to fetch bot avatar",
+            "Failed to update bot appearance",
+            "Bot appearance updated",
+            "Bot avatar updated successfully",
+            "Bot is missing Manage Messages permission in configured channel",
+            "Bot has Manage Messages permission in configured channel",
+            "Failed to verify channel permissions for bot",
+            "Interaction handler failed",
+            "Failed to parse search response; body omitted",
+            "Search failed",
+            "Library add API call successful",
+            "Failed to submit request",
+            "Failed to start bot",
+            "Shutting down..."
+        };
+
+        private Task ReadOutputAsync(Process process) =>
+            ReadBotStreamAsync(process.StandardOutput, LogLevel.Information, "stdout");
+
+        private Task ReadErrorAsync(Process process) =>
+            ReadBotStreamAsync(process.StandardError, LogLevel.Warning, "stderr");
+
+        private async Task ReadBotStreamAsync(StreamReader reader, LogLevel level, string streamName)
         {
             try
             {
-                while (!process.HasExited)
+                long? lastOmittedLog = null;
+                var omittedCount = 0;
+                var omittedLevel = level == LogLevel.Information ? LogLevel.Debug : level;
+
+                void ReportOmitted()
                 {
-                    var line = await process.StandardOutput.ReadLineAsync();
-                    if (line != null)
-                    {
-                        var safe = LogRedaction.RedactText(line, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { _botApiKey ?? string.Empty }));
-                        _logger.LogInformation("Bot stdout: {Line}", safe);
-                    }
+                    _logger.Log(omittedLevel, "Discord bot emitted {Stream} (content omitted): Count={Count}", streamName, omittedCount);
+                    omittedCount = 0;
+                    lastOmittedLog = Stopwatch.GetTimestamp();
                 }
+
+                await DiscordBotOutputReader.ReadAsync(reader, line =>
+                {
+                    if (line != null && DiscordBotDiagnosticProtocol.TryLog(line, _logger)) return;
+                    if (line != null && SafeBotEvents.Contains(line))
+                    {
+                        _logger.Log(level, "Discord bot: {Event}", line);
+                        return;
+                    }
+
+                    if (omittedCount < int.MaxValue) omittedCount++;
+                    if (!lastOmittedLog.HasValue || Stopwatch.GetElapsedTime(lastOmittedLog.Value) >= TimeSpan.FromSeconds(30))
+                        ReportOmitted();
+                });
+
+                if (omittedCount > 0) ReportOmitted();
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogError(ex, "Error reading bot stdout");
+                _logger.LogError("Error reading bot {Stream} ({ExceptionType})", streamName, ex.GetType().Name);
             }
         }
-
-        private async Task ReadErrorAsync(Process process)
-        {
-            try
-            {
-                while (!process.HasExited)
-                {
-                    var line = await process.StandardError.ReadLineAsync();
-                    if (line != null)
-                    {
-                        var safe = LogRedaction.RedactText(line, LogRedaction.GetSensitiveValuesFromEnvironment().Concat(new[] { _botApiKey ?? string.Empty }));
-                        _logger.LogError("Bot stderr: {Line}", safe);
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                _logger.LogError(ex, "Error reading bot stderr");
-            }
-        }
-
 
     }
 }

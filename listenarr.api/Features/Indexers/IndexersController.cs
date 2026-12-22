@@ -106,7 +106,7 @@ namespace Listenarr.Api.Features.Indexers
 
             try
             {
-                _logger.LogInformation("[IndexerTest] Testing indexer {Name} (impl={Impl}, url={Url})", LogRedaction.SanitizeText(indexer.Name), LogRedaction.SanitizeText(indexer.Implementation), LogRedaction.SanitizeUrl(indexer.Url));
+                _logger.LogInformation("[IndexerTest] Testing indexer {IndexerId} ApiKeyConfigured={ApiKeyConfigured}", indexer.Id, !string.IsNullOrEmpty(indexer.ApiKey));
                 return impl switch
                 {
                     var s when s == "internetarchive" || s == "internet archive" => await TestInternetArchive(indexer, persist),
@@ -117,44 +117,46 @@ namespace Listenarr.Api.Features.Indexers
             }
             catch (HttpRequestException ex)
             {
-                _logger.LogWarning(ex, "Indexer '{Name}' test failed", LogRedaction.SanitizeText(indexer.Name));
+                _logger.LogWarning("Indexer {IndexerId} test failed ({ExceptionType}) Status={StatusCode}", indexer.Id, ex.GetType().Name, ExceptionLogDiagnostics.Describe(ex).HttpStatus);
                 return await BuildIndexerTestBadRequestAsync(indexer, persist, "Indexer test failed", ex);
             }
             catch (TaskCanceledException ex)
             {
-                _logger.LogWarning(ex, "Indexer '{Name}' test failed", LogRedaction.SanitizeText(indexer.Name));
+                _logger.LogWarning("Indexer {IndexerId} test failed ({ExceptionType}) Status={StatusCode}", indexer.Id, ex.GetType().Name, ExceptionLogDiagnostics.Describe(ex).HttpStatus);
                 return await BuildIndexerTestBadRequestAsync(indexer, persist, "Indexer test failed", ex);
             }
             catch (JsonException ex)
             {
-                _logger.LogWarning(ex, "Indexer '{Name}' test failed", LogRedaction.SanitizeText(indexer.Name));
+                _logger.LogWarning("Indexer {IndexerId} test failed ({ExceptionType}) Status={StatusCode}", indexer.Id, ex.GetType().Name, ExceptionLogDiagnostics.Describe(ex).HttpStatus);
                 return await BuildIndexerTestBadRequestAsync(indexer, persist, "Indexer test failed", ex);
             }
             catch (UriFormatException ex)
             {
-                _logger.LogWarning(ex, "Indexer '{Name}' test failed", LogRedaction.SanitizeText(indexer.Name));
+                _logger.LogWarning("Indexer {IndexerId} test failed ({ExceptionType}) Status={StatusCode}", indexer.Id, ex.GetType().Name, ExceptionLogDiagnostics.Describe(ex).HttpStatus);
                 return await BuildIndexerTestBadRequestAsync(indexer, persist, "Indexer test failed", ex);
             }
             catch (System.Net.CookieException ex)
             {
-                _logger.LogWarning(ex, "Indexer '{Name}' test failed", LogRedaction.SanitizeText(indexer.Name));
+                _logger.LogWarning("Indexer {IndexerId} test failed ({ExceptionType}) Status={StatusCode}", indexer.Id, ex.GetType().Name, ExceptionLogDiagnostics.Describe(ex).HttpStatus);
                 return await BuildIndexerTestBadRequestAsync(indexer, persist, "Indexer test failed", ex);
             }
             catch (InvalidOperationException ex)
             {
-                _logger.LogWarning(ex, "Indexer '{Name}' test failed", LogRedaction.SanitizeText(indexer.Name));
+                _logger.LogWarning("Indexer {IndexerId} test failed ({ExceptionType}) Status={StatusCode}", indexer.Id, ex.GetType().Name, ExceptionLogDiagnostics.Describe(ex).HttpStatus);
                 return await BuildIndexerTestBadRequestAsync(indexer, persist, "Indexer test failed", ex);
             }
         }
 
         private async Task<IActionResult> BuildIndexerTestBadRequestAsync(Indexer indexer, bool persist, string message, Exception ex)
         {
-            await SaveTestResultAsync(indexer, persist, false, ex.Message);
+            var failure = ExceptionLogDiagnostics.Describe(ex);
+            var reason = failure.HttpStatus is int status ? $"HTTP {status}" : failure.Type;
+            await SaveTestResultAsync(indexer, persist, false, reason);
             return BadRequest(new
             {
                 success = false,
                 message,
-                error = ex.Message,
+                error = reason,
                 indexer = RedactIndexerForCaller(indexer)
             });
         }

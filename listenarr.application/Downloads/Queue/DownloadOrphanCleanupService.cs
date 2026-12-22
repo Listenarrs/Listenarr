@@ -77,7 +77,6 @@ namespace Listenarr.Application.Downloads.Queue
                         .ToList()))
                 .Select(candidate => new OrphanCleanupDecision(
                     candidate.Download,
-                    candidate.ExternalIds,
                     GetCleanupReason(
                         candidate.Download,
                         candidate.ExternalIds,
@@ -109,21 +108,17 @@ namespace Listenarr.Application.Downloads.Queue
                 {
                     missingExternalIdCount++;
                     logger.LogInformation(
-                        "Removing unreconcilable active download {DownloadId} '{Title}' for client {ClientName}: no external client ID is stored, so it cannot be monitored or reconciled",
+                        "Removing unreconcilable active download {DownloadId} for client {ClientName}: no external client ID is stored, so it cannot be monitored or reconciled",
                         download.Id,
-                        download.Title,
                         client.Name);
                 }
                 else
                 {
                     missingFromSnapshotCount++;
-                    var externalId = candidate.ExternalIds.First();
                     logger.LogInformation(
-                        "Removing orphaned download {DownloadId} '{Title}' for client {ClientName}: external id {ExternalId} was not found in live queue snapshot",
+                        "Removing orphaned download {DownloadId} for client {ClientName}: external item was not found in live queue snapshot",
                         download.Id,
-                        download.Title,
-                        client.Name,
-                        externalId);
+                        client.Name);
                 }
             }
 
@@ -198,7 +193,6 @@ namespace Listenarr.Application.Downloads.Queue
 
         private sealed record OrphanCleanupDecision(
             Download Download,
-            List<string> ExternalIds,
             OrphanCleanupReason? Reason);
     }
 }
