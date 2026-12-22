@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Common;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Api.Features.Images
@@ -243,7 +244,7 @@ namespace Listenarr.Api.Features.Images
                 return relativePath;
             }
 
-            if (!IsTemporaryImagePath(relativePath))
+            if (!ImageCachePathRules.IsTemporaryPath(relativePath))
             {
                 return relativePath;
             }
@@ -322,12 +323,6 @@ namespace Listenarr.Api.Features.Images
         {
             return !string.IsNullOrWhiteSpace(movedRelativePath) &&
                 _cachedPathValidator.IsValidMovedPath(identifier, movedRelativePath);
-        }
-
-        private static bool IsTemporaryImagePath(string relativePath)
-        {
-            var normalized = ("/" + relativePath.Replace('\\', '/').TrimStart('/'));
-            return normalized.Contains("/cache/images/temp/", StringComparison.OrdinalIgnoreCase);
         }
 
         private async Task<bool> IsKnownAuthorIdentifierAsync(string identifier, string region)
@@ -413,6 +408,7 @@ namespace Listenarr.Api.Features.Images
                     }
 
                     _fileSystem.DeleteFile(safePath);
+                    await _imageCacheService.ClearMissingAsync(identifier);
                     _logger.LogInformation("Deleted cached image for identifier: {Identifier}", LogRedaction.SanitizeText(identifier));
                     return Ok(new { message = "Image deleted successfully" });
                 }

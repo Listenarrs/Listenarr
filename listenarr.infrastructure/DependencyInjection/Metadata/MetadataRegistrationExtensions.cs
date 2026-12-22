@@ -12,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Polly;
 using Polly.Extensions.Http;
 
@@ -57,13 +58,25 @@ internal static class MetadataRegistrationExtensions
         services.AddSingleton<IAudibleAuthorPageParser, HtmlAgilityPackAudibleAuthorPageParser>();
         services.AddScoped<IAudioTagWriter, TagLibAudioTagWriter>();
         services.AddHttpClient<ICoverImageProbe, ImageSharpCoverImageProbe>();
-        services.AddHttpClient<ImageCacheService>()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        services.AddSingleton<IImageCacheService>(provider =>
+        {
+            var handler = new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                AutomaticDecompression = System.Net.DecompressionMethods.All
-            });
-        services.AddSingleton<IImageCacheService, ImageCacheService>();
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+                UseProxy = false,
+                ConnectCallback = ImageDownloadValidator.ConnectToValidatedAddressAsync
+            };
+            var httpClient = new HttpClient(handler, disposeHandler: true)
+            {
+                Timeout = TimeSpan.FromSeconds(
+                    provider.GetRequiredService<IOptions<ExternalRequestOptions>>().Value.TimeoutSeconds)
+            };
+            return new ImageCacheService(
+                provider.GetRequiredService<ILogger<ImageCacheService>>(),
+                httpClient,
+                provider.GetRequiredService<IApplicationPathService>());
+        });
         return services;
     }
 }

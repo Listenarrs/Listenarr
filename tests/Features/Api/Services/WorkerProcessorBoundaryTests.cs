@@ -56,6 +56,9 @@ namespace Listenarr.Tests.Features.Api.Services
             imageCacheService
                 .Setup(s => s.ClearTempCacheAsync())
                 .Returns(Task.CompletedTask);
+            imageCacheService
+                .Setup(s => s.ClearExpiredMissingMarkersAsync())
+                .Returns(Task.CompletedTask);
 
             _services.AddSingleton(imageCacheService.Object);
             Init();
@@ -68,6 +71,7 @@ namespace Listenarr.Tests.Features.Api.Services
             await processor.RunCycleAsync(CancellationToken.None);
 
             imageCacheService.Verify(s => s.ClearTempCacheAsync(), Times.Exactly(2));
+            imageCacheService.Verify(s => s.ClearExpiredMissingMarkersAsync(), Times.Exactly(2));
         }
 
         [Fact]

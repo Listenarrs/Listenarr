@@ -210,6 +210,11 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         {
             return Task.CompletedTask;
         }
+
+        public Task ClearExpiredMissingMarkersAsync()
+        {
+            return Task.CompletedTask;
+        }
     }
 }
 

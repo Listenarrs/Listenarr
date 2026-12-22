@@ -394,6 +394,7 @@ namespace Listenarr.Api.Features.Library
                 }
 
                 _fileSystem.DeleteFile(safePath);
+                await _imageCacheService.ClearMissingAsync(identifier);
                 _logger.LogInformation("Deleted cached image for {Source} {Identifier}", source, LogRedaction.SanitizeText(identifier));
             }
         }

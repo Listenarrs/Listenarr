@@ -47,7 +47,7 @@ Stores cached book cover, author, and series images:
 - `library/` - Permanent book cover cache.
 - `authors/` - Permanent author image cache.
 - `series/` - Permanent series image cache.
-- `negative/` - Empty marker files that remember recent no-image results for 24 hours so provider lookups are skipped on repeated requests.
+- `negative/` - Empty marker files that remember recent no-image results for 24 hours so provider lookups are skipped on repeated requests. Daily cleanup removes expired markers.
 
 ### database/
 

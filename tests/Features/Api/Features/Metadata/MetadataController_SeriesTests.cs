@@ -315,10 +315,10 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
         }
 
         [Fact]
-        public async Task RefreshSeries_SkipsImageDownload_WhenFreshMissingMarkerExists()
+        public async Task RefreshSeries_IgnoresFreshMissingMarker_AndCachesRefreshedImage()
         {
             using var memoryCache = new MemoryCache(new MemoryCacheOptions());
-            using var imageCacheLayout = new ImageCacheTestLayout();
+            using var imageCacheLayout = new ImageCacheTestLayout(_ => ImageCacheTestLayout.CreateImageResponse());
             await imageCacheLayout.Service.MarkMissingAsync("SERIES123");
             var metadataService = new Mock<IAudiobookMetadataService>();
             var audible = new Mock<AudibleService>(SharedHttpClient, Mock.Of<ILogger<AudibleService>>()) { CallBase = false };
@@ -349,7 +349,7 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
                 {
                     Asin = "SERIES123",
                     Name = "Mistborn",
-                    Image = "https://example.com/final-empire.jpg",
+                    Image = "https://93.184.216.34/final-empire.jpg",
                     Description = "Fresh series description"
                 });
 
@@ -380,10 +380,11 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
 
             Assert.Equal("SERIES123", payload.Asin);
             Assert.Equal("Fresh series description", payload.Description);
-            Assert.Equal("https://example.com/final-empire.jpg", payload.Image);
-            Assert.Null(payload.CachedPath);
-            Assert.Equal(0, imageCacheLayout.HttpRequestCount);
-            Assert.True(await imageCacheLayout.Service.IsKnownMissingAsync("SERIES123"));
+            Assert.Equal("https://93.184.216.34/final-empire.jpg", payload.Image);
+            Assert.Equal("/config/cache/images/series/SERIES123.jpg", payload.CachedPath);
+            Assert.Equal(1, imageCacheLayout.HttpRequestCount);
+            Assert.False(await imageCacheLayout.Service.IsKnownMissingAsync("SERIES123"));
+            Assert.True(File.Exists(Path.Join(imageCacheLayout.SeriesCachePath, "SERIES123.jpg")));
         }
     }
 }

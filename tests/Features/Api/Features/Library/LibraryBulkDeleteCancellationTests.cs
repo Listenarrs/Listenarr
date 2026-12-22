@@ -226,4 +226,61 @@ public sealed class LibraryBulkDeleteCancellationTests : BaseTests
             It.IsAny<CancellationToken>()), Times.Once);
         fileSystem.VerifyNoOtherCalls();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BulkDelete_CachedImage_RemovesImageAndClearsMissingMarker(bool useAsin)
+    {
+        // Given
+        const int audiobookId = 4210;
+        const string identifier = "BULKDELETE1";
+        var relativePath = $"config/cache/images/library/{identifier}.jpg";
+        var fullPath = Path.Join(FileService.GetTempPath(), relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        await File.WriteAllBytesAsync(fullPath, new byte[] { 1, 2, 3, 4 });
+
+        var audiobook = new Audiobook
+        {
+            Id = audiobookId,
+            Title = "Bulk delete cached image",
+            Asin = useAsin ? identifier : null,
+            ImageUrl = useAsin ? null : "/" + relativePath
+        };
+        var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
+        repository.Setup(service => service.GetForUpdateSnapshotAsync(
+                audiobookId,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(audiobook);
+        repository.Setup(service => service.DeleteByIdAsync(audiobookId))
+            .ReturnsAsync(true);
+        var imageCache = new Mock<IImageCacheService>(MockBehavior.Strict);
+        imageCache.Setup(service => service.GetCachedImagePathAsync(identifier))
+            .ReturnsAsync(relativePath);
+        imageCache.Setup(service => service.ClearMissingAsync(identifier))
+            .Returns(Task.CompletedTask);
+        var history = new Mock<IHistoryRepository>(MockBehavior.Strict);
+        history.Setup(service => service.AddAsync(
+                It.Is<History>(entry =>
+                    entry.AudiobookId == audiobookId
+                    && entry.EventType == "Deleted"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((History entry, CancellationToken _) => entry);
+        Init(services => services
+            .WithSingleton<IAudiobookRepository>(repository.Object)
+            .WithSingleton<IImageCacheService>(imageCache.Object)
+            .WithSingleton<IHistoryRepository>(history.Object));
+
+        // When
+        var result = await _provider.GetRequiredService<LibraryController>()
+            .BulkDeleteAudiobooks(new LibraryController.BulkDeleteRequest
+            {
+                Ids = [audiobookId]
+            });
+
+        // Then
+        Assert.IsType<OkObjectResult>(result);
+        Assert.False(File.Exists(fullPath));
+        imageCache.Verify(service => service.ClearMissingAsync(identifier), Times.Once);
+    }
 }
