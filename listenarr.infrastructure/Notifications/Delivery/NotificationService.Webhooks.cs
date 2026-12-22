@@ -12,10 +12,11 @@ namespace Listenarr.Infrastructure.Notifications.Delivery
 {
     public partial class NotificationService : INotificationService
     {
-        // HttpClient refuses to send non-ASCII header values, which book titles often contain.
-        // ntfy decodes the RFC 2047 form.
+        // HttpClient refuses to send non-ASCII header values, which book titles often contain, and a
+        // CR or LF in a value would let a title add headers of its own. Anything that is not plain
+        // printable ASCII is sent in the RFC 2047 form, which ntfy decodes.
         private static string EncodeHeaderValue(string value)
-            => Ascii.IsValid(value)
+            => value.All(c => c is >= ' ' and <= '~')
                 ? value
                 : $"=?UTF-8?B?{Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}?=";
 

@@ -155,6 +155,32 @@ namespace Listenarr.Tests.Features.Infrastructure.Notifications.Delivery
                 System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(header[10..^2])));
         }
 
+        [Theory]
+        [InlineData("Line one\r\nX-Injected: yes")]
+        [InlineData("Line one\nX-Injected: yes")]
+        [InlineData("Line one\rX-Injected: yes")]
+        [InlineData("Tab\tseparated")]
+        [InlineData("Nul\0byte")]
+        [InlineData("Delete\u007fcharacter")]
+        public async Task TitleWithControlCharacters_CannotAddHeadersToTheNtfyRequest(string title)
+        {
+            using var probe = WebhookDispatchProbe.ForWebhook(NtfyUrl, NotificationTriggers.BookCompleted);
+
+            await probe.Service.OnDownloadImportedAsync(new Download { Id = "download-control", Title = title });
+
+            var request = Assert.Single(probe.Requests);
+            Assert.False(request.Headers.Contains("X-Injected"));
+            Assert.Equal(
+                ["Priority", "Tags", "Title"],
+                request.Headers.Select(header => header.Key).Order(StringComparer.Ordinal));
+            var header = Assert.Single(request.Headers.GetValues("Title"));
+            Assert.All(header, c => Assert.InRange(c, ' ', '~'));
+            Assert.StartsWith("=?UTF-8?B?", header);
+            Assert.Equal(
+                $"[book-completed] {title}",
+                System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(header[10..^2])));
+        }
+
         [Fact]
         public async Task WebhookSubscribedToADifferentTrigger_HearsNothing()
         {
