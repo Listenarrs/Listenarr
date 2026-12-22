@@ -40,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-export type StatusTone = 'idle' | 'success' | 'warning' | 'error' | 'progress'
+export type StatusTone = 'idle' | 'success' | 'warning' | 'error' | 'progress' | 'waiting'
 
 withDefaults(
   defineProps<{
@@ -84,6 +84,11 @@ withDefaults(
 
 .status-bar-progress {
   --status-bar-tone: var(--status-progress);
+}
+
+/* A job waiting its turn or the user: its own violet, used by no other state */
+.status-bar-waiting {
+  --status-bar-tone: var(--grid-status-waiting);
 }
 
 .status-bar-breathing:not(.status-bar-track) {

@@ -1,0 +1,280 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+/* The Jobs page's table: its fixed height, sticky titles, state bar and reveal. In their own file to
+   keep the view readable; not scoped, as DataGrid's own rows are another component's */
+/* The page is one column the height of the window under the top bar, and the table's frame (header,
+   sections and rows scrolling, then the footer) takes all that is left under the page header: the
+   frame has one height at a given window, whatever the jobs, and follows the window as it is resized.
+   Row, header and footer heights are set, not measured: the rooms' animations rely on them. */
+.jobs-view {
+  --jobs-row-height: 3rem;
+  --jobs-header-height: 2rem;
+  --jobs-section-height: 2rem;
+  --jobs-footer-height: 2.5rem;
+  /* Never smaller than a header, a title, three lines and the footer, however small the window: the
+     page scrolls then */
+  --jobs-frame-min-height: 18rem;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--app-top-offset, 0px));
+}
+
+/* The scrollbar is always drawn, with its gutter reserved, so the user always sees whether there is
+   more below and the table does not change width when the jobs start to overflow */
+/* The frame holds the scrolling table and the footer: all the height left, whatever the jobs */
+.jobs-view .jobs-frame {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: var(--jobs-frame-min-height);
+}
+
+/* The count and the legend, under the table and always in view */
+.jobs-view .jobs-footer {
+  flex: none;
+  min-height: var(--jobs-footer-height);
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0 0.75rem;
+  border-top: 1px solid #333;
+  background: #232323;
+}
+
+.jobs-view .jobs-count {
+  color: #adb5bd;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.jobs-view .jobs-footer .job-legend {
+  padding: 0;
+}
+
+.jobs-view .jobs-grid-container {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
+.jobs-view .jobs-grid-container::-webkit-scrollbar {
+  width: 0.75rem;
+}
+
+.jobs-view .jobs-grid-container::-webkit-scrollbar-track {
+  background: #1e1e1e;
+}
+
+.jobs-view .jobs-grid-container::-webkit-scrollbar-thumb {
+  /* Never a sliver, whatever the number of jobs */
+  min-height: 2rem;
+  background: #555;
+  border-radius: 6px;
+}
+
+.jobs-view .jobs-grid-container::-webkit-scrollbar-thumb:hover {
+  background: #777;
+}
+
+/* Where the standard properties are all there is (Firefox) */
+@supports not selector(::-webkit-scrollbar) {
+  .jobs-view .jobs-grid-container {
+    scrollbar-width: auto;
+    scrollbar-color: #555 #1e1e1e;
+  }
+}
+
+/* DataGrid's body clips its content, which would keep the section titles from sticking to the
+   scrolling table instead of to the body */
+.jobs-view .jobs-body {
+  overflow: visible;
+}
+
+.jobs-view .jobs-header {
+  box-sizing: border-box;
+  height: var(--jobs-header-height);
+  padding-block: 0;
+}
+
+.jobs-view .jobs-section {
+  box-sizing: border-box;
+  position: sticky;
+  top: var(--jobs-header-height);
+  z-index: 1;
+  height: var(--jobs-section-height);
+  padding-block: 0;
+  display: flex;
+  align-items: center;
+}
+
+.jobs-view .jobs-row {
+  position: relative;
+  min-height: var(--jobs-row-height);
+}
+
+/* Across the bottom of the line, over the row's own bottom border */
+.jobs-view .jobs-row > .data-grid-row-footer > .jobs-row-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0;
+  border: none;
+  pointer-events: none;
+}
+
+/* The rooms: a job entering a section opens an empty room (the row's height, from nothing), and the
+   one it leaves closes, so the rows below slide instead of jumping. Nothing shows in a room while
+   it opens or closes: the job's line is revealed once it is open. The only size change of the
+   table's content (the table itself keeps its height). The time is --jobs-slot-ms, set by the page. */
+.jobs-view .jobs-row--entering,
+.jobs-view .jobs-row--leaving {
+  overflow: hidden;
+}
+
+.jobs-view .jobs-row--entering > *,
+.jobs-view .jobs-row--leaving > * {
+  visibility: hidden;
+}
+
+.jobs-view .jobs-row--entering {
+  animation: jobs-room-open var(--jobs-slot-ms) ease-out both;
+}
+
+.jobs-view .jobs-row--leaving {
+  pointer-events: none;
+  animation: jobs-room-close var(--jobs-slot-ms) ease-in both;
+}
+
+.jobs-view .data-grid-section--opening {
+  overflow: hidden;
+  animation: jobs-section-open var(--jobs-slot-ms) ease-out both;
+}
+
+.jobs-view .data-grid-section--closing {
+  overflow: hidden;
+  animation: jobs-section-close var(--jobs-slot-ms) ease-in both;
+}
+
+@keyframes jobs-room-open {
+  from {
+    min-height: 0;
+    max-height: 0;
+  }
+
+  to {
+    min-height: var(--jobs-row-height);
+    max-height: var(--jobs-row-height);
+  }
+}
+
+@keyframes jobs-room-close {
+  from {
+    min-height: var(--jobs-row-height);
+    max-height: var(--jobs-row-height);
+  }
+
+  to {
+    min-height: 0;
+    max-height: 0;
+  }
+}
+
+@keyframes jobs-section-open {
+  from {
+    height: 0;
+  }
+
+  to {
+    height: var(--jobs-section-height);
+  }
+}
+
+@keyframes jobs-section-close {
+  from {
+    height: var(--jobs-section-height);
+  }
+
+  to {
+    height: 0;
+  }
+}
+
+/* Greyed while its line is read, then out of the grey as the line fades */
+.jobs-view .jobs-row--revealing > :not(.data-grid-row-footer) {
+  pointer-events: none;
+  animation: jobs-row-unveil var(--results-reveal-fade) ease-out var(--results-reveal-hold) both;
+}
+
+.jobs-view .jobs-row > .data-grid-row-footer > .jobs-row-reveal {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 1rem;
+  border: none;
+  pointer-events: none;
+}
+
+@keyframes jobs-row-unveil {
+  from {
+    opacity: 0.35;
+    filter: grayscale(1);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jobs-view .jobs-row--entering,
+  .jobs-view .jobs-row--leaving,
+  .jobs-view .data-grid-section--opening,
+  .jobs-view .data-grid-section--closing {
+    animation: none;
+  }
+
+  .jobs-view .jobs-row--revealing > :not(.data-grid-row-footer) {
+    animation: none;
+  }
+}
+
+@media (max-width: 768px) {
+  /* No column header on a card: the section titles stick to the top */
+  .jobs-view .jobs-section {
+    top: 0;
+  }
+
+  .jobs-view .jobs-row .col-action:empty {
+    display: none;
+  }
+}
+
+.jobs-view .jobs-row--stale .col-title,
+.jobs-view .jobs-row--stale .col-description,
+.jobs-view .jobs-row--stale .col-details {
+  opacity: 0.6;
+}

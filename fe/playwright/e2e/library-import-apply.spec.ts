@@ -30,7 +30,7 @@ const importActionSelect = (page: Page) => page.getByRole('combobox', { name: /^
 /** Scans E2E Import and matches its books; Pellucidar stays unmatched. */
 async function scanAndMatch(page: Page) {
   await openLibraryImport(page)
-  await scan(page)
+  await scan(page, ['done'])
   await matchImportFixtureBooks(page)
 }
 
@@ -84,7 +84,7 @@ test.describe('Library Import apply', () => {
     expect(bookFiles(await libraryBook(listenarr, 'B01FKWL15A'))).toEqual([])
 
     // A new scan only finds the books that weren't imported.
-    await scan(page)
+    await scan(page, ['done'])
     await expect.poll(() => rowFolders(page)).toEqual([folder.Leagues, folder.Pellucidar])
   })
 
@@ -267,7 +267,7 @@ test.describe('Library Import apply', () => {
     listenarr,
   }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     // A search result whose product record Audible doesn't have.
     await importRow(page, folder.Tanar).locator('button[title="Search for a match"]').click()
     await page

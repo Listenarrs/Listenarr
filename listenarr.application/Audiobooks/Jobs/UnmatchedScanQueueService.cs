@@ -17,155 +17,317 @@
  */
 using System.Collections.Concurrent;
 using System.Threading.Channels;
+using Listenarr.Application.Realtime.JobEvents;
 using Listenarr.Domain.Common;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Audiobooks.Jobs
 {
-    public class UnmatchedFileResult
+    public partial class UnmatchedScanQueueService : IUnmatchedScanQueueService
     {
-        public string FullPath { get; set; } = string.Empty;
-        public List<string> SourceFiles { get; set; } = new();
-        public string RelativePath { get; set; } = string.Empty;
-        public string BookFolder { get; set; } = string.Empty;
-        public long Size { get; set; }
-        public int FileCount { get; set; }
-        // Sum of every scanned audio file, or null when any duration is unavailable.
-        public double? DurationSeconds { get; set; }
-        public string? Title { get; set; }
-        public string? Author { get; set; }
-        public string? Series { get; set; }
-        public string? SeriesNumber { get; set; }
-        public string? Year { get; set; }
-        public string? Narrator { get; set; }
-        public List<string> Narrators { get; set; } = new();
-        public string? Description { get; set; }
-        public string? CoverPath { get; set; }
-        public string? Asin { get; set; }
-        public string Format { get; set; } = string.Empty;
-    }
-
-    public static class UnmatchedScanPublicError
-    {
-        public static string? FromInternal(string? error) =>
-            string.IsNullOrWhiteSpace(error)
-                ? null
-                : "The unmatched scan failed. Review the server logs for details.";
-    }
-
-    public class UnmatchedScanJob
-    {
-        public Guid Id { get; set; } = Guid.NewGuid();
-        public string RootFolderPath { get; set; } = string.Empty;
-        public DateTime EnqueuedAt { get; set; } = DateTime.UtcNow;
-        public DateTime? CompletedAt { get; set; }
-        public string Status { get; set; } = "Queued";
-        public string? Error { get; set; }
-        public List<UnmatchedFileResult>? Results { get; set; }
-        public List<string> Warnings { get; set; } = new();
-    }
-
-    public interface IUnmatchedScanQueueService
-    {
-        Task<Guid> EnqueueAsync(string rootFolderPath);
-        bool TryGetJob(Guid id, out UnmatchedScanJob? job);
-        void UpdateJob(
-            Guid id,
-            string status,
-            List<UnmatchedFileResult>? results = null,
-            string? error = null,
-            List<string>? warnings = null);
-        bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job);
-        ChannelReader<UnmatchedScanJob> Reader { get; }
-    }
-
-    public class UnmatchedScanQueueService : IUnmatchedScanQueueService
-    {
-        private static readonly TimeSpan JobTtl = TimeSpan.FromHours(1);
-
+        // The ended jobs held at most (the hour of retention is the normal way out). A start drops the
+        // folder's ended jobs, so a folder holds at most one: this is only reached with more than this many
+        // root folders, a safety net and not a limit a client can hit by starting scans in a loop (the
+        // records' cap bounds that). Past it the oldest ended job is dropped as the purge drops it. Active
+        // jobs are never counted
+        internal const int MaxEndedJobs = 1000;
         private readonly ConcurrentDictionary<Guid, UnmatchedScanJob> _jobs = new();
+        // Lock order: _enqueueGate, then a job's lock. Nothing takes them the other way round
+        private readonly object _enqueueGate = new();
+        private readonly ConcurrentDictionary<Guid, Guid> _jobIdByJobExternalId = new();
         private readonly ConcurrentDictionary<string, Guid> _lastJobByPath = new(StringComparer.Ordinal);
         private readonly Channel<UnmatchedScanJob> _channel = Channel.CreateUnbounded<UnmatchedScanJob>();
+        // What became of the ids no job is held for. Guarded by _enqueueGate: a cancel's look-up and its
+        // record, a job's removal and its record, and a start's check, are each one step with the
+        // creation
+        private readonly UnmatchedScanJobRecords _records = new();
+        // Guarded by _enqueueGate, where every job is made
+        private long _lastSequence;
         private readonly ILogger<UnmatchedScanQueueService> _logger;
         private readonly IFileSystemSemanticsResolver _semanticsResolver;
+        private readonly TimeProvider _clock;
+        private readonly IJobEventQueue _jobEvents;
 
+        // The clock is injectable so a test moves time instead of waiting an hour. jobEvents: where every
+        // change of a job is queued as an event, at the point where it changes; without one (a test that
+        // does not look at the events) the events are discarded
         public UnmatchedScanQueueService(
             ILogger<UnmatchedScanQueueService> logger,
-            IFileSystemSemanticsResolver semanticsResolver)
+            IFileSystemSemanticsResolver semanticsResolver,
+            TimeProvider? clock = null,
+            IJobEventQueue? jobEvents = null)
         {
             _logger = logger;
             _semanticsResolver = semanticsResolver;
+            _clock = clock ?? TimeProvider.System;
+            _jobEvents = jobEvents ?? DiscardingJobEventQueue.Instance;
         }
+
+        private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
         public ChannelReader<UnmatchedScanJob> Reader => _channel.Reader;
 
-        private void PurgeExpired()
+        public async Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId, JobEventOrigin? origin = null, bool resend = false)
         {
-            var cutoff = DateTime.UtcNow - JobTtl;
-            foreach (var (id, job) in _jobs)
+            if (jobExternalId == Guid.Empty)
+                throw new ArgumentException("A job external id cannot be empty.", nameof(jobExternalId));
+            PurgeExpired();
+            DropEndedJobsBeyondCap();
+            var rootSemantics = await ResolvePathSemanticsAsync(rootFolderPath);
+            UnmatchedScanJob newUnmatchedScanJob;
+            UnmatchedScanBlocker? blockedBy;
+            // One start at a time from the check to the new job: two starts of one folder at the
+            // same moment (two tabs, a resend) under different ids would otherwise both run
+            lock (_enqueueGate)
             {
-                if (job.Status is not ("Completed" or "Failed")) continue;
-                var timestamp = job.CompletedAt ?? job.EnqueuedAt;
-                if (timestamp >= cutoff) continue;
+                // The id of a scan the server holds, its own or one a joining start left: answered by what became
+                // of that scan and by whether this is the first send or a resend (see AnswerKnownJob)
+                if (_jobIdByJobExternalId.TryGetValue(jobExternalId, out var knownUnmatchedScanJobId)
+                    && _jobs.TryGetValue(knownUnmatchedScanJobId, out var knownUnmatchedScanJob))
+                    return AnswerKnownJob(knownUnmatchedScanJob, jobExternalId, rootFolderPath, rootSemantics, resend);
 
-                _jobs.TryRemove(id, out _);
-                if (_lastJobByPath.TryGetValue(job.RootFolderPath, out var lastId) && lastId == id)
-                    _lastJobByPath.TryRemove(job.RootFolderPath, out _);
+                // Canceled, failed, replaced or expired already: that outcome stands, so no job is made nor joined
+                if (_records.TryGet(jobExternalId, out var record) && record != null)
+                    throw new UnmatchedScanJobEndedException(jobExternalId, record);
+
+                // Nothing is known of the id: a resend means its first send never arrived, so this one is the first
+                if (resend)
+                    _logger.LogInformation(
+                        "The resent start of {JobExternalId} finds nothing of its first send, which never arrived: it is handled as the first send",
+                        jobExternalId);
+
+                // A queued or running job of the same folder (another tab or browser started it): this
+                // start joins it. Checked under its lock, so never on a status a cancel or its end is
+                // changing. The job keeps its one external id: the page follows that one
+                foreach (var candidateJob in _jobs.Values)
+                {
+                    if (!AreEquivalentPaths(candidateJob.RootFolderPath, rootFolderPath, rootSemantics)) continue;
+                    lock (candidateJob)
+                    {
+                        if (!UnmatchedScanStatus.IsActive(candidateJob.Status)) continue;
+                        // The joining start is told apart from the origin by its own browser and tab,
+                        // and the joiner is told to the tabs with an event of its own, naming it. Only a new joiner:
+                        // the same tab sending again changes nothing
+                        if (origin != null && candidateJob.AddJoinedBy(origin))
+                            AnnounceChange(
+                                candidateJob,
+                                new UnmatchedScanJobChange(
+                                    candidateJob.JobExternalId,
+                                    candidateJob.Status,
+                                    RootFolderPath: candidateJob.RootFolderPath,
+                                    StartedAt: candidateJob.EnqueuedAt),
+                                origin);
+                        // The joining start's id is kept as an id of the scan it joined, so its resend is answered
+                        // with that scan, or with how it ended, and never starts another one
+                        KeepJoinedId(candidateJob, jobExternalId);
+                        _logger.LogInformation(
+                            "A new unmatched scan of {Path} joins job {JobId}, which already scans it",
+                            rootFolderPath,
+                            candidateJob.Id);
+                        return new UnmatchedScanStartResult(
+                            candidateJob.JobExternalId,
+                            UnmatchedScanStartOutcome.Joined,
+                            new UnmatchedScanBlocker(candidateJob.RootFolderPath, candidateJob.EnqueuedAt),
+                            candidateJob.ActorsLocked(),
+                            candidateJob.LatestEventId);
+                    }
+                }
+
+                // A job is about to be made (not a join, a resend or a refusal): the folder's earlier
+                // scans, all ended since a start of an active folder joins, give way to it now, so a new
+                // scan that fails or is canceled leaves the folder with its own outcome only
+                ReplaceEndedJobsOfFolder(rootFolderPath, rootSemantics, jobExternalId);
+                // Seen before the new job exists, so every active job is ahead of it
+                blockedBy = FindBlockerAhead(null);
+                newUnmatchedScanJob = new UnmatchedScanJob
+                {
+                    RootFolderPath = rootFolderPath,
+                    JobExternalId = jobExternalId,
+                    Origin = origin,
+                    WaitedBehindAnotherScan = blockedBy != null,
+                    Sequence = ++_lastSequence,
+                    // From the queue's clock, which the job's own default (the system's) would ignore
+                    EnqueuedAt = UtcNow
+                };
+                _jobIdByJobExternalId[jobExternalId] = newUnmatchedScanJob.Id;
+                _jobs[newUnmatchedScanJob.Id] = newUnmatchedScanJob;
+                // Told before the worker can reach the job (and so before its Processing), in the same step
+                // as the job: what the pages are told is what a status answers
+                lock (newUnmatchedScanJob)
+                {
+                    AnnounceChange(
+                        newUnmatchedScanJob,
+                        new UnmatchedScanJobChange(
+                            jobExternalId,
+                            UnmatchedScanStatus.Queued,
+                            RootFolderPath: rootFolderPath,
+                            StartedAt: newUnmatchedScanJob.EnqueuedAt,
+                            BlockedBy: blockedBy),
+                        origin);
+                }
+
+                // Still under the gate, so the worker gets the jobs in the order of their Sequence, the
+                // one every blockedBy was told with. Unbounded: the write is synchronous and never refused
+                if (!_channel.Writer.TryWrite(newUnmatchedScanJob))
+                    throw new InvalidOperationException("The unbounded job channel refused a job.");
+            }
+            _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", newUnmatchedScanJob.Id, rootFolderPath);
+            var created = newUnmatchedScanJob.Snapshot();
+            return new UnmatchedScanStartResult(
+                jobExternalId,
+                blockedBy == null ? UnmatchedScanStartOutcome.Started : UnmatchedScanStartOutcome.Queued,
+                blockedBy,
+                created.Actors,
+                created.LatestEventId);
+        }
+
+        // Called under _enqueueGate (the lock is re-entrant: Forget takes it again, and the records are
+        // written with the removal in this same step). Each job's lock is taken briefly, after the gate
+        private void ReplaceEndedJobsOfFolder(string rootFolderPath, FileSystemPathSemantics? rootSemantics, Guid replacedBy)
+        {
+            var replaced = new List<UnmatchedScanJob>();
+            foreach (var candidateJob in _jobs.Values)
+            {
+                if (!AreEquivalentPaths(candidateJob.RootFolderPath, rootFolderPath, rootSemantics)) continue;
+                lock (candidateJob)
+                {
+                    if (!UnmatchedScanStatus.IsActive(candidateJob.Status)) replaced.Add(candidateJob);
+                }
+            }
+
+            var record = new UnmatchedScanJobRecord(UnmatchedScanStatus.Replaced, replacedBy, null, UtcNow);
+            foreach (var replacedJob in replaced)
+            {
+                Forget(replacedJob, record);
+                _lastJobByPath.TryRemove(KeyValuePair.Create(replacedJob.RootFolderPath, replacedJob.Id));
             }
         }
 
-        public async Task<Guid> EnqueueAsync(string rootFolderPath)
+        public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record)
         {
             PurgeExpired();
-            // Dedupe: if a queued/processing job exists for the same path, return it
-            var rootSemantics = await ResolvePathSemanticsAsync(rootFolderPath);
-            var existing = _jobs.Values.FirstOrDefault(j =>
-                AreEquivalentPaths(j.RootFolderPath, rootFolderPath, rootSemantics) &&
-                (j.Status == "Queued" || j.Status == "Processing"));
-
-            if (existing != null)
-            {
-                _logger.LogInformation("Deduping unmatched scan job {JobId} for path {Path}", existing.Id, rootFolderPath);
-                return existing.Id;
-            }
-
-            var job = new UnmatchedScanJob { RootFolderPath = rootFolderPath };
-            _jobs[job.Id] = job;
-            _logger.LogInformation("Enqueueing unmatched scan job {JobId} for {Path}", job.Id, rootFolderPath);
-            await _channel.Writer.WriteAsync(job);
-            return job.Id;
+            lock (_enqueueGate) return _records.TryGet(jobExternalId, out record);
         }
 
-        public bool TryGetJob(Guid id, out UnmatchedScanJob? job) => _jobs.TryGetValue(id, out job);
+        // Under the gate, as a start: a job made or ended meanwhile is either seen or not, never half
+        public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob unmatchedScanJob, string status)
+        {
+            PurgeExpired();
+            lock (_enqueueGate)
+                return status == UnmatchedScanStatus.Queued ? FindBlockerAhead(unmatchedScanJob) : null;
+        }
+
+        // The active job that runs before a job: the one Processing if any, else the oldest queued one
+        // ahead of it. A job not made yet (null) has every active job ahead. Called under _enqueueGate
+        private UnmatchedScanBlocker? FindBlockerAhead(UnmatchedScanJob? waitingJob)
+        {
+            UnmatchedScanJob? blocker = null;
+            foreach (var candidate in _jobs.Values)
+            {
+                if (candidate == waitingJob) continue;
+                var status = candidate.Snapshot().Status;
+                if (status == UnmatchedScanStatus.Processing)
+                {
+                    // One at a time: a second Processing job can't be, the first seen stands
+                    blocker = candidate;
+                    break;
+                }
+
+                var isAhead = status == UnmatchedScanStatus.Queued
+                    && (waitingJob == null || candidate.Sequence < waitingJob.Sequence);
+                if (isAhead && (blocker == null || candidate.Sequence < blocker.Sequence)) blocker = candidate;
+            }
+
+            return blocker == null ? null : new UnmatchedScanBlocker(blocker.RootFolderPath, blocker.EnqueuedAt);
+        }
+
+        // By the job's own Id: for the tests only (the worker holds its job, a client names it by its
+        // external id)
+        internal bool TryGetJob(Guid id, out UnmatchedScanJob? unmatchedScanJob)
+        {
+            PurgeExpired();
+            return _jobs.TryGetValue(id, out unmatchedScanJob);
+        }
+
+        public bool TryFindJob(Guid jobExternalId, out UnmatchedScanJob? unmatchedScanJob)
+        {
+            PurgeExpired();
+            return TryResolve(jobExternalId, out unmatchedScanJob);
+        }
 
         public void UpdateJob(
             Guid id,
             string status,
             List<UnmatchedFileResult>? results = null,
             string? error = null,
-            List<string>? warnings = null)
+            List<string>? warnings = null,
+            string? errorReason = null)
         {
-            if (!_jobs.TryGetValue(id, out var job)) return;
-            job.Status = status;
-            job.Error = error;
-            if (results != null) job.Results = results;
-            if (warnings != null) job.Warnings = warnings;
-            if (status is "Completed" or "Failed")
+            if (!_jobs.TryGetValue(id, out var unmatchedScanJob)) return;
+            lock (unmatchedScanJob)
             {
-                job.CompletedAt = DateTime.UtcNow;
+                // A canceled job stays canceled, and one the page failed stays failed (its token tells it
+                // from a failure of the scan itself): late progress, results or failure are dropped
+                if (unmatchedScanJob.Status == UnmatchedScanStatus.Canceled
+                    || (unmatchedScanJob.Status == UnmatchedScanStatus.Failed && unmatchedScanJob.CancellationToken.IsCancellationRequested))
+                    return;
+                var wasActive = UnmatchedScanStatus.IsActive(unmatchedScanJob.Status);
+                // The worker taking a queued job: told once (a repeat finds it Processing already)
+                var tookTheJob = status == UnmatchedScanStatus.Processing && unmatchedScanJob.Status == UnmatchedScanStatus.Queued;
+                // The end time first, then the status: an ended job only expires once it has one
+                if (status is UnmatchedScanStatus.Completed or UnmatchedScanStatus.Failed)
+                {
+                    unmatchedScanJob.CompletedAt = UtcNow;
+                    SignalJobEnded();
+                }
+
+                unmatchedScanJob.Status = status;
+                unmatchedScanJob.Error = error;
+                unmatchedScanJob.ErrorReason = errorReason;
+                if (results != null) unmatchedScanJob.Results = results;
+                if (warnings != null) unmatchedScanJob.Warnings = warnings;
+                // The folder's saved results are this scan's. No earlier job of the folder can be left to
+                // replace: the start that made this job dropped every ended one, and a start of the folder
+                // meanwhile joined this job (the start is the only place a folder's jobs are replaced)
+                // Only while the job is held: a repeated write for a job already dropped would leave a key
+                // nothing removes
+                if (status == UnmatchedScanStatus.Completed && _jobs.TryGetValue(id, out var held) && ReferenceEquals(held, unmatchedScanJob))
+                    _lastJobByPath[unmatchedScanJob.RootFolderPath] = id;
+
+                // Last, so a page that reads the folder's results on this event finds them there. Under the job's
+                // lock only, which the gate never waits for: queuing never blocks, nothing is sent here. Each is
+                // the server's own change, so no triggeredBy
+                if (tookTheJob) AnnounceTaken(unmatchedScanJob);
+                else if (wasActive && (status is UnmatchedScanStatus.Completed or UnmatchedScanStatus.Failed))
+                    AnnounceEnded(unmatchedScanJob, null);
             }
-            if (status == "Completed")
-            {
-                _lastJobByPath[job.RootFolderPath] = id;
-            }
-            _jobs[id] = job;
         }
 
-        public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? job)
+        public void ForceFailed(Guid unmatchedScanJobId, string error, string errorReason)
         {
-            job = null;
+            if (!_jobs.TryGetValue(unmatchedScanJobId, out var unmatchedScanJob)) return;
+            // Only the job's lock, and only plain assignments: this runs when UpdateJob has just
+            // failed, so it must not depend on whatever made that fail
+            lock (unmatchedScanJob)
+            {
+                // A job that ended or was canceled meanwhile keeps its status
+                if (!UnmatchedScanStatus.IsActive(unmatchedScanJob.Status)) return;
+                // The end time first, then the status: an ended job only expires once it has one
+                unmatchedScanJob.CompletedAt = UtcNow;
+                SignalJobEnded();
+                unmatchedScanJob.Status = UnmatchedScanStatus.Failed;
+                unmatchedScanJob.Error = error;
+                unmatchedScanJob.ErrorReason = errorReason;
+                AnnounceEnded(unmatchedScanJob, null);
+            }
+        }
+
+        public bool TryGetLastJobForPath(string rootFolderPath, out UnmatchedScanJob? unmatchedScanJob)
+        {
+            unmatchedScanJob = null;
+            PurgeExpired();
             if (!_lastJobByPath.TryGetValue(rootFolderPath, out var jobId)) return false;
-            return _jobs.TryGetValue(jobId, out job);
+            return _jobs.TryGetValue(jobId, out unmatchedScanJob);
         }
 
         private async Task<FileSystemPathSemantics?> ResolvePathSemanticsAsync(string path)

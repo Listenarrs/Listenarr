@@ -11,6 +11,8 @@ using Listenarr.Infrastructure.HostedServices;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
+using Listenarr.Infrastructure.Realtime.DependencyInjection;
+
 namespace Listenarr.Infrastructure.DependencyInjection.Workers;
 
 internal static class WorkerRegistrationExtensions
@@ -24,6 +26,8 @@ internal static class WorkerRegistrationExtensions
     public static IServiceCollection AddUnmatchedScanWorker(this IServiceCollection services)
     {
         AddHostedProcessor<UnmatchedScanProcessor, IUnmatchedScanProcessor, UnmatchedScanBackgroundService>(services);
+        // The events the scans make are sent by the one consumer
+        services.AddJobEventSending();
         return services;
     }
 

@@ -10,7 +10,7 @@ const header = (page: import('@playwright/test').Page, name: string) =>
 test.describe('Library Import table', () => {
   test('sorts the books by each column, both ways', async ({ page }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     await matchImportFixtureBooks(page)
     await expect(page.locator('.summary-text')).toHaveText('Sorted by Book (ascending)')
     await expect(header(page, 'Book')).toHaveAttribute('aria-sort', 'ascending')
@@ -59,7 +59,7 @@ test.describe('Library Import table', () => {
   test('on a narrow screen, the sort is chosen from lists', async ({ page }) => {
     await page.setViewportSize({ width: 600, height: 900 })
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     const [sort, order] = [
       page.locator('.mobile-sort-control select').nth(0),
       page.locator('.mobile-sort-control select').nth(1),
@@ -83,7 +83,7 @@ test.describe('Library Import table', () => {
     page,
   }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     const bookColumn = page.locator('.import-table col').nth(1)
     await expect(bookColumn).toHaveAttribute('style', /width: 260px/)
 
@@ -141,7 +141,8 @@ test.describe('Library Import table', () => {
     // Closing the dialog changes nothing.
     await page.locator('.scan-controls button', { hasText: 'Choose another folder...' }).click()
     await expect(page.getByRole('heading', { name: 'Add Root Folder' })).toBeVisible()
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    // Exactly: Cancel Scan sits next to the Scan button
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Add Root Folder' })).toHaveCount(0)
     await expect(page.locator('.folder-select option')).toHaveCount(folderCount)
 
@@ -154,7 +155,7 @@ test.describe('Library Import table', () => {
     await expect(page.locator('.folder-select option:checked')).toHaveText('E2E Extra')
     expect((await listenarr.rootFolders()).map((folder) => folder.name)).toContain('E2E Extra')
 
-    await scan(page)
+    await scan(page, ['done'])
     await expect.poll(() => rowFolders(page)).toEqual([folder.Tarzan])
     await expect(importRow(page, folder.Tarzan).locator('.file-path')).toHaveText(
       `/e2e/extra/${importBook('Tarzan').path}/${importBook('Tarzan').fileNames[0]}`,

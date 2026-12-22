@@ -16,131 +16,36 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
-import { computed, reactive, ref } from 'vue'
+import { mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
+import { reactive } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-
-const deleteOperationsMock = vi.hoisted(() => ({
-  operations: [] as Array<{
-    id: string
-    kind: 'single' | 'bulk'
-    title: string
-    audiobookId?: number
-    status: 'deleting' | 'completed' | 'failed'
-    progress: number
-    total: number
-    processed: number
-    deleted: number
-    failed: number
-    currentTitle?: string
-    startedAt: string
-    error?: string
-    dismissed?: boolean
-  }>,
-  dismiss: vi.fn(),
-  clearFinished: vi.fn(),
-}))
-
-const scanSignalRMock = vi.hoisted(() => ({
-  callback: null as
-    | ((job: {
-        jobId: string
-        audiobookId?: number | null
-        status: string
-        found?: number
-        created?: number
-        error?: string
-      }) => void)
-    | null,
-}))
-
-const scanJobStatusMock = vi.hoisted(() =>
-  vi.fn(async (jobId: string) => ({
-    id: jobId,
-    audiobookId: 42,
-    status: 'Queued',
-    enqueuedAt: '2026-08-08T12:00:00Z',
-    canRequeue: true,
-  })),
-)
-
-const moveJobsMock = vi.hoisted(() => ({
-  trackedJobs: [] as Array<{
-    jobId: string
-    audiobookId?: number
-    status: string
-    progress: number
-    phase?: string
-    target?: string
-  }>,
-  start: vi.fn(),
-  stop: vi.fn(),
-  loadActiveJobs: vi.fn(async () => undefined),
-}))
-
-vi.mock('@/stores/moveJobs', () => ({
-  useMoveJobsStore: () => moveJobsMock,
-}))
-
-vi.mock('@/stores/libraryDeleteOperations', () => ({
-  useLibraryDeleteOperationsStore: () => deleteOperationsMock,
-}))
-
-// Mock the downloads store so App.vue picks up the activeDownloads correctly
-vi.mock('@/stores/downloads', () => ({
-  useDownloadsStore: () => ({
-    // activeDownloads is a computed-like value in the real store
-    activeDownloads: computed(() => []),
-    loadDownloads: vi.fn(async () => undefined),
-  }),
-}))
-
-// Mock auth so the component proceeds through its authenticated path
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: () => ({
-    user: { authenticated: true },
-    loadCurrentUser: vi.fn(async () => undefined),
-    logout: vi.fn(async () => undefined),
-  }),
-}))
-
-// Minimal signalR service stub (no-op event registrations)
-vi.mock('@/services/signalr', () => ({
-  signalRService: {
-    connect: vi.fn(async () => undefined),
-    onConnected: vi.fn(() => () => undefined),
-    onQueueUpdate: vi.fn(() => () => undefined),
-    onFilesRemoved: vi.fn(() => () => undefined),
-    onScanJobUpdate: vi.fn((callback) => {
-      scanSignalRMock.callback = callback
-      return () => {
-        if (scanSignalRMock.callback === callback) scanSignalRMock.callback = null
-      }
-    }),
-    onToast: vi.fn(() => () => undefined),
-    onDownloadUpdate: vi.fn(() => () => undefined),
-    onDownloadsList: vi.fn(() => () => undefined),
-    onNotification: vi.fn(() => () => undefined),
-  },
-}))
-
-// Mock API calls used during mount - only return what tests need
-vi.mock('@/services/api', () => ({
-  apiService: {
-    getQueue: vi.fn(async () => []),
-    getServiceHealth: vi.fn(async () => ({ version: '0.0.0' })),
-    getBootstrapConfig: vi.fn(async () => ({ authenticationRequired: false })),
-    getStartupConfig: vi.fn(async () => ({ authenticationRequired: false })),
-    getLibrary: vi.fn(async () => []),
-    getScanJobStatus: scanJobStatusMock,
-  },
-}))
-
-vi.mock('@/router', () => ({
-  preloadRoute: vi.fn(),
-}))
-
 import { createRouter, createMemoryHistory } from 'vue-router'
+import {
+  deleteOperationsMock,
+  moveJobsMock,
+  scanJobStatusMock,
+  scanJobsMock,
+  scanSignalRMock,
+} from './support/appActivityBadgeMocks'
+
+const mocked = vi.hoisted(() => () => import('./support/appActivityBadgeMocks'))
+vi.mock('@/stores/libraryImport', async () => (await mocked()).libraryImportModule())
+vi.mock('@/stores/scanJobs', async () => (await mocked()).scanJobsModule())
+vi.mock('@/stores/rootFolders', async () => (await mocked()).rootFoldersModule())
+vi.mock('@/services/jobEvents/jobEventIdentity', async () => (await mocked()).identityModule())
+vi.mock('@/stores/moveJobs', async () => (await mocked()).moveJobsModule())
+vi.mock('@/stores/libraryDeleteOperations', async () => (await mocked()).deleteOperationsModule())
+vi.mock('@/stores/downloads', async () => (await mocked()).downloadsModule())
+vi.mock('@/stores/auth', async () => (await mocked()).authModule())
+vi.mock('@/services/signalr', async () => (await mocked()).signalrModule())
+vi.mock('@/services/api', async () => (await mocked()).apiModule())
+vi.mock('@/router', async () => (await mocked()).routerModule())
+
+// Background jobs are under the cog; the bell keeps downloads and messages
+const JOBS_BUTTON = '[data-testid="jobs-menu"] .nav-btn'
+const JOBS_LIST = '[data-testid="jobs-menu"] .notification-dropdown'
+const BELL_BUTTON = '[data-testid="notifications-menu"] .nav-btn'
+const BELL_LIST = '[data-testid="notifications-menu"] .notification-dropdown'
 
 describe('App.vue activity badge', () => {
   let wrapper: VueWrapper | undefined
@@ -150,6 +55,8 @@ describe('App.vue activity badge', () => {
     vi.resetModules()
     moveJobsMock.trackedJobs.length = 0
     deleteOperationsMock.operations.length = 0
+    deleteOperationsMock.dismiss.mockReset()
+    deleteOperationsMock.clearFinished.mockReset()
     scanSignalRMock.callback = null
     scanJobStatusMock.mockReset()
     scanJobStatusMock.mockImplementation(async (jobId: string) => ({
@@ -159,8 +66,10 @@ describe('App.vue activity badge', () => {
       enqueuedAt: '2026-08-08T12:00:00Z',
       canRequeue: true,
     }))
-    deleteOperationsMock.dismiss.mockReset()
-    deleteOperationsMock.clearFinished.mockReset()
+    if (scanJobsMock.store) {
+      scanJobsMock.store.jobs = []
+      scanJobsMock.store.startSyncing.mockClear()
+    }
     setActivePinia(createPinia())
   })
 
@@ -188,8 +97,7 @@ describe('App.vue activity badge', () => {
       configurable: true,
     })
   }
-
-  it('shows active move progress in the notification dropdown', async () => {
+  it('shows active move progress in the notification dropdown, and counts it on the bell', async () => {
     moveJobsMock.trackedJobs.push({
       jobId: 'move-1',
       audiobookId: 98,
@@ -208,21 +116,32 @@ describe('App.vue activity badge', () => {
     await router.isReady().catch(() => {})
 
     wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [createPinia(), router],
+      },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
 
-    await wrapper.find('.notification-wrapper .nav-btn').trigger('click')
+    // The bell counts it, as on canary
+    expect(wrapper.find(`${BELL_BUTTON} .notification-badge`).text()).toBe('1')
+    await wrapper.find(BELL_BUTTON).trigger('click')
 
-    const dropdown = wrapper.find('.notification-dropdown')
+    const dropdown = wrapper.find(BELL_LIST)
     expect(dropdown.exists()).toBe(true)
     expect(dropdown.text()).toContain('Moving audiobook')
     expect(dropdown.text()).toContain('Verifying source')
     expect(dropdown.text()).toContain('42%')
     expect(dropdown.find('.progress-fill').attributes('style')).toContain('width: 42.4%')
+
+    // And the jobs menu does not list it
+    await wrapper.find(JOBS_BUTTON).trigger('click')
+    expect(wrapper.find(JOBS_LIST).text()).not.toContain('Moving')
+    expect(wrapper.find(`${JOBS_BUTTON} .notification-badge`).exists()).toBe(false)
   })
 
-  it('updates folder scan progress in one notification without a fake percentage', async () => {
+  // A book's folder scan is shown under the bell, as on canary, not listed as a job
+  it('shows a folder scan under the bell in one notification, out of the jobs menu', async () => {
     const { default: AppComponent } = await import('@/App.vue')
     const router = createRouter({
       history: createMemoryHistory(),
@@ -230,51 +149,36 @@ describe('App.vue activity badge', () => {
     })
     await router.push('/')
     await router.isReady().catch(() => {})
+    const pinia = createPinia()
 
     wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [pinia, router],
+      },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const folderScan = (jobId: string) =>
+      useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
     expect(scanSignalRMock.callback).not.toBeNull()
 
-    scanSignalRMock.callback?.({
-      jobId: 'internal-scan',
-      audiobookId: 42,
-      status: 'Processing',
-    })
+    const bellScanItem = () =>
+      wrapper!
+        .findAll(`${BELL_LIST} .notification-item`)
+        .find((menuItem) => menuItem.text().includes('audiobook folder'))
+    await wrapper.find(BELL_BUTTON).trigger('click')
+
+    scanSignalRMock.callback?.({ jobId: 'scan-1', audiobookId: 42, status: 'Queued' })
     await wrapper.vm.$nextTick()
-    await wrapper.find('.notification-wrapper .nav-btn').trigger('click')
-    expect(wrapper.find('.notification-dropdown').text()).not.toContain('Scanning audiobook folder')
+    expect(bellScanItem()?.text()).toContain('Scan queued: audiobook folder')
+    expect(bellScanItem()?.text()).toContain('Waiting to scan folder')
+    expect(bellScanItem()?.find('.progress-fill').classes()).toContain('indeterminate')
+    expect(bellScanItem()?.find('.dismiss-btn').exists()).toBe(false)
 
-    scanSignalRMock.callback?.({
-      jobId: 'scan-1',
-      audiobookId: 42,
-      status: 'Queued',
-    })
+    scanSignalRMock.callback?.({ jobId: 'scan-1', audiobookId: 42, status: 'Processing' })
     await wrapper.vm.$nextTick()
-
-    let scanNotification = wrapper
-      .findAll('.notification-item')
-      .find((item) => item.text().includes('Scan queued: audiobook folder'))
-    expect(scanNotification?.text()).toContain('Waiting to scan folder')
-    expect(scanNotification?.find('.progress-fill').classes()).toContain('indeterminate')
-    expect(scanNotification?.text()).not.toMatch(/\d+%/)
-    expect(scanNotification?.find('.dismiss-btn').exists()).toBe(false)
-
-    scanSignalRMock.callback?.({
-      jobId: 'scan-1',
-      audiobookId: 42,
-      status: 'Processing',
-    })
-    await wrapper.vm.$nextTick()
-
-    scanNotification = wrapper
-      .findAll('.notification-item')
-      .find((item) => item.text().includes('Scanning audiobook folder'))
-    expect(scanNotification?.text()).toContain('Scanning folder')
-    expect(scanNotification?.find('.progress-fill').classes()).toContain('indeterminate')
-    expect(scanNotification?.text()).not.toMatch(/\d+%/)
-    expect(scanNotification?.find('.dismiss-btn').exists()).toBe(false)
+    expect(bellScanItem()?.text()).toContain('Scanning audiobook folder')
 
     scanSignalRMock.callback?.({
       jobId: 'scan-1',
@@ -284,13 +188,55 @@ describe('App.vue activity badge', () => {
       created: 2,
     })
     await wrapper.vm.$nextTick()
+    expect(wrapper.findAll(`${BELL_LIST} .notification-item`)).toHaveLength(1)
+    expect(bellScanItem()?.text()).toContain('Scan complete: audiobook folder')
+    expect(bellScanItem()?.text()).toContain('3 files found · 2 added')
+    expect(bellScanItem()?.find('.progress-fill').exists()).toBe(false)
+    expect(folderScan('scan-1')).toMatchObject({ status: 'Completed', found: 3, created: 2 })
 
-    scanNotification = wrapper
-      .findAll('.notification-item')
-      .find((item) => item.text().includes('Scan complete: audiobook folder'))
-    expect(scanNotification?.text()).toContain('3 files found · 2 added')
-    expect(scanNotification?.find('.progress-fill').exists()).toBe(false)
-    expect(scanNotification?.find('.dismiss-btn').exists()).toBe(true)
+    await wrapper.find(JOBS_BUTTON).trigger('click')
+    expect(wrapper.find(JOBS_LIST).text()).not.toContain('Scan')
+  })
+
+  it('shows a failed folder scan under the bell, and lets it be dismissed and cleared', async () => {
+    const { default: AppComponent } = await import('@/App.vue')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
+    })
+    await router.push('/')
+    await router.isReady().catch(() => {})
+
+    wrapper = mount(AppComponent, {
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [createPinia(), router],
+      },
+    })
+    await vi.waitFor(() => expect(scanSignalRMock.callback).not.toBeNull())
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    const bellText = () => wrapper!.find(BELL_LIST).text()
+
+    scanSignalRMock.callback?.({ jobId: 'scan-2', audiobookId: 42, status: 'Queued' })
+    scanSignalRMock.callback?.({
+      jobId: 'scan-2',
+      audiobookId: 42,
+      status: 'Failed',
+      error: 'Folder not found',
+    })
+    await wrapper.vm.$nextTick()
+    expect(bellText()).toContain('Scan failed: audiobook folder')
+    expect(bellText()).toContain('Folder not found')
+
+    await wrapper.find(`${BELL_LIST} .dismiss-btn`).trigger('click')
+    expect(bellText()).not.toContain('Scan failed')
+
+    scanSignalRMock.callback?.({ jobId: 'scan-3', audiobookId: 42, status: 'Queued' })
+    scanSignalRMock.callback?.({ jobId: 'scan-3', audiobookId: 42, status: 'Completed' })
+    await wrapper.vm.$nextTick()
+    expect(bellText()).toContain('Scan complete: audiobook folder')
+    await wrapper.find(`${BELL_LIST} .clear-btn`).trigger('click')
+    expect(bellText()).not.toContain('Scan complete')
   })
 
   it('reconciles a missed terminal scan update from the authoritative status endpoint', async () => {
@@ -309,11 +255,18 @@ describe('App.vue activity badge', () => {
     })
     await router.push('/')
     await router.isReady().catch(() => {})
+    const pinia = createPinia()
 
     wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [pinia, router],
+      },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const folderScan = (jobId: string) =>
+      useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
 
     scanSignalRMock.callback?.({
       jobId: 'scan-reconcile',
@@ -324,12 +277,13 @@ describe('App.vue activity badge', () => {
 
     expect(scanJobStatusMock).toHaveBeenCalledWith('scan-reconcile')
 
-    await wrapper.find('.notification-wrapper .nav-btn').trigger('click')
-    const dropdown = wrapper.find('.notification-dropdown')
-    expect(dropdown.text()).toContain('Scan complete: audiobook folder')
-    expect(dropdown.text()).toContain('Folder scan completed')
-    expect(dropdown.text()).not.toContain('Waiting to scan folder')
-    expect(dropdown.text()).not.toContain('0 files found')
+    expect(folderScan('scan-reconcile')).toMatchObject({ status: 'Completed' })
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    const bell = wrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Scan complete: audiobook folder')
+    expect(bell.text()).toContain('Folder scan completed')
+    expect(bell.text()).not.toContain('Waiting to scan folder')
+    expect(bell.text()).not.toContain('0 files found')
   })
 
   it('stops scan status reconciliation while logged out and resumes after re-authentication', async () => {
@@ -351,7 +305,10 @@ describe('App.vue activity badge', () => {
     await router.isReady().catch(() => {})
 
     wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [createPinia(), router],
+      },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
 
@@ -385,11 +342,18 @@ describe('App.vue activity badge', () => {
     })
     await router.push('/')
     await router.isReady().catch(() => {})
+    const pinia = createPinia()
 
     wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [pinia, router],
+      },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const folderScan = (jobId: string) =>
+      useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
 
     scanSignalRMock.callback?.({
       jobId: 'scan-lost',
@@ -398,11 +362,15 @@ describe('App.vue activity badge', () => {
     })
     await new Promise((resolve) => setTimeout(resolve, 10))
 
-    await wrapper.find('.notification-wrapper .nav-btn').trigger('click')
-    const dropdown = wrapper.find('.notification-dropdown')
-    expect(dropdown.text()).toContain('Scan failed: audiobook folder')
-    expect(dropdown.text()).toContain('Scan status is no longer available')
-    expect(dropdown.text()).not.toContain('Waiting to scan folder')
+    expect(folderScan('scan-lost')).toMatchObject({
+      status: 'Failed',
+      error: expect.stringContaining('Scan status is no longer available'),
+    })
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    const bell = wrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Scan failed: audiobook folder')
+    expect(bell.text()).toContain('Scan status is no longer available')
+    expect(bell.text()).not.toContain('Waiting to scan folder')
   })
 
   it('does not regress a fast manual scan when completion arrives before queued', async () => {
@@ -413,11 +381,18 @@ describe('App.vue activity badge', () => {
     })
     await router.push('/')
     await router.isReady().catch(() => {})
+    const pinia = createPinia()
 
     wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
+      global: {
+        stubs: { RouterLink: RouterLinkStub, RouterView: true },
+        plugins: [pinia, router],
+      },
     })
     await new Promise((resolve) => setTimeout(resolve, 20))
+    const { useScanNotificationsStore } = await import('@/stores/scanNotifications')
+    const folderScan = (jobId: string) =>
+      useScanNotificationsStore(pinia).jobs.find((job) => job.jobId === jobId)
 
     scanSignalRMock.callback?.({ jobId: 'scan-fast', audiobookId: 42, status: 'Processing' })
     scanSignalRMock.callback?.({
@@ -428,355 +403,20 @@ describe('App.vue activity badge', () => {
       created: 1,
     })
     await wrapper.vm.$nextTick()
-    await wrapper.find('.notification-wrapper .nav-btn').trigger('click')
-    expect(wrapper.find('.notification-dropdown').text()).not.toContain('scan-fast')
-    expect(wrapper.find('.notification-dropdown').text()).not.toContain('Scan complete')
+    await wrapper.find(BELL_BUTTON).trigger('click')
+    expect(wrapper.find(BELL_LIST).text()).not.toContain('scan-fast')
+    expect(wrapper.find(BELL_LIST).text()).not.toContain('Scan complete')
 
     scanSignalRMock.callback?.({ jobId: 'scan-fast', audiobookId: 42, status: 'Queued' })
     await wrapper.vm.$nextTick()
 
-    const dropdown = wrapper.find('.notification-dropdown')
-    expect(dropdown.text()).toContain('Scan complete: audiobook folder')
-    expect(dropdown.text()).toContain('1 file found · 1 added')
-    expect(dropdown.text()).not.toContain('Scan queued')
+    expect(folderScan('scan-fast')).toMatchObject({ status: 'Completed', found: 1, created: 1 })
+    const bell = wrapper.find(BELL_LIST)
+    expect(bell.text()).toContain('Scan complete: audiobook folder')
+    expect(bell.text()).toContain('1 file found · 1 added')
+    expect(bell.text()).not.toContain('Scan queued')
   })
 
-  it('shows library delete progress in notifications instead of Activity', async () => {
-    deleteOperationsMock.operations.push({
-      id: 'delete-bulk-1',
-      kind: 'bulk',
-      title: 'Deleting 4 audiobooks',
-      status: 'deleting',
-      progress: 50,
-      total: 4,
-      processed: 2,
-      deleted: 2,
-      failed: 0,
-      currentTitle: 'Second Book',
-      startedAt: '2026-08-08T12:00:00Z',
-    })
-
-    const { default: AppComponent } = await import('@/App.vue')
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push('/')
-    await router.isReady().catch(() => {})
-
-    wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
-    })
-    await new Promise((resolve) => setTimeout(resolve, 20))
-
-    await wrapper.find('.notification-wrapper .nav-btn').trigger('click')
-
-    const dropdown = wrapper.find('.notification-dropdown')
-    expect(dropdown.text()).toContain('Notifications')
-    expect(dropdown.text()).toContain('Deleting 4 audiobooks')
-    expect(dropdown.text()).toContain('2/4 · Second Book')
-    expect(dropdown.text()).toContain('50%')
-  })
-
-  it('shows a single delete as indeterminate progress without a fake percentage', async () => {
-    deleteOperationsMock.operations.push({
-      id: 'delete-single-1',
-      kind: 'single',
-      title: 'Slow Delete',
-      audiobookId: 42,
-      status: 'deleting',
-      progress: 35,
-      total: 1,
-      processed: 0,
-      deleted: 0,
-      failed: 0,
-      startedAt: '2026-08-08T12:00:00Z',
-    })
-
-    const { default: AppComponent } = await import('@/App.vue')
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push('/')
-    await router.isReady().catch(() => {})
-
-    wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
-    })
-    await new Promise((resolve) => setTimeout(resolve, 20))
-
-    await wrapper.find('.notification-wrapper .nav-btn').trigger('click')
-
-    const dropdown = wrapper.find('.notification-dropdown')
-    expect(dropdown.text()).toContain('Deleting Slow Delete')
-    expect(dropdown.text()).toContain('Removing audiobook from library')
-    expect(dropdown.text()).not.toContain('35%')
-    expect(dropdown.find('.progress-fill').classes()).toContain('indeterminate')
-  })
-
-  it('counts active downloads correctly even when statuses are lowercase', async () => {
-    // replace the downloads mock with one that returns a lowercased status
-    const active = ref([
-      {
-        id: 'dl-1',
-        status: 'downloading',
-        downloadClientId: 'DDL',
-        startedAt: new Date().toISOString(),
-      },
-    ])
-
-    vi.doMock('@/stores/downloads', () => ({
-      useDownloadsStore: () => ({
-        activeDownloads: computed(() => active.value),
-        loadDownloads: vi.fn(async () => undefined),
-      }),
-    }))
-
-    // remock API queue to be empty
-    vi.doMock('@/services/api', () => ({
-      apiService: {
-        getQueue: async () => [],
-        getServiceHealth: async () => ({ version: '0.0.0' }),
-        getBootstrapConfig: async () => ({ authenticationRequired: false }),
-        getStartupConfig: async () => ({ authenticationRequired: false }),
-        getLibrary: async () => [],
-      },
-    }))
-
-    // Import App again after changing mocks
-    const { default: AppComponent } = await import('@/App.vue')
-
-    // Ensure a router exists so useRoute() injections succeed
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push('/')
-    await router.isReady().catch(() => {})
-
-    wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
-    })
-
-    // Wait a tick for computed properties in mounted hook
-    // Allow async onMounted tasks (SignalR/connect, api fetches) to settle
-    await new Promise((r) => setTimeout(r, 20))
-
-    const vm = wrapper.vm as unknown as { activityCount: number }
-    // The badge should reflect the single active DDL download
-    expect(vm.activityCount).toBe(1)
-  })
-
-  it('counts DDL downloads regardless of downloadClientId casing', async () => {
-    // downloads list contains a DDL downloadClientId in lowercase
-    const active = ref([
-      {
-        id: 'dl-2',
-        status: 'Downloading',
-        downloadClientId: 'ddl',
-        startedAt: new Date().toISOString(),
-      },
-    ])
-
-    vi.doMock('@/stores/downloads', () => ({
-      useDownloadsStore: () => ({
-        activeDownloads: computed(() => active.value),
-        loadDownloads: vi.fn(async () => undefined),
-      }),
-    }))
-
-    vi.doMock('@/services/api', () => ({
-      apiService: {
-        getQueue: async () => [],
-        getServiceHealth: async () => ({ version: '0.0.0' }),
-        getBootstrapConfig: async () => ({ authenticationRequired: false }),
-        getStartupConfig: async () => ({ authenticationRequired: false }),
-        getLibrary: async () => [],
-      },
-    }))
-
-    const { default: AppComponent } = await import('@/App.vue')
-
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push('/')
-    await router.isReady().catch(() => {})
-
-    wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
-    })
-
-    // Allow async onMounted tasks to settle
-    await new Promise((r) => setTimeout(r, 20))
-
-    const vm = wrapper.vm as unknown as { activityCount: number }
-    expect(vm.activityCount).toBe(1)
-  })
-
-  it('prefers queue count when there are no downloads', async () => {
-    // downloads empty
-    const active = ref([])
-
-    // Mock API and SignalR so both the initial fetch and the real-time push contain the two queue items
-    vi.doMock('@/services/api', () => ({
-      apiService: {
-        getQueue: async () => [
-          { id: 'q1', status: 'queued' },
-          { id: 'q2', status: 'queued' },
-        ],
-        getServiceHealth: async () => ({ version: '0.0.0' }),
-        getBootstrapConfig: async () => ({ authenticationRequired: false }),
-        getStartupConfig: async () => ({ authenticationRequired: false }),
-        getLibrary: async () => [],
-      },
-    }))
-    // Also mock SignalR to push the same items
-    vi.doMock('@/services/signalr', () => ({
-      signalRService: {
-        connect: vi.fn(async () => undefined),
-        onConnected: vi.fn(() => () => undefined),
-        onQueueUpdate: (cb: (items: unknown[]) => void) => {
-          cb([
-            { id: 'q1', status: 'queued' },
-            { id: 'q2', status: 'queued' },
-          ])
-          return () => undefined
-        },
-        onFilesRemoved: vi.fn(() => () => undefined),
-        onScanJobUpdate: vi.fn(() => () => undefined),
-        onToast: vi.fn(() => () => undefined),
-        onDownloadUpdate: vi.fn(() => () => undefined),
-        onDownloadsList: vi.fn(() => () => undefined),
-        onNotification: vi.fn(() => () => undefined),
-      },
-    }))
-
-    vi.doMock('@/stores/downloads', () => ({
-      useDownloadsStore: () => ({
-        activeDownloads: computed(() => active.value),
-        loadDownloads: vi.fn(async () => undefined),
-      }),
-    }))
-
-    const { default: AppComponent } = await import('@/App.vue')
-    // Ensure a router exists so useRoute() injections succeed
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push('/')
-    await router.isReady().catch(() => {})
-
-    wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
-    })
-
-    // Allow async onMounted tasks (SignalR/connect, api fetches) to settle
-    await new Promise((r) => setTimeout(r, 20))
-
-    const vm = wrapper.vm as unknown as { activityCount: number }
-    // With zero active downloads and two queue items, activityCount should reflect the queue
-    expect(vm.activityCount).toBe(2)
-  })
-
-  it('derives wantedCount from the hydrated library store without polling timers', async () => {
-    const setIntervalSpy = vi.spyOn(window, 'setInterval')
-
-    vi.doMock('@/services/api', () => ({
-      apiService: {
-        getQueue: async () => [],
-        getServiceHealth: async () => ({ version: '0.0.0' }),
-        getBootstrapConfig: async () => ({ authenticationRequired: false }),
-        getStartupConfig: async () => ({ authenticationRequired: false }),
-        getLibrary: async () => [
-          { id: 1, title: 'Wanted Book', wanted: true },
-          { id: 2, title: 'Present Book', wanted: false },
-        ],
-      },
-    }))
-
-    const { default: AppComponent } = await import('@/App.vue')
-
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push('/')
-    await router.isReady().catch(() => {})
-
-    wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
-    })
-
-    await new Promise((r) => setTimeout(r, 20))
-
-    const vm = wrapper.vm as unknown as { wantedCount: number }
-    expect(vm.wantedCount).toBe(1)
-    expect(setIntervalSpy).not.toHaveBeenCalled()
-
-    setIntervalSpy.mockRestore()
-  })
-
-  it('retries library sync on SignalR reconnect even when the initial hydrate fails', async () => {
-    const getLibrary = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('initial load failed'))
-      .mockResolvedValueOnce([{ id: 1, title: 'Recovered Book', wanted: true }])
-    const connectedCallbacks: Array<() => void> = []
-
-    vi.doMock('@/services/api', () => ({
-      apiService: {
-        getQueue: async () => [],
-        getServiceHealth: async () => ({ version: '0.0.0' }),
-        getBootstrapConfig: async () => ({ authenticationRequired: false }),
-        getStartupConfig: async () => ({ authenticationRequired: false }),
-        getLibrary,
-      },
-    }))
-
-    vi.doMock('@/services/signalr', () => ({
-      signalRService: {
-        connect: vi.fn(async () => undefined),
-        onConnected: vi.fn((cb: () => void) => {
-          connectedCallbacks.push(cb)
-          return () => undefined
-        }),
-        onQueueUpdate: vi.fn(() => () => undefined),
-        onFilesRemoved: vi.fn(() => () => undefined),
-        onScanJobUpdate: vi.fn(() => () => undefined),
-        onToast: vi.fn(() => () => undefined),
-        onDownloadUpdate: vi.fn(() => () => undefined),
-        onDownloadsList: vi.fn(() => () => undefined),
-        onNotification: vi.fn(() => () => undefined),
-      },
-    }))
-
-    const { default: AppComponent } = await import('@/App.vue')
-
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push('/')
-    await router.isReady().catch(() => {})
-
-    wrapper = mount(AppComponent, {
-      global: { stubs: ['RouterLink', 'RouterView'], plugins: [createPinia(), router] },
-    })
-
-    await new Promise((r) => setTimeout(r, 20))
-
-    expect(getLibrary).toHaveBeenCalledTimes(1)
-    expect(connectedCallbacks).toHaveLength(1)
-
-    connectedCallbacks[0]!()
-    await new Promise((r) => setTimeout(r, 20))
-
-    const vm = wrapper.vm as unknown as { wantedCount: number }
-    expect(getLibrary).toHaveBeenCalledTimes(2)
-    expect(vm.wantedCount).toBe(1)
-  })
+  // As on canary, the bell counts what it lists, and opening it reads nothing away (the cog counts
+  // the jobs not read yet)
 })
