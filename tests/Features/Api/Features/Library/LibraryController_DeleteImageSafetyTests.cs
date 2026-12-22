@@ -50,5 +50,39 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             mockImageCache.Verify(s => s.GetCachedImagePathAsync("secret"), Times.Once);
             Assert.IsType<OkObjectResult>(result);
         }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        [Trait("Method", "DeleteAudiobook")]
+        [Trait("Scenario", "CachedImage_RemovesImageAndClearsMissingMarker")]
+        public async Task DeleteAudiobook_CachedImage_RemovesImageAndClearsMissingMarker(bool useAsin)
+        {
+            // Given
+            const string identifier = "DELETEME1";
+            var relativePath = $"config/cache/images/library/{identifier}.jpg";
+            var fullPath = Path.Join(FileService.GetTempPath(), relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            await File.WriteAllBytesAsync(fullPath, new byte[] { 1, 2, 3, 4 });
+
+            var mockImageCache = new Mock<IImageCacheService>();
+            mockImageCache.Setup(s => s.GetCachedImagePathAsync(identifier)).ReturnsAsync(relativePath);
+
+            Init(services => services.WithSingleton(mockImageCache.Object));
+            var builder = new AudiobookBuilder().WithTitle("Test");
+            builder = useAsin
+                ? builder.WithAsin(identifier)
+                : builder.WithImageUrl("/" + relativePath);
+            var audiobook = await _audiobookRepository.AddAsync(builder.Build());
+
+            // When
+            var result = await _provider.GetRequiredService<LibraryController>()
+                .DeleteAudiobook(audiobook.Id);
+
+            // Then
+            Assert.IsType<OkObjectResult>(result);
+            Assert.False(File.Exists(fullPath));
+            mockImageCache.Verify(s => s.ClearMissingAsync(identifier), Times.Once);
+        }
     }
 }
