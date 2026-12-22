@@ -20,10 +20,10 @@ namespace Listenarr.Application.Audiobooks.Contracts
 {
     public interface IImageCacheService
     {
-        Task<string?> DownloadAndCacheImageAsync(string imageUrl, string identifier);
-        Task<string?> MoveToLibraryStorageAsync(string identifier, string? imageUrl = null);
-        Task<string?> MoveToAuthorLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false);
-        Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false);
+        Task<string?> DownloadAndCacheImageAsync(string imageUrl, string identifier, bool honorMissingMarker = true);
+        Task<string?> MoveToLibraryStorageAsync(string identifier, string? imageUrl = null, bool honorMissingMarker = true);
+        Task<string?> MoveToAuthorLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true);
+        Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true);
         Task<string?> GetCachedImagePathAsync(string identifier);
         /// <summary>
         /// Returns true when a recent failed image lookup for the identifier is recorded on disk.

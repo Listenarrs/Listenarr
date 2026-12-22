@@ -17,6 +17,7 @@
  */
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Metadata
 {
@@ -255,6 +256,134 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
             Assert.Equal("The Final Empire", payload.Books[0].Title);
             Assert.Equal("Mistborn", payload.Books[0].Series);
             Assert.Equal("1", payload.Books[0].SeriesNumber);
+        }
+
+        [Fact]
+        public async Task LookupSeries_SkipsImageDownload_WhenFreshMissingMarkerExists()
+        {
+            using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+            using var imageCacheLayout = new ImageCacheTestLayout();
+            await imageCacheLayout.Service.MarkMissingAsync("SERIES123");
+            var metadataService = new Mock<IAudiobookMetadataService>();
+            var audible = new Mock<AudibleService>(SharedHttpClient, Mock.Of<ILogger<AudibleService>>()) { CallBase = false };
+            var audnexus = new Mock<IAudnexusService>();
+            var audiobookRepository = new Mock<IAudiobookRepository>();
+            var asinLookup = new Mock<IAsinLookupService>();
+            var authorCatalogService = new Mock<IAuthorCatalogService>();
+            var seriesCatalogService = new Mock<ISeriesCatalogService>();
+            var logger = new Mock<ILogger<MetadataController>>();
+
+            audiobookRepository
+                .Setup(repository => repository.GetCachedSeriesByNameAsync("Mistborn", "us"))
+                .ReturnsAsync(new SeriesCacheEntry
+                {
+                    SeriesName = "Mistborn",
+                    SeriesNameNormalized = "mistborn",
+                    SeriesAsin = "SERIES123",
+                    Region = "us",
+                    ImageUrl = "https://example.com/mistborn.jpg",
+                    Description = "Persisted series description",
+                    CatalogBooks = new List<CachedSeriesCatalogBook>
+                    {
+                        new() { Title = "The Final Empire" }
+                    }
+                });
+
+            var controller = new MetadataController(
+                metadataService.Object,
+                audible.Object,
+                audnexus.Object,
+                imageCacheLayout.Service,
+                memoryCache,
+                audiobookRepository.Object,
+                asinLookup.Object,
+                authorCatalogService.Object,
+                seriesCatalogService.Object,
+                logger.Object);
+
+            var result = await controller.LookupSeries("Mistborn", "us");
+
+            var ok = Assert.IsType<OkObjectResult>(result.Result);
+            var payload = Assert.IsType<MetadataController.SeriesLookupResponse>(ok.Value);
+
+            Assert.Equal("SERIES123", payload.Asin);
+            Assert.Equal("Persisted series description", payload.Description);
+            Assert.Equal("https://example.com/mistborn.jpg", payload.Image);
+            Assert.Null(payload.CachedPath);
+            Assert.Equal(0, imageCacheLayout.HttpRequestCount);
+            Assert.True(await imageCacheLayout.Service.IsKnownMissingAsync("SERIES123"));
+        }
+
+        [Fact]
+        public async Task RefreshSeries_SkipsImageDownload_WhenFreshMissingMarkerExists()
+        {
+            using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+            using var imageCacheLayout = new ImageCacheTestLayout();
+            await imageCacheLayout.Service.MarkMissingAsync("SERIES123");
+            var metadataService = new Mock<IAudiobookMetadataService>();
+            var audible = new Mock<AudibleService>(SharedHttpClient, Mock.Of<ILogger<AudibleService>>()) { CallBase = false };
+            var audnexus = new Mock<IAudnexusService>();
+            var audiobookRepository = new Mock<IAudiobookRepository>();
+            var asinLookup = new Mock<IAsinLookupService>();
+            var authorCatalogService = new Mock<IAuthorCatalogService>();
+            var seriesCatalogService = new Mock<ISeriesCatalogService>();
+            var logger = new Mock<ILogger<MetadataController>>();
+
+            audiobookRepository
+                .Setup(repository => repository.GetCachedSeriesByNameAsync("Mistborn", "us"))
+                .ReturnsAsync(new SeriesCacheEntry
+                {
+                    SeriesName = "Mistborn",
+                    SeriesNameNormalized = "mistborn",
+                    SeriesAsin = "SERIES123",
+                    Region = "us"
+                });
+
+            audiobookRepository
+                .Setup(repository => repository.UpsertCachedSeriesAsync(It.IsAny<SeriesCacheEntry>()))
+                .ReturnsAsync((SeriesCacheEntry entry) => entry);
+
+            audible
+                .Setup(service => service.GetSeriesByAsinAsync("SERIES123", "us"))
+                .ReturnsAsync(new SeriesLookupItem
+                {
+                    Asin = "SERIES123",
+                    Name = "Mistborn",
+                    Image = "https://example.com/final-empire.jpg",
+                    Description = "Fresh series description"
+                });
+
+            seriesCatalogService
+                .Setup(service => service.GetCatalogAsync("Mistborn", "us", 250, null, true, It.IsAny<System.Threading.CancellationToken>()))
+                .ReturnsAsync((SeriesCatalogFetchResult?)null);
+
+            var controller = new MetadataController(
+                metadataService.Object,
+                audible.Object,
+                audnexus.Object,
+                imageCacheLayout.Service,
+                memoryCache,
+                audiobookRepository.Object,
+                asinLookup.Object,
+                authorCatalogService.Object,
+                seriesCatalogService.Object,
+                logger.Object);
+
+            var result = await controller.RefreshSeries(new MetadataController.SeriesLookupRefreshRequest
+            {
+                Name = "Mistborn",
+                Region = "us"
+            });
+
+            var ok = Assert.IsType<OkObjectResult>(result.Result);
+            var payload = Assert.IsType<MetadataController.SeriesLookupResponse>(ok.Value);
+
+            Assert.Equal("SERIES123", payload.Asin);
+            Assert.Equal("Fresh series description", payload.Description);
+            Assert.Equal("https://example.com/final-empire.jpg", payload.Image);
+            Assert.Null(payload.CachedPath);
+            Assert.Equal(0, imageCacheLayout.HttpRequestCount);
+            Assert.True(await imageCacheLayout.Service.IsKnownMissingAsync("SERIES123"));
         }
     }
 }

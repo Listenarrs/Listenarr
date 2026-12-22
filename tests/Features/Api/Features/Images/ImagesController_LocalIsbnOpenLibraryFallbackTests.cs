@@ -34,7 +34,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier))
                 .ReturnsAsync((string?)null)
                 .ReturnsAsync(relativePath);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(expectedUrl, identifier))
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(expectedUrl, identifier, It.IsAny<bool>()))
                 .ReturnsAsync(relativePath);
 
             var mockMetadata = new Mock<IAudiobookMetadataService>();
@@ -76,7 +76,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var result = await controller.GetImage(identifier);
 
             // Assert
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(expectedUrl, identifier), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(expectedUrl, identifier, It.IsAny<bool>()), Times.Once);
 
             if (result is PhysicalFileResult fileResult)
             {

@@ -489,7 +489,8 @@ namespace Listenarr.Tests.Features.Api
             var imageCache = new Mock<IImageCacheService>();
             imageCache.Setup(service => service.MoveToLibraryStorageAsync(
                     asin,
-                    sourceImage))
+                    sourceImage,
+                    It.IsAny<bool>()))
                 .Returns(async () =>
                 {
                     using var scope = configuredFactory!.Services.CreateScope();
@@ -555,7 +556,8 @@ namespace Listenarr.Tests.Features.Api
                 updated.ImageUrl);
             imageCache.Verify(service => service.MoveToLibraryStorageAsync(
                 asin,
-                sourceImage), Times.Once);
+                sourceImage,
+                It.IsAny<bool>()), Times.Once);
         }
 
         [Fact]

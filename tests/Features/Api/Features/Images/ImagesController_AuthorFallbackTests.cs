@@ -33,7 +33,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null).ReturnsAsync(relativePath);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier)).ReturnsAsync(relativePath);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>())).ReturnsAsync(relativePath);
 
             using var httpClientForAudible = new System.Net.Http.HttpClient();
             var audibleMock = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>());
@@ -56,7 +56,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var result = await controller.GetImage(identifier);
 
             // Assert
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
 
             if (result is PhysicalFileResult fileResult)
             {
@@ -102,7 +102,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null).ReturnsAsync(relativePath);
             mockImageCache.Setup(m => m.GetCachedImagePathAsync("B00KIMLEE1")).ReturnsAsync(otherAuthorCachedPath);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier)).ReturnsAsync(relativePath);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>())).ReturnsAsync(relativePath);
 
             using var httpClientForAudible = new System.Net.Http.HttpClient();
             var audibleMock = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>());
@@ -144,7 +144,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             // Assert: the misaligned list yields no stored ASIN, so the endpoint must look the
             // author up by name and serve the portrait downloaded for that name.
             audibleMock.Verify(a => a.LookupAuthorAsync(identifier, It.IsAny<string>()), Times.Once);
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
             mockImageCache.Verify(m => m.GetCachedImagePathAsync("B00KIMLEE1"), Times.Never);
             var fileResult = Assert.IsType<PhysicalFileResult>(result);
             Assert.Equal(fullPath, fileResult.FileName);

@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Tests.Common;
+
 namespace Listenarr.Tests.Features.Api.Features.Metadata
 {
     [Trait("Area", "Metadata")]
@@ -96,6 +98,86 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
 
             // Then
             Assert.Equal("/config/cache/images/temp/SERIES123.jpg", cachedPath);
+        }
+
+        [Fact]
+        public async Task TryCacheAuthorImageAsync_CachesImage_WhenNoMissingMarkerExists()
+        {
+            // Given
+            var repo = new Mock<IAudiobookRepository>();
+            var imageCache = new Mock<IImageCacheService>();
+            imageCache.Setup(s => s.MoveToAuthorLibraryStorageAsync("AUTHOR123", "https://example.com/andy-weir.jpg", false))
+                .ReturnsAsync("config/cache/images/authors/AUTHOR123.jpg");
+            var workflow = new MetadataImageCacheWorkflow(repo.Object, imageCache.Object, Mock.Of<ILogger>());
+
+            // When
+            var cachedPath = await workflow.TryCacheAuthorImageAsync("AUTHOR123", "https://example.com/andy-weir.jpg");
+
+            // Then
+            Assert.Equal("/config/cache/images/authors/AUTHOR123.jpg", cachedPath);
+            imageCache.Verify(
+                s => s.MoveToAuthorLibraryStorageAsync("AUTHOR123", "https://example.com/andy-weir.jpg", false),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task TryCacheSeriesImageAsync_CachesImage_WhenNoMissingMarkerExists()
+        {
+            // Given
+            var repo = new Mock<IAudiobookRepository>();
+            var imageCache = new Mock<IImageCacheService>();
+            imageCache.Setup(s => s.MoveToSeriesLibraryStorageAsync("SERIES123", "https://example.com/mistborn.jpg", false))
+                .ReturnsAsync("config/cache/images/series/SERIES123.jpg");
+            var workflow = new MetadataImageCacheWorkflow(repo.Object, imageCache.Object, Mock.Of<ILogger>());
+
+            // When
+            var cachedPath = await workflow.TryCacheSeriesImageAsync("SERIES123", "https://example.com/mistborn.jpg");
+
+            // Then
+            Assert.Equal("/config/cache/images/series/SERIES123.jpg", cachedPath);
+            imageCache.Verify(
+                s => s.MoveToSeriesLibraryStorageAsync("SERIES123", "https://example.com/mistborn.jpg", false),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task TryCacheSeriesImageAsync_ReturnsNull_WhenMoveReturnsNull()
+        {
+            // Given
+            var repo = new Mock<IAudiobookRepository>();
+            var imageCache = new Mock<IImageCacheService>();
+            imageCache.Setup(s => s.MoveToSeriesLibraryStorageAsync("SERIES123", "https://example.com/mistborn.jpg", true))
+                .ReturnsAsync((string?)null);
+            var workflow = new MetadataImageCacheWorkflow(repo.Object, imageCache.Object, Mock.Of<ILogger>());
+
+            // When
+            var cachedPath = await workflow.TryCacheSeriesImageAsync("SERIES123", "https://example.com/mistborn.jpg", forceRefresh: true);
+
+            // Then
+            Assert.Null(cachedPath);
+            imageCache.Verify(
+                s => s.MoveToSeriesLibraryStorageAsync("SERIES123", "https://example.com/mistborn.jpg", true),
+                Times.Once);
+        }
+
+        [Fact]
+        public async Task TryCacheAuthorImageAsync_ReturnsExistingCachedImage_WhenFreshMissingMarkerExists()
+        {
+            // Given
+            using var layout = new ImageCacheTestLayout();
+            await layout.Service.MarkMissingAsync("AUTHOR123");
+            var authorImage = Path.Join(layout.AuthorCachePath, "AUTHOR123.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(authorImage)!);
+            await File.WriteAllBytesAsync(authorImage, new byte[] { 1, 2, 3, 4 });
+            var repo = new Mock<IAudiobookRepository>();
+            var workflow = new MetadataImageCacheWorkflow(repo.Object, layout.Service, Mock.Of<ILogger>());
+
+            // When
+            var cachedPath = await workflow.TryCacheAuthorImageAsync("AUTHOR123", "https://93.184.216.34/author.jpg");
+
+            // Then
+            Assert.Equal("/config/cache/images/authors/AUTHOR123.jpg", cachedPath);
+            Assert.Equal(0, layout.HttpRequestCount);
         }
     }
 }

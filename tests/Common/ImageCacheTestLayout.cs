@@ -1,0 +1,84 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+using System.Net;
+
+namespace Listenarr.Tests.Common
+{
+    internal sealed class ImageCacheTestLayout : IDisposable
+    {
+        public ImageCacheTestLayout(Func<HttpRequestMessage, HttpResponseMessage>? respond = null)
+        {
+            var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_imagecache_{Guid.NewGuid():N}");
+            RepoApiRoot = Path.Join(tempRoot, "listenarr.api");
+            TempCachePath = Path.Join(RepoApiRoot, "config", "cache", "images", "temp");
+            LibraryCachePath = Path.Join(RepoApiRoot, "config", "cache", "images", "library");
+            AuthorCachePath = Path.Join(RepoApiRoot, "config", "cache", "images", "authors");
+            SeriesCachePath = Path.Join(RepoApiRoot, "config", "cache", "images", "series");
+            NegativeCachePath = Path.Join(RepoApiRoot, "config", "cache", "images", "negative");
+
+            Handler = new StubImageHttpMessageHandler(
+                respond ?? (_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+
+            var applicationPathService = new Mock<IApplicationPathService>();
+            applicationPathService.SetupGet(service => service.ContentRootPath).Returns(RepoApiRoot);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "temp")).Returns(TempCachePath);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "library")).Returns(LibraryCachePath);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "authors")).Returns(AuthorCachePath);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "series")).Returns(SeriesCachePath);
+            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "negative")).Returns(NegativeCachePath);
+
+            Service = new ImageCacheService(
+                Mock.Of<ILogger<ImageCacheService>>(),
+                new HttpClient(Handler),
+                applicationPathService.Object);
+        }
+
+        public ImageCacheService Service { get; }
+        public StubImageHttpMessageHandler Handler { get; }
+        public int HttpRequestCount => Handler.RequestCount;
+        public string RepoApiRoot { get; }
+        public string TempCachePath { get; }
+        public string LibraryCachePath { get; }
+        public string AuthorCachePath { get; }
+        public string SeriesCachePath { get; }
+        public string NegativeCachePath { get; }
+
+        public void Dispose()
+        {
+            Service.Dispose();
+        }
+    }
+
+    internal sealed class StubImageHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _respond;
+
+        public StubImageHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> respond)
+        {
+            _respond = respond;
+        }
+
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            return Task.FromResult(_respond(request));
+        }
+    }
+}

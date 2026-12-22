@@ -42,7 +42,6 @@ namespace Listenarr.Api.Features.Metadata
     {
         private readonly AudibleService _audibleService;
         private readonly IAudnexusService _audnexusService;
-        private readonly IImageCacheService _imageCacheService;
         private readonly IMemoryCache _cache;
         private readonly MetadataImageCacheWorkflow _imageCacheWorkflow;
         private readonly MetadataLookupCacheWorkflow _lookupCacheWorkflow;
@@ -52,7 +51,6 @@ namespace Listenarr.Api.Features.Metadata
         public MetadataAuthorLookupWorkflow(
             AudibleService audibleService,
             IAudnexusService audnexusService,
-            IImageCacheService imageCacheService,
             IMemoryCache cache,
             MetadataImageCacheWorkflow imageCacheWorkflow,
             MetadataLookupCacheWorkflow lookupCacheWorkflow,
@@ -61,7 +59,6 @@ namespace Listenarr.Api.Features.Metadata
         {
             _audibleService = audibleService;
             _audnexusService = audnexusService;
-            _imageCacheService = imageCacheService;
             _cache = cache;
             _imageCacheWorkflow = imageCacheWorkflow;
             _lookupCacheWorkflow = lookupCacheWorkflow;
@@ -301,35 +298,27 @@ namespace Listenarr.Api.Features.Metadata
                     audnexusSearchAuthor?.Name ??
                     normalizedName;
 
-                try
+                if (!refresh &&
+                    string.IsNullOrWhiteSpace(cached) &&
+                    !string.IsNullOrWhiteSpace(resolvedAsin))
                 {
-                    if (!refresh &&
-                        string.IsNullOrWhiteSpace(cached) &&
-                        !string.IsNullOrWhiteSpace(resolvedAsin))
-                    {
-                        cached = await _imageCacheWorkflow.ResolveCachedAuthorImagePathAsync(resolvedAsin);
-                    }
-
-                    if ((refresh || string.IsNullOrWhiteSpace(cached)) &&
-                        !string.IsNullOrWhiteSpace(resolvedAsin))
-                    {
-                        var preferredImageForCaching =
-                            authorDetails?.Image ??
-                            info?.Image ??
-                            audnexusAuthor?.Image ??
-                            audnexusSearchAuthor?.Image ??
-                            resolvedImage;
-
-                        cached = await _imageCacheService.MoveToAuthorLibraryStorageAsync(
-                            resolvedAsin,
-                            preferredImageForCaching,
-                            forceRefresh: refresh);
-                        if (!string.IsNullOrWhiteSpace(cached)) cached = "/" + cached.TrimStart('/');
-                    }
+                    cached = await _imageCacheWorkflow.ResolveCachedAuthorImagePathAsync(resolvedAsin);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
+
+                if ((refresh || string.IsNullOrWhiteSpace(cached)) &&
+                    !string.IsNullOrWhiteSpace(resolvedAsin))
                 {
-                    _logger.LogWarning(ex, "Failed to cache author image for {Author}", name);
+                    var preferredImageForCaching =
+                        authorDetails?.Image ??
+                        info?.Image ??
+                        audnexusAuthor?.Image ??
+                        audnexusSearchAuthor?.Image ??
+                        resolvedImage;
+
+                    cached = await _imageCacheWorkflow.TryCacheAuthorImageAsync(
+                        resolvedAsin,
+                        preferredImageForCaching,
+                        forceRefresh: refresh);
                 }
 
                 var similarAuthors = MetadataResponseMapper.MapSimilarAuthors(

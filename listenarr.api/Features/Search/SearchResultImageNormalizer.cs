@@ -70,7 +70,7 @@ namespace Listenarr.Api.Features.Search
 
                 if (!string.IsNullOrWhiteSpace(result.ImageUrl) && IsExternalHttpUrl(result.ImageUrl))
                 {
-                    var downloaded = await imageCacheService.DownloadAndCacheImageAsync(result.ImageUrl, result.Asin);
+                    var downloaded = await imageCacheService.DownloadAndCacheImageAsync(result.ImageUrl, result.Asin, honorMissingMarker: false);
                     result.ImageUrl = !string.IsNullOrWhiteSpace(downloaded)
                         ? BuildApiImagePath(result.Asin, httpContext)
                         : BuildApiImagePath(result.Asin, httpContext, result.ImageUrl);

@@ -11,7 +11,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         /// <summary>
         /// Moves an image from temp cache to permanent library storage.
         /// </summary>
-        public async Task<string?> MoveToLibraryStorageAsync(string identifier, string? imageUrl = null)
+        public async Task<string?> MoveToLibraryStorageAsync(string identifier, string? imageUrl = null, bool honorMissingMarker = true)
         {
             if (string.IsNullOrWhiteSpace(identifier))
             {
@@ -39,7 +39,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                     if (!string.IsNullOrWhiteSpace(imageUrl))
                     {
                         _logger.LogInformation("Attempting to download image for {Identifier} from provided URL", LogRedaction.SanitizeText(identifier));
-                        var cached = await DownloadAndCacheImageAsync(imageUrl, identifier);
+                        var cached = await DownloadAndCacheImageAsync(imageUrl, identifier, honorMissingMarker);
                         if (string.IsNullOrWhiteSpace(cached))
                         {
                             _logger.LogWarning("Download to temp cache failed for {Identifier}", LogRedaction.SanitizeText(identifier));
@@ -50,8 +50,8 @@ namespace Listenarr.Infrastructure.Images.Cache
                         tempPath = GetImagePath(identifier, _tempCachePath);
                         if (!File.Exists(tempPath))
                         {
-                            _logger.LogWarning("Downloaded file not found in temp cache for {Identifier}", LogRedaction.SanitizeText(identifier));
-                            return null;
+                            // The image already existed outside temp storage (for example in library storage).
+                            return cached;
                         }
                     }
                     else
@@ -84,7 +84,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         /// <summary>
         /// Moves an image from temp cache to permanent authors storage
         /// </summary>
-        public async Task<string?> MoveToAuthorLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false)
+        public async Task<string?> MoveToAuthorLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true)
         {
             if (string.IsNullOrWhiteSpace(identifier))
             {
@@ -104,7 +104,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                         tempPath,
                         _authorImagePath,
                         _tempCachePath,
-                        () => DownloadAndCacheImageAsync(imageUrl, identifier),
+                        () => DownloadAndCacheImageAsync(imageUrl, identifier, honorMissingMarker),
                         GetRelativePath);
                     if (!string.IsNullOrWhiteSpace(restored))
                     {
@@ -129,7 +129,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                     if (!string.IsNullOrWhiteSpace(imageUrl))
                     {
                         _logger.LogInformation("Attempting to download author image for {Identifier} from provided URL", LogRedaction.SanitizeText(identifier));
-                        var cached = await DownloadAndCacheImageAsync(imageUrl, identifier);
+                        var cached = await DownloadAndCacheImageAsync(imageUrl, identifier, honorMissingMarker);
                         if (string.IsNullOrWhiteSpace(cached))
                         {
                             _logger.LogWarning("Download to temp cache failed for {Identifier}", LogRedaction.SanitizeText(identifier));
@@ -140,8 +140,8 @@ namespace Listenarr.Infrastructure.Images.Cache
                         tempPath = GetImagePath(identifier, _tempCachePath);
                         if (!File.Exists(tempPath))
                         {
-                            _logger.LogWarning("Downloaded file not found in temp cache for {Identifier}", LogRedaction.SanitizeText(identifier));
-                            return null;
+                            // The image already existed outside temp storage (for example in library storage).
+                            return cached;
                         }
                     }
                     else
@@ -171,7 +171,7 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
         }
 
-        public async Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false)
+        public async Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true)
         {
             if (string.IsNullOrWhiteSpace(identifier))
             {
@@ -191,7 +191,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                         tempPath,
                         _seriesImagePath,
                         _tempCachePath,
-                        () => DownloadAndCacheImageAsync(imageUrl, identifier),
+                        () => DownloadAndCacheImageAsync(imageUrl, identifier, honorMissingMarker),
                         GetRelativePath);
                     if (!string.IsNullOrWhiteSpace(restored))
                     {
@@ -213,7 +213,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                     if (!string.IsNullOrWhiteSpace(imageUrl))
                     {
                         _logger.LogInformation("Attempting to download series image for {Identifier} from provided URL", LogRedaction.SanitizeText(identifier));
-                        var cached = await DownloadAndCacheImageAsync(imageUrl, identifier);
+                        var cached = await DownloadAndCacheImageAsync(imageUrl, identifier, honorMissingMarker);
                         if (string.IsNullOrWhiteSpace(cached))
                         {
                             _logger.LogWarning("Download to temp cache failed for series {Identifier}", LogRedaction.SanitizeText(identifier));
@@ -223,8 +223,8 @@ namespace Listenarr.Infrastructure.Images.Cache
                         tempPath = GetImagePath(identifier, _tempCachePath);
                         if (!File.Exists(tempPath))
                         {
-                            _logger.LogWarning("Downloaded series file not found in temp cache for {Identifier}", LogRedaction.SanitizeText(identifier));
-                            return null;
+                            // The image already existed outside temp storage (for example in library storage).
+                            return cached;
                         }
                     }
                     else

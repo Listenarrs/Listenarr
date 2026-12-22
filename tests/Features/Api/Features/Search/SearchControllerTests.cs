@@ -86,7 +86,7 @@ namespace Listenarr.Tests.Features.Api.Features.Search
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(It.IsAny<string>())).ReturnsAsync((string?)null);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync("config/cache/images/B00001.jpg");
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync("config/cache/images/B00001.jpg");
 
             var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object, imageCacheService: mockImageCache.Object);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
@@ -127,7 +127,7 @@ namespace Listenarr.Tests.Features.Api.Features.Search
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(It.IsAny<string>())).ReturnsAsync("config/cache/images/B00001.jpg");
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync("config/cache/images/B00001.jpg");
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync("config/cache/images/B00001.jpg");
 
             var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object, imageCacheService: mockImageCache.Object);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
@@ -149,7 +149,7 @@ namespace Listenarr.Tests.Features.Api.Features.Search
             Assert.NotNull(returned);
             Assert.Single(returned!);
             Assert.Equal($"/api/v1/images/B00001", returned![0].ImageUrl);
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never());
         }
 
         [Fact]
@@ -215,7 +215,7 @@ namespace Listenarr.Tests.Features.Api.Features.Search
             var mockImageCache = new Mock<IImageCacheService>();
             // Simulate not cached initially, then a successful download
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(It.IsAny<string>())).ReturnsAsync((string?)null);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync("config/cache/images/temp/B123.jpg");
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync("config/cache/images/temp/B123.jpg");
 
             var controller = new SearchController(mockService.Object, logger, mockAudibleService, mockMetadataService.Object, imageCacheService: mockImageCache.Object);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
@@ -582,7 +582,7 @@ namespace Listenarr.Tests.Features.Api.Features.Search
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(It.IsAny<string>())).ReturnsAsync((string?)null);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync("config/cache/images/temp/B999.jpg");
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync("config/cache/images/temp/B999.jpg");
 
             var logger = Mock.Of<ILogger<SearchController>>();
 

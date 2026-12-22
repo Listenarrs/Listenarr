@@ -18,7 +18,7 @@ namespace Listenarr.Api.Features.Images
         Author
     }
 
-    internal sealed record ImageCandidateResolution(string? RelativePath, ImageResolutionSource Source);
+    internal sealed record ImageCandidateResolution(string? RelativePath, ImageResolutionSource Source, bool SkippedKnownMissing = false);
 
     internal sealed partial class ImageCandidateLookupWorkflow
     {
@@ -213,6 +213,23 @@ namespace Listenarr.Api.Features.Images
                             _logger.LogDebug("Failed probing alternate cached image identifier {AliasIdentifier} for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(aliasIdentifier), LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
+                }
+
+                // A recent miss is remembered on disk so provider lookups are not repeated on every
+                // request. Check cached alias and stored author images first so a marker never hides
+                // an image that is already cached under another identifier.
+                if (string.IsNullOrWhiteSpace(relativePath) &&
+                    !string.IsNullOrWhiteSpace(identifier) &&
+                    await _imageCacheService.IsKnownMissingAsync(identifier))
+                {
+                    relativePath = await TryResolveCachedStoredAuthorImageAsync(identifier);
+                    if (string.IsNullOrWhiteSpace(relativePath))
+                    {
+                        _logger.LogDebug("Skipping image provider lookup for {Identifier}: a recent miss is cached", LogRedaction.SanitizeText(identifier));
+                        return new ImageCandidateResolution(null, ImageResolutionSource.Unknown, SkippedKnownMissing: true);
+                    }
+
+                    resolutionSource = ImageResolutionSource.Author;
                 }
 
                 if (string.IsNullOrWhiteSpace(relativePath))
@@ -445,7 +462,11 @@ namespace Listenarr.Api.Features.Images
                     var authorFallbackResolvedPath = !string.IsNullOrWhiteSpace(relativePath) &&
                         !string.Equals(relativePath, relativePathBeforeAuthorFallback, StringComparison.Ordinal);
 
-                    if (candidateUrls.Count > 0)
+                    if (authorFallbackResolvedPath)
+                    {
+                        resolutionSource = ImageResolutionSource.Author;
+                    }
+                    else if (candidateUrls.Count > 0)
                     {
                         resolutionSource = hadBookCandidate ? ImageResolutionSource.Book : ImageResolutionSource.Author;
                         relativePath = await _fallbackDownloadWorkflow.TryDownloadFirstCachedAsync(identifier!, candidateUrls);
@@ -453,10 +474,6 @@ namespace Listenarr.Api.Features.Images
                         {
                             resolutionSource = ImageResolutionSource.Unknown;
                         }
-                    }
-                    else if (authorFallbackResolvedPath)
-                    {
-                        resolutionSource = ImageResolutionSource.Author;
                     }
                 }
             }

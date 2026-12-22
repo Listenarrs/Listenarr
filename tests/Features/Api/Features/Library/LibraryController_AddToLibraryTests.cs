@@ -37,12 +37,13 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         public override async Task InitializeAsync()
         {
             imageCacheServiceMock
-                .Setup(m => m.MoveToLibraryStorageAsync("B000TEST01", null))
+                .Setup(m => m.MoveToLibraryStorageAsync("B000TEST01", null, It.IsAny<bool>()))
                 .ReturnsAsync("config/cache/images/library/B000TEST01.jpg");
             imageCacheServiceMock
                 .Setup(m => m.MoveToLibraryStorageAsync(
                     It.Is<string>(value => value.StartsWith("img-", StringComparison.Ordinal)),
-                    null))
+                    null,
+                    It.IsAny<bool>()))
                 .ReturnsAsync("config/cache/images/library/derived.jpg");
             destinationGuardMock
                 .Setup(guard => guard.GetBlockingReasonAsync(
@@ -758,7 +759,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             imageCacheServiceMock
                 .Setup(service => service.DownloadAndCacheImageAsync(
                     imageUrl1,
-                    "B000TEST01"))
+                    "B000TEST01",
+                    It.IsAny<bool>()))
                 .ReturnsAsync("config/cache/images/temp/B000TEST01.jpg");
             var commitStore = new Mock<ILibraryAddCommitStore>();
             commitStore
@@ -789,12 +791,14 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             imageCacheServiceMock.Verify(
                 service => service.DownloadAndCacheImageAsync(
                     imageUrl1,
-                    "B000TEST01"),
+                    "B000TEST01",
+                    It.IsAny<bool>()),
                 Times.Once);
             imageCacheServiceMock.Verify(
                 service => service.MoveToLibraryStorageAsync(
                     "B000TEST01",
-                    It.IsAny<string?>()),
+                    It.IsAny<string?>(),
+                    It.IsAny<bool>()),
                 Times.Never);
         }
 
@@ -855,7 +859,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             imageCacheServiceMock.Verify(
                 service => service.MoveToLibraryStorageAsync(
                     It.IsAny<string>(),
-                    It.IsAny<string?>()),
+                    It.IsAny<string?>(),
+                    It.IsAny<bool>()),
                 Times.Never);
         }
 
@@ -999,8 +1004,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             var stored = (await _audiobookRepository.GetAllAsync()).First();
             Assert.NotNull(stored);
             Assert.Equal($"/config/cache/images/library/B000TEST01.jpg", stored.ImageUrl);
-            imageCacheServiceMock.Verify(m => m.DownloadAndCacheImageAsync(imageUrl1, asin), Times.Once);
-            imageCacheServiceMock.Verify(m => m.MoveToLibraryStorageAsync(asin, null), Times.Once);
+            imageCacheServiceMock.Verify(m => m.DownloadAndCacheImageAsync(imageUrl1, asin, It.IsAny<bool>()), Times.Once);
+            imageCacheServiceMock.Verify(m => m.MoveToLibraryStorageAsync(asin, null, It.IsAny<bool>()), Times.Once);
         }
 
         [Fact]
@@ -1034,12 +1039,14 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             imageCacheServiceMock.Verify(
                 m => m.DownloadAndCacheImageAsync(
                     imageUrl2,
-                    It.Is<string>(value => value.StartsWith("img-", StringComparison.Ordinal))),
+                    It.Is<string>(value => value.StartsWith("img-", StringComparison.Ordinal)),
+                    It.IsAny<bool>()),
                 Times.Once);
             imageCacheServiceMock.Verify(
                 m => m.MoveToLibraryStorageAsync(
                     It.Is<string>(value => value.StartsWith("img-", StringComparison.Ordinal)),
-                    null),
+                    null,
+                    It.IsAny<bool>()),
                 Times.Once);
         }
 
@@ -1049,10 +1056,10 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             const string asin = "B0FALLBACK";
             const string imageUrl = "https://example.com/fallback.jpg";
             imageCacheServiceMock
-                .Setup(service => service.DownloadAndCacheImageAsync(imageUrl, asin))
+                .Setup(service => service.DownloadAndCacheImageAsync(imageUrl, asin, It.IsAny<bool>()))
                 .ThrowsAsync(new HttpRequestException("image unavailable"));
             imageCacheServiceMock
-                .Setup(service => service.MoveToLibraryStorageAsync(asin, null))
+                .Setup(service => service.MoveToLibraryStorageAsync(asin, null, It.IsAny<bool>()))
                 .ReturnsAsync((string?)null);
 
             var result = await _provider.GetRequiredService<LibraryController>().AddToLibrary(
@@ -1105,7 +1112,8 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             imageCacheServiceMock.Verify(
                 service => service.DownloadAndCacheImageAsync(
                     It.IsAny<string>(),
-                    It.IsAny<string>()),
+                    It.IsAny<string>(),
+                    It.IsAny<bool>()),
                 Times.Never);
             audible.Verify(
                 service => service.LookupAuthorAsync(

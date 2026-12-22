@@ -165,23 +165,23 @@ namespace Listenarr.Tests.Features.Api.Features.Search
     // Test image cache that avoids external network calls
     internal class TestImageCacheService : IImageCacheService
     {
-        public Task<string?> DownloadAndCacheImageAsync(string imageUrl, string identifier)
+        public Task<string?> DownloadAndCacheImageAsync(string imageUrl, string identifier, bool honorMissingMarker = true)
         {
             // Return a deterministic, non-network path used by tests
             return Task.FromResult<string?>("cache/images/test.jpg");
         }
 
-        public Task<string?> MoveToLibraryStorageAsync(string identifier, string? imageUrl = null)
+        public Task<string?> MoveToLibraryStorageAsync(string identifier, string? imageUrl = null, bool honorMissingMarker = true)
         {
             return Task.FromResult<string?>("cache/images/library/test.jpg");
         }
 
-        public Task<string?> MoveToAuthorLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false)
+        public Task<string?> MoveToAuthorLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true)
         {
             return Task.FromResult<string?>("cache/images/authors/test.jpg");
         }
 
-        public Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false)
+        public Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true)
         {
             return Task.FromResult<string?>("cache/images/series/test.jpg");
         }
