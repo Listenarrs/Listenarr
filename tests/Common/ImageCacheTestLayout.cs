@@ -86,11 +86,11 @@ namespace Listenarr.Tests.Common
                     Directory.Delete(TempRoot, recursive: true);
                 }
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-            }
-            catch (UnauthorizedAccessException)
-            {
+                // Best-effort cleanup: a still-open handle must not fail a passing test.
+                System.Diagnostics.Debug.WriteLine(
+                    $"Failed to delete test image cache directory '{TempRoot}': {ex.Message}");
             }
         }
     }
