@@ -291,7 +291,7 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             // A {Series} folder pattern renders nothing for a book without a
             // series, which would make the root itself the book's folder.
             var settings = await _applicationSettingsRepository.GetAsync();
-            settings.FolderNamingPattern = "{Series}";
+            settings!.FolderNamingPattern = "{Series}";
             await _applicationSettingsRepository.SaveAsync(settings);
             var controller = _provider.GetRequiredService<LibraryController>();
 
@@ -316,6 +316,40 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 document.RootElement.GetProperty("message").GetString(),
                 StringComparison.OrdinalIgnoreCase);
             Assert.Empty(await _audiobookRepository.GetAllAsync());
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        public async Task AddToLibrary_FlatLayoutWithNoFolderPartInThePatterns_PlacesTheBookInTheRoot(
+            bool sendDestinationPath,
+            bool sendDestinationRoot)
+        {
+            // A file pattern of {Title} and no folder pattern is a chosen flat
+            // layout, unlike a folder pattern that renders nothing for one book.
+            var settings = await _applicationSettingsRepository.GetAsync();
+            settings!.FolderNamingPattern = string.Empty;
+            settings.FileNamingPattern = "{Title}";
+            await _applicationSettingsRepository.SaveAsync(settings);
+            var controller = _provider.GetRequiredService<LibraryController>();
+
+            var result = await controller.AddToLibrary(new LibraryController.AddToLibraryRequest
+            {
+                Metadata = new AudibleBookMetadata
+                {
+                    Title = "Flat Layout Probe",
+                    Authors = ["Rooted Author"]
+                },
+                DestinationPath = sendDestinationPath ? tempRoot : null,
+                DestinationRoot = sendDestinationRoot ? tempRoot : null,
+                Monitored = true
+            });
+
+            Assert.IsType<OkObjectResult>(result);
+            var audiobook = Assert.Single(await _audiobookRepository.GetAllAsync());
+            Assert.Equal(Path.GetFullPath(tempRoot), Path.GetFullPath(audiobook.BasePath!));
         }
 
         [WindowsFact]

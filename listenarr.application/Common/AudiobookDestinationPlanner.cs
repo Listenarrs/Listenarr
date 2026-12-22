@@ -60,6 +60,7 @@ public static class AudiobookDestinationPlanner
         }
 
         var generated = string.IsNullOrWhiteSpace(candidate);
+        var flatLayout = false;
         if (generated)
         {
             settings ??= await configuration.GetApplicationSettingsAsync();
@@ -68,6 +69,9 @@ public static class AudiobookDestinationPlanner
             ct.ThrowIfCancellationRequested();
             selectedRoot ??= defaultRoot?.Path ?? settings!.OutputPath;
             candidate = Path.Join(selectedRoot, Render(audiobook, settings!, naming));
+            // No folder part in the naming patterns is a chosen flat layout: files go
+            // directly in the root. A folder part that renders to nothing is not.
+            flatLayout = string.IsNullOrWhiteSpace(ResolvePatterns(settings!, false).DirectoryPattern);
         }
 
         if (FileUtils.HasLeadingWhitespaceBeforeRootedPath(candidate))
@@ -79,9 +83,9 @@ public static class AudiobookDestinationPlanner
             return new(null, null, "destination_path_outside_roots", "DestinationPath must be inside a configured root folder or output path", normalized);
         if (selectedRoot != null && !fileSystem.TryValidateMutationTarget(normalized, [selectedRoot], out _, out _))
             return new(null, null, "destination_path_outside_roots", "DestinationPath must be inside DestinationRoot.", normalized);
-        // Whatever produced the destination, it must be a folder below a root. A folder
+        // Outside a flat layout the destination must be a folder below a root. A folder
         // pattern can render to nothing for a book (a {Series} pattern, no series).
-        if (EquivalentRoot(normalized, allowedRoots, fileSystem) != null)
+        if (!flatLayout && EquivalentRoot(normalized, allowedRoots, fileSystem) != null)
             return generated && EquivalentRoot(normalized, [selectedRoot!], fileSystem) != null
                 ? new(null, null, "destination_path_invalid", "The folder naming pattern produces no folder name for this audiobook, so it would be placed directly in the library root. Enter a destination folder or change the folder naming pattern.", normalized)
                 : new(null, null, "destination_path_invalid", "DestinationPath must be a folder inside a library root, not the root itself.", normalized);
