@@ -118,7 +118,7 @@ export function showEndOfStart(
       acknowledgedBy: job.acknowledgedBy,
     },
   } as JobEventEnvelope
-  applyEventToScanJob(job, ending, scans.now(), me)
+  applyEventToScanJob(job, ending, scans.now())
   // The end is the answer's, not an event's: the scan stays at the last event it has
   job.eventId = before.eventId
   scans.rememberSeenEnded(job)

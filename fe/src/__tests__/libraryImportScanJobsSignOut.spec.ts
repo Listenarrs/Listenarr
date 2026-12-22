@@ -17,7 +17,17 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { SEEN_ENDED_STORAGE_KEY } from '@/stores/libraryImportScanJobs'
-import { listAnswer, listed, queued, setUp } from './support/scanJobsSetup'
+import {
+  BOOT,
+  event,
+  incoming,
+  listAnswer,
+  listed,
+  queued,
+  refusal,
+  setUp,
+  startAnswer,
+} from './support/scanJobsSetup'
 
 // What a tab keeps of the scans is the signed-in user's: it is gone at sign-out, and a fetch that a
 // sign-out overtook writes nothing
@@ -98,6 +108,120 @@ describe('the scans of a tab, at sign-out', () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
 
       expect(t.jobs.jobs).toHaveLength(0)
+    })
+  })
+
+  // The next user's tab must not receive what the previous user's requests were still waiting for
+  describe('an answer or a lookup overtaken by the sign-out', () => {
+    const later = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    it('writes no scan from the answer of a start', async () => {
+      const t = setUp()
+      let answer: () => void = () => undefined
+      t.answers.command.set(
+        'start',
+        () => new Promise((resolve) => (answer = () => resolve(startAnswer()))),
+      )
+
+      const started = t.jobs.start(incoming.id)
+      await later()
+      t.jobs.reset()
+      answer()
+      await started
+
+      expect(t.jobs.jobs).toHaveLength(0)
+    })
+
+    it('shows no end of a start the server answered job_ended after the sign-out', async () => {
+      const t = setUp()
+      let answer: () => void = () => undefined
+      t.answers.command.set(
+        'start',
+        () =>
+          new Promise((_resolve, reject) => {
+            answer = () =>
+              reject(
+                refusal(409, 'job_ended', {
+                  jobExternalId: 'new-job-1',
+                  status: 'Completed',
+                }),
+              )
+          }),
+      )
+
+      const started = t.jobs.start(incoming.id)
+      await later()
+      t.jobs.reset()
+      answer()
+      await started.catch(() => undefined)
+
+      expect(t.jobs.jobs).toHaveLength(0)
+    })
+
+    it.each([
+      ['cancel', (t: ReturnType<typeof setUp>) => t.jobs.cancel('scan-a')],
+      ['acknowledge', (t: ReturnType<typeof setUp>) => t.jobs.acknowledge('scan-a')],
+      ['fail', (t: ReturnType<typeof setUp>) => t.jobs.fail('scan-a', 'start-unanswered')],
+    ])("leaves the next user's scan alone when the answer of a %s comes", async (command, run) => {
+      const t = setUp()
+      t.jobs.applyEvent(queued(0))
+      let answer: () => void = () => undefined
+      t.answers.command.set(
+        command,
+        () =>
+          new Promise(
+            (resolve) =>
+              (answer = () =>
+                resolve({ jobExternalId: 'scan-a', status: 'Canceled', eventId: `${BOOT}-9` })),
+          ),
+      )
+
+      const asked = run(t)
+      await later()
+      t.jobs.reset()
+      // The next user has a scan with the same id (the server's scans are the same ids for a while)
+      t.jobs.applyEvent(queued(0))
+      answer()
+      await asked
+
+      expect(t.jobs.jobOf('scan-a')).toMatchObject({ status: 'queued' })
+    })
+
+    it('does not count a scan as not its own when the folder it waited for was removed with the sign-out', async () => {
+      const t = setUp()
+      let reloaded: () => void = () => undefined
+      t.onReloadFolders(() => new Promise<void>((resolve) => (reloaded = resolve)))
+      t.jobs.applyEvent(queued(5, { rootFolderPath: '/music' }, { jobExternalId: 'scan-m' }))
+      await later()
+
+      t.jobs.reset()
+      reloaded()
+      await later()
+      t.folders.push({ id: 3, name: 'Music', path: '/music' })
+      t.answers.query.set('list', () =>
+        listAnswer([listed('scan-m', { rootFolderPath: '/music' })]),
+      )
+      t.jobs.applyEvent(event(6, { status: 'Processing' }, { jobExternalId: 'scan-m' }))
+      await later()
+
+      expect(t.jobs.jobOf('scan-m')).toBeDefined()
+    })
+
+    it('asks no resync for a scan it could not learn about after the sign-out', async () => {
+      const t = setUp()
+      let fails: () => void = () => undefined
+      t.answers.query.set(
+        'list',
+        () => new Promise((_resolve, reject) => (fails = () => reject(new Error('network down')))),
+      )
+      t.jobs.applyEvent(event(5, { status: 'Processing' }, { jobExternalId: 'scan-x' }))
+      await later()
+
+      t.jobs.reset()
+      fails()
+      await later()
+
+      expect(t.resyncRequests).toEqual([])
     })
   })
 

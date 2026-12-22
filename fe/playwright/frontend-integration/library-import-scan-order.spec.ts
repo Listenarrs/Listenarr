@@ -59,7 +59,6 @@ test.describe('Library Import scans of two browsers on one folder (API-stubbed)'
             acknowledgedBy: null,
             lastChangeBy: null,
             eventId: null,
-            lastChangeOwn: false,
             canceling: false,
           },
         ]),

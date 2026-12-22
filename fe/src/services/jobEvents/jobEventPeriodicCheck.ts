@@ -26,13 +26,17 @@ import type { ServiceContext } from '@/services/jobEvents/jobEventState'
 export async function checkLatest(ctx: ServiceContext): Promise<void> {
   const [anyType] = ctx.types.keys()
   if (!anyType) return
+  const epoch = ctx.epoch()
   let latest: LatestAnswer
   try {
     latest = await ctx.ask<LatestAnswer>(anyType, 'latest', {})
   } catch {
-    // The failure is told to the stores as a local event; the next check asks again
+    // The next check asks again
     return
   }
+  // Stopped meanwhile (the user signed out): the answer is about a session that is over, and a service
+  // that holds no state must not resync from it
+  if (ctx.epoch() !== epoch) return
   ctx.replayLimit.value = latest.eventReplayLimit
   for (const state of ctx.types.values()) {
     if (state.busy || state.outOfSync) continue

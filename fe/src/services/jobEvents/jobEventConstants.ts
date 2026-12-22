@@ -32,6 +32,8 @@ export const KNOWN_EVENTS_LIMIT = 500
 export const REQUEST_RESEND_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000]
 // A request the server leaves unanswered this long is given up, and sent again as no answer
 export const JOB_EVENT_REQUEST_TIMEOUT_MS = 10_000
+// A 429 says how long to wait before asking again; a tab waits that long, but never longer than this
+export const MAX_RETRY_AFTER_MS = 60_000
 // A resync that fails is tried again after a delay that grows each time, up to a cap, a number of
 // times in a row; then the tab says it is out of sync
 export const RESYNC_FIRST_DELAY_MS = 2_000

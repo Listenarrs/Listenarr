@@ -39,7 +39,6 @@ export function scanJobFixture(overrides: Record<string, unknown> = {}) {
     acknowledgedBy: null,
     lastChangeBy: null,
     eventId: '1-1',
-    lastChangeOwn: false,
     canceling: false,
     ...overrides,
   }

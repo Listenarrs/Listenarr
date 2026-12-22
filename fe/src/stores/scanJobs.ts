@@ -84,14 +84,28 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
   const synced = ref(false)
   const resyncListeners = new Set<(first: boolean) => void>()
   let markFirstSyncDone: () => void = () => undefined
-  const firstSyncDone = new Promise<void>((resolve) => {
-    markFirstSyncDone = resolve
-  })
+  let firstSyncDone = Promise.resolve()
+  // Moves at every sign-out: a fetch begun before it must not mark the next user's tab as synced
+  let signedInSince = 0
+  // The tab has no scans fetched yet: a page waits for the first fetch
+  function awaitFirstSync() {
+    fetchedOnce = false
+    synced.value = false
+    firstSyncDone = new Promise<void>((resolve) => {
+      markFirstSyncDone = resolve
+    })
+  }
+  awaitFirstSync()
 
   service.registerType(JOB_TYPE, {
     applyEvent: scanJobs.applyEvent,
-    onStop: scanJobs.reset,
+    onStop: () => {
+      scanJobs.reset()
+      signedInSince++
+      awaitFirstSync()
+    },
     resync: async (isCurrent) => {
+      const since = signedInSince
       try {
         await ensureFolders()
         const answer = await scanJobs.resync(isCurrent)
@@ -103,9 +117,12 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
         resyncListeners.forEach((listener) => listener(first))
         return answer
       } finally {
-        // Answered or not: a page waiting for the first fetch goes on with what the tab has
-        synced.value = true
-        markFirstSyncDone()
+        // Answered or not: a page waiting for the first fetch goes on with what the tab has (not one
+        // that began before a sign-out: it is no fetch for the next user)
+        if (since === signedInSince) {
+          synced.value = true
+          markFirstSyncDone()
+        }
       }
     },
   })

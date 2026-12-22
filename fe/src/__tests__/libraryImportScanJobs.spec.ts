@@ -16,16 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  BOOT,
-  own,
-  ownOtherTab,
-  other,
-  event,
-  queued,
-  setUp,
-  listed,
-} from './support/scanJobsSetup'
+import { BOOT, ownOtherTab, other, event, queued, setUp, listed } from './support/scanJobsSetup'
 
 describe('the scans of a tab, from the server events', () => {
   beforeEach(() => sessionStorage.clear())
@@ -219,18 +210,6 @@ describe('the scans of a tab, from the server events', () => {
       acknowledgedBy: other,
       lastChangeBy: ownOtherTab,
     })
-  })
-
-  it('knows whether the last change was its own: it triggered it, so it shows it already', () => {
-    const t = setUp()
-    t.jobs.applyEvent(queued(0, {}, { triggeredBy: own, lastChangeBy: own }))
-    expect(t.jobs.jobOf('scan-a')!.lastChangeOwn).toBe(true)
-
-    t.jobs.applyEvent(event(1, { status: 'Processing' }, { triggeredBy: null }))
-    expect(t.jobs.jobOf('scan-a')!.lastChangeOwn).toBe(false)
-
-    t.jobs.applyEvent(event(2, { status: 'Completed', count: 0 }, { triggeredBy: ownOtherTab }))
-    expect(t.jobs.jobOf('scan-a')!.lastChangeOwn).toBe(false)
   })
 
   it('tells its listeners each change with the scan before it, and none for an event it dropped', () => {

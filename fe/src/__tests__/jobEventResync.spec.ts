@@ -21,6 +21,7 @@ import {
   RESYNC_MAX_TRIES,
   RESYNC_WINDOW_MS,
 } from '@/services/jobEvents/jobEventConstants'
+import { JOB_EVENT_OVERFLOW } from '@/services/jobEvents/jobEventTypes'
 import { retryDelayMs } from '@/services/jobEvents/jobEventResync'
 import { BOOT, TYPE, envelope, eventId, setUpService } from './support/jobEventHarness'
 
@@ -253,6 +254,67 @@ describe('job events: resync', () => {
     releases[0]!()
     await t.settle()
     releases[1]?.()
+    await t.settle()
+
+    expect(t.handler.resync).toHaveBeenCalledTimes(2)
+  })
+
+  // A resync asked while the series finishes joins it: the series must fetch once more, wherever it is
+  it('resyncs again when a store fails to apply a held event while the series plays them', async () => {
+    const t = setUpService()
+    await t.startSyncedAt(4)
+    let release!: () => void
+    t.setResync(
+      () =>
+        new Promise(
+          (resolve) =>
+            (release = () =>
+              resolve({ latestEventId: eventId(10), bootTimestamp: BOOT, eventReplayLimit: 300 })),
+        ),
+    )
+    t.handler.resync.mockClear()
+    t.handler.applyEvent.mockImplementationOnce(() => {
+      throw new Error('the store failed')
+    })
+
+    t.push(envelope(0), JOB_EVENT_OVERFLOW)
+    await t.settle()
+    t.push(envelope(11))
+    t.setResync(answerAt(11))
+    release()
+    await t.settle()
+
+    expect(t.handler.resync).toHaveBeenCalledTimes(2)
+  })
+
+  it('resyncs again when the held events fill up during the catch-up that ends the series', async () => {
+    const t = setUpService()
+    await t.startSyncedAt(4)
+    let release!: () => void
+    t.setResync(
+      () =>
+        new Promise(
+          (resolve) =>
+            (release = () =>
+              resolve({ latestEventId: eventId(10), bootTimestamp: BOOT, eventReplayLimit: 300 })),
+        ),
+    )
+    let releaseReplay!: () => void
+    t.answerQuery(
+      'replay',
+      () => new Promise((resolve) => (releaseReplay = () => resolve({ events: [envelope(11)] }))),
+    )
+    t.handler.resync.mockClear()
+
+    t.push(envelope(0, {}, BOOT + 1))
+    await t.settle()
+    // A gap after the fetched state: the series asks for a replay
+    t.push(envelope(12))
+    t.setResync(answerAt(30))
+    release()
+    await t.settle()
+    for (let count = 40; count < 40 + 201; count++) t.push(envelope(count))
+    releaseReplay()
     await t.settle()
 
     expect(t.handler.resync).toHaveBeenCalledTimes(2)

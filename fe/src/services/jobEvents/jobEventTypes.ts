@@ -98,9 +98,18 @@ export class JobEventRequestError extends Error {
   readonly code: string | null
   readonly body: unknown
   readonly unreadable: boolean
+  // How long the server asked to wait before asking again (a 429's Retry-After), if it said
+  readonly retryAfterMs: number | null
 
-  constructor(message: string, status: number | null, body?: unknown, unreadable = false) {
+  constructor(
+    message: string,
+    status: number | null,
+    body?: unknown,
+    unreadable = false,
+    retryAfterMs: number | null = null,
+  ) {
     super(message)
+    this.retryAfterMs = retryAfterMs
     this.name = 'JobEventRequestError'
     this.status = status
     this.body = body

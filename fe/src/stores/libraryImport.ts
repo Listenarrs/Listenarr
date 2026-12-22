@@ -45,7 +45,6 @@ import {
 import { logger } from '@/utils/logger'
 import { buildLibraryImportSearchParams } from '@/utils/libraryImportSearch'
 import { searchCandidates, type SearchFields } from '@/services/audiobookSearch'
-import {} from '@/utils/matching/confidence'
 import { normalizeSearchRegion } from '@/utils/languageMapping'
 import { useConfigurationStore } from '@/stores/configuration'
 import type { SearchResult, UnmatchedFileItem, UnmatchedFilesResponse } from '@/types'

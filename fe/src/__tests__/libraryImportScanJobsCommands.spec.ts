@@ -48,7 +48,6 @@ describe('the commands of a tab', () => {
         rootFolderId: 1,
         origin: own,
         eventId: `${BOOT}-7`,
-        lastChangeOwn: true,
       })
     })
 
@@ -279,7 +278,6 @@ describe('the commands of a tab', () => {
           status: 'done',
           itemCount: null,
           eventId: null,
-          lastChangeOwn: false,
           foundAtOpen: false,
           blockedBy: null,
         })

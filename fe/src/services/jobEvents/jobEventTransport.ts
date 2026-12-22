@@ -54,8 +54,15 @@ function isNoAnswer(thrown: unknown): boolean {
 
 export function toRequestError(thrown: unknown): JobEventRequestError {
   const message = thrown instanceof Error ? thrown.message : 'The request failed'
-  const { status, body } = (thrown ?? {}) as { status?: unknown; body?: unknown }
-  if (typeof status === 'number') return new JobEventRequestError(message, status, bodyOf({ body }))
+  const { status, body, retryAfter } = (thrown ?? {}) as {
+    status?: unknown
+    body?: unknown
+    retryAfter?: unknown
+  }
+  if (typeof status === 'number') {
+    const waitMs = typeof retryAfter === 'number' && retryAfter > 0 ? retryAfter * 1000 : null
+    return new JobEventRequestError(message, status, bodyOf({ body }), false, waitMs)
+  }
   if (isNoAnswer(thrown)) return new JobEventRequestError(message, null)
   // An answer the page could not read (or a failure of its own): asking again gets the same
   return new JobEventRequestError(message, null, undefined, true)
@@ -66,8 +73,18 @@ export function toRequestError(thrown: unknown): JobEventRequestError {
 async function post(api: JobEventApi, endpoint: string, body: unknown): Promise<unknown> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), JOB_EVENT_REQUEST_TIMEOUT_MS)
+  // The timeout also gives up a request that is not at the fetch yet (waiting for the antiforgery
+  // token), which the signal alone does not reach
+  const timedOut = new Promise<never>((_resolve, reject) =>
+    controller.signal.addEventListener('abort', () =>
+      reject(new DOMException('The request timed out', 'AbortError')),
+    ),
+  )
+  const posted = api.postJson(endpoint, body, controller.signal)
+  // Given up, its late failure is nobody's
+  posted.catch(() => undefined)
   try {
-    return await api.postJson(endpoint, body, controller.signal)
+    return await Promise.race([posted, timedOut])
   } catch (thrown) {
     throw toRequestError(thrown)
   } finally {

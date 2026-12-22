@@ -432,4 +432,60 @@ describe('the scan jobs of the app', () => {
 
     await expect(store.whenSynced()).resolves.toBeUndefined()
   })
+
+  describe('at sign-out, the scans are no longer fetched', () => {
+    const emptyList = {
+      jobs: [],
+      latestEventId: null,
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+    }
+
+    it("reads as not synced again, until the next user's first fetch", async () => {
+      const store = useScanJobsStore()
+      service.query.mockResolvedValue(emptyList)
+      await registeredHandler().resync(() => true)
+      expect(store.synced).toBe(true)
+
+      registeredHandler().onStop?.()
+      let synced = false
+      void store.whenSynced().then(() => (synced = true))
+      await Promise.resolve()
+
+      expect(store.synced).toBe(false)
+      expect(synced).toBe(false)
+      await registeredHandler().resync(() => true)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(synced).toBe(true)
+    })
+
+    it("tells the pages the next user's first fetch is a first one", async () => {
+      const store = useScanJobsStore()
+      const resynced = vi.fn()
+      store.onResynced(resynced)
+      service.query.mockResolvedValue(emptyList)
+      await registeredHandler().resync(() => true)
+
+      registeredHandler().onStop?.()
+      await registeredHandler().resync(() => true)
+
+      expect(resynced.mock.calls).toEqual([[true], [true]])
+    })
+
+    it('is not marked synced by a fetch that was on its way when the user signed out', async () => {
+      const store = useScanJobsStore()
+      let answer: () => void = () => undefined
+      service.query.mockImplementation(
+        () => new Promise((resolve) => (answer = () => resolve(emptyList))),
+      )
+      const fetching = registeredHandler().resync(() => false)
+      await Promise.resolve()
+
+      registeredHandler().onStop?.()
+      answer()
+      await fetching
+
+      expect(store.synced).toBe(false)
+    })
+  })
 })

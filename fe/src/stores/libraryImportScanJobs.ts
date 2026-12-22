@@ -85,8 +85,6 @@ export interface ScanJob {
   lastChangeBy: JobEventOrigin | null
   // The last event applied to it: an older one never changes it
   eventId: string | null
-  // The last change was this tab's own: it shows it already, so no reveal
-  lastChangeOwn: boolean
   // This tab's cancel is on its way: shown at once, the server's event says how it ended
   canceling: boolean
 }
@@ -156,7 +154,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
   const jobOfEvent = (event: JobEventEnvelope) => scanJobOfEvent(event, deps.folderOfPath)
 
   const applyTo = (job: ScanJob, event: JobEventEnvelope) =>
-    applyEventToScanJob(job, event, deps.now(), deps.own())
+    applyEventToScanJob(job, event, deps.now())
 
   function applyEvent(event: JobEventEnvelope) {
     if (!event.jobExternalId) return
@@ -199,7 +197,10 @@ export function createScanJobs(deps: ScanJobsDeps) {
       return
     }
     learning.set(id, [event])
+    const since = signedInSince
     learn(id).catch((error) => {
+      // A sign-out overtook it: what it could not learn is not the next user's to fetch again
+      if (since !== signedInSince) return
       // What the tab could not learn is in doubt: the service fetches everything again, with its retries
       learning.delete(id)
       deps.requestResync(`could not learn the scan ${id}: ${(error as Error).message}`)
@@ -223,6 +224,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
     const learningSince = signedInSince
     if (isUnknownFolder(first)) {
       await deps.reloadFolders()
+      if (learningSince !== signedInSince) return
       if (isUnknownFolder(first)) {
         learning.delete(id)
         notTheTabs.add(id)
@@ -330,7 +332,6 @@ export function createScanJobs(deps: ScanJobsDeps) {
     noteWaitedBehind(job)
     job.lastChangeBy = (answer.lastChangeBy as JobEventOrigin | null) ?? null
     job.eventId = eventId ?? job.eventId
-    job.lastChangeOwn = true
     announce(job, before, null)
   }
 
@@ -362,7 +363,6 @@ export function createScanJobs(deps: ScanJobsDeps) {
       acknowledgedBy: null,
       lastChangeBy: null,
       eventId: null,
-      lastChangeOwn: true,
       canceling: false,
     }
   }
@@ -378,6 +378,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
 
   // The page may make the scan's id itself, to show the scan while its start is on its way
   async function start(rootFolderId: number, jobExternalIdMade: string = deps.newJobId()) {
+    const since = signedInSince
     const folder = deps.folderOfId(rootFolderId)
     if (!folder) throw new ScanStartRefused('root_folder_not_found', 'Root folder not found')
     let answer: Record<string, unknown>
@@ -387,6 +388,8 @@ export function createScanJobs(deps: ScanJobsDeps) {
         jobExternalId: jobExternalIdMade,
       })) as Record<string, unknown>
     } catch (error) {
+      // A sign-out overtook the start: its end is not shown to the next user
+      if (since !== signedInSince) throw error
       const { code } = error as { code?: string }
       if (code === 'job_ended') {
         const end = endOfStartRefused(error, jobExternalIdMade)
@@ -402,6 +405,9 @@ export function createScanJobs(deps: ScanJobsDeps) {
       throw new Error('The server answered the start of a scan, and names no scan')
     const outcome = textOf(answer.outcome) ?? 'started'
     const blockedBy = blockerOf(answer.blockedBy)
+    // Overtaken by a sign-out: the scan is told to the caller, and written nowhere
+    if (since !== signedInSince)
+      return { outcome, job: newRunningJob(jobExternalId, folder, 'running', blockedBy) }
     let job = state.byId[jobExternalId]
     if (!job) {
       state.byId[jobExternalId] = newRunningJob(
@@ -421,27 +427,30 @@ export function createScanJobs(deps: ScanJobsDeps) {
   async function cancel(jobExternalId: string) {
     const job = state.byId[jobExternalId]
     if (!job) return
+    const since = signedInSince
     job.canceling = true
     try {
       const answer = (await deps.command('cancel', { jobExternalId })) as Record<string, unknown>
-      // A resync may have replaced the scan while the cancel was on its way
+      // A resync may have replaced the scan while the cancel was on its way; a sign-out, all of them
       const current = state.byId[jobExternalId]
-      if (current) applyAnswer(current, answer)
+      if (current && since === signedInSince) applyAnswer(current, answer)
     } catch (error) {
       const current = state.byId[jobExternalId]
-      if (current) current.canceling = false
+      if (current && since === signedInSince) current.canceling = false
       throw error
     }
   }
 
   async function acknowledge(jobExternalId: string) {
+    const since = signedInSince
     const answer = (await deps.command('acknowledge', { jobExternalId })) as Record<string, unknown>
     // The scan as the tab has it now: a resync may have replaced it while the command was on its way
     const job = state.byId[jobExternalId]
-    if (job) applyAnswer(job, answer)
+    if (job && since === signedInSince) applyAnswer(job, answer)
   }
 
   async function fail(jobExternalId: string, reason: string) {
+    const since = signedInSince
     let answer: Record<string, unknown>
     try {
       answer = (await deps.command('fail', { jobExternalId, reason })) as Record<string, unknown>
@@ -452,7 +461,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
       return
     }
     const job = state.byId[jobExternalId]
-    if (!job) return
+    if (!job || since !== signedInSince) return
     applyAnswer(job, answer)
     if (job.status === 'failed') job.errorReason = reason
   }

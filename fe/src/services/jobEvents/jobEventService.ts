@@ -20,6 +20,7 @@ import {
   DEFAULT_EVENT_REPLAY_LIMIT,
   HELD_EVENTS_LIMIT,
   KNOWN_EVENTS_LIMIT,
+  MAX_RETRY_AFTER_MS,
   REQUEST_RESEND_DELAYS_MS,
 } from '@/services/jobEvents/jobEventConstants'
 import { catchUpType } from '@/services/jobEvents/jobEventCatchUp'
@@ -85,7 +86,9 @@ export function createJobEventService(deps: JobEventServiceDeps) {
           throw error
         }
         if (sent >= REQUEST_RESEND_DELAYS_MS.length) throw error
-        await sleep(REQUEST_RESEND_DELAYS_MS[sent]!)
+        // At least what the server asked for, as long as the cap allows
+        const asked = Math.min(error.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS)
+        await sleep(Math.max(REQUEST_RESEND_DELAYS_MS[sent]!, asked))
       }
     }
   }

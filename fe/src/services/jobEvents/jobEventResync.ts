@@ -98,6 +98,15 @@ export function resyncType(ctx: ServiceContext, state: TypeState, reason: string
   return series
 }
 
+// A resync asked for while the series ran joined it: what it fetched may predate the reason, so the
+// series fetches once more (what was held is dropped, the new fetch covers it)
+function askedAgain(state: TypeState): boolean {
+  if (!state.resyncAgain) return false
+  state.held = []
+  state.busy = 'resync'
+  return true
+}
+
 async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
   const epoch = ctx.epoch()
   state.busy = 'resync'
@@ -122,8 +131,7 @@ async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
     if (tried === 'stopped') return
     if (tried === 'done') {
       // The answer may predate what was held: if the held queue filled, ask again
-      if (state.resyncAgain) {
-        state.held = []
+      if (askedAgain(state)) {
         attempt--
         continue
       }
@@ -132,26 +140,34 @@ async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
       refreshStatus(ctx)
       const held = state.held
       state.held = []
-      if (!ctx.playInOrder(state, held)) {
-        // A gap is left between the fetched state and what was held: the held events show it, so they
-        // go back (those the fetch did not already cover) for the catch-up to ask what is between
-        const last = state.last!
-        state.held = held.filter((event) => {
-          const id = parseJobEventId(event.eventId)
-          return !!id && compareJobEventIds(id, last) > 0
-        })
-        // Never a resync from here: it would wait on this very series. A catch-up that needs one is a
-        // failed try, and the series goes round again
-        // (A stop during it makes its reason null: it checks that itself)
-        const reason = await catchUpOnce(ctx, state)
-        if (!reason) return
-        ctx.deps.log.warn(
-          `[jobEvents] ${state.jobType}: the catch-up after the resync failed: ${reason}`,
-        )
-        state.busy = 'resync'
-      } else {
-        return
+      const complete = ctx.playInOrder(state, held)
+      // A store that failed to apply a held event asks for a resync while it plays them
+      if (askedAgain(state)) {
+        attempt--
+        continue
       }
+      if (complete) return
+      // A gap is left between the fetched state and what was held: the held events show it, so they
+      // go back (those the fetch did not already cover) for the catch-up to ask what is between
+      const last = state.last!
+      state.held = held.filter((event) => {
+        const id = parseJobEventId(event.eventId)
+        return !!id && compareJobEventIds(id, last) > 0
+      })
+      // Never a resync from here: it would wait on this very series. A catch-up that needs one is a
+      // failed try, and the series goes round again
+      // (A stop during it makes its reason null: it checks that itself)
+      const reason = await catchUpOnce(ctx, state)
+      // The held events may have filled up during its replay
+      if (askedAgain(state)) {
+        attempt--
+        continue
+      }
+      if (!reason) return
+      ctx.deps.log.warn(
+        `[jobEvents] ${state.jobType}: the catch-up after the resync failed: ${reason}`,
+      )
+      state.busy = 'resync'
     }
     if (attempt === RESYNC_MAX_TRIES) break
     const delay = retryDelayMs(attempt)

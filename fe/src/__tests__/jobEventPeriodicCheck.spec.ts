@@ -99,4 +99,29 @@ describe('job events: the periodic check of the latest event', () => {
     expect(t.sentQueries.filter((query) => query.query === 'replay')).toHaveLength(0)
     expect(t.handler.resync).toHaveBeenCalledOnce()
   })
+
+  it('does nothing with an answer that comes after the service was stopped', async () => {
+    const t = setUpService()
+    await t.startSyncedAt(4)
+    let answer!: () => void
+    t.answerQuery(
+      'latest',
+      () =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve({
+              bootTimestamp: BOOT + 1,
+              eventReplayLimit: 300,
+              latestEventIds: { [TYPE]: null },
+            })
+        }),
+    )
+    await vi.advanceTimersByTimeAsync(LATEST_CHECK_INTERVAL_MS)
+
+    t.service.stop()
+    answer()
+    await t.settle()
+
+    expect(t.handler.resync).not.toHaveBeenCalled()
+  })
 })

@@ -126,6 +126,25 @@ describe('job events: the HTTP transport', () => {
     })
     const query = { jobType: 'UnmatchedScan', query: 'replay', payload: {} }
 
+    it('gives up a request whose api does not look at the signal (it waits for the token), too', async () => {
+      const transport = createHttpJobEventTransport({
+        postJson: vi.fn(() => new Promise<unknown>(() => undefined)),
+      })
+      const failure = transport.query(query).catch((error: unknown) => error)
+
+      await vi.advanceTimersByTimeAsync(JOB_EVENT_REQUEST_TIMEOUT_MS)
+
+      expect(await failure).toMatchObject({ status: null, isRetryable: true })
+    })
+
+    it('reads the wait a 429 asks for, in seconds, as milliseconds', () => {
+      const error = toRequestError(
+        Object.assign(new Error('API error: 429'), { status: 429, retryAfter: 7 }),
+      )
+
+      expect(error.retryAfterMs).toBe(7_000)
+    })
+
     it('is given up after the request timeout, as no answer that may be sent again', async () => {
       const transport = createHttpJobEventTransport(hangingApi())
       const failure = transport.query(query).catch((error: unknown) => error)

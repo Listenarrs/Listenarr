@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { keepEnd } from '@/stores/libraryImportScanJobEnd'
-import { isOwnChange } from '@/utils/libraryImportScanJobActors'
 import type { FolderRef, ScanJob, ScanJobStatus } from '@/stores/libraryImportScanJobs'
 import type { JobEventEnvelope, JobEventOrigin } from '@/services/jobEvents/jobEventTypes'
 
@@ -84,7 +83,6 @@ export function scanJobOfListed(
     acknowledgedBy: (listed.acknowledgedBy as JobEventOrigin | null) ?? null,
     lastChangeBy: (listed.lastChangeBy as JobEventOrigin | null) ?? null,
     eventId: textOf(listed.eventId),
-    lastChangeOwn: false,
     canceling: false,
   }
 }
@@ -121,7 +119,6 @@ export function scanJobOfEvent(
     acknowledgedBy: null,
     lastChangeBy: null,
     eventId: null,
-    lastChangeOwn: false,
     canceling: false,
   }
 }
@@ -132,12 +129,7 @@ export function noteWaitedBehind(job: ScanJob) {
   if (job.acknowledgedBy && job.blockedBy) job.waitedBehind = job.blockedBy.rootFolderPath
 }
 
-export function applyEventToScanJob(
-  job: ScanJob,
-  event: JobEventEnvelope,
-  now: number,
-  own: JobEventOrigin,
-) {
+export function applyEventToScanJob(job: ScanJob, event: JobEventEnvelope, now: number) {
   const { payload } = event
   const status = STATUS_OF_SERVER[textOf(payload.status) ?? '']
   keepEnd(job, status, payload)
@@ -166,5 +158,4 @@ export function applyEventToScanJob(
   // A drop is the server's own change: it says nothing of who ended the scan, which the end keeps
   if (!job.endedAs) job.lastChangeBy = event.lastChangeBy
   job.eventId = event.eventId
-  job.lastChangeOwn = isOwnChange(event.triggeredBy, own)
 }

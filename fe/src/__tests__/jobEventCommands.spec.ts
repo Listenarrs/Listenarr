@@ -16,7 +16,10 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { REQUEST_RESEND_DELAYS_MS } from '@/services/jobEvents/jobEventConstants'
+import {
+  MAX_RETRY_AFTER_MS,
+  REQUEST_RESEND_DELAYS_MS,
+} from '@/services/jobEvents/jobEventConstants'
 import { JobEventRequestError } from '@/services/jobEvents/jobEventTypes'
 import { OWN_BROWSER, OWN_SESSION, TYPE, setUpService } from './support/jobEventHarness'
 
@@ -75,6 +78,27 @@ describe('job events: commands and queries', () => {
     const [first, ...resent] = t.sentCommands
     expect(first!.resend).toBe(false)
     for (const body of resent) expect(body).toEqual({ ...first, resend: true })
+  })
+
+  it('waits at least what a 429 asks for before it sends again, up to a cap', async () => {
+    const t = setUpService()
+    let tries = 0
+    t.answerCommand('cancel', () => {
+      if (++tries === 1) throw new JobEventRequestError('slow down', 429, undefined, false, 20_000)
+      if (tries === 2)
+        throw new JobEventRequestError('slow down', 429, undefined, false, 24 * 60 * 60 * 1000)
+      return { status: 'Canceled' }
+    })
+
+    const answered = t.service.command(TYPE, 'cancel', { jobExternalId: 'scan-a' })
+    await vi.advanceTimersByTimeAsync(REQUEST_RESEND_DELAYS_MS[0]!)
+    expect(t.sentCommands).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(20_000 - REQUEST_RESEND_DELAYS_MS[0]!)
+    expect(t.sentCommands).toHaveLength(2)
+    // A day asked for is waited no longer than the cap
+    await vi.advanceTimersByTimeAsync(MAX_RETRY_AFTER_MS)
+
+    await expect(answered).resolves.toEqual({ status: 'Canceled' })
   })
 
   it('sends resend false on the first send of every command, and never on a repeated command', async () => {

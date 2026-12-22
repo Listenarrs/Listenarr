@@ -69,7 +69,6 @@ export function scanJob(overrides: Partial<ScanJob> = {}): ScanJob {
     acknowledgedBy: null,
     lastChangeBy: null,
     eventId: '1-1',
-    lastChangeOwn: false,
     canceling: false,
     ...overrides,
   }
