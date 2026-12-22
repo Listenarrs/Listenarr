@@ -293,7 +293,7 @@ namespace Listenarr.Api.Features.Library
         {
             try
             {
-                var libraryImagePath = await _imageCacheService.MoveToLibraryStorageAsync(key, sourceImageUrl);
+                var libraryImagePath = await _imageCacheService.MoveToLibraryStorageAsync(key, sourceImageUrl, honorMissingMarker: false);
                 if (!string.IsNullOrWhiteSpace(libraryImagePath))
                 {
                     _logger.LogInformation("Moved image for {Label} {Value} to permanent library storage", label, LogRedaction.SanitizeText(logValue));
@@ -360,7 +360,7 @@ namespace Listenarr.Api.Features.Library
 
                         try
                         {
-                            var moved = await _imageCacheService.MoveToAuthorLibraryStorageAsync(info.Asin, info.Image);
+                            var moved = await _imageCacheService.MoveToAuthorLibraryStorageAsync(info.Asin, info.Image, honorMissingMarker: false);
                             if (moved != null)
                             {
                                 _logger.LogInformation("Cached author image for {Author} (ASIN: {Asin})", authorName, info.Asin);

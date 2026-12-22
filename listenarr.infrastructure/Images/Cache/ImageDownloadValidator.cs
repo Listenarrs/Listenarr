@@ -38,7 +38,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         {
             if (!TryValidateExternalImageUrl(imageUrl, out var validationReason))
             {
-                throw new InvalidOperationException($"Blocked image URL: {validationReason}");
+                throw new ImageUrlBlockedException($"Blocked image URL: {validationReason}");
             }
 
             var currentUri = new Uri(imageUrl);
@@ -49,13 +49,13 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!TryValidateExternalImageUri(currentUri, out var uriValidationReason))
                 {
                     response?.Dispose();
-                    throw new InvalidOperationException($"Blocked image URL: {uriValidationReason}");
+                    throw new ImageUrlBlockedException($"Blocked image URL: {uriValidationReason}");
                 }
 
                 if (!await TryValidateResolvedExternalImageUriAsync(currentUri))
                 {
                     response?.Dispose();
-                    throw new InvalidOperationException("Blocked image URL: DNS resolved to private or loopback address");
+                    throw new ImageUrlBlockedException("Blocked image URL: DNS resolved to private or loopback address");
                 }
 
                 response = await _httpClient.GetAsync(currentUri, HttpCompletionOption.ResponseHeadersRead);
@@ -66,13 +66,13 @@ namespace Listenarr.Infrastructure.Images.Cache
                     response.Dispose();
                     if (location == null)
                     {
-                        throw new InvalidOperationException("Blocked image redirect without a Location header");
+                        throw new ImageUrlBlockedException("Blocked image redirect without a Location header");
                     }
 
                     var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
                     if (!TryValidateExternalImageUri(nextUri, out var redirectValidationReason))
                     {
-                        throw new InvalidOperationException($"Blocked image redirect: {redirectValidationReason}");
+                        throw new ImageUrlBlockedException($"Blocked image redirect: {redirectValidationReason}");
                     }
 
                     currentUri = nextUri;
@@ -83,13 +83,13 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (!TryValidateExternalImageUri(finalUri, out var finalValidationReason))
                 {
                     response.Dispose();
-                    throw new InvalidOperationException($"Blocked final image URL: {finalValidationReason}");
+                    throw new ImageUrlBlockedException($"Blocked final image URL: {finalValidationReason}");
                 }
 
                 if (!await TryValidateResolvedExternalImageUriAsync(finalUri))
                 {
                     response.Dispose();
-                    throw new InvalidOperationException("Blocked final image URL: DNS resolved to private or loopback address");
+                    throw new ImageUrlBlockedException("Blocked final image URL: DNS resolved to private or loopback address");
                 }
 
                 return (response, finalUri);
@@ -188,13 +188,13 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
             catch (SocketException ex)
             {
-                _logger.LogWarning(ex, "Blocked image URL because DNS resolution failed for host {Host}", LogRedaction.SanitizeText(uri.Host));
-                return false;
+                _logger.LogWarning(ex, "Image URL DNS resolution failed for host {Host}", LogRedaction.SanitizeText(uri.Host));
+                throw new HttpRequestException($"DNS resolution failed while validating image URL for host {uri.Host}.", ex);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
-                _logger.LogWarning(ex, "Blocked image URL due to unexpected DNS validation error for host {Host}", LogRedaction.SanitizeText(uri.Host));
-                return false;
+                _logger.LogWarning(ex, "Unexpected DNS validation error for image host {Host}", LogRedaction.SanitizeText(uri.Host));
+                throw new HttpRequestException($"DNS validation failed for image host {uri.Host}.", ex);
             }
         }
 
@@ -236,6 +236,13 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
 
             return false;
+        }
+    }
+
+    internal sealed class ImageUrlBlockedException : InvalidOperationException
+    {
+        public ImageUrlBlockedException(string message) : base(message)
+        {
         }
     }
 }

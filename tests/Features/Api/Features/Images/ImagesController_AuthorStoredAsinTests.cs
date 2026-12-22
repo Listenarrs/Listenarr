@@ -22,6 +22,95 @@ namespace Listenarr.Tests.Features.Api.Features.Images
     public class ImagesController_AuthorStoredAsinTests
     {
         [Fact]
+        public async Task GetImage_ServesCachedStoredAuthorAsinImage_WhenFreshMissingMarkerExistsForAuthorName()
+        {
+            const string identifier = "Jane Doe";
+            const string authorAsin = "B00AUTHOR2";
+            const string relativePath = "config/cache/images/authors/B00AUTHOR2.jpg";
+
+            var mockImageCache = new Mock<IImageCacheService>();
+            mockImageCache.Setup(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null);
+            mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier)).ReturnsAsync(true);
+            mockImageCache.Setup(m => m.GetCachedImagePathAsync(authorAsin)).ReturnsAsync(relativePath);
+            mockImageCache.Setup(m => m.MoveToAuthorLibraryStorageAsync(authorAsin, null, false)).ReturnsAsync(relativePath);
+
+            using var httpClientForAudible = new System.Net.Http.HttpClient();
+            var audibleMock = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>());
+            var audnexusMock = new Mock<IAudnexusService>();
+
+            var mockRepo = new Mock<IAudiobookRepository>();
+            mockRepo.Setup(r => r.GetAuthorAsinByNameAsync(identifier)).ReturnsAsync(authorAsin);
+
+            var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_contentroot_author_marker_{Guid.NewGuid():N}");
+            var fullPath = Path.Join(tempRoot, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            File.WriteAllText(fullPath, "fake author image");
+
+            var mockPathService = new Mock<IApplicationPathService>();
+            mockPathService.SetupGet(p => p.ContentRootPath).Returns(tempRoot);
+
+            var controller = new ImagesController(mockImageCache.Object, Mock.Of<IAudiobookMetadataService>(), audibleMock.Object, audnexusMock.Object, mockRepo.Object, Mock.Of<ILogger<ImagesController>>(), mockPathService.Object, new LocalFileSystem());
+            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
+
+            var result = await controller.GetImage(identifier);
+
+            var fileResult = Assert.IsType<PhysicalFileResult>(result);
+            Assert.Equal(fullPath, fileResult.FileName);
+            audibleMock.Verify(a => a.LookupAuthorAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            audnexusMock.Verify(a => a.GetAuthorAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+
+            Directory.Delete(tempRoot, true);
+        }
+
+        [Fact]
+        public async Task GetImage_StoredAuthorAsinCachedImage_IsKept_WhenCandidateDownloadFails()
+        {
+            const string identifier = "Jane Doe";
+            const string authorAsin = "B00AUTHOR2";
+            const string tempRelative = "config/cache/images/temp/B00AUTHOR2.jpg";
+            const string authorRelative = "config/cache/images/authors/B00AUTHOR2.jpg";
+            const string candidateUrl = "https://audnexus.covers/candidate.jpg";
+
+            var mockImageCache = new Mock<IImageCacheService>();
+            mockImageCache.Setup(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null);
+            mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier)).ReturnsAsync(false);
+            mockImageCache.Setup(m => m.GetCachedImagePathAsync(authorAsin)).ReturnsAsync(tempRelative);
+            mockImageCache.Setup(m => m.MoveToAuthorLibraryStorageAsync(authorAsin, null, false)).ReturnsAsync(authorRelative);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(candidateUrl, identifier, false)).ReturnsAsync((string?)null);
+
+            using var httpClientForAudible = new System.Net.Http.HttpClient();
+            var audibleMock = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>());
+            audibleMock.Setup(a => a.LookupAuthorAsync(identifier, It.IsAny<string>())).ReturnsAsync((AuthorLookupItem?)null);
+            var audnexusMock = new Mock<IAudnexusService>();
+            audnexusMock.Setup(a => a.GetAuthorAsync(authorAsin, It.IsAny<string>(), It.IsAny<bool>()))
+                .ReturnsAsync(new AudnexusAuthorResponse { Asin = authorAsin, Name = identifier, Image = candidateUrl });
+
+            var mockRepo = new Mock<IAudiobookRepository>();
+            mockRepo.Setup(r => r.GetAuthorAsinByNameAsync(identifier)).ReturnsAsync(authorAsin);
+
+            var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_contentroot_author_candidate_{Guid.NewGuid():N}");
+            var fullPath = Path.Join(tempRoot, authorRelative);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            File.WriteAllText(fullPath, "fake author image");
+
+            var mockPathService = new Mock<IApplicationPathService>();
+            mockPathService.SetupGet(p => p.ContentRootPath).Returns(tempRoot);
+
+            var controller = new ImagesController(mockImageCache.Object, Mock.Of<IAudiobookMetadataService>(), audibleMock.Object, audnexusMock.Object, mockRepo.Object, Mock.Of<ILogger<ImagesController>>(), mockPathService.Object, new LocalFileSystem());
+            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
+
+            var result = await controller.GetImage(identifier);
+
+            var fileResult = Assert.IsType<PhysicalFileResult>(result);
+            Assert.Equal(fullPath, fileResult.FileName);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+            mockImageCache.Verify(m => m.MarkMissingAsync(It.IsAny<string>()), Times.Never);
+
+            Directory.Delete(tempRoot, true);
+        }
+
+        [Fact]
         public async Task GetImage_UsesStoredAuthorAsin_FromRepository_ToCallAudnexus_GetAuthor()
         {
             // Arrange
@@ -32,7 +121,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null).ReturnsAsync(relativePath);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier)).ReturnsAsync(relativePath);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>())).ReturnsAsync(relativePath);
 
             using var httpClientForAudible = new System.Net.Http.HttpClient();
             var audibleMock = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>());
@@ -63,7 +152,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             // Assert
             audnexusMock.Verify(a => a.GetAuthorAsync(authorAsin, It.IsAny<string>(), It.IsAny<bool>()), Times.Once);
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
 
             if (result is PhysicalFileResult fileResult)
             {

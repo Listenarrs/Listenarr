@@ -31,7 +31,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null).ReturnsAsync(relativePath);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier)).ReturnsAsync(relativePath);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>())).ReturnsAsync(relativePath);
 
             using var httpClientForAudible = new System.Net.Http.HttpClient();
             var audibleMock = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>());
@@ -55,7 +55,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             // Assert
             audnexusMock.Verify(a => a.GetAuthorAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()), Times.Once);
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
 
             if (result is PhysicalFileResult fileResult)
             {

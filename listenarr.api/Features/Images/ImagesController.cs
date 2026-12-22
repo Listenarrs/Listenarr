@@ -134,7 +134,8 @@ namespace Listenarr.Api.Features.Images
                 // Try to download and cache the image
                 try
                 {
-                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(url, identifier);
+                    // The caller supplied a direct URL, so try it even when a recent miss is cached.
+                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(url, identifier, honorMissingMarker: false);
                     if (!string.IsNullOrWhiteSpace(downloaded))
                     {
                         _logger.LogInformation("Downloaded image on demand for identifier: {Identifier}", LogRedaction.SanitizeText(identifier));
@@ -166,18 +167,6 @@ namespace Listenarr.Api.Features.Images
                 var hasRequestedImageUrl = !string.IsNullOrWhiteSpace(url);
                 if (!hasValidImagePath && !hasRequestedImageUrl)
                 {
-                    _logger.LogWarning("Image not found for identifier: {Identifier}", LogRedaction.SanitizeText(identifier));
-
-                    // A recent miss is remembered on disk so provider lookups are not repeated on every request.
-                    if (await _imageCacheService.IsKnownMissingAsync(identifier!))
-                    {
-                        _logger.LogDebug("Skipping image provider lookup for {Identifier}: a recent miss is cached", LogRedaction.SanitizeText(identifier));
-                        return CreatePlaceholderResult(
-                            logContext: "cached missing identifier",
-                            logValue: identifier,
-                            notFoundMessage: "Image not found");
-                    }
-
                     // Cache is missing and caller did not provide a URL. Try metadata providers:
                     // ASIN => Audible, then Audnexus; ISBN => OpenLibrary cover URL; author name/ASIN => author lookups.
                     var resolution = await _imageCandidateLookupWorkflow.TryResolveAsync(identifier!, relativePath, region);
@@ -185,9 +174,18 @@ namespace Listenarr.Api.Features.Images
 
                     if (relativePath == null)
                     {
-                        await _imageCacheService.MarkMissingAsync(identifier!);
+                        if (resolution.SkippedKnownMissing)
+                        {
+                            _logger.LogDebug("Skipping image provider lookup for {Identifier}: a recent miss is cached", LogRedaction.SanitizeText(identifier));
+                        }
+                        else
+                        {
+                            _logger.LogWarning("Image not found for identifier: {Identifier}", LogRedaction.SanitizeText(identifier));
+                            await _imageCacheService.MarkMissingAsync(identifier!);
+                        }
+
                         return CreatePlaceholderResult(
-                            logContext: "missing identifier",
+                            logContext: resolution.SkippedKnownMissing ? "cached missing identifier" : "missing identifier",
                             logValue: identifier,
                             notFoundMessage: "Image not found");
                     }

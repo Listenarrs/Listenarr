@@ -32,7 +32,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var mockImageCache = new Mock<IImageCacheService>();
 
             // Mock DownloadAndCache to return a relative path
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier)).ReturnsAsync(relativePath);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>())).ReturnsAsync(relativePath);
             // After download, GetCachedImagePathAsync returns the relativePath (first call null, second call returned path)
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null).ReturnsAsync(relativePath);
 
@@ -69,7 +69,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             // Assert
             mockMetadata.Verify(m => m.GetAudibleMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()), Times.Once);
             mockMetadata.Verify(m => m.GetMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()), Times.Once);
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
 
             if (result is PhysicalFileResult fileResult)
             {

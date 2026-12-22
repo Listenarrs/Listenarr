@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Net;
+using System.Net.Http.Headers;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
@@ -100,8 +102,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [Fact]
         public async Task MarkMissingAsync_WritesMarkerInNegativeCacheFolder_AndIsKnownMissingReturnsTrue()
         {
-            var layout = CreateCacheLayout();
-            using var service = layout.Service;
+            using var layout = new ImageCacheTestLayout();
+            var service = layout.Service;
 
             Assert.False(await service.IsKnownMissingAsync("B000MISS01"));
 
@@ -114,8 +116,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [Fact]
         public async Task IsKnownMissingAsync_ReturnsFalse_WhenMarkerIsOlderThanTheNegativeCacheWindow()
         {
-            var layout = CreateCacheLayout();
-            using var service = layout.Service;
+            using var layout = new ImageCacheTestLayout();
+            var service = layout.Service;
 
             await service.MarkMissingAsync("B000OLD001");
             var markerPath = Path.Join(layout.NegativeCachePath, "B000OLD001.missing");
@@ -128,8 +130,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [Fact]
         public async Task ClearMissingAsync_RemovesTheMarker()
         {
-            var layout = CreateCacheLayout();
-            using var service = layout.Service;
+            using var layout = new ImageCacheTestLayout();
+            var service = layout.Service;
 
             await service.MarkMissingAsync("B000CLEAR1");
             await service.ClearMissingAsync("B000CLEAR1");
@@ -141,8 +143,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [Fact]
         public async Task MoveToAuthorLibraryStorageAsync_ClearsTheMissingMarker()
         {
-            var layout = CreateCacheLayout();
-            using var service = layout.Service;
+            using var layout = new ImageCacheTestLayout();
+            var service = layout.Service;
 
             await service.MarkMissingAsync("AUTHOR123");
             var tempImage = Path.Join(layout.TempCachePath, "AUTHOR123.jpg");
@@ -158,8 +160,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [Fact]
         public async Task MoveToLibraryStorageAsync_PreservesSourceFileExtension()
         {
-            var layout = CreateCacheLayout();
-            using var service = layout.Service;
+            using var layout = new ImageCacheTestLayout();
+            var service = layout.Service;
 
             var tempImage = Path.Join(layout.TempCachePath, "BOOKPNG001.png");
             Directory.CreateDirectory(Path.GetDirectoryName(tempImage)!);
@@ -175,8 +177,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [Fact]
         public async Task MoveToSeriesLibraryStorageAsync_PreservesSourceFileExtension()
         {
-            var layout = CreateCacheLayout();
-            using var service = layout.Service;
+            using var layout = new ImageCacheTestLayout();
+            var service = layout.Service;
 
             var tempImage = Path.Join(layout.TempCachePath, "SERIESPNG1.webp");
             Directory.CreateDirectory(Path.GetDirectoryName(tempImage)!);
@@ -192,8 +194,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [Fact]
         public async Task MarkMissingAsync_DoesNotEscapeNegativeCacheRootForTraversalIdentifier()
         {
-            var layout = CreateCacheLayout();
-            using var service = layout.Service;
+            using var layout = new ImageCacheTestLayout();
+            var service = layout.Service;
 
             await service.MarkMissingAsync("../outside");
 
@@ -202,46 +204,267 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
             Assert.True(await service.IsKnownMissingAsync("../outside"));
         }
 
-        private sealed record CacheLayout(
-            ImageCacheService Service,
-            string RepoApiRoot,
-            string TempCachePath,
-            string LibraryCachePath,
-            string AuthorCachePath,
-            string SeriesCachePath,
-            string NegativeCachePath);
-
-        private CacheLayout CreateCacheLayout()
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_SkipsDownload_WhenFreshMissingMarkerExists()
         {
-            var tempRoot = Path.Join(FileService.GetTempPath(), Guid.NewGuid().ToString("N"));
-            var repoApiRoot = Path.Join(tempRoot, "listenarr.api");
-            var tempCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "temp");
-            var libraryCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "library");
-            var authorCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "authors");
-            var seriesCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "series");
-            var negativeCachePath = Path.Join(repoApiRoot, "config", "cache", "images", "negative");
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse());
+            var service = layout.Service;
+            await service.MarkMissingAsync("B000SKIP01");
 
-            var applicationPathService = new Mock<IApplicationPathService>();
-            applicationPathService.SetupGet(service => service.ContentRootPath).Returns(repoApiRoot);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "temp")).Returns(tempCachePath);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "library")).Returns(libraryCachePath);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "authors")).Returns(authorCachePath);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "series")).Returns(seriesCachePath);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "negative")).Returns(negativeCachePath);
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000SKIP01");
 
-            var service = new ImageCacheService(
-                Mock.Of<ILogger<ImageCacheService>>(),
-                new HttpClient(),
-                applicationPathService.Object);
-
-            return new CacheLayout(
-                service,
-                repoApiRoot,
-                tempCachePath,
-                libraryCachePath,
-                authorCachePath,
-                seriesCachePath,
-                negativeCachePath);
+            Assert.Null(path);
+            Assert.Equal(0, layout.HttpRequestCount);
+            Assert.True(await service.IsKnownMissingAsync("B000SKIP01"));
         }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_IgnoresFreshMissingMarker_WhenHonorFlagIsFalse()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse());
+            var service = layout.Service;
+            await service.MarkMissingAsync("B000FORCE1");
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000FORCE1", honorMissingMarker: false);
+
+            Assert.Equal("config/cache/images/temp/B000FORCE1.jpg", path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync("B000FORCE1"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_ReturnsExistingCachedImage_WhenFreshMissingMarkerExists()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse());
+            var service = layout.Service;
+            await service.MarkMissingAsync("B000EXIST1");
+            var tempImage = Path.Join(layout.TempCachePath, "B000EXIST1.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(tempImage)!);
+            await File.WriteAllBytesAsync(tempImage, new byte[] { 1, 2, 3, 4 });
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000EXIST1");
+
+            Assert.Equal("config/cache/images/temp/B000EXIST1.jpg", path);
+            Assert.Equal(0, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync("B000EXIST1"));
+        }
+
+        [Theory]
+        [InlineData(HttpStatusCode.NotFound)]
+        [InlineData(HttpStatusCode.Gone)]
+        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenServerReturnsDefinitiveMissingStatus(HttpStatusCode statusCode)
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse(statusCode));
+            var service = layout.Service;
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000404AA");
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.True(await service.IsKnownMissingAsync("B000404AA"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_DoesNotRecordMissingMarker_WhenServerReturnsServerError()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse(HttpStatusCode.InternalServerError));
+            var service = layout.Service;
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000500AA");
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync("B000500AA"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenContentTypeIsNotAnImage()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse(
+                mediaType: "text/html",
+                bytes: System.Text.Encoding.UTF8.GetBytes("<html></html>")));
+            var service = layout.Service;
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000HTML01");
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.True(await service.IsKnownMissingAsync("B000HTML01"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenImageIsPlaceholder()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse(mediaType: "image/gif", bytes: new byte[16]));
+            var service = layout.Service;
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000TINY01");
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.True(await service.IsKnownMissingAsync("B000TINY01"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenUrlIsBlocked()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse());
+            var service = layout.Service;
+
+            var path = await service.DownloadAndCacheImageAsync("http://localhost/cover.jpg", "B00BLOCKED");
+
+            Assert.Null(path);
+            Assert.Equal(0, layout.HttpRequestCount);
+            Assert.True(await service.IsKnownMissingAsync("B00BLOCKED"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenRedirectTargetIsBlocked()
+        {
+            using var layout = new ImageCacheTestLayout(_ =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.Found);
+                response.Headers.Location = new Uri("http://127.0.0.1/cover.jpg");
+                return response;
+            });
+            var service = layout.Service;
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B00REDIR01");
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.True(await service.IsKnownMissingAsync("B00REDIR01"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_ReturnsExistingCachedImage_WhenUrlIsBlocked()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse());
+            var service = layout.Service;
+            var libraryImage = Path.Join(layout.LibraryCachePath, "B000CACHE1.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(libraryImage)!);
+            await File.WriteAllBytesAsync(libraryImage, new byte[] { 1, 2, 3, 4 });
+
+            var path = await service.DownloadAndCacheImageAsync("http://localhost/cover.jpg", "B000CACHE1");
+
+            Assert.Equal("config/cache/images/library/B000CACHE1.jpg", path);
+            Assert.Equal(0, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync("B000CACHE1"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_DoesNotRefreshMarker_WhenSkippingFreshMarker()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse());
+            var service = layout.Service;
+            await service.MarkMissingAsync("B000SKIP02");
+            var markerPath = Path.Join(layout.NegativeCachePath, "B000SKIP02.missing");
+            File.SetLastWriteTimeUtc(markerPath, DateTime.UtcNow.AddHours(-2));
+            var expectedWriteTime = File.GetLastWriteTimeUtc(markerPath);
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000SKIP02");
+
+            Assert.Null(path);
+            Assert.Equal(0, layout.HttpRequestCount);
+            Assert.Equal(expectedWriteTime, File.GetLastWriteTimeUtc(markerPath));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_WithHonorFlagFalse_DoesNotRefreshExistingMarkerOnFailure()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse(HttpStatusCode.NotFound));
+            var service = layout.Service;
+            await service.MarkMissingAsync("B000NOMRK1");
+            var markerPath = Path.Join(layout.NegativeCachePath, "B000NOMRK1.missing");
+            File.SetLastWriteTimeUtc(markerPath, DateTime.UtcNow.AddHours(-2));
+            var expectedWriteTime = File.GetLastWriteTimeUtc(markerPath);
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000NOMRK1", honorMissingMarker: false);
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.True(await service.IsKnownMissingAsync("B000NOMRK1"));
+            Assert.Equal(expectedWriteTime, File.GetLastWriteTimeUtc(markerPath));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_DoesNotRecordMissingMarker_WhenTransportFails()
+        {
+            using var layout = new ImageCacheTestLayout(_ => throw new HttpRequestException("network down"));
+            var service = layout.Service;
+
+            var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B00NETFAIL");
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync("B00NETFAIL"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenUrlIsGreyPixelPlaceholder()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse());
+            var service = layout.Service;
+
+            var path = await service.DownloadAndCacheImageAsync("https://93.184.216.34/grey-pixel.gif", "B00GREY001");
+
+            Assert.Null(path);
+            Assert.Equal(0, layout.HttpRequestCount);
+            Assert.True(await service.IsKnownMissingAsync("B00GREY001"));
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_CandidateLoopContinues_AfterFailedCandidateWithHonorFlagFalse()
+        {
+            var requestCount = 0;
+            using var layout = new ImageCacheTestLayout(_ =>
+            {
+                requestCount++;
+                return requestCount == 1 ? ImageResponse(HttpStatusCode.NotFound) : ImageResponse();
+            });
+            var service = layout.Service;
+
+            var first = await service.DownloadAndCacheImageAsync("https://93.184.216.34/first.jpg", "B00FALL001", honorMissingMarker: false);
+            var second = await service.DownloadAndCacheImageAsync("https://93.184.216.34/second.jpg", "B00FALL001", honorMissingMarker: false);
+
+            Assert.Null(first);
+            Assert.Equal("config/cache/images/temp/B00FALL001.jpg", second);
+            Assert.Equal(2, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync("B00FALL001"));
+        }
+
+        [Fact]
+        public async Task MoveToAuthorLibraryStorageAsync_ReturnsExistingLibraryImage_WhenFreshMissingMarkerExists()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse());
+            var service = layout.Service;
+            await service.MarkMissingAsync("B000MOVE01");
+            var libraryImage = Path.Join(layout.LibraryCachePath, "B000MOVE01.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(libraryImage)!);
+            await File.WriteAllBytesAsync(libraryImage, new byte[] { 1, 2, 3, 4 });
+
+            var path = await service.MoveToAuthorLibraryStorageAsync("B000MOVE01", ImageUrl);
+
+            Assert.Equal("config/cache/images/library/B000MOVE01.jpg", path);
+            Assert.Equal(0, layout.HttpRequestCount);
+        }
+
+        private static HttpResponseMessage ImageResponse(
+            HttpStatusCode statusCode = HttpStatusCode.OK,
+            string mediaType = "image/jpeg",
+            byte[]? bytes = null)
+        {
+            var response = new HttpResponseMessage(statusCode);
+            if (statusCode == HttpStatusCode.OK)
+            {
+                var content = new ByteArrayContent(bytes ?? new byte[] { 1, 2, 3, 4 });
+                content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+                response.Content = content;
+            }
+
+            return response;
+        }
+
+        private const string ImageUrl = "https://93.184.216.34/cover.jpg";
     }
 }

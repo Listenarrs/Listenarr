@@ -42,7 +42,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier))
                 .ReturnsAsync((string?)null)
                 .ReturnsAsync(tempRelative);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier)).ReturnsAsync(tempRelative);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>())).ReturnsAsync(tempRelative);
             mockImageCache.Setup(m => m.MoveToLibraryStorageAsync(identifier, null)).ReturnsAsync(libraryRelative);
             mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier)).ReturnsAsync(false);
 
@@ -65,7 +65,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             // Then
             var fileResult = Assert.IsType<PhysicalFileResult>(result);
             Assert.Equal(libraryFullPath, fileResult.FileName);
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
             mockImageCache.Verify(m => m.MoveToLibraryStorageAsync(identifier, null), Times.Once);
             mockImageCache.Verify(m => m.MarkMissingAsync(It.IsAny<string>()), Times.Never);
         }
@@ -160,7 +160,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier))
                 .ReturnsAsync((string?)null)
                 .ReturnsAsync(tempRelative);
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier)).ReturnsAsync(tempRelative);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>())).ReturnsAsync(tempRelative);
             mockImageCache.Setup(m => m.MoveToAuthorLibraryStorageAsync(identifier, null)).ReturnsAsync(authorRelative);
             mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier)).ReturnsAsync(false);
 
@@ -264,7 +264,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 || result is RedirectResult redirect && redirect.Url == "/placeholder.svg",
                 $"Expected placeholder response, got {result.GetType().Name}");
             mockImageCache.Verify(m => m.MarkMissingAsync(identifier), Times.Once);
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
         }
 
         [Fact]
