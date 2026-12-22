@@ -942,5 +942,78 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
             Assert.Equal(0, imageCacheLayout.HttpRequestCount);
             Assert.True(await imageCacheLayout.Service.IsKnownMissingAsync("AUTHOR123"));
         }
+
+        [Fact]
+        public async Task RefreshAuthor_IgnoresFreshMissingMarker_AndCachesRefreshedImage()
+        {
+            using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+            using var imageCacheLayout = new ImageCacheTestLayout(_ => ImageCacheTestLayout.CreateImageResponse());
+            await imageCacheLayout.Service.MarkMissingAsync("AUTHOR123");
+            var metadataService = new Mock<IAudiobookMetadataService>();
+            var audible = CreateAudibleServiceMock();
+            var audnexus = new Mock<IAudnexusService>();
+            var audiobookRepository = new Mock<IAudiobookRepository>();
+            var asinLookup = new Mock<IAsinLookupService>();
+            var authorCatalogService = new Mock<IAuthorCatalogService>();
+            var seriesCatalogService = new Mock<ISeriesCatalogService>();
+            var logger = new Mock<ILogger<MetadataController>>();
+
+            audiobookRepository
+                .Setup(repository => repository.UpsertCachedAuthorAsync(It.IsAny<AuthorCacheEntry>()))
+                .ReturnsAsync((AuthorCacheEntry entry) => entry);
+
+            audible
+                .Setup(service => service.LookupAuthorAsync("Andy Weir", "us"))
+                .ReturnsAsync(new AuthorLookupItem
+                {
+                    Asin = "AUTHOR123",
+                    Name = "Andy Weir",
+                    Image = "https://93.184.216.34/andy-weir.jpg",
+                    Description = "Fresh biography"
+                });
+            audible
+                .Setup(service => service.GetAuthorByAsinAsync("AUTHOR123", "us"))
+                .ReturnsAsync(new AuthorLookupItem
+                {
+                    Asin = "AUTHOR123",
+                    Name = "Andy Weir",
+                    Image = "https://93.184.216.34/andy-weir.jpg",
+                    Description = "Fresh biography"
+                });
+
+            audnexus
+                .Setup(service => service.GetAuthorAsync("AUTHOR123", "us", false))
+                .ReturnsAsync((AudnexusAuthorResponse?)null);
+            audnexus
+                .Setup(service => service.SearchAuthorsAsync("Andy Weir", "us"))
+                .ReturnsAsync(new List<AudnexusAuthorSearchResult>());
+
+            var controller = new MetadataController(
+                metadataService.Object,
+                audible.Object,
+                audnexus.Object,
+                imageCacheLayout.Service,
+                memoryCache,
+                audiobookRepository.Object,
+                asinLookup.Object,
+                authorCatalogService.Object,
+                seriesCatalogService.Object,
+                logger.Object);
+
+            var result = await controller.RefreshAuthor(new MetadataController.AuthorLookupRefreshRequest
+            {
+                Name = "Andy Weir",
+                Region = "us"
+            });
+
+            var ok = Assert.IsType<OkObjectResult>(result.Result);
+            var payload = Assert.IsType<MetadataController.AuthorLookupResponse>(ok.Value);
+
+            Assert.Equal("AUTHOR123", payload.Asin);
+            Assert.Equal("/config/cache/images/authors/AUTHOR123.jpg", payload.CachedPath);
+            Assert.Equal(1, imageCacheLayout.HttpRequestCount);
+            Assert.False(await imageCacheLayout.Service.IsKnownMissingAsync("AUTHOR123"));
+            Assert.True(File.Exists(Path.Join(imageCacheLayout.AuthorCachePath, "AUTHOR123.jpg")));
+        }
     }
 }

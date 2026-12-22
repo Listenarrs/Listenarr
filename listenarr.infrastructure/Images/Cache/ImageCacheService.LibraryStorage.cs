@@ -99,18 +99,23 @@ namespace Listenarr.Infrastructure.Images.Cache
 
                 if (forceRefresh && !string.IsNullOrWhiteSpace(imageUrl))
                 {
-                    var restored = await ImageCacheRefreshWorkflow.RefreshWithBackupAsync(
+                    var refresh = await TryForceRefreshImageAsync(
+                        identifier,
+                        imageUrl,
                         authorPath,
                         tempPath,
-                        _authorImagePath,
-                        _tempCachePath,
-                        () => DownloadAndCacheImageAsync(imageUrl, identifier, honorMissingMarker),
-                        GetRelativePath);
-                    if (!string.IsNullOrWhiteSpace(restored))
+                        _authorImagePath);
+                    if (!string.IsNullOrWhiteSpace(refresh.RestoredPath))
                     {
-                        await ClearMissingAsync(identifier);
-                        return restored;
+                        return refresh.RestoredPath;
                     }
+
+                    if (!refresh.RefreshedTempAvailable)
+                    {
+                        return null;
+                    }
+
+                    tempPath = GetImagePath(identifier, _tempCachePath);
                 }
 
                 // Check if already in author storage
@@ -186,18 +191,23 @@ namespace Listenarr.Infrastructure.Images.Cache
 
                 if (forceRefresh && !string.IsNullOrWhiteSpace(imageUrl))
                 {
-                    var restored = await ImageCacheRefreshWorkflow.RefreshWithBackupAsync(
+                    var refresh = await TryForceRefreshImageAsync(
+                        identifier,
+                        imageUrl,
                         seriesPath,
                         tempPath,
-                        _seriesImagePath,
-                        _tempCachePath,
-                        () => DownloadAndCacheImageAsync(imageUrl, identifier, honorMissingMarker),
-                        GetRelativePath);
-                    if (!string.IsNullOrWhiteSpace(restored))
+                        _seriesImagePath);
+                    if (!string.IsNullOrWhiteSpace(refresh.RestoredPath))
                     {
-                        await ClearMissingAsync(identifier);
-                        return restored;
+                        return refresh.RestoredPath;
                     }
+
+                    if (!refresh.RefreshedTempAvailable)
+                    {
+                        return null;
+                    }
+
+                    tempPath = GetImagePath(identifier, _tempCachePath);
                 }
 
                 if (File.Exists(seriesPath))
@@ -330,6 +340,34 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
 
             return Task.CompletedTask;
+        }
+
+        private async Task<(string? RestoredPath, bool RefreshedTempAvailable)> TryForceRefreshImageAsync(
+            string identifier,
+            string imageUrl,
+            string destinationPath,
+            string tempPath,
+            string destinationRoot)
+        {
+            // An explicit refresh must bypass a fresh negative-cache marker.
+            var restored = await ImageCacheRefreshWorkflow.RefreshWithBackupAsync(
+                destinationPath,
+                tempPath,
+                destinationRoot,
+                _tempCachePath,
+                () => DownloadAndCacheImageAsync(imageUrl, identifier, honorMissingMarker: false),
+                GetRelativePath);
+
+            if (!string.IsNullOrWhiteSpace(restored))
+            {
+                await ClearMissingAsync(identifier);
+                return (restored, false);
+            }
+
+            // RefreshWithBackupAsync returns null after a successful download (which writes a
+            // temp file, possibly with another extension) or after a failed download when no
+            // previous image existed. Only continue when a refreshed temp image is on disk.
+            return (null, File.Exists(GetImagePath(identifier, _tempCachePath)));
         }
 
         private string GetImagePath(string identifier, string basePath)

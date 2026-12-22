@@ -68,6 +68,7 @@ namespace Listenarr.Infrastructure.Images.Jobs
             using var scope = scopeFactory.CreateScope();
             var imageCacheService = scope.ServiceProvider.GetRequiredService<IImageCacheService>();
             await imageCacheService.ClearTempCacheAsync();
+            await imageCacheService.ClearExpiredMissingMarkersAsync();
             logger.LogInformation("Daily image cache cleanup completed successfully");
         }
     }

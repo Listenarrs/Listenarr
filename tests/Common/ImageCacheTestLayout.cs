@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Net;
+using System.Net.Http.Headers;
 
 namespace Listenarr.Tests.Common
 {
@@ -23,8 +24,8 @@ namespace Listenarr.Tests.Common
     {
         public ImageCacheTestLayout(Func<HttpRequestMessage, HttpResponseMessage>? respond = null)
         {
-            var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_imagecache_{Guid.NewGuid():N}");
-            RepoApiRoot = Path.Join(tempRoot, "listenarr.api");
+            TempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_imagecache_{Guid.NewGuid():N}");
+            RepoApiRoot = Path.Join(TempRoot, "listenarr.api");
             TempCachePath = Path.Join(RepoApiRoot, "config", "cache", "images", "temp");
             LibraryCachePath = Path.Join(RepoApiRoot, "config", "cache", "images", "library");
             AuthorCachePath = Path.Join(RepoApiRoot, "config", "cache", "images", "authors");
@@ -51,6 +52,7 @@ namespace Listenarr.Tests.Common
         public ImageCacheService Service { get; }
         public StubImageHttpMessageHandler Handler { get; }
         public int HttpRequestCount => Handler.RequestCount;
+        public string TempRoot { get; }
         public string RepoApiRoot { get; }
         public string TempCachePath { get; }
         public string LibraryCachePath { get; }
@@ -58,9 +60,38 @@ namespace Listenarr.Tests.Common
         public string SeriesCachePath { get; }
         public string NegativeCachePath { get; }
 
+        public static HttpResponseMessage CreateImageResponse(
+            HttpStatusCode statusCode = HttpStatusCode.OK,
+            string mediaType = "image/jpeg",
+            byte[]? bytes = null)
+        {
+            var response = new HttpResponseMessage(statusCode);
+            if (statusCode == HttpStatusCode.OK)
+            {
+                var content = new ByteArrayContent(bytes ?? new byte[] { 1, 2, 3, 4 });
+                content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+                response.Content = content;
+            }
+
+            return response;
+        }
+
         public void Dispose()
         {
             Service.Dispose();
+            try
+            {
+                if (Directory.Exists(TempRoot))
+                {
+                    Directory.Delete(TempRoot, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
     }
 

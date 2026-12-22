@@ -134,7 +134,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 return false;
             }
 
-            var host = uri.Host ?? string.Empty;
+            var host = uri.DnsSafeHost ?? string.Empty;
             if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
                 || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
                 || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
@@ -143,7 +143,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 return false;
             }
 
-            if (IPAddress.TryParse(host, out var ip) && IsPrivateOrLoopback(ip))
+            if (IPAddress.TryParse(host, out var ip) && SecurityRequestUtils.IsPrivateOrLoopback(ip))
             {
                 reason = "Private or loopback IP targets are not allowed";
                 return false;
@@ -156,7 +156,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         {
             try
             {
-                var host = uri.Host;
+                var host = uri.DnsSafeHost;
                 if (string.IsNullOrWhiteSpace(host))
                 {
                     return false;
@@ -164,7 +164,7 @@ namespace Listenarr.Infrastructure.Images.Cache
 
                 if (IPAddress.TryParse(host, out var ip))
                 {
-                    return !IsPrivateOrLoopback(ip);
+                    return !SecurityRequestUtils.IsPrivateOrLoopback(ip);
                 }
 
                 var addresses = await Dns.GetHostAddressesAsync(host);
@@ -174,7 +174,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                     return false;
                 }
 
-                var privateOrLoopback = addresses.FirstOrDefault(IsPrivateOrLoopback);
+                var privateOrLoopback = addresses.FirstOrDefault(SecurityRequestUtils.IsPrivateOrLoopback);
                 if (privateOrLoopback != null)
                 {
                     _logger.LogWarning(
@@ -207,35 +207,65 @@ namespace Listenarr.Infrastructure.Images.Cache
                 || (int)statusCode == 308;
         }
 
-        private static bool IsPrivateOrLoopback(IPAddress ip)
+        /// <summary>
+        /// Resolves the target host again at connect time, rejects private or loopback results,
+        /// and connects to a validated address so DNS rebinding cannot reach a blocked network.
+        /// </summary>
+        public static async ValueTask<Stream> ConnectToValidatedAddressAsync(
+            SocketsHttpConnectionContext context,
+            CancellationToken cancellationToken)
         {
-            if (ip.IsIPv4MappedToIPv6)
+            var host = context.DnsEndPoint.Host;
+            var port = context.DnsEndPoint.Port;
+            if (host.StartsWith('[') && host.EndsWith(']'))
             {
-                ip = ip.MapToIPv4();
+                host = host[1..^1];
             }
 
-            if (IPAddress.IsLoopback(ip)) return true;
+            var addresses = IPAddress.TryParse(host, out var literal)
+                ? [literal]
+                : await Dns.GetHostAddressesAsync(host, cancellationToken);
 
-            if (ip.AddressFamily == AddressFamily.InterNetwork)
+            if (addresses.Length == 0)
             {
-                var b = ip.GetAddressBytes();
-                if (b[0] == 10) return true;
-                if (b[0] == 127) return true;
-                if (b[0] == 169 && b[1] == 254) return true;
-                if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
-                if (b[0] == 192 && b[1] == 168) return true;
-                return false;
+                throw new HttpRequestException($"DNS resolution returned no addresses while connecting to image host {host}.");
             }
 
-            if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+            var blocked = addresses.FirstOrDefault(SecurityRequestUtils.IsPrivateOrLoopback);
+            if (blocked != null)
             {
-                if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal) return true;
-                var b = ip.GetAddressBytes();
-                if (b.Length > 0 && (b[0] & 0xFE) == 0xFC) return true;
-                return false;
+                throw new HttpRequestException(
+                    $"Blocked image connection to {host}: DNS resolved to private or loopback address {blocked}.");
             }
 
-            return false;
+            Exception? lastError = null;
+            foreach (var address in addresses)
+            {
+                var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+                {
+                    NoDelay = true
+                };
+
+                try
+                {
+                    await socket.ConnectAsync(new IPEndPoint(address, port), cancellationToken);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch (OperationCanceledException)
+                {
+                    socket.Dispose();
+                    throw;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
+                {
+                    socket.Dispose();
+                    lastError = ex;
+                }
+            }
+
+            throw new HttpRequestException(
+                $"Failed to connect to image host {host} on port {port}.",
+                lastError);
         }
     }
 

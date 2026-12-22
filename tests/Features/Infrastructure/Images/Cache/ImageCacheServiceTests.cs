@@ -16,7 +16,6 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Net;
-using System.Net.Http.Headers;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
@@ -305,13 +304,18 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
             Assert.True(await service.IsKnownMissingAsync("B000TINY01"));
         }
 
-        [Fact]
-        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenUrlIsBlocked()
+        [Theory]
+        [InlineData("http://localhost/cover.jpg")]
+        [InlineData("http://0.0.0.0/cover.jpg")]
+        [InlineData("http://100.64.0.1/cover.jpg")]
+        [InlineData("http://[::1]/cover.jpg")]
+        [InlineData("http://[::ffff:10.0.0.1]/cover.jpg")]
+        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenUrlIsBlocked(string blockedUrl)
         {
             using var layout = new ImageCacheTestLayout(_ => ImageResponse());
             var service = layout.Service;
 
-            var path = await service.DownloadAndCacheImageAsync("http://localhost/cover.jpg", "B00BLOCKED");
+            var path = await service.DownloadAndCacheImageAsync(blockedUrl, "B00BLOCKED");
 
             Assert.Null(path);
             Assert.Equal(0, layout.HttpRequestCount);
@@ -449,20 +453,93 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
             Assert.Equal(0, layout.HttpRequestCount);
         }
 
+        [Fact]
+        public async Task MoveToAuthorLibraryStorageAsync_WithForceRefresh_IgnoresFreshMissingMarkerAndReplacesImage()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageCacheTestLayout.CreateImageResponse());
+            var service = layout.Service;
+            await service.MarkMissingAsync("AUTHOR123");
+            var authorImage = Path.Join(layout.AuthorCachePath, "AUTHOR123.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(authorImage)!);
+            await File.WriteAllBytesAsync(authorImage, new byte[] { 9, 9, 9, 9 });
+
+            var path = await service.MoveToAuthorLibraryStorageAsync("AUTHOR123", ImageUrl, forceRefresh: true);
+
+            Assert.Equal("config/cache/images/authors/AUTHOR123.jpg", path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync("AUTHOR123"));
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(authorImage));
+        }
+
+        [Fact]
+        public async Task MoveToSeriesLibraryStorageAsync_WithForceRefresh_IgnoresFreshMissingMarkerAndReplacesImage()
+        {
+            using var layout = new ImageCacheTestLayout(_ => ImageCacheTestLayout.CreateImageResponse());
+            var service = layout.Service;
+            await service.MarkMissingAsync("SERIES123");
+            var seriesImage = Path.Join(layout.SeriesCachePath, "SERIES123.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(seriesImage)!);
+            await File.WriteAllBytesAsync(seriesImage, new byte[] { 9, 9, 9, 9 });
+
+            var path = await service.MoveToSeriesLibraryStorageAsync("SERIES123", ImageUrl, forceRefresh: true);
+
+            Assert.Equal("config/cache/images/series/SERIES123.jpg", path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync("SERIES123"));
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(seriesImage));
+        }
+
+        [Fact]
+        public async Task MoveToAuthorLibraryStorageAsync_WithForceRefresh_ReturnsNullAfterSingleFailedAttempt()
+        {
+            using var layout = new ImageCacheTestLayout(_ =>
+                ImageCacheTestLayout.CreateImageResponse(HttpStatusCode.NotFound));
+            var service = layout.Service;
+
+            var path = await service.MoveToAuthorLibraryStorageAsync("AUTHOR123", ImageUrl, forceRefresh: true);
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+        }
+
+        [Fact]
+        public async Task MoveToAuthorLibraryStorageAsync_WithForceRefresh_MovesRefreshedPngIntoAuthorStorage()
+        {
+            using var layout = new ImageCacheTestLayout(_ =>
+                ImageCacheTestLayout.CreateImageResponse(mediaType: "image/png"));
+            var service = layout.Service;
+
+            var path = await service.MoveToAuthorLibraryStorageAsync("AUTHOR123", ImageUrl, forceRefresh: true);
+
+            Assert.Equal("config/cache/images/authors/AUTHOR123.png", path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.True(File.Exists(Path.Join(layout.AuthorCachePath, "AUTHOR123.png")));
+        }
+
+        [Fact]
+        public async Task ClearExpiredMissingMarkersAsync_RemovesOnlyExpiredMarkers()
+        {
+            using var layout = new ImageCacheTestLayout();
+            var service = layout.Service;
+            await service.MarkMissingAsync("B000OLD001");
+            await service.MarkMissingAsync("B000FRESH1");
+            var oldMarker = Path.Join(layout.NegativeCachePath, "B000OLD001.missing");
+            var freshMarker = Path.Join(layout.NegativeCachePath, "B000FRESH1.missing");
+            File.SetLastWriteTimeUtc(oldMarker, DateTime.UtcNow - TimeSpan.FromHours(25));
+
+            await service.ClearExpiredMissingMarkersAsync();
+
+            Assert.False(File.Exists(oldMarker));
+            Assert.True(File.Exists(freshMarker));
+            Assert.True(await service.IsKnownMissingAsync("B000FRESH1"));
+        }
+
         private static HttpResponseMessage ImageResponse(
             HttpStatusCode statusCode = HttpStatusCode.OK,
             string mediaType = "image/jpeg",
             byte[]? bytes = null)
         {
-            var response = new HttpResponseMessage(statusCode);
-            if (statusCode == HttpStatusCode.OK)
-            {
-                var content = new ByteArrayContent(bytes ?? new byte[] { 1, 2, 3, 4 });
-                content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
-                response.Content = content;
-            }
-
-            return response;
+            return ImageCacheTestLayout.CreateImageResponse(statusCode, mediaType, bytes);
         }
 
         private const string ImageUrl = "https://93.184.216.34/cover.jpg";

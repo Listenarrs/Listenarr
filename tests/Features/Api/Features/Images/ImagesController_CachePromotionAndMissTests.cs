@@ -17,6 +17,7 @@
  */
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Images
 {
@@ -370,6 +371,36 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             Assert.Equal(authorFullPath, fileResult.FileName);
             mockImageCache.Verify(m => m.MoveToAuthorLibraryStorageAsync(authorAsin, null, false), Times.Once);
             mockImageCache.Verify(m => m.MarkMissingAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task DeleteImage_RemovesCachedImageAndClearsMissingMarker()
+        {
+            // Given
+            using var layout = new ImageCacheTestLayout();
+            var identifier = "AUTHOR123";
+            var authorImage = Path.Join(layout.AuthorCachePath, $"{identifier}.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(authorImage)!);
+            await File.WriteAllBytesAsync(authorImage, new byte[] { 1, 2, 3, 4 });
+            await layout.Service.MarkMissingAsync(identifier);
+
+            using var audibleHttpClient = new HttpClient();
+            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
+            var controller = CreateController(
+                layout.Service,
+                Mock.Of<IAudiobookMetadataService>(),
+                audibleMock.Object,
+                Mock.Of<IAudnexusService>(),
+                Mock.Of<IAudiobookRepository>(),
+                layout.RepoApiRoot);
+
+            // When
+            var result = await controller.DeleteImage(identifier);
+
+            // Then
+            Assert.IsType<OkObjectResult>(result);
+            Assert.False(File.Exists(authorImage));
+            Assert.False(await layout.Service.IsKnownMissingAsync(identifier));
         }
 
         private static string CreateTempRoot(string scenario)

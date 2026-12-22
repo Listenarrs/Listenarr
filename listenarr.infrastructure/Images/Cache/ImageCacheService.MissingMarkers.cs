@@ -27,7 +27,8 @@ namespace Listenarr.Infrastructure.Images.Cache
         /// Returns true when an empty marker file for this identifier exists in the negative
         /// cache folder and is younger than <see cref="NegativeCacheDuration"/>. Marker age is
         /// read from the file's last write time so no extra database or index is needed.
-        /// Expired markers are removed on read so the folder does not grow without bound.
+        /// Expired markers are removed on read, and the daily cleanup job also removes markers
+        /// that are never read again.
         /// </summary>
         public Task<bool> IsKnownMissingAsync(string identifier)
         {
@@ -98,7 +99,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         }
 
         /// <summary>
-        /// Removes the missing-image marker after a real image has been cached for the identifier.
+        /// Removes the missing-image marker after a real image is cached or a cached image is deleted.
         /// </summary>
         public Task ClearMissingAsync(string identifier)
         {
@@ -122,6 +123,62 @@ namespace Listenarr.Infrastructure.Images.Cache
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 _logger.LogDebug(ex, "Failed to clear negative image cache marker for {Identifier}", LogRedaction.SanitizeText(identifier));
+            }
+
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// Removes expired missing-image markers so markers for identifiers that are never
+        /// requested again do not stay in the negative cache folder forever.
+        /// </summary>
+        public Task ClearExpiredMissingMarkersAsync()
+        {
+            try
+            {
+                if (!Directory.Exists(_negativeCachePath))
+                {
+                    return Task.CompletedTask;
+                }
+
+                var cutoff = DateTime.UtcNow - NegativeCacheDuration;
+                var deleted = 0;
+
+                foreach (var markerPath in Directory.EnumerateFiles(_negativeCachePath, "*" + MissingMarkerExtension, SearchOption.TopDirectoryOnly))
+                {
+                    try
+                    {
+                        if (File.GetLastWriteTimeUtc(markerPath) >= cutoff)
+                        {
+                            continue;
+                        }
+
+                        if (!FileSystemSafety.TryValidateMutationTarget(markerPath, [_negativeCachePath], out var safePath, out var reason))
+                        {
+                            _logger.LogWarning(
+                                "Blocked negative image cache cleanup for {File}: {Reason}",
+                                LogRedaction.SanitizeFilePath(markerPath),
+                                LogRedaction.SanitizeText(reason));
+                            continue;
+                        }
+
+                        File.Delete(safePath);
+                        deleted++;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
+                    {
+                        _logger.LogWarning(ex, "Failed to delete expired negative image cache marker {File}", LogRedaction.SanitizeFilePath(markerPath));
+                    }
+                }
+
+                if (deleted > 0)
+                {
+                    _logger.LogInformation("Removed {Count} expired negative image cache markers", deleted);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
+            {
+                _logger.LogWarning(ex, "Failed to clean expired negative image cache markers");
             }
 
             return Task.CompletedTask;

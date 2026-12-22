@@ -191,6 +191,7 @@ namespace Listenarr.Api.Features.Library
                             }
 
                             _fileSystem.DeleteFile(safePath);
+                            await _imageCacheService.ClearMissingAsync(audiobook.Asin);
                             _logger.LogInformation("Deleted cached image for ASIN {Asin}", LogRedaction.SanitizeText(audiobook.Asin));
                             return 1;
                         }
@@ -248,6 +249,7 @@ namespace Listenarr.Api.Features.Library
                         }
 
                         _fileSystem.DeleteFile(safePath);
+                        await _imageCacheService.ClearMissingAsync(identifier);
                         _logger.LogInformation("Deleted cached image for identifier (from ImageUrl): {Identifier}", LogRedaction.SanitizeText(identifier));
                         return 1;
                     }

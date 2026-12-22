@@ -35,9 +35,13 @@ namespace Listenarr.Application.Audiobooks.Contracts
         /// </summary>
         Task MarkMissingAsync(string identifier);
         /// <summary>
-        /// Removes a missing-image marker after a real image has been cached for the identifier.
+        /// Removes a missing-image marker after a real image is cached or a cached image is deleted.
         /// </summary>
         Task ClearMissingAsync(string identifier);
         Task ClearTempCacheAsync();
+        /// <summary>
+        /// Removes expired missing-image markers from the negative cache folder.
+        /// </summary>
+        Task ClearExpiredMissingMarkersAsync();
     }
 }

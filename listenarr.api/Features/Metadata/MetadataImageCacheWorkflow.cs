@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Common;
 
 namespace Listenarr.Api.Features.Metadata
 {
@@ -158,7 +159,7 @@ namespace Listenarr.Api.Features.Metadata
 
                 // Temporary images are deleted by the nightly cleanup. Promote them to their
                 // permanent folder before handing the path to the client.
-                if (IsTemporaryImagePath(diskPath))
+                if (ImageCachePathRules.IsTemporaryPath(diskPath))
                 {
                     var promotedPath = await promoteTemporaryImage(asin);
                     if (!string.IsNullOrWhiteSpace(promotedPath))
@@ -174,12 +175,6 @@ namespace Listenarr.Api.Features.Metadata
                 _logger.LogWarning(ex, "Failed to resolve cached image path for ASIN {Asin}", asin);
                 return null;
             }
-        }
-
-        private static bool IsTemporaryImagePath(string relativePath)
-        {
-            var normalized = "/" + relativePath.Replace('\\', '/').TrimStart('/');
-            return normalized.Contains("/cache/images/temp/", StringComparison.OrdinalIgnoreCase);
         }
     }
 }
