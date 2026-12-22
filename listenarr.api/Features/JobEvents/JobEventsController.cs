@@ -35,7 +35,10 @@ public sealed class JobEventsController(IJobEventDispatcher dispatcher) : Contro
     /// sends it (a command without them is refused with <c>origin_required</c>). Every command is idempotent by
     /// its job, so a repeat (a retry, another tab) answers the state without acting again. The answer is the
     /// command's typed response; a refusal is a <see cref="JobEventError"/> with a code. The ids must be UUIDs
-    /// (400 invalid_payload naming the field). A <c>resend</c> flag tells the tab's first send from its resend.
+    /// (400 invalid_payload naming the field). A <c>resend</c> flag tells the tab's first send from its resend: left
+    /// out it is a first send, and a null is refused as invalid_payload. A field of the envelope itself with a wrong
+    /// type (a number for <c>jobType</c>, say) is refused by the framework with its ProblemDetails 400, not by this
+    /// service's error body.
     /// A <c>fail</c> of an active scan from a browser and tab that neither started it nor joined it is refused
     /// with 403 not_a_participant.
     /// </summary>

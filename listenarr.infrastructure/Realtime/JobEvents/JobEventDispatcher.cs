@@ -29,9 +29,9 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
         private const string BrowserIdField = "browserId";
         private const string SessionIdField = "sessionId";
         private const string ResendField = "resend";
-        // Only the 36-character form with hyphens: braces or none would be other spellings of the same id
+        // Only the form with hyphens: braces or none would be other spellings of the same id
         private const string UuidFormat = "D";
-        private readonly IReadOnlyList<IJobEventHandler> _handlers = Registered(handlers);
+        private readonly IReadOnlyList<IJobEventHandler> _handlers = handlers.ToList();
 
         public async Task<JobHandlerResult> ExecuteCommandAsync(JobCommandEnvelope envelope, CancellationToken cancellationToken)
         {
@@ -39,7 +39,7 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
                 return Refuse(JobEventErrorCodes.OriginRequired, "A command carries the browserId and the sessionId of its sender.");
             // Stored in every job and event and sent to every tab, so their size is bounded: the page makes them UUIDs
             var notUuids = new[] { (BrowserIdField, envelope.BrowserId), (SessionIdField, envelope.SessionId) }
-                .Where(id => !IsUuid(id.Item2!))
+                .Where(id => !Guid.TryParseExact(id.Item2, UuidFormat, out _))
                 .Select(id => new JobFieldError(id.Item1, "Must be a UUID."))
                 .ToArray();
             if (notUuids.Length > 0) return JobHandlerResult.InvalidPayload(notUuids);
@@ -52,7 +52,7 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
             if (!JobPayloadBinder.TryBind(command.RequestType, envelope.Payload, out var request, out var fieldErrors))
                 return JobHandlerResult.InvalidPayload([.. fieldErrors]);
             return await command.Handle(
-                new JobCommandContext(new JobEventOrigin(Normalized(envelope.BrowserId), Normalized(envelope.SessionId)), envelope.Resend is true),
+                new JobCommandContext(new JobEventOrigin(CanonicalUuid(envelope.BrowserId), CanonicalUuid(envelope.SessionId)), envelope.Resend is true),
                 request!,
                 cancellationToken);
         }
@@ -70,27 +70,10 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
             return await query.Handle(request!, cancellationToken);
         }
 
-        // The same UUID in upper and lower case is one browser: origins are compared as the strings they hold
-        private static string Normalized(string uuid) => uuid.ToLowerInvariant();
-
-        // One handler per job type, and every request type checked once here, so a registration the service can't serve
-        // fails at startup instead of at the first request
-        private static IReadOnlyList<IJobEventHandler> Registered(IEnumerable<IJobEventHandler> handlers)
-        {
-            var registered = handlers.ToList();
-            var twice = registered.GroupBy(handler => handler.JobType).FirstOrDefault(group => group.Count() > 1);
-            if (twice != null)
-                throw new InvalidOperationException($"Two job event handlers are registered for the job type {twice.Key}.");
-            foreach (var handler in registered)
-            {
-                foreach (var command in handler.Commands) JobPayloadBinder.EnsureBindable(command.RequestType);
-                foreach (var query in handler.Queries) JobPayloadBinder.EnsureBindable(query.RequestType);
-            }
-
-            return registered;
-        }
-
-        private static bool IsUuid(string value) => Guid.TryParseExact(value, UuidFormat, out _);
+        // Parsed, not just checked: TryParseExact lets white space around the 36 characters through, so the id that is
+        // stored, compared and sent to every tab is the parsed one, lower case without padding. The same browser in any
+        // spelling is then one origin (and one participant, one joiner)
+        private static string CanonicalUuid(string uuid) => Guid.ParseExact(uuid, UuidFormat).ToString(UuidFormat);
 
         private IJobEventHandler? HandlerOf(string? jobType) =>
             _handlers.FirstOrDefault(candidate => candidate.JobType == jobType);

@@ -32,8 +32,9 @@ namespace Listenarr.Application.Realtime.JobEvents
         public const int DefaultMaxReplayRanges = 20;
         public const int DefaultSendAttempts = 3;
         public static readonly TimeSpan DefaultSendRetryDelay = TimeSpan.FromMilliseconds(500);
-        // One send of one event: a hub connection that never answers counts as a failed attempt, so it can't
-        // hold up the events of every type behind it
+        // One send of one event: a hub connection that never answers counts as a failed attempt. The one sender takes
+        // the events in order, so a stuck event still holds the events of every type behind it for its whole retry
+        // series (SendAttempts timeouts and the delays between them, about 31 s by default); the timeout only ends it
         public static readonly TimeSpan DefaultSendTimeout = TimeSpan.FromSeconds(10);
 
         public int PendingPerType { get; init; } = DefaultPendingPerType;

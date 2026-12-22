@@ -39,6 +39,8 @@ namespace Listenarr.Infrastructure.Realtime.DependencyInjection
                 services.AddScoped<IJobEventHandler>(provider => provider.GetRequiredService<UnmatchedScanJobEventHandler>());
             }
             services.TryAddScoped<IJobEventDispatcher, JobEventDispatcher>();
+            // The handlers are checked once when the host starts, not on every request
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, JobEventHandlerValidationService>());
             return services;
         }
 

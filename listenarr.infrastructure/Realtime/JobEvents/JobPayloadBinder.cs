@@ -40,8 +40,8 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
         // The fields of a request type never change: reflected once per type, not on every request
         private static readonly ConcurrentDictionary<Type, List<Field>> FieldsByType = new();
 
-        // Called when a handler is registered: a request type without a public constructor can't be bound, and is
-        // found at startup rather than by the first request that asks for it
+        // Called at startup (see JobEventHandlerValidation): a request type without a public constructor can't be bound,
+        // and is found then rather than by the first request that asks for it
         public static void EnsureBindable(Type requestType) => FieldsOf(requestType);
 
         public static bool TryBind(

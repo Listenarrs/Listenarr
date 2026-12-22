@@ -109,6 +109,7 @@ public static class ListenarrSwaggerRegistration
             options.DocumentFilter<SwaggerSecurityRequirementDocumentFilter>();
             options.DocumentFilter<SwaggerTagOrderDocumentFilter>();
             options.DocumentFilter<JobEventsDocumentFilter>();
+            options.SchemaFilter<JobCommandEnvelopeSchemaFilter>();
             options.ResolveConflictingActions(apiDescriptions => apiDescriptions.First());
             options.DocInclusionPredicate((docName, apiDescription) =>
             {

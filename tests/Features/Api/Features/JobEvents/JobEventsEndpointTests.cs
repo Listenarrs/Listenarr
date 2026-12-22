@@ -103,6 +103,44 @@ public sealed class JobEventsEndpointTests : BaseTests
         Assert.Equal("jobExternalId", error.GetProperty("fieldErrors")[0].GetProperty("field").GetString());
     }
 
+    // A null the typed envelope can't hold is still the service's own refusal, naming the field, not the framework's
+    [Fact]
+    public async Task Commands_ANullResend_Is400InvalidPayload_NamingTheField()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await PostAsync(
+            client,
+            CommandsPath,
+            """{"browserId":"6f1f6d2a-3c3e-4b8a-9d57-0a1b2c3d4e5f","sessionId":"0c4b8e1a-52d7-4f3b-8a69-1e2d3c4b5a69","jobType":"UnmatchedScan","command":"cancel","resend":null,"payload":{"jobExternalId":"11111111-2222-3333-4444-555555555555"}}""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = await ReadAsync(response);
+        Assert.Equal(JobEventErrorCodes.InvalidPayload, error.GetProperty("code").GetString());
+        Assert.Equal("resend", error.GetProperty("fieldErrors")[0].GetProperty("field").GetString());
+    }
+
+    // A job-event handler registered twice for one job type (or one the binder can't serve) stops the host from starting
+    [Fact]
+    public void TheHost_WithTwoHandlersForOneJobType_FailsToStart_NamingTheType()
+    {
+        using var parent = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        using var factory = parent.WithWebHostBuilder(builder => builder.ConfigureServices(
+            services => services.AddScoped<IJobEventHandler>(_ => new TwinHandler())));
+
+        var failure = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains(JobEventTypes.UnmatchedScan, failure.ToString());
+    }
+
+    private sealed class TwinHandler : IJobEventHandler
+    {
+        public string JobType => JobEventTypes.UnmatchedScan;
+        public IReadOnlyList<JobCommandDescriptor> Commands => [];
+        public IReadOnlyList<JobQueryDescriptor> Queries => [];
+    }
+
     [Fact]
     public async Task Queries_LatestAndList_AnswerTheBootTheLimitAndTheEventIds()
     {
@@ -161,6 +199,8 @@ public sealed class JobEventsEndpointTests : BaseTests
         // The envelope every command is sent in says whether it is the tab's first send or a resend
         var envelope = schemas.GetProperty(typeof(JobCommandEnvelope).FullName!).GetProperty("properties");
         Assert.Equal("boolean", envelope.GetProperty("resend").GetProperty("type").GetString());
+        // Left out is a first send, and null is refused: documented as a plain boolean, not a nullable one
+        Assert.False(envelope.GetProperty("resend").TryGetProperty("nullable", out var nullable) && nullable.GetBoolean());
         Assert.True(root.GetProperty("x-job-events").GetProperty("UnmatchedScan").GetProperty("queries").TryGetProperty("replay", out _));
     }
 

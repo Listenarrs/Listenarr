@@ -32,6 +32,9 @@ public sealed class JobEventDispatcherTests : BaseTests
     private const string BrowserId = "6f1f6d2a-3c3e-4b8a-9d57-0a1b2c3d4e5f";
     private const string SessionId = "0c4b8e1a-52d7-4f3b-8a69-1e2d3c4b5a69";
     private const int OversizedIdLength = 100_000;
+    private const int CanonicalUuidLength = 36;
+    // Guid.TryParseExact accepts surrounding white space: a padded id would be another origin of the same browser
+    private const string PaddedWithSpaces = "                                                  ";
     private const string EchoJobType = "EchoJob";
     private const string OtherJobType = "OtherJob";
     private const string EchoCommand = "echo";
@@ -86,6 +89,27 @@ public sealed class JobEventDispatcherTests : BaseTests
         Assert.Empty(harness.Echo.Calls);
     }
 
+    // The size bound is real: padding is no part of a UUID, and a padded id is the id itself. What reaches the
+    // handler (and is stored in the job and sent to every tab) is the 36-character canonical form
+    [Theory]
+    [InlineData(PaddedWithSpaces, false)]
+    [InlineData(PaddedWithSpaces, true)]
+    [InlineData(null, true)]
+    public async Task ExecuteCommandAsync_APaddedOrUpperCaseUuid_ReachesTheHandlerAsItsCanonicalForm(string? padding, bool upperCase)
+    {
+        var harness = new Harness();
+        string Spelled(string uuid) => (upperCase ? uuid.ToUpperInvariant() : uuid) + padding;
+
+        await harness.Dispatcher.ExecuteCommandAsync(
+            Command(browserId: Spelled(BrowserId), sessionId: Spelled(SessionId)),
+            CancellationToken.None);
+
+        var origin = Assert.Single(harness.Echo.Calls).Origin;
+        Assert.Equal(new JobEventOrigin(BrowserId, SessionId), origin);
+        Assert.Equal(CanonicalUuidLength, origin.BrowserId.Length);
+        Assert.Equal(CanonicalUuidLength, origin.SessionId.Length);
+    }
+
     // The same browser in upper and lower case is one origin, so one participant, one joiner
     [Fact]
     public async Task ExecuteCommandAsync_AnUpperCaseUuid_ReachesTheHandlerLowerCased()
@@ -99,28 +123,6 @@ public sealed class JobEventDispatcherTests : BaseTests
         Assert.Equal(new JobEventOrigin(BrowserId, SessionId), Assert.Single(harness.Echo.Calls).Origin);
     }
 
-    // A request type the binder can't build is found when the handlers are registered, not on the first request
-    [Fact]
-    public void Constructor_ARequestTypeWithoutAPublicConstructor_FailsAtRegistration()
-    {
-        var failure = Assert.Throws<InvalidOperationException>(
-            () => new JobEventDispatcher([new UnbindableHandler()], new JobEventQueue(NullLogger<JobEventQueue>.Instance)));
-
-        Assert.Contains(nameof(NoConstructorRequest), failure.Message);
-    }
-
-    // Two handlers for one job type would answer by whichever registered first: found at registration instead
-    [Fact]
-    public void Constructor_TwoHandlersForOneJobType_FailsAtRegistration_NamingTheType()
-    {
-        var failure = Assert.Throws<InvalidOperationException>(
-            () => new JobEventDispatcher(
-                [new EchoHandler(EchoJobType), new EchoHandler(EchoJobType)],
-                new JobEventQueue(NullLogger<JobEventQueue>.Instance)));
-
-        Assert.Contains(EchoJobType, failure.Message);
-    }
-
     // A null in the ranges is a wrong payload, named by the field, never a null reference
     [Fact]
     public async Task ExecuteQueryAsync_ReplayWithANullRange_IsAnErrorAnswer_NotAnException()
@@ -129,23 +131,8 @@ public sealed class JobEventDispatcherTests : BaseTests
 
         var answered = await harness.ReplayAsync(new { ranges = new object?[] { null } });
 
-        Assert.True(answered.Status is 400 or 409, $"Status {answered.Status}");
-        Assert.IsType<JobEventError>(answered.Body);
-    }
-
-    private sealed class UnbindableHandler : IJobEventHandler
-    {
-        public string JobType => "Unbindable";
-
-        public IReadOnlyList<JobCommandDescriptor> Commands =>
-            [JobCommandDescriptor.Create<NoConstructorRequest, EchoAnswer>("go", (_, _, _) => Task.FromResult(JobHandlerResult.Ok(new EchoAnswer(""))))];
-
-        public IReadOnlyList<JobQueryDescriptor> Queries => [];
-    }
-
-    private sealed class NoConstructorRequest
-    {
-        private NoConstructorRequest() { }
+        var error = AssertError(answered, 400, JobEventReplayError.InvalidRanges);
+        Assert.Null(error.FieldErrors);
     }
 
     // Stored in every job and event and sent to every tab, so bounded: only the 36-character form of a UUID passes

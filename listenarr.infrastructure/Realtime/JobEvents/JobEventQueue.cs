@@ -64,10 +64,12 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
             IReadOnlyDictionary<string, object?> payload,
             JobEventOrigin? origin = null)
         {
+            JobEvent jobEvent;
+            List<JobEvent> dropped;
             lock (_gate)
             {
                 var state = StateOf(jobType);
-                var jobEvent = Create(state, jobType, eventName, jobExternalId, triggeredBy, payload, origin);
+                jobEvent = Create(state, jobType, eventName, jobExternalId, triggeredBy, payload, origin);
                 if (state.Pending < _limits.PendingPerType)
                 {
                     Append(state, jobEvent);
@@ -76,17 +78,13 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
 
                 // Full: the sender can't keep up (or is stuck). The type's pending events, this one
                 // included, are dropped and marked lost, and one overflow event, with the next id, tells
-                // the tabs to resync the type. The pending cap (1000) is larger than the replay buffer (500 events per
-                // type): the oldest dropped events may already be out of the buffer, and the rest are marked lost, so
-                // a replay across the overflow is refused (events_unavailable) and the tab resyncs instead
+                // the tabs to resync the type. PendingPerType is larger than ReplayBufferSize by default: the oldest
+                // dropped events may already be out of the buffer, and the rest are marked lost, so a replay across
+                // the overflow is refused (events_unavailable) and the tab resyncs instead
                 state.Replay.Add(jobEvent);
-                var dropped = DropPending(jobType, state);
+                dropped = DropPending(jobType, state);
                 dropped.Add(jobEvent);
                 foreach (var droppedEvent in dropped) state.Replay.MarkLost(droppedEvent);
-                _logger.LogWarning(
-                    "The {JobType} job event queue is full (a send is stuck or too slow): {Count} pending events were dropped and an overflow event was queued; tabs resync",
-                    jobType,
-                    dropped.Count);
                 Append(state, Create(
                     state,
                     jobType,
@@ -94,8 +92,16 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
                     null,
                     null,
                     new Dictionary<string, object?> { ["jobType"] = jobType }));
-                return jobEvent;
             }
+
+            // Outside the lock: a slow log sink must not hold every producer of every type behind it
+            _logger.LogWarning(
+                "The {JobType} job event queue is full (a send is stuck or too slow): {Count} pending events were dropped, from {FirstEventId} to {LastEventId}, and an overflow event was queued; tabs resync",
+                jobType,
+                dropped.Count,
+                dropped[0].EventId,
+                dropped[^1].EventId);
+            return jobEvent;
         }
 
         public JobEventId? LatestEventId(string jobType)
