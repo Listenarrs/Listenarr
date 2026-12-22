@@ -64,12 +64,11 @@ namespace Listenarr.Api.Features.Metadata
             _seriesCatalogService = seriesCatalogService;
             _logger = logger;
             _imageCacheWorkflow = new MetadataImageCacheWorkflow(_audiobookRepository, _imageCacheService, _logger);
-            _lookupCacheWorkflow = new MetadataLookupCacheWorkflow(_audiobookRepository, _imageCacheService, _imageCacheWorkflow, _logger);
+            _lookupCacheWorkflow = new MetadataLookupCacheWorkflow(_audiobookRepository, _imageCacheWorkflow, _logger);
             _lookupResponseCache = new MetadataLookupResponseCache(_cache);
             _authorLookupWorkflow = new MetadataAuthorLookupWorkflow(
                 _audibleService,
                 _audnexusService,
-                _imageCacheService,
                 _cache,
                 _imageCacheWorkflow,
                 _lookupCacheWorkflow,
@@ -77,7 +76,6 @@ namespace Listenarr.Api.Features.Metadata
                 _logger);
             _seriesLookupWorkflow = new MetadataSeriesLookupWorkflow(
                 _audibleService,
-                _imageCacheService,
                 _seriesCatalogService,
                 _cache,
                 _imageCacheWorkflow,

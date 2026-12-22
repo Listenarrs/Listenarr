@@ -7,6 +7,45 @@ namespace Listenarr.Api.Features.Images
 {
     internal sealed partial class ImageCandidateLookupWorkflow
     {
+        private async Task<string?> TryResolveCachedStoredAuthorImageAsync(string? identifier)
+        {
+            if (string.IsNullOrWhiteSpace(identifier))
+            {
+                return null;
+            }
+
+            try
+            {
+                var authorAsin = await _audiobookRepository.GetAuthorAsinByNameAsync(identifier);
+                if (string.IsNullOrWhiteSpace(authorAsin))
+                {
+                    return null;
+                }
+
+                var diskPath = await _imageCacheService.GetCachedImagePathAsync(authorAsin);
+                if (string.IsNullOrWhiteSpace(diskPath))
+                {
+                    return null;
+                }
+
+                // Promote a temporary image for the stored ASIN and keep the path relative so the
+                // controller's path validator accepts it.
+                var promotedPath = await _imageCacheService.MoveToAuthorLibraryStorageAsync(authorAsin);
+                var relativePath = (string.IsNullOrWhiteSpace(promotedPath) ? diskPath : promotedPath).TrimStart('/');
+                _logger.LogInformation("Found cached author image for identifier {Identifier} via stored ASIN {Asin}: {Path}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(authorAsin), LogRedaction.SanitizeText(relativePath));
+                return relativePath;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
+            {
+                _logger.LogDebug("Failed to lookup stored author ASIN for identifier {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
+                return null;
+            }
+        }
+
         private async Task<string?> TryResolveAuthorFallbackAsync(
             string identifier,
             string region,
@@ -20,33 +59,7 @@ namespace Listenarr.Api.Features.Images
                 try
                 {
                     // First: try to find a stored author ASIN in the DB and serve its cached image if available
-                    try
-                    {
-                        if (!string.IsNullOrWhiteSpace(identifier))
-                        {
-                            var authorAsin = await _audiobookRepository.GetAuthorAsinByNameAsync(identifier);
-                            if (!string.IsNullOrWhiteSpace(authorAsin))
-                            {
-                                var diskPath = await _imageCacheService.GetCachedImagePathAsync(authorAsin);
-                                if (!string.IsNullOrWhiteSpace(diskPath))
-                                {
-                                    // Promote a temporary image for the stored ASIN and keep the path relative so the
-                                    // controller's path validator accepts it.
-                                    var promotedPath = await _imageCacheService.MoveToAuthorLibraryStorageAsync(authorAsin);
-                                    relativePath = (string.IsNullOrWhiteSpace(promotedPath) ? diskPath : promotedPath).TrimStart('/');
-                                    _logger.LogInformation("Found cached author image for identifier {Identifier} via stored ASIN {Asin}: {Path}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(authorAsin), LogRedaction.SanitizeText(relativePath));
-                                }
-                            }
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
-                    {
-                        _logger.LogDebug("Failed to lookup stored author ASIN for identifier {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
-                    }
+                    relativePath = await TryResolveCachedStoredAuthorImageAsync(identifier) ?? relativePath;
 
                     // If we didn't find a cached author image via stored ASIN, fallback to Audible lookup by name
                     if (string.IsNullOrWhiteSpace(relativePath))
@@ -69,7 +82,7 @@ namespace Listenarr.Api.Features.Images
                 }
 
                 // 2) Audnexus author search fallback
-                if (string.IsNullOrWhiteSpace(getCandidateUrl()))
+                if (string.IsNullOrWhiteSpace(relativePath) && string.IsNullOrWhiteSpace(getCandidateUrl()))
                 {
                     try
                     {

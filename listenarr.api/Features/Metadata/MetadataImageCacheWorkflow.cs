@@ -87,6 +87,63 @@ namespace Listenarr.Api.Features.Metadata
             return ResolveCachedImagePathAsync(asin, temporaryAsin => _imageCacheService.MoveToSeriesLibraryStorageAsync(temporaryAsin));
         }
 
+        /// <summary>
+        /// Downloads and caches an author image unless a fresh missing-image marker exists.
+        /// Returns the cached relative path with a leading slash, or null when skipped or failed.
+        /// </summary>
+        public Task<string?> TryCacheAuthorImageAsync(string? asin, string? imageUrl, bool forceRefresh = false)
+        {
+            return TryCacheImageAsync(
+                asin,
+                imageUrl,
+                forceRefresh,
+                "author",
+                (identifier, imageUrl, forceRefresh) =>
+                    _imageCacheService.MoveToAuthorLibraryStorageAsync(identifier, imageUrl, forceRefresh));
+        }
+
+        /// <summary>
+        /// Downloads and caches a series image unless a fresh missing-image marker exists.
+        /// Returns the cached relative path with a leading slash, or null when skipped or failed.
+        /// </summary>
+        public Task<string?> TryCacheSeriesImageAsync(string? asin, string? imageUrl, bool forceRefresh = false)
+        {
+            return TryCacheImageAsync(
+                asin,
+                imageUrl,
+                forceRefresh,
+                "series",
+                (identifier, imageUrl, forceRefresh) =>
+                    _imageCacheService.MoveToSeriesLibraryStorageAsync(identifier, imageUrl, forceRefresh));
+        }
+
+        private async Task<string?> TryCacheImageAsync(
+            string? identifier,
+            string? imageUrl,
+            bool forceRefresh,
+            string kind,
+            Func<string, string?, bool, Task<string?>> cacheImage)
+        {
+            if (string.IsNullOrWhiteSpace(identifier))
+            {
+                return null;
+            }
+
+            try
+            {
+                // ImageCacheService enforces fresh missing-image markers before downloading.
+                var cachedPath = await cacheImage(identifier, imageUrl, forceRefresh);
+                return string.IsNullOrWhiteSpace(cachedPath)
+                    ? null
+                    : "/" + cachedPath.TrimStart('/');
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
+            {
+                _logger.LogWarning(ex, "Failed to cache {Kind} image for {Identifier}", kind, LogRedaction.SanitizeText(identifier));
+                return null;
+            }
+        }
+
         private async Task<string?> ResolveCachedImagePathAsync(string? asin, Func<string, Task<string?>> promoteTemporaryImage)
         {
             if (string.IsNullOrWhiteSpace(asin)) return null;

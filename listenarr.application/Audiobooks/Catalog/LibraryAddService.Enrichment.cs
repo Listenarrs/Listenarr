@@ -37,7 +37,7 @@ public partial class LibraryAddService
         {
             try
             {
-                await _imageCacheService.DownloadAndCacheImageAsync(metadata.ImageUrl, imageKey);
+                await _imageCacheService.DownloadAndCacheImageAsync(metadata.ImageUrl, imageKey, honorMissingMarker: false);
                 cancellationToken.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
@@ -126,7 +126,7 @@ public partial class LibraryAddService
 
                     if (!string.IsNullOrWhiteSpace(info.Image))
                     {
-                        await _imageCacheService.DownloadAndCacheImageAsync(info.Image, info.Asin);
+                        await _imageCacheService.DownloadAndCacheImageAsync(info.Image, info.Asin, honorMissingMarker: false);
                         cancellationToken.ThrowIfCancellationRequested();
                         preparedAuthorImages.Add(info.Asin);
                     }

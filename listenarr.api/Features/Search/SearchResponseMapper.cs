@@ -117,7 +117,7 @@ public sealed class SearchResponseMapper
                 if (!string.IsNullOrWhiteSpace(r.ImageUrl) &&
                     (r.ImageUrl.StartsWith("http://") || r.ImageUrl.StartsWith("https://")))
                 {
-                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(r.ImageUrl, r.Asin);
+                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(r.ImageUrl, r.Asin, honorMissingMarker: false);
                     if (!string.IsNullOrWhiteSpace(downloaded))
                     {
                         r.ImageUrl = BuildApiImagePath(r.Asin, httpContext);
@@ -148,7 +148,7 @@ public sealed class SearchResponseMapper
                 }
                 else if (!string.IsNullOrWhiteSpace(imageUrl) && (imageUrl.StartsWith("http://") || imageUrl.StartsWith("https://")))
                 {
-                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(imageUrl, book.Asin);
+                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(imageUrl, book.Asin, honorMissingMarker: false);
                     if (!string.IsNullOrWhiteSpace(downloaded)) imageUrl = BuildApiImagePath(book.Asin, httpContext);
                 }
                 else
@@ -319,7 +319,7 @@ public sealed class SearchResponseMapper
 
                 if (!string.IsNullOrWhiteSpace(r.ImageUrl))
                 {
-                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(r.ImageUrl, r.Asin);
+                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(r.ImageUrl, r.Asin, honorMissingMarker: false);
                     if (!string.IsNullOrWhiteSpace(downloaded))
                     {
                         r.ImageUrl = BuildApiImagePath(r.Asin, httpContext);
@@ -351,13 +351,13 @@ public sealed class SearchResponseMapper
                 }
                 else if (!string.IsNullOrWhiteSpace(imageUrl) && (imageUrl.StartsWith("http://") || imageUrl.StartsWith("https://")))
                 {
-                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(imageUrl, aud.Asin);
+                    var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(imageUrl, aud.Asin, honorMissingMarker: false);
                     if (!string.IsNullOrWhiteSpace(downloaded)) imageUrl = BuildApiImagePath(aud.Asin, httpContext);
                 }
                 else
                 {
                     imageUrl = BuildApiImagePath(aud.Asin, httpContext);
-                    _ = _imageCacheService.DownloadAndCacheImageAsync(aud.ImageUrl ?? imageUrl, aud.Asin);
+                    _ = _imageCacheService.DownloadAndCacheImageAsync(aud.ImageUrl ?? imageUrl, aud.Asin, honorMissingMarker: false);
                 }
             }
         }

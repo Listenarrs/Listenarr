@@ -241,8 +241,11 @@ public class MetadataConverters
                     // and avoid external URL failures. Background download will populate cache.
                     imageUrl = ApiVersionUtils.BuildImagePath(asin, _requestContextAccessor?.Current?.Path);
                     _logger.LogDebug("Mapping to API endpoint for ASIN {Asin} (not yet cached): {ImageUrl}", asin, imageUrl);
-                    _logger.LogDebug("Initiating background image cache for ASIN {Asin} with URL: {OriginalUrl}", asin, metadata.ImageUrl ?? imageUrl);
-                    _ = _imageCacheService.DownloadAndCacheImageAsync(metadata.ImageUrl ?? imageUrl, asin);
+                    if (!string.IsNullOrWhiteSpace(metadata.ImageUrl))
+                    {
+                        _logger.LogDebug("Initiating background image cache for ASIN {Asin} with URL: {OriginalUrl}", asin, metadata.ImageUrl);
+                        _ = _imageCacheService.DownloadAndCacheImageAsync(metadata.ImageUrl, asin, honorMissingMarker: false);
+                    }
                     _logger.LogDebug("Started background image cache for ASIN {Asin}", asin);
                 }
             }
@@ -389,8 +392,11 @@ public class MetadataConverters
                     // and avoid external URL failures. Background download will populate cache.
                     imageUrl = ApiVersionUtils.BuildImagePath(asin, _requestContextAccessor?.Current?.Path);
                     _logger.LogDebug("Mapping to API endpoint for ASIN {Asin} (not yet cached): {ImageUrl}", asin, imageUrl);
-                    _logger.LogDebug("Initiating background image cache for ASIN {Asin} with URL: {OriginalUrl}", asin, metadata.ImageUrl ?? imageUrl);
-                    _ = _imageCacheService.DownloadAndCacheImageAsync(metadata.ImageUrl ?? imageUrl, asin);
+                    if (!string.IsNullOrWhiteSpace(metadata.ImageUrl))
+                    {
+                        _logger.LogDebug("Initiating background image cache for ASIN {Asin} with URL: {OriginalUrl}", asin, metadata.ImageUrl);
+                        _ = _imageCacheService.DownloadAndCacheImageAsync(metadata.ImageUrl, asin, honorMissingMarker: false);
+                    }
                     _logger.LogDebug("Started background image cache for ASIN {Asin}", asin);
                 }
             }

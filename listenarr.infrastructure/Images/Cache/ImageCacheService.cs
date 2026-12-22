@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using System.Net;
 using AsyncKeyedLock;
 using Microsoft.Extensions.Logging;
 
@@ -74,19 +75,13 @@ namespace Listenarr.Infrastructure.Images.Cache
         /// <summary>
         /// Downloads an image from a URL and caches it temporarily
         /// </summary>
-        public async Task<string?> DownloadAndCacheImageAsync(string imageUrl, string identifier)
+        public async Task<string?> DownloadAndCacheImageAsync(string imageUrl, string identifier, bool honorMissingMarker = true)
         {
             if (string.IsNullOrWhiteSpace(imageUrl) || string.IsNullOrWhiteSpace(identifier))
             {
                 _logger.LogWarning("Cannot cache image: URL or identifier is empty");
                 return null;
             }
-            if (!ImageDownloadValidator.TryValidateExternalImageUrl(imageUrl, out var validationReason))
-            {
-                _logger.LogWarning("Blocked image download URL for {Identifier}: {Reason}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(validationReason));
-                return null;
-            }
-
             try
             {
                 // Check library storage first
@@ -124,12 +119,9 @@ namespace Listenarr.Infrastructure.Images.Cache
                     return GetRelativePath(tempExisting);
                 }
 
-                _logger.LogInformation("Downloading image for {Identifier}", LogRedaction.SanitizeText(identifier));
-
-                // Skip known Amazon placeholder URL to avoid caching tiny grey-pixel images
-                if (imageUrl.Contains("grey-pixel.gif", StringComparison.OrdinalIgnoreCase))
+                if (honorMissingMarker && await IsKnownMissingAsync(identifier))
                 {
-                    _logger.LogInformation("Skipping known grey-pixel placeholder URL for {Identifier}", LogRedaction.SanitizeText(identifier));
+                    _logger.LogDebug("Skipping image download for {Identifier}: a recent miss is cached", LogRedaction.SanitizeText(identifier));
                     return null;
                 }
 
@@ -170,11 +162,48 @@ namespace Listenarr.Infrastructure.Images.Cache
                     return GetRelativePath(tempExisting);
                 }
 
+                if (honorMissingMarker && await IsKnownMissingAsync(identifier))
+                {
+                    _logger.LogDebug("Skipping image download for {Identifier} (after wait): a recent miss is cached", LogRedaction.SanitizeText(identifier));
+                    return null;
+                }
+
+                if (!ImageDownloadValidator.TryValidateExternalImageUrl(imageUrl, out var validationReason))
+                {
+                    _logger.LogWarning("Blocked image download URL for {Identifier}: {Reason}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(validationReason));
+                    await RecordMissingAsync(identifier, honorMissingMarker);
+                    return null;
+                }
+
+                _logger.LogInformation("Downloading image for {Identifier}", LogRedaction.SanitizeText(identifier));
+
+                // Skip known Amazon placeholder URL to avoid caching tiny grey-pixel images
+                if (imageUrl.Contains("grey-pixel.gif", StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogInformation("Skipping known grey-pixel placeholder URL for {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await RecordMissingAsync(identifier, honorMissingMarker);
+                    return null;
+                }
+
                 // Download image with manual redirect handling so every redirect target is revalidated.
                 var download = await _downloadValidator.DownloadWithValidatedRedirectsAsync(imageUrl);
                 using var response = download.Response;
                 var finalUri = download.FinalUri;
-                response.EnsureSuccessStatusCode();
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    if (IsDefinitiveMissingStatusCode(response.StatusCode))
+                    {
+                        await RecordMissingAsync(identifier, honorMissingMarker);
+                    }
+
+                    _logger.LogWarning(
+                        "Image download for {Identifier} from {Url} failed with status code {StatusCode}",
+                        LogRedaction.SanitizeText(identifier),
+                        LogRedaction.SanitizeText(finalUri.ToString()),
+                        (int)response.StatusCode);
+                    return null;
+                }
 
                 var mediaType = response.Content.Headers.ContentType?.MediaType;
                 if (!ImageCacheContentValidator.IsAllowedDownloadedImageContent(mediaType, finalUri))
@@ -183,6 +212,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                         "Blocked image download for {Identifier}: unsupported content type (present={ContentTypePresent})",
                         LogRedaction.SanitizeText(identifier),
                         !string.IsNullOrEmpty(mediaType));
+                    await RecordMissingAsync(identifier, honorMissingMarker);
                     return null;
                 }
 
@@ -203,6 +233,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 if (ImageCacheContentValidator.IsPlaceholderImage(imageBytes, mediaType, _logger))
                 {
                     _logger.LogInformation("Skipping placeholder/tiny image for {Identifier}", LogRedaction.SanitizeText(identifier));
+                    await RecordMissingAsync(identifier, honorMissingMarker);
                     return null;
                 }
 
@@ -223,11 +254,31 @@ namespace Listenarr.Infrastructure.Images.Cache
                 _logger.LogInformation("Image cached successfully: {FilePath}", LogRedaction.SanitizeText(filePath));
                 return GetRelativePath(filePath);
             }
+            catch (ImageUrlBlockedException ex)
+            {
+                // Blocked URLs, redirects, and private DNS results are clear failures for this identifier.
+                await RecordMissingAsync(identifier, honorMissingMarker);
+                _logger.LogWarning(
+                    "Blocked image download for {Identifier} ({ExceptionType})",
+                    LogRedaction.SanitizeText(identifier),
+                    ex.GetType().Name);
+                return null;
+            }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
                 _logger.LogError("Failed to download and cache image ({ExceptionType}) Status={StatusCode}", ex.GetType().Name, (ex as HttpRequestException)?.StatusCode);
                 return null;
             }
+        }
+
+        private Task RecordMissingAsync(string identifier, bool honorMissingMarker)
+        {
+            return honorMissingMarker ? MarkMissingAsync(identifier) : Task.CompletedTask;
+        }
+
+        private static bool IsDefinitiveMissingStatusCode(HttpStatusCode statusCode)
+        {
+            return statusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone;
         }
     }
 }

@@ -35,7 +35,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 .ReturnsAsync((string?)null)
                 .ReturnsAsync(relativePath);
 
-            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier)).ReturnsAsync(relativePath);
+            mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>())).ReturnsAsync(relativePath);
 
             var meta = new AudibleBookResponse { ImageUrl = imageUrl };
             var mockMetadata = new Mock<IAudiobookMetadataService>();
@@ -60,7 +60,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var result = await controller.GetImage(identifier);
 
             // Assert that download was attempted
-            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
 
             // Expect either PhysicalFileResult when file exists or NotFound if it wasn't found
             if (result is PhysicalFileResult fileResult)
