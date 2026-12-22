@@ -66,14 +66,10 @@ public static class ListenarrStaticAssetsStartup
                 // anything un-hashed) must revalidate every load or a deploy
                 // can leave browsers on a stale SPA shell pointing at purged
                 // asset hashes (ETag makes the revalidation a 304).
-                if (ctx.Context.Request.Path.StartsWithSegments("/assets"))
-                {
-                    ctx.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
-                }
-                else
-                {
-                    ctx.Context.Response.Headers.CacheControl = "no-cache";
-                }
+                ctx.Context.Response.Headers.CacheControl =
+                    ctx.Context.Request.Path.StartsWithSegments("/assets")
+                        ? "public, max-age=31536000, immutable"
+                        : "no-cache";
             }
         });
 
