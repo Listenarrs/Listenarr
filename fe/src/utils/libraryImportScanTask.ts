@@ -51,6 +51,16 @@ export interface ScanWaitingForUser {
   blockedBy: { rootFolderPath: string; startedAt: string }
 }
 
+// A scan queued behind a scan that already ended (canceled or failed) while its worker is still inside
+// it: nothing to ask the user, it runs on its own when the worker leaves
+export interface ScanWaitingForStop {
+  endedAs: 'canceled' | 'failed'
+}
+
+// What it says while it waits for the worker to leave that scan (the status line, the history)
+export const waitingForStopNotice = (endedAs: ScanWaitingForStop['endedAs']) =>
+  `Waiting for the ${endedAs} scan to stop`
+
 // How a scan that waited for the job ahead of it settled by itself, for the page to tell the user
 export type ScanResolvedAutomatically = 'started-after-wait'
 
@@ -89,6 +99,7 @@ export interface LibraryImportScanTask {
   foundAtOpenActive?: boolean
   // Waits for another job; cleared when the user decides, or the other job ends
   waitingForUser?: ScanWaitingForUser
+  waitingForStop?: ScanWaitingForStop
   // Settled by itself once the other job ended (not by the user)
   resolvedAutomatically?: ScanResolvedAutomatically
   // The folder could not be scanned at the start, and the server said why in its own words: kept

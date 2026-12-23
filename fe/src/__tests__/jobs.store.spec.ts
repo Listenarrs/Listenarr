@@ -65,6 +65,20 @@ describe('the job log, from the scans the server tells', () => {
       expect(job!.message).toContain('/srv/other')
     })
 
+    // Behind a scan that already ended (its worker is still inside it): nobody to answer, it runs on its own
+    it.each(['canceled', 'failed'] as const)(
+      'is a queued job that waits for the %s scan to stop when the scan ahead ended already',
+      (endedAs) => {
+        scanJobs.jobs = [scan({ status: 'queued', blockedBy: { ...blockedBy, endedAs } })]
+
+        const [job] = useJobsStore().jobs
+
+        expect(job).toMatchObject({ status: 'queued', active: true })
+        expect(job!.message).toContain(`waiting for the ${endedAs} scan to stop`)
+        expect(job!.message).not.toContain('Waiting for you')
+      },
+    )
+
     it('is a plain queued job once the user (or another of their tabs) answered', () => {
       scanJobs.jobs = [scan({ status: 'queued', blockedBy, acknowledgedBy: ownOtherTab })]
 

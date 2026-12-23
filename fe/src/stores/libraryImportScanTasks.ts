@@ -121,10 +121,12 @@ export function createScanTasks(context: ScanTaskContext) {
           : job.status
     // It waits for the user: queued behind another job, nobody answered, and this browser started it
     // (a scan that joined another browser's waits for nobody)
-    const waiting =
+    const queuedBehind =
       job.status === 'queued' && job.blockedBy && !job.acknowledgedBy && !job.canceling
         ? tag === 'This browser'
         : false
+    const endedBlocker = queuedBehind ? job.blockedBy!.endedAs : undefined
+    const waiting = queuedBehind && !endedBlocker
     return {
       jobExternalId: job.jobExternalId,
       rootFolderId: job.rootFolderId,
@@ -143,6 +145,7 @@ export function createScanTasks(context: ScanTaskContext) {
       ...(waiting
         ? { waitingForUser: { reason: 'queued' as const, blockedBy: job.blockedBy! } }
         : {}),
+      ...(endedBlocker ? { waitingForStop: { endedAs: endedBlocker } } : {}),
       ...(job.settledAutomatically ? { resolvedAutomatically: 'started-after-wait' as const } : {}),
     }
   }
@@ -396,11 +399,13 @@ export function createScanTasks(context: ScanTaskContext) {
       )
         void core.recheckShownFolder({ replaced: job.status === 'replaced' })
       // Started by itself once the job ahead ended, nobody having answered: only the tab that started
-      // the scan says so, and not when Library Import shows the folder (its wheel says it)
+      // the scan says so, and not when Library Import shows the folder (its wheel says it). Nor when the
+      // job ahead had ended already: the scan only waited for its worker to leave, nobody had a choice
       if (
         job.settledAutomatically &&
         before &&
         !before.settledAutomatically &&
+        !before.blockedBy?.endedAs &&
         isStarterTab(job, own()) &&
         !(core.isSeen() && context.rootFolderId.value === job.rootFolderId)
       )

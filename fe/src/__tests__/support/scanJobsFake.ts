@@ -102,7 +102,14 @@ function jobOfTask(task: Partial<LibraryImportScanTask>): ScanJob {
     error: task.error ?? null,
     errorReason: task.errorReason ?? null,
     replacedBy: task.replacedBy ?? null,
-    blockedBy: task.waitingForUser?.blockedBy ?? null,
+    // The scan ahead of it: waiting for the user, or already ended (its worker still inside it)
+    blockedBy: task.waitingForStop
+      ? {
+          rootFolderPath: '/srv/9',
+          startedAt: '2026-10-21T10:30:00Z',
+          endedAs: task.waitingForStop.endedAs,
+        }
+      : (task.waitingForUser?.blockedBy ?? null),
     waitedBehind: task.waitedBehind ?? null,
     foundAtOpen: task.foundAtOpenActive !== undefined,
     settledAutomatically: !!task.resolvedAutomatically,

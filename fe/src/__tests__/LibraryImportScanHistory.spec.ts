@@ -142,6 +142,14 @@ describe('LibraryImportScanHistory', () => {
     expect(lines(wrapper)[0]!.text()).not.toContain('your choice')
   })
 
+  it('says a scan queued behind a scan that ended waits for it to stop', async () => {
+    const wrapper = mountHistory([scan(1, 'running', { waitingForStop: { endedAs: 'failed' } })])
+
+    await toggle(wrapper).trigger('click')
+
+    expect(lines(wrapper)[0]!.text()).toContain('Waiting for the failed scan to stop')
+  })
+
   it('opens on a click, offering to hide them, and closes on the next', async () => {
     const wrapper = mountHistory([scan(1)])
 

@@ -73,8 +73,9 @@ export interface ScanJob {
   replacedBy: string | null
   // How a replaced or expired scan ended, which its status no longer says
   endedAs?: 'done' | 'failed' | 'canceled'
-  // The job ahead of it, while it is queued behind another
-  blockedBy: { rootFolderPath: string; startedAt: string } | null
+  // The job ahead of it, while it is queued behind another. endedAs: that job already ended (canceled or
+  // failed) and its worker is still inside it: nothing to ask the user, the scan runs once it leaves
+  blockedBy: { rootFolderPath: string; startedAt: string; endedAs?: 'canceled' | 'failed' } | null
   // The folder of the job it waited behind, once it no longer waits
   waitedBehind: string | null
   // The list showed it when the tab opened and no event changed it since: not news

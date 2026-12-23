@@ -46,11 +46,19 @@ export function originsOf(value: unknown): JobEventOrigin[] {
   return Array.isArray(value) ? (value as JobEventOrigin[]) : []
 }
 
+// What the server says of the job ahead when it ended but its worker is still inside it
+const ENDED_BLOCKER_STATUS: Record<string, 'canceled' | 'failed'> = {
+  Canceled: 'canceled',
+  Failed: 'failed',
+}
+
 export function blockerOf(value: unknown): ScanJob['blockedBy'] {
   if (!isObject(value)) return null
   const rootFolderPath = textOf(value.rootFolderPath)
   const startedAt = textOf(value.startedAt)
-  return rootFolderPath && startedAt ? { rootFolderPath, startedAt } : null
+  if (!rootFolderPath || !startedAt) return null
+  const endedAs = ENDED_BLOCKER_STATUS[textOf(value.status) ?? '']
+  return endedAs ? { rootFolderPath, startedAt, endedAs } : { rootFolderPath, startedAt }
 }
 
 // A scan as the server's list describes it (also what a resync replaces the state with)

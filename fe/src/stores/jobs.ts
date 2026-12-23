@@ -35,7 +35,7 @@ import { describeScanFailure } from '@/utils/libraryImportScanFailure'
 import { canceledFrom, scanTag } from '@/utils/libraryImportScanJobActors'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
 import { staleScanIds } from '@/utils/libraryImportScanStaleness'
-import type { ScanTaskStatus } from '@/utils/libraryImportScanTask'
+import { waitingForStopNotice, type ScanTaskStatus } from '@/utils/libraryImportScanTask'
 
 // For now the job log holds Library Import scans; folder scans, deletes and library moves stay under
 // the bell and the Activity list, as on canary (they will come back as jobs later)
@@ -192,7 +192,13 @@ export const useJobsStore = defineStore('jobs', () => {
     // Waits for the user: it queued behind another job, nobody answered, and this browser started it
     // (a scan another browser started waits for nobody here)
     const waiting =
-      scan.status === 'queued' && !!scan.blockedBy && !scan.acknowledgedBy && origin === 'here'
+      scan.status === 'queued' &&
+      !!scan.blockedBy &&
+      !scan.blockedBy.endedAs &&
+      !scan.acknowledgedBy &&
+      origin === 'here'
+    // Behind a scan that ended: it runs once the worker leaves it, nobody has anything to answer
+    const blockerEnded = scan.status === 'queued' ? scan.blockedBy?.endedAs : undefined
     // What the job says it is: this tab's own requests and the server's states
     const shown = scan.canceling
       ? {
@@ -212,7 +218,9 @@ export const useJobsStore = defineStore('jobs', () => {
           ? {
               status: scan.status === 'queued' ? ('queued' as const) : ('running' as const),
               title: `Scanning ${folderName} for unmatched files`,
-              message: `Library Import · started at ${startedAt}`,
+              message: blockerEnded
+                ? `Library Import · ${waitingForStopNotice(blockerEnded).toLowerCase()}`
+                : `Library Import · started at ${startedAt}`,
               icon: 'ph ph-folder-open',
             }
           : outcome === 'failed'

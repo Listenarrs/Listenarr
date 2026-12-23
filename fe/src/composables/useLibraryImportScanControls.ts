@@ -19,6 +19,7 @@ import { computed, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useRootFoldersStore } from '@/stores/rootFolders'
+import { waitingForStopNotice } from '@/utils/libraryImportScanTask'
 
 // Library Import's scan controls and its address: what the address asks for (a folder, a scan),
 // the address following the folder shown, Scan (one scan at a time: the running scan's modal) and
@@ -207,6 +208,7 @@ export function useLibraryImportScanControls({
     const shownScan = store.scanTask
     if (!shownScan || shownScan.rootFolderId !== store.rootFolderId) return null
     if (shownScan.status === 'canceling') return SCAN_CANCELING_NOTICE
+    if (shownScan.waitingForStop) return waitingForStopNotice(shownScan.waitingForStop.endedAs)
     return shownScan.waitingForUser ? SCAN_WAITING_FOR_USER_NOTICE : null
   })
   // Cancel Scan can't be pressed again while the first cancel is unanswered

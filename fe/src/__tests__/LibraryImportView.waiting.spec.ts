@@ -128,6 +128,19 @@ describe('LibraryImportView when a scan waits for the user', () => {
     expect(wrapper.get('.state-panel').text()).not.toContain('Scanning for unmatched')
   })
 
+  it('says in the status line that the scan waits for the scan it follows to stop, when that one ended', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('select.folder-select').setValue(3)
+
+    setScanTask(scanOf(3, { status: 'queued', waitingForStop: { endedAs: 'canceled' } }))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="results-header"]').text()).toContain(
+      'Waiting for the canceled scan to stop',
+    )
+    expect(wrapper.find('[data-testid="waiting-modal"]').exists()).toBe(false)
+  })
+
   it('does not say it in the status line of another folder', async () => {
     const { wrapper } = await mountView()
     await wrapper.get('select.folder-select').setValue(2)

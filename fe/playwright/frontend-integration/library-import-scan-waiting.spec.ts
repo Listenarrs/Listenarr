@@ -30,6 +30,7 @@ import {
   waitingModal,
   pauseClock,
   cogButton,
+  goInApp,
 } from './support/library-import-scan-helpers.js'
 
 // A Library Import scan that waits for the user: it is queued behind another browser's scan of
@@ -190,6 +191,42 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       // On Library Import the wheel says it; nothing else does
       await expect(page.getByTestId('results-reveal-pending-text')).toHaveText('Scanning Incoming…')
       await expect(toast(page).filter({ hasText: 'started after the other scan' })).toHaveCount(0)
+    })
+  })
+
+  // Cancel a scan and start another at once: the worker may still be inside the canceled scan, which is
+  // the one the new start is queued behind. It asks nothing, and runs on its own
+  test.describe('behind a scan that ended while its worker is still inside it', () => {
+    const behindCanceled = { rootFolderPath: '/incoming', startedAt: '2026-01-01T00:00:00Z' }
+
+    test('asks nothing: the status line says what it waits for, and it runs on its own', async ({
+      page,
+      api,
+    }) => {
+      await api.stubAccount(signedIn)
+      const scan = await api.stubLibraryImportScanJob(incoming.id, 'again', {
+        queuedBehind: { ...behindCanceled, status: 'Canceled' },
+      })
+      await openLibraryImport(page, api)
+
+      await page.getByTestId('scan-button').click()
+      await waitForScanStatus(page, 'queued')
+
+      await expect(waitingModal(page)).toHaveCount(0)
+      await expect(page.getByTestId('scan-notice')).toHaveText(
+        'Waiting for the canceled scan to stop',
+      )
+      await goInApp(page, '/jobs')
+      await expect(page.getByTestId('job-row')).toContainText(
+        'waiting for the canceled scan to stop',
+      )
+      await expect(page.getByTestId('job-row')).not.toContainText('Waiting for you')
+      await expect(attentionToast(page)).toHaveCount(0)
+
+      scan.run()
+      await expect(page.getByTestId('job-row')).not.toContainText('waiting for the canceled scan')
+      // It settled by itself, though nobody had a choice: no toast about it
+      await expect(toast(page)).toHaveCount(0)
     })
   })
 })

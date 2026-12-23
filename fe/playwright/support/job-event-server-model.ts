@@ -28,7 +28,12 @@ type ServerStatus =
   | 'Expired'
 
 /** The job a queued or joined scan waits for, as the server names it. */
-export type ScanBlocker = { rootFolderPath: string; startedAt: string }
+/** The scan ahead of a queued one, as the server tells it: `status` is what the blocker is when read. */
+export type ScanBlocker = {
+  rootFolderPath: string
+  startedAt: string
+  status?: 'Queued' | 'Processing' | 'Canceled' | 'Failed'
+}
 
 /** Who did something: a browser, and the tab of it. */
 export type Actor = { browserId: string; sessionId: string }
@@ -162,6 +167,7 @@ export const SAME_BROWSER_OTHER_TAB_SESSION = 'tab-another-tab'
 export const ELSEWHERE_BLOCKER: ScanBlocker = {
   rootFolderPath: '/another-browser',
   startedAt: '2026-01-01T00:00:00Z',
+  status: 'Processing',
 }
 export const DEFAULT_FAILURE_REASON = 'scan-failed'
 export const RESULTS_KEPT_MS = 3_600_000

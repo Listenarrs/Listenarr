@@ -119,7 +119,7 @@ import {
   SCAN_CANCELED_ELSEWHERE,
   SCAN_CANCELED_OTHER_TAB,
 } from '@/utils/libraryImportScanFailure'
-import { isActiveScanStatus } from '@/utils/libraryImportScanTask'
+import { isActiveScanStatus, waitingForStopNotice } from '@/utils/libraryImportScanTask'
 import { settledDetails } from '@/utils/libraryImportScanNotices'
 
 const props = defineProps<{
@@ -175,6 +175,8 @@ function replacedFromElsewhere(historyScanTask: LibraryImportScanTask): boolean 
 
 function resultOf(historyScanTask: LibraryImportScanTask): string {
   if (historyScanTask.status === 'canceling') return 'Canceling…'
+  if (historyScanTask.waitingForStop)
+    return waitingForStopNotice(historyScanTask.waitingForStop.endedAs)
   if (historyScanTask.waitingForUser) return 'Waiting for you'
   if (isActive(historyScanTask)) return 'Scanning…'
   if (historyScanTask.status === 'done')
