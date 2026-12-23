@@ -227,7 +227,14 @@ namespace Listenarr.Api.Features.Images
                         notFoundMessage: "Image file not found");
                 }
 
-                return _imageResponseBuilder.CreateCachedImageResult(Response.Headers, identifier!, relativePath, fullPath);
+                var hasCacheVersion = !string.IsNullOrWhiteSpace(
+                    Request.Query[ImageCacheVersioning.QueryParameter]);
+                return _imageResponseBuilder.CreateCachedImageResult(
+                    Response.Headers,
+                    identifier!,
+                    relativePath,
+                    fullPath,
+                    hasCacheVersion);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {

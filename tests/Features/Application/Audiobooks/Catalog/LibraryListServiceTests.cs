@@ -39,6 +39,27 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
             Assert.Equal([BrokenBookReasons.MissingAuthor], reasonsById[5]);
         }
 
+        [Fact]
+        public async Task GetAllAsync_AppendsCacheVersionToCachedImageUrls()
+        {
+            const string cachePath = "/config/cache/images/library/BOOK1.jpg";
+            var imageCache = new Mock<IImageCacheService>();
+            imageCache.Setup(s => s.GetCachedImageVersion(cachePath)).Returns("token1");
+            var service = CreateService(
+                [
+                    new Audiobook { Id = 1, Title = "Cached cover", Authors = ["Robin Hobb"], Asin = "B075ZTX494", ImageUrl = cachePath },
+                    new Audiobook { Id = 2, Title = "External cover", Authors = ["Robin Hobb"], Asin = "B0HM45F8MW", ImageUrl = "https://example.com/cover.jpg" },
+                ],
+                new Dictionary<int, List<AudiobookExternalIdentifier>>(),
+                imageCache.Object);
+
+            var items = await service.GetAllAsync();
+
+            var byId = items.ToDictionary(i => i.Id);
+            Assert.Equal($"{cachePath}?v=token1", byId[1].ImageUrl);
+            Assert.Equal("https://example.com/cover.jpg", byId[2].ImageUrl);
+        }
+
         private static AudiobookExternalIdentifier Asin(
             int audiobookId,
             string value,
@@ -56,7 +77,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
 
         private static LibraryListService CreateService(
             List<Audiobook> audiobooks,
-            Dictionary<int, List<AudiobookExternalIdentifier>> asinsByAudiobookId)
+            Dictionary<int, List<AudiobookExternalIdentifier>> asinsByAudiobookId,
+            IImageCacheService? imageCacheService = null)
         {
             var audiobookRepository = new Mock<IAudiobookRepository>();
             audiobookRepository.Setup(r => r.GetAllAsync()).ReturnsAsync(audiobooks);
@@ -87,7 +109,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
                 audiobookRepository.Object,
                 fileRepository.Object,
                 qualityProfileRepository.Object,
-                downloadRepository.Object);
+                downloadRepository.Object,
+                imageCacheService ?? Mock.Of<IImageCacheService>());
         }
     }
 }

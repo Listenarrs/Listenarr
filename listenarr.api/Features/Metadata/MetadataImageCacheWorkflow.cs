@@ -134,9 +134,13 @@ namespace Listenarr.Api.Features.Metadata
             {
                 // ImageCacheService enforces fresh missing-image markers before downloading.
                 var cachedPath = await cacheImage(identifier, imageUrl, forceRefresh);
-                return string.IsNullOrWhiteSpace(cachedPath)
-                    ? null
-                    : "/" + cachedPath.TrimStart('/');
+                if (string.IsNullOrWhiteSpace(cachedPath))
+                {
+                    return null;
+                }
+
+                var publicPath = "/" + cachedPath.TrimStart('/');
+                return _imageCacheService.AppendCacheVersion(publicPath, cachedPath);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
@@ -168,7 +172,8 @@ namespace Listenarr.Api.Features.Metadata
                     }
                 }
 
-                return "/" + diskPath.TrimStart('/');
+                var publicPath = "/" + diskPath.TrimStart('/');
+                return _imageCacheService.AppendCacheVersion(publicPath, diskPath);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {

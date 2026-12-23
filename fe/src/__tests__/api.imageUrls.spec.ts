@@ -28,4 +28,28 @@ describe('ApiService image URLs', () => {
       `${API_BASE_PATH}/images/ASIN000001`,
     )
   })
+
+  it('preserves the cache version token on backend image URLs', () => {
+    expect(svc.getImageUrl(`${API_BASE_PATH}/images/ASIN000001?v=abc123`)).toBe(
+      `${API_BASE_PATH}/images/ASIN000001?v=abc123`,
+    )
+  })
+
+  it('moves a library cache path version token to the images API URL', () => {
+    expect(svc.getImageUrl('/config/cache/images/library/B0DD5FX7QG.jpg?v=17b2ac-4')).toBe(
+      `${API_BASE_PATH}/images/B0DD5FX7QG?v=17b2ac-4`,
+    )
+  })
+
+  it('moves an author cache path version token to the images API URL', () => {
+    expect(svc.getImageUrl('/config/cache/images/authors/AUTHOR123.jpg?v=99aa-10')).toBe(
+      `${API_BASE_PATH}/images/AUTHOR123?v=99aa-10`,
+    )
+  })
+
+  it('keeps unversioned cache paths working', () => {
+    expect(svc.getImageUrl('/config/cache/images/library/B0DD5FX7QG.jpg')).toBe(
+      `${API_BASE_PATH}/images/B0DD5FX7QG`,
+    )
+  })
 })
