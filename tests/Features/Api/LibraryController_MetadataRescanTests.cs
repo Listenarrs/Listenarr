@@ -265,8 +265,8 @@ namespace Listenarr.Tests.Features.Api
                     .WithTitle("Une princesse de Mars")
                     .WithAuthor("Edgar Rice Burroughs")
                     .WithMonitored()
-                    .WithAsin("B008DFUGCQ")
-                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B008DFUGCQ", "fr", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B008DFUGCQ")
+                    .WithAsin("B0FRMISS01")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B0FRMISS01", "fr", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B0FRMISS01")
                     .Build();
 
                 db.Audiobooks.Add(audiobook);

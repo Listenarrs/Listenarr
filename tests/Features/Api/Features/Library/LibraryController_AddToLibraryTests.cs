@@ -15,7 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-using System.Net;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1700,7 +1699,9 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             protected override Task<HttpResponseMessage> SendAsync(
                 HttpRequestMessage request,
                 CancellationToken cancellationToken) =>
-                Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                Task.FromException<HttpResponseMessage>(
+                    new InvalidOperationException(
+                        "TestAudibleService must delegate provider calls to its fixture-backed inner service."));
         }
     }
 }
