@@ -80,6 +80,8 @@ export function createScanTasks(context: ScanTaskContext) {
   // When the server says the scan finished, from its results: the rows carry that time, so the page can
   // tell the rows are this scan's
   const finishedByResults = ref<Record<string, string>>({})
+  // Moves at every sign-out: a start begun before it is the previous user's, and ends silently
+  let userSession = 0
 
   function folderLabels(folderId: number) {
     const folder = rootFolders.folders.find((rootFolder) => rootFolder.id === folderId)
@@ -247,16 +249,21 @@ export function createScanTasks(context: ScanTaskContext) {
     const jobExternalId = randomUuid()
     const startedAt = new Date().toISOString()
     starting.value = { jobExternalId, rootFolderId: folderId, startedAt, cancelRequested: false }
+    const startedBy = userSession
     try {
       const { outcome, job } = await scanJobs.start(folderId, jobExternalId)
+      if (startedBy !== userSession) return true
       // A start that joined another browser's scan made none of its own: that scan runs on; one answered with
       // the end of its scan has nothing left to cancel
       if (starting.value?.cancelRequested && outcome !== 'joined' && outcome !== 'ended')
         void scanJobs.cancel(job.jobExternalId).catch(logCancelFailure)
     } catch (startError) {
-      failedStart.value = failedStartOf(jobExternalId, folderId, startedAt, startError)
+      // The user signed out meanwhile: the start was theirs, nothing is said of it and the server of the
+      // next session is not told
+      if (startedBy === userSession)
+        failedStart.value = failedStartOf(jobExternalId, folderId, startedAt, startError)
     } finally {
-      starting.value = null
+      if (startedBy === userSession) starting.value = null
     }
     return true
   }
@@ -364,6 +371,15 @@ export function createScanTasks(context: ScanTaskContext) {
   }
 
   const stopListening = [
+    // What this tab knew of the previous user's starts and results is not the next user's
+    scanJobs.onSignedOut(() => {
+      userSession++
+      starting.value = null
+      failedStart.value = null
+      unreadable.value = []
+      awaitingResults.value = []
+      finishedByResults.value = {}
+    }),
     scanJobs.onChange(({ job, before }) => {
       const wasDone = before?.status === 'done'
       if (job.status === 'done' && !wasDone && !job.foundAtOpen) {

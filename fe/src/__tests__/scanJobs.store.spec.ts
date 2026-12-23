@@ -315,15 +315,17 @@ describe('the scan jobs of the app', () => {
     expect(service.start).toHaveBeenCalledOnce()
   })
 
-  it('does not start by itself on a sign-in when the app never asked for it', async () => {
-    useScanJobsStore()
+  // The page may be opened signed out (or with an expired session) and signed in from the login page,
+  // with no reload: the app never asks again then
+  it('starts on a sign-in that comes after a page loaded signed out', async () => {
     auth.user.authenticated = false
+    useScanJobsStore()
     await Promise.resolve()
 
     auth.user.authenticated = true
     await Promise.resolve()
 
-    expect(service.start).not.toHaveBeenCalled()
+    expect(service.start).toHaveBeenCalledOnce()
   })
 
   it('does not load the root folders again when the page has them', async () => {

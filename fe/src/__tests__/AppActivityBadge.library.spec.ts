@@ -22,6 +22,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { scanJobFixture } from './support/scanJobFixture'
 import {
+  apiModule,
   deleteOperationsMock,
   moveJobsMock,
   notificationSignalRMock,
@@ -445,6 +446,40 @@ describe('App.vue activity badge', () => {
             logout: vi.fn(async () => undefined),
           }),
       }))
+
+      await mountApp()
+      vi.doUnmock('@/stores/auth')
+
+      expect(scanJobsMock.store!.startSyncing).toHaveBeenCalledOnce()
+    })
+
+    // The page takes "sign-in required" while it cannot read the startup config: nobody signs in on a
+    // server that asks for none, so the sync starts once the config says so
+    it("starts the tab's job events when the startup config, unreadable at first, says no sign-in is asked", async () => {
+      vi.doMock('@/stores/auth', () => ({
+        useAuthStore: () =>
+          reactive({
+            user: { authenticated: false },
+            loadCurrentUser: vi.fn(async () => undefined),
+            logout: vi.fn(async () => undefined),
+          }),
+      }))
+      // The startup config an earlier test read is kept by its module for a few seconds
+      vi.resetModules()
+      let reads = 0
+      vi.doMock('@/services/api', () => {
+        const base = apiModule()
+        return {
+          apiService: {
+            ...base.apiService,
+            getBootstrapConfig: async () => {
+              // The cached read and the direct one of the first refresh fail
+              if (++reads <= 2) throw new Error('unreachable')
+              return { authenticationRequired: false }
+            },
+          },
+        }
+      })
 
       await mountApp()
       vi.doUnmock('@/stores/auth')

@@ -30,6 +30,7 @@ export const scanJobsFake = reactive({
   jobOf: (id: string) => scanJobsFake.jobs.find((job) => job.jobExternalId === id),
   onChange: () => () => undefined,
   onResynced: () => () => undefined,
+  onSignedOut: () => () => undefined,
   whenSynced: async () => undefined,
   start: vi.fn(),
   cancel: vi.fn(async () => undefined),

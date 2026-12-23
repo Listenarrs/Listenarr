@@ -83,6 +83,7 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
   // Reactive: what a page that reveals changes reads, to tell the list it opens on from news
   const synced = ref(false)
   const resyncListeners = new Set<(first: boolean) => void>()
+  const signOutListeners = new Set<() => void>()
   let markFirstSyncDone: () => void = () => undefined
   let firstSyncDone = Promise.resolve()
   // Moves at every sign-out: a fetch begun before it must not mark the next user's tab as synced
@@ -104,6 +105,8 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
     onStop: () => {
       scanJobs.reset()
       signedInSince++
+      // What the pages hold of the scans of this tab (a start waiting, a failed one) is the user's too
+      signOutListeners.forEach((listener) => listener())
       awaitFirstSync()
     },
     resync: async (isCurrent) => {
@@ -129,15 +132,15 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
     },
   })
 
-  // The service listens while a user is signed in, once the app asked for it: it stops when they sign
-  // out and syncs from scratch when they sign in again
+  // The service listens while a user is signed in, whenever they signed in (a page loaded signed out is
+  // signed in from the login page, with no reload): it stops when they sign out and syncs from scratch
+  // when they sign in again. The app starts it at once for a server that asks nobody to sign in
   const auth = useAuthStore()
-  let wanted = false
   watch(
     () => auth.user.authenticated,
     (authenticated) => {
       if (!authenticated) service.stop()
-      else if (wanted) service.start()
+      else service.start()
     },
     // At once: the page may be signed out and in again within the same task
     { flush: 'sync' },
@@ -163,9 +166,10 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
       resyncListeners.add(listener)
       return () => resyncListeners.delete(listener)
     },
-    startSyncing: () => {
-      wanted = true
-      service.start()
+    onSignedOut: (listener: () => void) => {
+      signOutListeners.add(listener)
+      return () => signOutListeners.delete(listener)
     },
+    startSyncing: () => service.start(),
   }
 })

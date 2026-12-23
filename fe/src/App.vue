@@ -1306,6 +1306,12 @@ const refreshAuthPresentationFromStartupConfig = async (force: boolean = false) 
   }
 }
 
+// The page takes "sign-in required" while the startup config cannot be read: when it is read later and
+// says no sign-in is asked, nobody will sign in to start the job events
+watch(authEnabled, (enabled) => {
+  if (!enabled && startupConfigLoaded.value) scanJobsStore.startSyncing()
+})
+
 watch(
   () => auth.user.authenticated,
   () => {
