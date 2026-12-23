@@ -133,10 +133,14 @@ export const listed = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 
-export const listAnswer = (jobs: unknown[], latestEventId: string | null = `${BOOT}-9`) => ({
+export const listAnswer = (
+  jobs: unknown[],
+  latestEventId: string | null = `${BOOT}-9`,
+  bootTimestamp = BOOT,
+) => ({
   jobs,
   latestEventId,
-  bootTimestamp: BOOT,
+  bootTimestamp,
   eventReplayLimit: 300,
 })
 

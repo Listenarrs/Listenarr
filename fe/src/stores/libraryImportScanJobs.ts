@@ -17,6 +17,8 @@
  */
 import {
   STATUS_OF_SERVER,
+  failedByRestart,
+  scansLostInRestart,
   applyEventToScanJob,
   blockerOf,
   noteWaitedBehind,
@@ -188,6 +190,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
   // The events of a scan the tab is learning, by scan: those that come while it asks are applied after,
   // in order, and ask nothing again
   const learning = new Map<string, JobEventEnvelope[]>()
+  let fetchedBoot: number | null = null // of the last fetch: the boot of a scan with no event
   // Moves at every reset: a scan being learnt across one is not made
   let signedInSince = 0
   // The scans learnt not to be the tab's (their folder was removed, the server's list does not hold them):
@@ -273,9 +276,8 @@ export function createScanJobs(deps: ScanJobsDeps) {
       bootTimestamp: answer.bootTimestamp,
       eventReplayLimit: answer.eventReplayLimit,
     })
-    // A scan of a folder this tab lacks (another browser added it): the folders are loaded again, once. A
-    // failure to load them fails the resync, which is then tried again. A folder still unknown after it
-    // was removed: its scans are not the tab's
+    // A scan of a folder this tab lacks (another browser added it): the folders are loaded again, once; a
+    // failure fails the resync, tried again. A folder still unknown after that was removed: not the tab's
     const hasUnknownFolder = (answer.jobs ?? []).some((listed) => {
       const rootFolderPath = textOf(listed.rootFolderPath)
       return !!rootFolderPath && !deps.folderOfPath(rootFolderPath)
@@ -291,12 +293,15 @@ export function createScanJobs(deps: ScanJobsDeps) {
       job.canceling = state.byId[job.jobExternalId]?.canceling ?? false
       fresh[job.jobExternalId] = job
     }
-    // A scan this tab saw finish that the server no longer lists lost its results with it
+    // A scan this tab saw finish that the server no longer lists lost its results
     const listedIds = new Set((answer.jobs ?? []).map((listed) => textOf(listed.jobExternalId)))
     for (const job of Object.values(fresh))
       if (job.status === 'done' && !listedIds.has(job.jobExternalId)) job.status = 'expired'
-    // What this tab knew and the server now says otherwise happened while its events were missed: it is news
-    // to the page (the results of its own scan are read then), unlike the scans it finds for the first time
+    for (const lost of scansLostInRestart(state.byId, listedIds, answer.bootTimestamp, fetchedBoot))
+      fresh[lost.jobExternalId] = failedByRestart(lost, new Date(deps.now()).toISOString())
+    fetchedBoot = answer.bootTimestamp
+    // What this tab knew and the server now says otherwise is news to the page (the results of its own
+    // scan are read then), unlike the scans it finds for the first time
     const before = state.byId
     const changed = Object.values(fresh).filter((job) => {
       const known = before[job.jobExternalId]
@@ -309,7 +314,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
     return reported()
   }
 
-  // The user signed out: the scans, the ones being learnt and what was kept of those seen ending go
+  // The user signed out: the scans, those being learnt and the scans seen ending go
   function reset() {
     state.byId = {}
     learning.clear()

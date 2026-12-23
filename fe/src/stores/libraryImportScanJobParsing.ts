@@ -17,6 +17,8 @@
  */
 import { keepEnd } from '@/stores/libraryImportScanJobEnd'
 import type { FolderRef, ScanJob, ScanJobStatus } from '@/stores/libraryImportScanJobs'
+import { parseJobEventId } from '@/services/jobEvents/jobEventId'
+import { SCAN_SERVER_RESTARTED } from '@/utils/libraryImportScanFailure'
 import type { JobEventEnvelope, JobEventOrigin } from '@/services/jobEvents/jobEventTypes'
 
 // How the server's words about a Library Import scan (its list, its events, its answers) become the
@@ -159,3 +161,33 @@ export function applyEventToScanJob(job: ScanJob, event: JobEventEnvelope, now: 
   if (!job.endedAs) job.lastChangeBy = event.lastChangeBy
   job.eventId = event.eventId
 }
+
+// A scan the tab held as active that a server of a newer boot does not list was lost with its restart: it
+// ended failed, as far as this tab can tell. Its boot is its last event's, else the one the tab last
+// fetched from. A scan still being started (no answer yet) is not a job here: its request is sent again
+// to the new server, which may start it
+export function scansLostInRestart(
+  held: Record<string, ScanJob>,
+  listedIds: Set<string | null>,
+  bootOfList: number,
+  fetchedBoot: number | null,
+) {
+  return Object.values(held).filter(
+    (job) => !listedIds.has(job.jobExternalId) && lostInRestart(job, bootOfList, fetchedBoot),
+  )
+}
+
+function lostInRestart(job: ScanJob, bootOfList: number, fetchedBoot: number | null) {
+  if (job.status !== 'queued' && job.status !== 'running') return false
+  const boot = parseJobEventId(job.eventId)?.boot ?? fetchedBoot
+  return boot !== null && boot < bootOfList
+}
+
+export const failedByRestart = (job: ScanJob, finishedAt: string): ScanJob => ({
+  ...job,
+  status: 'failed',
+  errorReason: SCAN_SERVER_RESTARTED,
+  error: null,
+  finishedAt,
+  canceling: false,
+})

@@ -30,6 +30,9 @@ export interface ScanFailureDescription {
 export const SCAN_CANCELED_HERE = 'canceled-here'
 export const SCAN_CANCELED_OTHER_TAB = 'canceled-other-tab'
 export const SCAN_CANCELED_ELSEWHERE = 'canceled-elsewhere'
+// Why a scan the tab held as active ended failed: the server restarted and no longer lists it. The page's
+// own reason, the server said nothing of it
+export const SCAN_SERVER_RESTARTED = 'server-restarted'
 
 const CANCELED_HERE: ScanFailureDescription = {
   reason: 'Scan canceled',
@@ -62,6 +65,11 @@ const FAILURES: Record<string, ScanFailureDescription> = {
     reason: 'Folder became unavailable',
     description:
       'The folder stopped responding during the scan. Check the disk or network mount, then run the scan again.',
+  },
+  [SCAN_SERVER_RESTARTED]: {
+    reason: 'The server restarted during this scan',
+    description:
+      'The server restarted while this folder was being scanned, and the scan was lost with it. Scan again to see the results of this folder.',
   },
   'scan-failed': {
     reason: 'Scan failed',

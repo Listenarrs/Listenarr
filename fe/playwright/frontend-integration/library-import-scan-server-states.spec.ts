@@ -31,6 +31,8 @@ import {
   stubScanFolders,
   waitForScanStatus,
   folderSelect,
+  expectJobBarStates,
+  goInApp,
 } from './support/library-import-scan-helpers.js'
 
 // What the server says about a scan is what the page shows: a start it never answers, a start it
@@ -249,7 +251,7 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
   })
 
   // The server restarted: it holds no scan any more, and says so to the page that reconnects
-  test('a running scan the server lost in a restart is gone from the page once it reconnects', async ({
+  test('a running scan the server lost in a restart ends failed on the page once it reconnects', async ({
     page,
     api,
   }) => {
@@ -269,9 +271,12 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
 
     await api.jobEvents.idle()
     await expect(page.locator('[data-scan-status="running"]')).toHaveCount(0)
+    await expect(scanError(page)).toContainText('The server restarted during this scan')
     await expect(page.getByTestId('scan-button')).toBeEnabled()
-    await api.gotoSynced(page, '/jobs')
-    await expect(page.getByTestId('job-row')).toHaveCount(0)
+    // The Jobs page says it failed too, as for any other failed scan (a move inside the app: a new load would
+    // find the restarted server with no scan)
+    await goInApp(page, '/jobs')
+    await expectJobBarStates(page.getByTestId('job-row'), ['failed'])
   })
 
   // A link of Settings opened in a tab of its own: the tab has no scan in memory when it opens, and
