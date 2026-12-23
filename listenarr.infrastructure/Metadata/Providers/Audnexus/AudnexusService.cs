@@ -64,6 +64,7 @@ namespace Listenarr.Infrastructure.Metadata.Providers.Audnexus
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    MetadataLookupFailureScope.ReportFailure(response.StatusCode);
                     _logger.LogWarning("Audnexus API returned status code {StatusCode} for ASIN {Asin}",
                         response.StatusCode, LogRedaction.SanitizeText(asin));
                     return null;
@@ -86,6 +87,7 @@ namespace Listenarr.Infrastructure.Metadata.Providers.Audnexus
                 }
                 catch (JsonException jsonEx)
                 {
+                    MetadataLookupFailureScope.ReportFailure();
                     _logger.LogError("JSON deserialization failed for Audnexus book: Line={Line} Position={Position}", jsonEx.LineNumber, jsonEx.BytePositionInLine);
                     return null;
                 }
@@ -104,6 +106,7 @@ namespace Listenarr.Infrastructure.Metadata.Providers.Audnexus
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogError("Error fetching metadata from Audnexus ({ExceptionType})", ex.GetType().Name);
                 return null;
             }
@@ -126,6 +129,7 @@ namespace Listenarr.Infrastructure.Metadata.Providers.Audnexus
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    MetadataLookupFailureScope.ReportFailure(response.StatusCode);
                     _logger.LogWarning("Audnexus author search returned status code {StatusCode} for query {Query}",
                         response.StatusCode, LogRedaction.SanitizeText(name));
                     return null;
@@ -146,6 +150,7 @@ namespace Listenarr.Infrastructure.Metadata.Providers.Audnexus
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogError("Error searching Audnexus for author ({ExceptionType})", ex.GetType().Name);
                 return null;
             }
@@ -171,6 +176,7 @@ namespace Listenarr.Infrastructure.Metadata.Providers.Audnexus
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    MetadataLookupFailureScope.ReportFailure(response.StatusCode);
                     _logger.LogWarning("Audnexus API returned status code {StatusCode} for author ASIN {Asin}",
                         response.StatusCode, LogRedaction.SanitizeText(asin));
                     return null;
@@ -190,16 +196,19 @@ namespace Listenarr.Infrastructure.Metadata.Providers.Audnexus
             }
             catch (HttpRequestException ex)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogError("HTTP error fetching author from Audnexus ({ExceptionType})", ex.GetType().Name);
                 return null;
             }
             catch (TaskCanceledException ex)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogError("Request timed out or was canceled fetching author from Audnexus ({ExceptionType})", ex.GetType().Name);
                 return null;
             }
             catch (JsonException ex)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogError("JSON deserialization error fetching author from Audnexus ({ExceptionType})", ex.GetType().Name);
                 return null;
             }

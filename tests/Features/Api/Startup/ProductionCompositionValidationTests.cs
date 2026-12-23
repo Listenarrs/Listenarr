@@ -244,6 +244,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 .ReturnsAsync(() => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
             // Replace only the network transport; keep production HTTP logging configuration.
             builder.Services.AddHttpClient(nameof(NotificationService)).ConfigurePrimaryHttpMessageHandler(() => handler.Object);
+            builder.Services.AddHttpClient(nameof(ImageCacheService)).ConfigurePrimaryHttpMessageHandler(() => handler.Object);
             builder.Services.AddHttpClient("LoggingControl").ConfigurePrimaryHttpMessageHandler(() => handler.Object);
             using var provider = builder.Services.BuildServiceProvider(new ServiceProviderOptions
             {
@@ -255,12 +256,14 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 scope.ServiceProvider.GetRequiredService<INotificationService>());
             var factory = provider.GetRequiredService<IHttpClientFactory>();
             using var notifications = factory.CreateClient(nameof(NotificationService));
+            using var images = factory.CreateClient(nameof(ImageCacheService));
             using var control = factory.CreateClient("LoggingControl");
             const string webhookUrl = "https://discord.com/api/webhooks/private-id/private-credential";
             using var request = new HttpRequestMessage(HttpMethod.Post, webhookUrl);
             HttpDiagnosticContext.Create(HttpDiagnosticOperation.NotificationDelivery, webhookUrl).Apply(request);
             using var response = await notifications.SendAsync(request);
             using var controlResponse = await control.GetAsync("https://private-host-marker.example/private-tracker-passkey?apikey=settings-key");
+            using var imageResponse = await images.GetAsync("https://private-image-host.example/private-image-capability?signature=image-signature");
             Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(System.Net.HttpStatusCode.OK, controlResponse.StatusCode);
             handler.Protected().Verify("SendAsync", Times.Once(), ItExpr.Is<HttpRequestMessage>(message =>
@@ -276,6 +279,9 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                 || line.Contains("settings-key", StringComparison.Ordinal));
             Assert.DoesNotContain(logs, line => line.Contains("private-id", StringComparison.Ordinal)
                 || line.Contains("private-credential", StringComparison.Ordinal));
+            Assert.DoesNotContain(logs, line => line.Contains("private-image-host", StringComparison.Ordinal)
+                || line.Contains("private-image-capability", StringComparison.Ordinal)
+                || line.Contains("image-signature", StringComparison.Ordinal));
         }
         finally
         {

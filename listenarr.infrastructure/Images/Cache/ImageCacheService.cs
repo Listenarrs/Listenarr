@@ -192,6 +192,7 @@ namespace Listenarr.Infrastructure.Images.Cache
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    MetadataLookupFailureScope.ReportFailure(response.StatusCode);
                     if (IsDefinitiveMissingStatusCode(response.StatusCode))
                     {
                         await RecordMissingAsync(identifier, honorMissingMarker);
@@ -266,6 +267,7 @@ namespace Listenarr.Infrastructure.Images.Cache
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogError("Failed to download and cache image ({ExceptionType}) Status={StatusCode}", ex.GetType().Name, (ex as HttpRequestException)?.StatusCode);
                 return null;
             }

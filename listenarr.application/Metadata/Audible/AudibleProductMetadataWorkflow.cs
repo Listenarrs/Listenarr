@@ -50,6 +50,7 @@ namespace Listenarr.Application.Metadata.Audible
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogError(ex, "Error fetching metadata from Audible for ASIN {Asin}", LogRedaction.SanitizeText(asin));
                 return null;
             }

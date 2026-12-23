@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Infrastructure.Images.Cache
@@ -30,7 +32,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         /// Expired markers are removed on read, and the daily cleanup job also removes markers
         /// that are never read again.
         /// </summary>
-        public Task<bool> IsKnownMissingAsync(string identifier)
+        public Task<bool> IsKnownMissingAsync(string identifier, string? region = null)
         {
             if (string.IsNullOrWhiteSpace(identifier))
             {
@@ -39,7 +41,7 @@ namespace Listenarr.Infrastructure.Images.Cache
 
             try
             {
-                var markerPath = GetMissingMarkerPath(identifier);
+                var markerPath = GetMissingMarkerPath(identifier, region);
                 if (!File.Exists(markerPath))
                 {
                     return Task.FromResult(false);
@@ -69,7 +71,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         /// Records a recent failed image lookup so requests for the same identifier return the
         /// placeholder without repeating provider lookups until the marker expires.
         /// </summary>
-        public Task MarkMissingAsync(string identifier)
+        public Task MarkMissingAsync(string identifier, string? region = null)
         {
             if (string.IsNullOrWhiteSpace(identifier))
             {
@@ -79,7 +81,7 @@ namespace Listenarr.Infrastructure.Images.Cache
             try
             {
                 Directory.CreateDirectory(_negativeCachePath);
-                if (!TryGetSafeMarkerPath(identifier, "write", out var safePath))
+                if (!TryGetSafeMarkerPath(identifier, "write", out var safePath, region))
                 {
                     return Task.CompletedTask;
                 }
@@ -110,14 +112,23 @@ namespace Listenarr.Infrastructure.Images.Cache
 
             try
             {
-                if (!File.Exists(GetMissingMarkerPath(identifier)))
+                if (!Directory.Exists(_negativeCachePath))
                 {
                     return Task.CompletedTask;
                 }
 
-                if (TryGetSafeMarkerPath(identifier, "delete", out var safePath))
+                var markerPaths = Directory.EnumerateFiles(
+                        _negativeCachePath,
+                        GetRegionalMarkerPrefix(identifier) + "*" + MissingMarkerExtension,
+                        SearchOption.TopDirectoryOnly)
+                    .Append(GetMissingMarkerPath(identifier));
+
+                foreach (var markerPath in markerPaths)
                 {
-                    File.Delete(safePath);
+                    if (FileSystemSafety.TryValidateMutationTarget(markerPath, [_negativeCachePath], out var safePath, out _))
+                    {
+                        File.Delete(safePath);
+                    }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
@@ -184,9 +195,9 @@ namespace Listenarr.Infrastructure.Images.Cache
             return Task.CompletedTask;
         }
 
-        private bool TryGetSafeMarkerPath(string identifier, string operation, out string safePath)
+        private bool TryGetSafeMarkerPath(string identifier, string operation, out string safePath, string? region = null)
         {
-            var markerPath = GetMissingMarkerPath(identifier);
+            var markerPath = GetMissingMarkerPath(identifier, region);
             if (FileSystemSafety.TryValidateMutationTarget(markerPath, [_negativeCachePath], out safePath, out var reason))
             {
                 return true;
@@ -200,9 +211,23 @@ namespace Listenarr.Infrastructure.Images.Cache
             return false;
         }
 
-        private string GetMissingMarkerPath(string identifier)
+        private string GetMissingMarkerPath(string identifier, string? region = null)
         {
+            if (region != null)
+            {
+                var normalizedRegion = string.IsNullOrWhiteSpace(region) ? "us" : region.Trim().ToLowerInvariant();
+                var regionHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedRegion)));
+                return Path.Join(_negativeCachePath, GetRegionalMarkerPrefix(identifier) + regionHash + MissingMarkerExtension);
+            }
+
             return _pathResolver.BuildFilePath(identifier, MissingMarkerExtension, _negativeCachePath);
+        }
+
+        private static string GetRegionalMarkerPrefix(string identifier)
+        {
+            // Fixed-size hashes keep arbitrary identifiers/regions out of filenames and glob patterns.
+            var identifierHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identifier)));
+            return "provider-" + identifierHash + ".";
         }
     }
 }

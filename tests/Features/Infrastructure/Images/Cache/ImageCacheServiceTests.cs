@@ -149,6 +149,52 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         }
 
         [Fact]
+        public async Task RegionalMissingMarkers_AreIsolatedAndNormalizeRegionCase()
+        {
+            using var layout = new ImageCacheTestLayout();
+            await layout.Service.MarkMissingAsync("B0REGION01", " US ");
+
+            Assert.True(await layout.Service.IsKnownMissingAsync("B0REGION01", "us"));
+            Assert.False(await layout.Service.IsKnownMissingAsync("B0REGION01", "uk"));
+            Assert.False(await layout.Service.IsKnownMissingAsync("B0REGION01"));
+            Assert.False(await layout.Service.IsKnownMissingAsync("OTHER", "us"));
+        }
+
+        [Fact]
+        public async Task ClearMissingAsync_ClearsAllRegionsAndPreservesOtherIdentifiers()
+        {
+            using var layout = new ImageCacheTestLayout();
+            await layout.Service.MarkMissingAsync("B0REGION01");
+            await layout.Service.MarkMissingAsync("B0REGION01", "us");
+            await layout.Service.MarkMissingAsync("B0REGION01", "uk");
+            await layout.Service.MarkMissingAsync("OTHER", "us");
+
+            await layout.Service.ClearMissingAsync("B0REGION01");
+
+            Assert.False(await layout.Service.IsKnownMissingAsync("B0REGION01"));
+            Assert.False(await layout.Service.IsKnownMissingAsync("B0REGION01", "us"));
+            Assert.False(await layout.Service.IsKnownMissingAsync("B0REGION01", "uk"));
+            Assert.True(await layout.Service.IsKnownMissingAsync("OTHER", "us"));
+            Assert.Single(Directory.GetFiles(layout.NegativeCachePath));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task RegionalMissingMarkers_ExpireOnReadAndDuringCleanup(bool cleanup)
+        {
+            using var layout = new ImageCacheTestLayout();
+            await layout.Service.MarkMissingAsync("B0REGION01", "us");
+            var markerPath = Assert.Single(Directory.GetFiles(layout.NegativeCachePath));
+            File.SetLastWriteTimeUtc(markerPath, DateTime.UtcNow - TimeSpan.FromHours(25));
+
+            if (cleanup) await layout.Service.ClearExpiredMissingMarkersAsync();
+
+            Assert.False(await layout.Service.IsKnownMissingAsync("B0REGION01", "us"));
+            Assert.False(File.Exists(markerPath));
+        }
+
+        [Fact]
         public async Task MarkMissingAsync_WritesMarkerInNegativeCacheFolder_AndIsKnownMissingReturnsTrue()
         {
             using var layout = new ImageCacheTestLayout();

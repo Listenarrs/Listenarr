@@ -58,25 +58,22 @@ internal static class MetadataRegistrationExtensions
         services.AddSingleton<IAudibleAuthorPageParser, HtmlAgilityPackAudibleAuthorPageParser>();
         services.AddScoped<IAudioTagWriter, TagLibAudioTagWriter>();
         services.AddHttpClient<ICoverImageProbe, ImageSharpCoverImageProbe>();
-        services.AddSingleton<IImageCacheService>(provider =>
-        {
-            var handler = new SocketsHttpHandler
+        services.AddHttpClient(nameof(ImageCacheService))
+            .ConfigureHttpClient((provider, client) =>
+                client.Timeout = TimeSpan.FromSeconds(
+                    provider.GetRequiredService<IOptions<ExternalRequestOptions>>().Value.TimeoutSeconds))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
                 UseProxy = false,
                 ConnectCallback = ImageDownloadValidator.ConnectToValidatedAddressAsync
-            };
-            var httpClient = new HttpClient(handler, disposeHandler: true)
-            {
-                Timeout = TimeSpan.FromSeconds(
-                    provider.GetRequiredService<IOptions<ExternalRequestOptions>>().Value.TimeoutSeconds)
-            };
-            return new ImageCacheService(
+            });
+        services.AddSingleton<IImageCacheService>(provider =>
+            new ImageCacheService(
                 provider.GetRequiredService<ILogger<ImageCacheService>>(),
-                httpClient,
-                provider.GetRequiredService<IApplicationPathService>());
-        });
+                provider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(ImageCacheService)),
+                provider.GetRequiredService<IApplicationPathService>()));
         return services;
     }
 }
