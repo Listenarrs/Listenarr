@@ -66,7 +66,6 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
   }) => {
     await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
     await openLibraryImport(page, api)
-    await api.jobEvents.idle()
     await expect(scanningWheel(page)).toBeVisible()
 
     await openHistory(page)
@@ -95,7 +94,6 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
 
     await openLibraryImport(page, api)
 
-    await api.jobEvents.idle()
     await expect(scanningWheel(page)).toBeVisible()
     // Its cancel is on the Jobs page, which asks first
     await expect(cancelScanButton(page)).toBeDisabled()
@@ -118,16 +116,13 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     first.finish([incomingBook])
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
 
     await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
 
-    await api.jobEvents.idle()
     await expect(scanningWheel(page)).toBeVisible()
     await openHistory(page)
-    await api.jobEvents.idle()
     await expect(historyLines(page).filter({ hasText: 'Stale' })).toHaveCount(1)
   })
 
@@ -135,7 +130,6 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
     await api.stubLibraryImportScanJob(archive.id, 'own')
     await openLibraryImport(page, api)
-    await api.jobEvents.idle()
     await expect(scanningWheel(page)).toBeVisible()
 
     await folderSelect(page).selectOption(String(archive.id))
@@ -151,7 +145,6 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
   }) => {
     await api.stubLibraryImportScanJob(incoming.id, 'elsewhere', { startedElsewhere: true })
     await openLibraryImport(page, api)
-    await api.jobEvents.idle()
     await expect(scanningWheel(page)).toBeVisible()
     const jobsTab = await page.context().newPage()
     await api.gotoSynced(jobsTab, '/jobs')

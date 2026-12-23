@@ -132,7 +132,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     scan.finish([])
 
-    await api.jobEvents.idle()
     await expect(scanRunningModal(page)).toContainText('Done')
   })
 
@@ -167,7 +166,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingAfterScan')
     scan.finish([incomingBook])
     await openHistory(page)
-    await api.jobEvents.idle()
     await expect(historyLines(page).first()).toContainText('1 unmatched book')
     await expect(page.getByTestId('results-header')).toContainText('Results for Archive')
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toHaveCount(0)
@@ -185,7 +183,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a2')
     await startScan(page, api, 'scan-a2')
     await expect(historyLines(page).nth(0).getByTestId('job-phase')).toHaveText('In progress')
-    await api.jobEvents.idle()
     await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Stale')
     await expect(historyLines(page).nth(1).getByTestId('scan-history-link')).toHaveCount(0)
   })
@@ -207,7 +204,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
 
     await api.stubLibraryImportSavedResults(incoming.id, [incomingBook], 'savedIncomingAfterScan')
     scan.finish([incomingBook])
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     await expect(cancelScanButton(page)).toBeDisabled()
   })
@@ -232,7 +228,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(historyLines(page)).toHaveCount(0)
 
     folderList.release()
-    await api.jobEvents.idle()
     await expect(historyLines(page).first()).toContainText('Incoming')
   })
 
@@ -243,7 +238,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await openLibraryImport(page, api, archive.id)
     await startScan(page, api, 'scan-b')
     scan.finish([])
-    await api.jobEvents.idle()
     await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
 
     // Back on another folder, and the scan's link followed before the folder list has arrived
@@ -255,7 +249,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await page.getByTestId('notification-library-import-scan').getByRole('link').click()
     folderList.release()
 
-    await api.jobEvents.idle()
     await expect(folderSelect(page)).toHaveValue(String(archive.id))
     await expect(page).toHaveURL(/[?&]rootFolder=2\b/)
     await expect(page.getByTestId('requested-folder-missing')).toHaveCount(0)
@@ -275,7 +268,6 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(page).not.toHaveURL(/scan=1/)
     await expect(folderSelect(page)).toHaveValue(String(incoming.id))
     scan.finish([incomingBook])
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
 
     expect(api.calls('savedIncoming')).toHaveLength(0)

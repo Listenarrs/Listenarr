@@ -25,6 +25,7 @@ type CommandBody = {
   browserId?: unknown
   sessionId?: unknown
   command?: unknown
+  resend?: unknown
   payload?: { jobExternalId?: unknown; reason?: unknown }
 }
 
@@ -34,6 +35,9 @@ export function commandRefusal(body: CommandBody): ApiReply | null {
     .filter((field) => typeof body[field] !== 'string' || !UUID.test(body[field]))
     .map((field) => ({ field, message: 'Must be a UUID.' }))
   if (notUuids.length > 0) return invalidPayload(...notUuids)
+  // The flag is true or false: the server reads no null for it
+  if (body.resend === null)
+    return invalidPayload({ field: 'resend', message: 'Must be true or false.' })
   const id = body.payload?.jobExternalId
   if (typeof id !== 'string' || id === '')
     return invalidPayload({ field: 'jobExternalId', message: 'A job external id cannot be empty.' })

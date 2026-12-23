@@ -101,7 +101,6 @@ test.describe('the bars of the jobs, on the Jobs page and in the cog (API-stubbe
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
-    await api.jobEvents.idle()
     await waitForScanStatus(page, 'done')
 
     await api.gotoSynced(page, '/jobs')

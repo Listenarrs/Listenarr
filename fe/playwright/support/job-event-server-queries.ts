@@ -158,6 +158,7 @@ export class JobEventServerQueries extends JobEventServerState {
   /** The server restarted: it holds no scan, and every page's connection drops. */
   async restart() {
     this.scans.length = 0
+    this.recordedBeforeStart.clear()
     this.buffer.length = 0
     this.count = 0
     this.boot += 1

@@ -116,7 +116,6 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
 
     await cancelScanButton(page).click()
 
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     await expect(scanError(page)).toHaveCount(0)
   })
@@ -132,7 +131,6 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
       'folder-unavailable',
     )
     const error = page.getByTestId('scan-error')
-    await api.jobEvents.idle()
     await expect(error).toContainText('Folder became unavailable')
     await expect(error).toContainText('Check the disk or network mount')
     await expect(page.getByText('No scan results yet')).toHaveCount(0)
@@ -161,7 +159,6 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     first.finish([incomingBook])
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     const savedLoadsBeforeSecondStart = api.calls('savedIncoming').length
 
@@ -169,13 +166,11 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
     await startScan(page, api, 'scan-a2')
     // Asked at the start, not at the next page: the older scan is stale here already
     await openHistory(page)
-    await api.jobEvents.idle()
     await expect(historyLines(page).nth(1).getByTestId('job-phase')).toHaveText('Stale')
     // "Scanning…" shows in place of the rows, which stay: the dropped saved results are not fetched
     await expect(scanningWheel(page)).toBeVisible()
     expect(api.calls('savedIncoming')).toHaveLength(savedLoadsBeforeSecondStart)
     second.fail('The unmatched scan failed.', 'folder-unavailable')
-    await api.jobEvents.idle()
     await expect(page.getByTestId('scan-error')).toContainText('Folder became unavailable')
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toHaveCount(0)
 
@@ -208,7 +203,6 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
       'The unmatched scan failed. Review the server logs for details.',
       'folder-unavailable',
     )
-    await api.jobEvents.idle()
     await expect(scanError(page)).toContainText('Folder became unavailable')
     // Showing the folder again loads its saved results, warnings included (counted from the switch: the
     // failed end may have loaded them once more before it, depending on when its event lands)
@@ -233,7 +227,6 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     await startScan(page, api, 'scan-a')
     first.fail('The unmatched scan failed.', 'folder-unavailable')
-    await api.jobEvents.idle()
     await expect(scanError(page)).toContainText('Folder became unavailable')
     const header = page.getByTestId('results-header')
     const importButton = page.locator('.footer-right .btn-primary')

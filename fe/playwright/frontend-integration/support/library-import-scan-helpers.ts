@@ -94,27 +94,27 @@ export async function openHistory(page: Page) {
   await expect(toggle).toHaveText('Hide scan history (last 10)')
 }
 
-// The first time the paused clock may stand at, ahead of the page's own: it moves on in real time between
-// the page's time being read and the pause, so a pause set too near is in the past and is tried again
-// further on
-const FIRST_PAUSE_MARGIN_MS = 50
+// The paused clock is set a little ahead of the page's own: the page's time moves on in real time between
+// being read and the pause, so a pause set too near is in the past and is tried again, at the same margin,
+// re-reading the page's time (a bigger margin would let timers fire on the way)
+const PAUSE_MARGIN_MS = 50
+const PAUSE_TRIES = 20
 
 /**
  * Freezes the page clock: until `runFor`, no page timer fires. `clock.install()` alone leaves the
  * clock ticking in real time, so on a slow machine a 300 ms fade can end between two assertions of
- * the state it is in. It stops at the nearest time the clock has not passed yet, so the least of the
- * page's timers fire on the way.
+ * the state it is in. The page's time moves on at most the margin (50 ms) per try before the pause
+ * is set, so a page timer due within that time may fire first.
  */
 export async function pauseClock(page: Page) {
-  const LAST_MARGIN_MS = 30_000
-  for (let margin = FIRST_PAUSE_MARGIN_MS; ; margin *= 2) {
+  for (let tries = 1; ; tries++) {
     const now = await page.evaluate(() => Date.now())
     try {
-      await page.clock.pauseAt(new Date(now + margin))
+      await page.clock.pauseAt(new Date(now + PAUSE_MARGIN_MS))
       return
     } catch (refused) {
       // Only a pause in the past is tried again, later
-      if (margin > LAST_MARGIN_MS || !/past|before|already/i.test(String(refused))) throw refused
+      if (tries >= PAUSE_TRIES || !/past|before|already/i.test(String(refused))) throw refused
     }
   }
 }
@@ -180,36 +180,53 @@ export async function queueScanBehindArchive(page: Page, api: ApiStubs) {
   return scan
 }
 
+// For a clock that waits for no server: what the page waits for is not armed by one
+export const NO_SERVER = { idle: async () => undefined }
+
 // The test's server, for what moves the page clock: it answers before the clock moves on
 type ServerSignal = { idle: () => Promise<void> }
 
-// Runs the paused page clock in small steps until the locator shows, then stops: a step (100 ms) is
-// shorter than a room (200 ms) and than the reveal's hold (500 ms), so what shows is asserted within
-// one step of showing, whatever the speed of the machine. Each step waits for the server to be idle: what
-// the page waits for (a request sent again after its delay, a reveal) is armed by the server's answer,
-// so the clock never runs ahead of it. The test's own timeout bounds the wait, not a time of its own.
-export async function runUntil(page: Page, server: ServerSignal, locator: Locator) {
-  const STEP_MS = 100
-  while ((await locator.count()) === 0) {
-    await server.idle()
-    await page.clock.runFor(STEP_MS)
-  }
-  await expect(locator.first(), 'nothing showed while the page clock ran').toBeAttached()
-}
+// How much page time the clock may be run for while a test waits for something: past it the wait is a
+// failure naming what it waited for, not a hang until the test's own timeout
+const RUN_CAP_MS = 120_000
 
-// Runs the paused page clock in small steps until the condition holds, as `runUntil` does for an element:
-// what the page waits for comes once its timer exists, which the page sets when the server's answer
-// reaches it, so each step waits for the server to be idle first
+// Runs the paused page clock in small steps until the condition holds, then stops. Each step waits for
+// the server to be idle: what the page waits for (a request sent again after its delay, a reveal) is
+// armed by the server's answer, so the clock does not move before it. A step is shorter than a room
+// (200 ms) and than the reveal's hold (500 ms), so what shows is asserted within one step of showing,
+// whatever the speed of the machine.
 export async function runClockUntil(
   page: Page,
   server: ServerSignal,
-  condition: () => boolean,
+  condition: () => boolean | Promise<boolean>,
   stepMs = 250,
+  waitedFor = 'the condition',
 ) {
-  while (!condition()) {
+  let ran = 0
+  let steps = 0
+  while (!(await condition())) {
+    if (ran >= RUN_CAP_MS)
+      throw new Error(
+        `Still waiting for ${waitedFor} after ${steps} steps of ${stepMs} ms (${ran} ms of page time)`,
+      )
     await server.idle()
     await page.clock.runFor(stepMs)
+    ran += stepMs
+    steps++
   }
+}
+
+// Runs the paused page clock until the locator shows
+export async function runUntil(page: Page, server: ServerSignal, locator: Locator) {
+  const STEP_MS = 100
+  await runClockUntil(
+    page,
+    server,
+    async () => (await locator.count()) > 0,
+    STEP_MS,
+    `${locator} to show`,
+  )
+  await expect(locator.first(), 'nothing showed while the page clock ran').toBeAttached()
 }
 
 /**

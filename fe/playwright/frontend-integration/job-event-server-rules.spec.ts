@@ -43,6 +43,31 @@ test.describe('the envelope of a command', () => {
     })
   })
 
+  test('refuses a resend flag that is null: it is true or false', async () => {
+    const { send } = await setUp()
+
+    const reply = await send('cancel', { jobExternalId: SCAN_A }, { resend: null })
+
+    expect(status(reply)).toBe(400)
+    expect(reply.body).toMatchObject({
+      code: 'invalid_payload',
+      fieldErrors: [{ field: 'resend' }],
+    })
+  })
+
+  test('writes the ids of the browser and the tab in lower case, as the server does', async () => {
+    const { send, ownScan } = await setUp()
+    await ownScan('own')
+    const browserId = 'ABCDEFAB-ABCD-4BCD-8BCD-ABCDEFABCDEF'
+    const sessionId = 'FEDCBAFE-DCBA-4CBA-8CBA-FEDCBAFEDCBA'
+
+    const answer = await send('acknowledge', { jobExternalId: SCAN_A }, { browserId, sessionId })
+
+    expect(answer.body).toMatchObject({
+      acknowledgedBy: { browserId: browserId.toLowerCase(), sessionId: sessionId.toLowerCase() },
+    })
+  })
+
   test('refuses a fail reason the page may not send, and takes the one it may', async () => {
     const { send, ownScan } = await setUp()
     await ownScan('own')

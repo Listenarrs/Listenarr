@@ -118,7 +118,6 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
     api,
   }) => {
     await startQueuedAndLeaveForJobs(page, api)
-    await api.jobEvents.idle()
     await expect(attentionToast(page)).toBeVisible()
     const listedBeforeReload = api.calls('getLibraryImportScanJobs').length
 
@@ -139,7 +138,6 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
     api,
   }) => {
     await startQueuedAndLeaveForJobs(page, api)
-    await api.jobEvents.idle()
     await expect(attentionToast(page)).toBeVisible()
 
     const otherTab = await page.context().newPage()
@@ -159,7 +157,6 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       await page.clock.install()
       const scan = await startQueuedAndLeaveForJobs(page, api)
 
-      await api.jobEvents.idle()
       await expect(attentionToast(page)).toBeVisible()
       // The job is still in progress, and the page says it waits for the user
       await expect(page.getByTestId('job-row')).toContainText('Waiting for you')
@@ -168,7 +165,6 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
       await pauseClock(page)
       scan.run()
       // Not on Library Import: a toast says it started by itself
-      await api.jobEvents.idle()
       await expect(toast(page).filter({ hasText: 'started after the other scan' })).toBeVisible()
       // The Jobs page lists the scan as running now, and says why it started
       await expect(page.getByTestId('job-row')).toContainText('Settled automatically')
@@ -181,7 +177,6 @@ test.describe('Library Import scans waiting for the user (API-stubbed)', () => {
     }) => {
       await page.clock.install()
       const scan = await startQueuedAndLeaveForJobs(page, api)
-      await api.jobEvents.idle()
       await expect(attentionToast(page)).toBeVisible()
 
       // The toast leads to the scan's folder, where the modal asks

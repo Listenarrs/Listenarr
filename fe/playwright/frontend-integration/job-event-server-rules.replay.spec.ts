@@ -11,7 +11,7 @@ import {
 } from '../support/job-event-server-rules-setup.js'
 import type { ApiReply } from '../support/api-stubs.js'
 import { JobEventServer } from '../support/job-event-server.js'
-import { REPLAY_BUFFER_SIZE } from '../support/job-event-server-model.js'
+import { MAX_JOINED_IDS, REPLAY_BUFFER_SIZE } from '../support/job-event-server-model.js'
 
 // The job event server stub is as strict as the backend (UnmatchedScanJobEventHandler, the queue service,
 // the dispatcher and the replay buffer): a test that depends on a looser answer would pass here and fail
@@ -156,6 +156,45 @@ test.describe('an id a start joined a scan with', () => {
         }) as ApiReply & { body: { jobs: Array<{ jobExternalId: string; status: string }> } }
       ).body.jobs.find((job) => job.jobExternalId === THEIRS) ?? { status: 'gone' }
     ).status
+
+  for (const command of ['cancel', 'acknowledge'] as const)
+    test(`answers a ${command} of the joined id with that id, naming the scan`, async () => {
+      const t = await joined()
+
+      const answer = await t.send(command, { jobExternalId: SCAN_A })
+
+      expect(answer.body).toMatchObject({ jobExternalId: SCAN_A, scanJobExternalId: THEIRS })
+    })
+
+  test('keeps the ids of 100 joiners: the 101st is answered joined and not kept', async () => {
+    const t = await setUp()
+    await t.server.addScan(INCOMING, 'theirs', { startedElsewhere: true, startedBy: ORIGIN })
+    const ids: string[] = []
+    for (let joiner = 0; joiner <= MAX_JOINED_IDS; joiner++) {
+      ids.push(crypto.randomUUID())
+      const answer = await t.send(
+        'start',
+        { rootFolderId: INCOMING, jobExternalId: ids[joiner] },
+        { sessionId: crypto.randomUUID() },
+      )
+      expect(answer.body).toMatchObject({ outcome: 'joined' })
+    }
+
+    const asked = (id: string) => t.ask('results', { jobExternalId: id })
+
+    expect(status(asked(ids[MAX_JOINED_IDS - 1]!))).toBe(200)
+    expect(status(asked(ids[MAX_JOINED_IDS]!))).toBe(404)
+  })
+
+  test('forgets the ids recorded before a start when it restarts', async () => {
+    const t = await setUp()
+    await t.send('cancel', { jobExternalId: SCAN_B })
+    expect(status(t.ask('results', { jobExternalId: SCAN_B }))).toBe(200)
+
+    await t.server.restart()
+
+    expect(status(t.ask('results', { jobExternalId: SCAN_B }))).toBe(404)
+  })
 
   for (const [who, sender] of [
     ['the tab that joined', {}],

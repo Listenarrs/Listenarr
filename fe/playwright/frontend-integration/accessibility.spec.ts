@@ -82,7 +82,6 @@ test.describe('accessibility of the scan pages (API-stubbed)', () => {
     await api.gotoSynced(page, '/jobs')
 
     const table = page.getByRole('table', { name: 'Jobs' })
-    await api.jobEvents.idle()
     await expect(table).toBeVisible()
     await expect(table.getByRole('columnheader', { name: 'Action' })).toHaveCount(1)
     await expect(table.getByRole('columnheader', { name: 'Job' })).toHaveCount(1)
@@ -101,10 +100,8 @@ test.describe('accessibility of the scan pages (API-stubbed)', () => {
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'old', { startedElsewhere: true })
     scan.finish([incomingBook])
     await api.gotoSynced(page, '/jobs')
-    await api.jobEvents.idle()
     await expect(page.getByTestId('job-row')).toContainText('finished')
     scan.expire()
-    await api.jobEvents.idle()
     await expect(page.getByTestId('job-row').getByTestId('job-action')).toBeDisabled()
     const reason = await page
       .getByTestId('job-row')
@@ -152,7 +149,6 @@ test.describe('accessibility of the scan pages (API-stubbed)', () => {
   }) => {
     await queueScanBehindArchive(page, api)
 
-    await api.jobEvents.idle()
     await expect(waitingModal(page)).toBeVisible()
     await expect(page.getByTestId('waiting-decide')).toBeFocused()
   })

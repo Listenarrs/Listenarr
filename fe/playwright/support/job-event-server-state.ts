@@ -35,9 +35,13 @@ export class JobEventServerState {
   protected readonly buffer: Array<{ eventId: string; envelope: unknown; lost: boolean }> = []
   /** The events being told to the pages, one after another: the order the controls were called in. */
   protected pushes: Promise<void> = Promise.resolve()
-  /** Commands and queries the server is working on (a request the test holds back on purpose is not). */
+  /** Commands the server is working on (a command the test holds back on purpose is not; a query is answered at once, and not counted). */
   protected working = 0
   protected quiet: Array<() => void> = []
+  /** Requests of the page to the job event service that have no answer yet. */
+  protected requestsOpen = 0
+  /** Answers the test holds back on purpose, now: the page's requests for them stay open. */
+  protected answersHeld = 0
   /** What each folder's saved results say, and the folders whose saved results the server dropped. */
   readonly saved = new Map<
     number,
@@ -89,7 +93,7 @@ export class JobEventServerState {
       const pushes = this.pushes
       await pushes
       if (pushes !== this.pushes) continue
-      if (this.working === 0) return
+      if (this.working === 0 && this.requestsOpen <= this.answersHeld) return
       await new Promise<void>((resolve) => this.quiet.push(resolve))
     }
   }
@@ -105,24 +109,41 @@ export class JobEventServerState {
     }
   }
 
-  // Work on a request: counted until its reply is made
-  protected async working_<T>(work: () => Promise<T>): Promise<T> {
+  // Work on a command: counted until its reply is made
+  protected async countedWork<T>(work: () => Promise<T>): Promise<T> {
     this.working++
     try {
       return await work()
     } finally {
-      if (--this.working === 0) this.quiet.splice(0).forEach((resolve) => resolve())
+      this.working--
+      this.wake()
     }
+  }
+
+  protected wake() {
+    this.quiet.splice(0).forEach((resolve) => resolve())
+  }
+
+  /** The page sent a request to the job event service, or got its answer (or none): idle waits for them. */
+  requestOpened() {
+    this.requestsOpen++
+  }
+
+  requestClosed() {
+    this.requestsOpen--
+    this.wake()
   }
 
   // An answer the test holds back on purpose is not work: idle does not wait for it
   protected async held<T>(until: Promise<T> | undefined): Promise<void> {
     if (!until) return
     this.working--
-    if (this.working === 0) this.quiet.splice(0).forEach((resolve) => resolve())
+    this.answersHeld++
+    this.wake()
     try {
       await until
     } finally {
+      this.answersHeld--
       this.working++
     }
   }

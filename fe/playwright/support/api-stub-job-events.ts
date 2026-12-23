@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { ApiStubsCore } from './api-stub-core.js'
 import type { LibraryImportUnmatchedFile } from './api-fixtures.js'
 import {
@@ -75,20 +75,34 @@ export class JobEventStubs extends ApiStubsCore {
   async gotoSynced(page: Page, url: string) {
     await this.stubJobEventServer()
     if (!this.connectedPages.has(page)) await this.connectPage(page)
-    await goToAndSync(
-      page,
-      url,
-      this.hubOf(page),
-      () => this.calls('getLibraryImportScanJobs').length,
-    )
+    await goToAndSync(page, url, this.hubOf(page))
   }
 
   /** Gives a page of the test its hub: it is told every event the server sends from now on. */
   async connectPage(page: Page) {
     this.connectedPages.add(page)
+    this.watchRequests(page)
     const hub = await routeJobEventHub(page)
     this.hubs.set(page, hub)
     this.jobEvents.attach(hub)
+  }
+
+  // The page's requests to the job event service, open or answered: the server is not idle while one
+  // is on its way or unanswered (a request of an answer the test holds back is not waited for)
+  private watchRequests(page: Page) {
+    const open = new Set<Request>()
+    const counts = (request: Request) => request.url().includes('/job-events/')
+    page.on('request', (request) => {
+      if (!counts(request)) return
+      open.add(request)
+      this.jobEvents.requestOpened()
+    })
+    const closed = (request: Request) => {
+      if (!open.delete(request)) return
+      this.jobEvents.requestClosed()
+    }
+    page.on('requestfinished', closed)
+    page.on('requestfailed', closed)
   }
 
   /** The hub of a page the test connected: what `jobEvents.mute` and `unmute` take. */

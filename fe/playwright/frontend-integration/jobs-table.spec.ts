@@ -93,7 +93,6 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
     const scan = await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await startScan(page, api, 'scan-a')
     scan.finish([])
-    await api.jobEvents.idle()
     await waitForScanStatus(page, 'done')
 
     await api.gotoSynced(page, '/jobs')
@@ -334,7 +333,6 @@ test.describe('the Jobs table: its fixed frame, footer, rooms and columns (API-s
       await openLibraryImport(page, api)
       await startScan(page, api, 'scan-a')
       scan.finish([incomingBook])
-      await api.jobEvents.idle()
       await waitForScanStatus(page, 'done')
       await api.gotoSynced(page, '/jobs')
       await expect(page.getByTestId('job-row')).toHaveCount(1)

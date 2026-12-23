@@ -15,31 +15,19 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { channel, done, libraryImport, other, own, scan, scanJobs } from './support/jobsStoreMocks'
-
-const mocks = vi.hoisted(() => () => import('./support/jobsStoreMocks'))
-vi.mock('@/stores/scanJobs', async () => {
-  const { scanJobs } = await mocks()
-  return { useScanJobsStore: () => scanJobs }
-})
-vi.mock('@/services/jobEvents/jobEventIdentity', async () => {
-  const { own } = await mocks()
-  return { getBrowserId: () => own.browserId, getSessionId: () => own.sessionId }
-})
-vi.mock('@/services/jobEvents', async () => {
-  const { channel } = await mocks()
-  return { getInternalChannel: () => channel }
-})
-vi.mock('@/stores/rootFolders', async () => {
-  const { rootFolders } = await mocks()
-  return { useRootFoldersStore: () => rootFolders }
-})
-vi.mock('@/stores/libraryImport', async () => {
-  const { libraryImport } = await mocks()
-  return { useLibraryImportStore: () => libraryImport }
-})
+import {
+  channel,
+  resetJobsStoreMocks,
+  done,
+  libraryImport,
+  other,
+  own,
+  scan,
+  scanJobs,
+} from './support/jobsStoreMocks'
+import './support/jobsStoreModuleMocks'
 
 import {
   useJobsStore,
@@ -56,11 +44,7 @@ describe('the job log, from the scans the server tells', () => {
     // What the app keeps for the whole life of the tab starts empty in each test
     useHiddenKeys(ERASED_JOBS_STORAGE_KEY).keys.value = []
     useHiddenKeys(HIDDEN_NOTIFICATIONS_STORAGE_KEY).keys.value = []
-    scanJobs.jobs = []
-    scanJobs.cancel.mockClear()
-    channel.send.mockClear()
-    libraryImport.resultsSeen = false
-    libraryImport.rootFolderId = null
+    resetJobsStoreMocks()
   })
 
   describe('stale scans', () => {

@@ -46,7 +46,6 @@ test.describe('the cog and a scan of the folder shown on Library Import (API-stu
     await expect(cogButton(page)).toHaveAccessibleName('Jobs')
 
     scan.finish([incomingBook])
-    await api.jobEvents.idle()
     await waitForScanStatus(page, 'done')
     await expect(cogButton(page)).toHaveAccessibleName('Jobs')
   })
@@ -65,7 +64,6 @@ test.describe('the cog and a scan of the folder shown on Library Import (API-stu
     await expect(cogButton(page)).toHaveAccessibleName('Jobs, 1 unread')
 
     scan.finish([incomingBook])
-    await api.jobEvents.idle()
     await waitForScanStatus(page, 'done')
     await expect(cogButton(page)).toHaveAccessibleName('Jobs, 1 unread')
 

@@ -137,6 +137,8 @@ async function currentScan(page: Page): Promise<{ id: string; status: string } |
   return id ? { id, status: (await section.getAttribute('data-scan-status')) ?? '' } : null
 }
 
+export type ScanEnd = 'done' | 'failed' | 'canceled'
+
 /**
  * Scans the selected root folder and waits for the scan to end. The Scan button stays the same
  * while a scan runs: the end is that of the new scan the page names. The statuses it waits for are
@@ -146,8 +148,6 @@ async function currentScan(page: Page): Promise<{ id: string; status: string } |
  * expects: a scan that ends otherwise fails the test at once with the status it ended with. It returns
  * once the reveal of the results is over, when they can be used.
  */
-export type ScanEnd = 'done' | 'failed' | 'canceled'
-
 export async function scan(page: Page, expected: ScanEnd[]) {
   const before = (await currentScan(page))?.id
   await scanButton(page).click()

@@ -13,7 +13,7 @@ export const SCAN_B = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b'
 export const INCOMING = 1
 export const ARCHIVE = 2
 
-export type Sender = { browserId?: string; sessionId?: string; resend?: boolean }
+export type Sender = { browserId?: string; sessionId?: string; resend?: boolean | null }
 
 export async function setUp() {
   const server = new JobEventServer(() => undefined)
@@ -34,7 +34,7 @@ export async function setUp() {
         jobType: 'UnmatchedScan',
         command,
         payload,
-        resend: sender.resend ?? false,
+        resend: sender.resend === undefined ? false : sender.resend,
       },
     })) as ApiReply & { body: Record<string, unknown> }
   const replay = (ranges: unknown) =>

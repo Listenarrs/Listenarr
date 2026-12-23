@@ -50,6 +50,16 @@ export const rootFolders = reactive({
 
 export const libraryImport = reactive({ resultsSeen: false, rootFolderId: null as number | null })
 
+// Every test starts from the same mocks: no scans, no calls. The channel's listeners stay: they are the
+// tab-long ones (hidden keys, menu read state) the app registers once
+export function resetJobsStoreMocks() {
+  scanJobs.jobs = []
+  scanJobs.cancel.mockClear()
+  channel.send.mockClear()
+  libraryImport.resultsSeen = false
+  libraryImport.rootFolderId = null
+}
+
 export function scan(overrides: Partial<ScanJob> = {}): ScanJob {
   return {
     jobExternalId: 'a',
@@ -72,6 +82,7 @@ export function scan(overrides: Partial<ScanJob> = {}): ScanJob {
     acknowledgedBy: null,
     lastChangeBy: null,
     eventId: '1-1',
+    lastChangeOwn: false,
     canceling: false,
     ...overrides,
   }

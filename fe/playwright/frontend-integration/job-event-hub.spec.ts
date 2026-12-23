@@ -18,7 +18,12 @@
 import { expect, test } from '../support/test.js'
 import type { Page } from '@playwright/test'
 import { routeJobEventHub } from './support/job-event-hub.js'
-import { pauseClock, runClockUntil, signedIn } from './support/library-import-scan-helpers.js'
+import {
+  NO_SERVER,
+  pauseClock,
+  runClockUntil,
+  signedIn,
+} from './support/library-import-scan-helpers.js'
 
 // What the page heard of the job events, through the SignalR client the app exposes
 async function listenToJobEvents(page: Page) {
@@ -34,7 +39,6 @@ async function listenToJobEvents(page: Page) {
 }
 
 // This spec has no job event server: nothing to wait for before the clock moves
-const NO_SERVER = { idle: async () => undefined }
 
 const heardJobEvents = (page: Page) =>
   page.evaluate(

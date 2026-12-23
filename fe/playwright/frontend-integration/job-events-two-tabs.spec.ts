@@ -90,7 +90,6 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     await expect(jobsTab.getByTestId('job-row')).toContainText('Scan of Incoming finished')
     await expect(jobsTab.getByTestId('job-row')).toContainText('1 unmatched book')
     await page.bringToFront()
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
   })
 
@@ -103,9 +102,7 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     await startQueuedAndLeaveForJobs(page, api)
 
     // The toast is the starting tab's alone; the other tab lists the scan, waiting for the user
-    await api.jobEvents.idle()
     await expect(attentionToast(page)).toBeVisible()
-    await api.jobEvents.idle()
     await expect(otherTab.getByTestId('job-row')).toContainText('Waiting for you')
     await expect(toast(otherTab)).toHaveCount(0)
   })
@@ -117,13 +114,11 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     const otherTab = await openTab(page, api, '/jobs')
     await page.bringToFront()
     await startQueuedAndLeaveForJobs(page, api)
-    await api.jobEvents.idle()
     await expect(attentionToast(page)).toBeVisible()
 
     // The question is asked where the scan's folder is shown, and answered there. The tab goes there in
     // the app, as a user does: a page load costs seconds on a loaded machine, and none is the point
     await goInApp(otherTab, `/library-import?rootFolder=${incoming.id}`)
-    await api.jobEvents.idle()
     await expect(waitingModal(otherTab)).toBeVisible()
     await otherTab.getByTestId('waiting-decide').click()
 
@@ -132,7 +127,6 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     await expect(attentionToast(page)).toHaveCount(0)
     await goInApp(otherTab, '/jobs')
     const scanRow = otherTab.getByTestId('job-row')
-    await api.jobEvents.idle()
     await expect(scanRow).toContainText('Scanning Incoming')
     await expect(scanRow).not.toContainText('Waiting for you')
   })
@@ -160,7 +154,6 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     await openLibraryImport(page, api)
 
     // The tab shows the scan of its folder (the wheel, drawn once the scan's state is known): no question
-    await api.jobEvents.idle()
     await expect(scanningWheel(page)).toBeVisible()
     await expect(waitingModal(page)).toHaveCount(0)
   })
@@ -170,7 +163,6 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
 
     const newTab = await openTab(page, api, `/library-import?rootFolder=${incoming.id}`)
@@ -220,9 +212,7 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     await api.gotoSynced(page, '/activity')
     const otherTab = await openTab(page, api, '/activity')
     scan.finish([incomingBook])
-    await api.jobEvents.idle()
     await expect(page.locator(BADGE)).toHaveText('1')
-    await api.jobEvents.idle()
     await expect(otherTab.locator(BADGE)).toHaveText('1')
 
     await page.bringToFront()
@@ -243,9 +233,7 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     const otherTab = await openTab(page, api, '/jobs')
     scan.finish([incomingBook])
     scan.expire()
-    await api.jobEvents.idle()
     await expect(page.getByTestId('job-row')).toHaveCount(1)
-    await api.jobEvents.idle()
     await expect(otherTab.getByTestId('job-row')).toHaveCount(1)
 
     await page.bringToFront()
@@ -281,7 +269,6 @@ test.describe('two tabs of one browser, through the server events (API-stubbed)'
     await api.gotoSynced(page, '/activity')
 
     await page.getByRole('button', { name: /notifications/i }).click()
-    await api.jobEvents.idle()
     await expect(page.getByTestId('notifications-menu')).toContainText('Moving audiobook')
     await expect(page.getByTestId('notifications-menu')).toContainText('Verifying source')
 

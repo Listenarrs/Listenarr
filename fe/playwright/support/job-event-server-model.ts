@@ -227,3 +227,6 @@ export function replayedEvents(
 
 /** The events the server's replay buffer keeps (the last ones), as the backend's default. */
 export const REPLAY_BUFFER_SIZE = 500
+// The ids that joined a scan the server keeps (the backend's UnmatchedScanJob.MaxJoinedIds): a join past it is
+// answered joined, and its id and tab are not kept
+export const MAX_JOINED_IDS = 100

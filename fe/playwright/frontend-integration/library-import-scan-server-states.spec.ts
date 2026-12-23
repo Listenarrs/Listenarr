@@ -62,11 +62,18 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
       // The page sets its resend timer when the refusal reaches it, in real time: the clock moves a step
       // at a time until the try comes, and the try may not come before its delay has passed
       let moved = 0
-      while (api.jobEvents.commandsReceived === tries) {
-        await api.jobEvents.idle()
-        await page.clock.runFor(RESEND_STEP_MS)
-        moved += RESEND_STEP_MS
-      }
+      await runClockUntil(
+        page,
+        {
+          idle: async () => {
+            await api.jobEvents.idle()
+            moved += RESEND_STEP_MS
+          },
+        },
+        () => api.jobEvents.commandsReceived > tries,
+        RESEND_STEP_MS,
+        'the page to send the command again',
+      )
       expect(api.jobEvents.commandsReceived).toBeGreaterThan(tries)
       expect(moved).toBeGreaterThanOrEqual(wait - RESEND_STEP_MS)
     }
@@ -135,7 +142,6 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     )
 
     // The page asked again and says what happened to the scan it joined; it started none of its own
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     await expect(scanError(page)).toHaveCount(0)
     expect(
@@ -222,7 +228,6 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     await openLibraryImport(page, api)
     await startScan(page, api, 'scan-a')
     scan.finish([incomingBook])
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
 
     // Another browser scanned the folder again: the server replaced this job, and the folder's saved
@@ -238,7 +243,6 @@ test.describe('Library Import scans as the server says (API-stubbed)', () => {
     scan.replace('another-browser-scan')
     await page.clock.runFor(1_000)
 
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Newer Book' })).toBeVisible()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toHaveCount(0)
     await waitForScanStatus(page, 'replaced')

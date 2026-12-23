@@ -88,28 +88,15 @@ const isJobEventList = (response: Response) =>
 
 /**
  * Opens the url and returns once the page holds the server's list of scans and its hub is connected, so
- * what the test changes next reaches it as an event. `answeredLists` counts the list requests the server answered. A change made before is part of the list the page reads, and is no news; a
+ * what the test changes next reaches it as an event. A change made before is part of the list the page reads, and is no news; a
  * list the page reads late (a loaded machine) would hold the test's change as well, and so would an event
  * sent while the hub still connects, told to nobody.
  */
-export async function goToAndSync(
-  page: Page,
-  url: string,
-  hub: JobEventHub,
-  answeredLists: () => number,
-) {
-  const asked = answeredLists()
-  const lists: Array<Promise<unknown>> = []
-  const onResponse = (response: Response) => {
-    if (isJobEventList(response)) lists.push(response.finished())
-  }
-  page.on('response', onResponse)
+export async function goToAndSync(page: Page, url: string, hub: JobEventHub) {
+  // Registered before the page loads: the list may be answered before goto returns
+  const listed = page.waitForResponse(isJobEventList)
   await page.goto(url)
-  await expect
-    .poll(answeredLists, { message: 'the page fetching the scans of the server' })
-    .toBeGreaterThan(asked)
-  await Promise.all(lists)
-  page.off('response', onResponse)
+  await (await listed).finished()
   await expect
     .poll(() => hub.connections(), { message: 'the page connecting its job event hub' })
     .toBeGreaterThan(0)

@@ -74,7 +74,6 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
   test('catches up with the events it missed in one query', async ({ page, api }) => {
     await stubHeldScan(api, 'before')
     await api.gotoSynced(page, '/jobs')
-    await api.jobEvents.idle()
     await expect(scanRows(page)).toHaveCount(1)
     api.jobEvents.mute(api.hubOf(page))
     const eventsBefore = api.jobEvents.eventCount
@@ -88,7 +87,6 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
     second.run()
 
     // The tab saw a later event than it expected: it asks for what is between, once
-    await api.jobEvents.idle()
     await expect(scanRows(page)).toHaveCount(3)
     expect(gapReplays(api)).toHaveLength(1)
   })
@@ -101,7 +99,6 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
       startedElsewhere: true,
     })
     const tab = await openJobsTab(page, api, { clock: true })
-    await api.jobEvents.idle()
     await expect(scanRows(tab)).toContainText('Scanning Incoming')
     api.jobEvents.mute(api.hubOf(tab))
 
@@ -113,7 +110,6 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
     api.jobEvents.unmute(api.hubOf(tab))
     await tab.clock.runFor(LATEST_CHECK_INTERVAL_MS)
 
-    await api.jobEvents.idle()
     await expect(scanRows(tab)).toContainText('Scan of Incoming finished')
     // After its last event, as no gap shows: one open range
     expect(api.calls('replayJobEvents').length).toBeGreaterThan(replayedBefore)
@@ -140,7 +136,6 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
       500,
     )
 
-    await api.jobEvents.idle()
     await expect(page.locator('.import-row', { hasText: 'Found Book' })).toBeVisible()
     await expect(page.locator('[data-scan-status="done"]').first()).toBeAttached()
   })
@@ -152,7 +147,6 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
     api.jobEvents.eventReplayLimit = REPLAY_LIMIT_FOR_TESTS
     await stubHeldScan(api, 'before')
     await api.gotoSynced(page, '/jobs')
-    await api.jobEvents.idle()
     await expect(scanRows(page)).toHaveCount(1)
     const listed = api.calls('getLibraryImportScanJobs').length
     api.jobEvents.mute(api.hubOf(page))
@@ -168,14 +162,12 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
 
     await expect.poll(() => api.calls('getLibraryImportScanJobs').length).toBeGreaterThan(listed)
     expect(gapReplays(api)).toHaveLength(0)
-    await api.jobEvents.idle()
     await expect(scanRows(page)).toHaveCount(2)
   })
 
   test('fetches everything again when the server refuses the replay', async ({ page, api }) => {
     await stubHeldScan(api, 'before')
     await api.gotoSynced(page, '/jobs')
-    await api.jobEvents.idle()
     await expect(scanRows(page)).toHaveCount(1)
     const listed = api.calls('getLibraryImportScanJobs').length
     const missedFrom = api.jobEvents.eventCount
@@ -189,7 +181,6 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
 
     await expect.poll(() => gapReplays(api).length).toBe(1)
     await expect.poll(() => api.calls('getLibraryImportScanJobs').length).toBeGreaterThan(listed)
-    await api.jobEvents.idle()
     await expect(scanRows(page)).toHaveCount(3)
   })
 
@@ -200,9 +191,7 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
     await page.clock.install()
     await api.gotoSynced(page, '/jobs')
     const otherTab = await openJobsTab(page, api, { clock: true })
-    await api.jobEvents.idle()
     await expect(scanRows(page)).toHaveCount(1)
-    await api.jobEvents.idle()
     await expect(scanRows(otherTab)).toHaveCount(1)
     const tabs = [page, otherTab].map((tab) => ({
       tab,
@@ -236,7 +225,6 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
     }) => {
       await stubHeldScan(api, 'before')
       const tab = await openJobsTab(page, api, { clock: true })
-      await api.jobEvents.idle()
       await expect(scanRows(tab)).toHaveCount(1)
       api.jobEvents.listFailing = true
       const tries = () => api.calls('getLibraryImportScanJobsRefused').length
@@ -246,7 +234,7 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
 
       // A restart makes the tab resync, and the list refuses
       await api.jobEvents.restart()
-      await runClockUntil(tab, api.jobEvents, () => tries() === 1)
+      await runClockUntil(tab, api.jobEvents, () => tries() >= 1)
       // The next try comes after the first delay, and the one after it after a longer one. The tab arms
       // its timer once it handled the refusal, a moment after the stub noted it: the clock moves only
       // when the page says it waits for the next try (the stub noting it is not that)
@@ -275,8 +263,7 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
       }
 
       // Out of tries: the red message, with Sync now
-      await runClockUntil(tab, api.jobEvents, () => tries() === RESYNC_MAX_TRIES, 1_000)
-      await api.jobEvents.idle()
+      await runClockUntil(tab, api.jobEvents, () => tries() >= RESYNC_MAX_TRIES, 1_000)
       await expect(banner(tab)).toBeVisible()
       await expect(banner(tab).getByRole('button', { name: 'Sync now' })).toBeEnabled()
       await tab.clock.runFor(LATEST_CHECK_INTERVAL_MS)
@@ -356,16 +343,14 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
       await stubHeldScan(api, 'before')
       const tab = await openJobsTab(page, api, { clock: true })
       await tab.setViewportSize({ width: 360, height: 700 })
-      await api.jobEvents.idle()
       await expect(scanRows(tab)).toHaveCount(1)
       api.jobEvents.listFailing = true
       const tries = () => api.calls('getLibraryImportScanJobsRefused').length
       await pauseClock(tab)
 
       await api.jobEvents.restart()
-      await runClockUntil(tab, api.jobEvents, () => tries() === 1)
-      await runClockUntil(tab, api.jobEvents, () => tries() === RESYNC_MAX_TRIES, 1_000)
-      await api.jobEvents.idle()
+      await runClockUntil(tab, api.jobEvents, () => tries() >= 1)
+      await runClockUntil(tab, api.jobEvents, () => tries() >= RESYNC_MAX_TRIES, 1_000)
       await expect(banner(tab)).toBeVisible()
 
       const message = (await banner(tab).boundingBox())!

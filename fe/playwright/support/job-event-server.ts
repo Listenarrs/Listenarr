@@ -35,6 +35,7 @@ import {
   aliasOf,
   isActive,
   jobEventEnvelope,
+  MAX_JOINED_IDS,
   REPLAY_BUFFER_SIZE,
   sameActor,
   unreachableReply,
@@ -175,9 +176,11 @@ export class JobEventServer extends JobEventServerQueries {
     const name = kind === 'complete' ? 'UnmatchedScanComplete' : 'UnmatchedScanJobChanged'
     // One after another, in the order the events were made, whatever a page takes to be told: a page
     // whose socket closed is left out, the others go on
+    // Who is muted is decided now, as the event is made, not when its turn to be told comes
+    const mutedNow = new Set(this.muted)
     const told = this.pushes.then(async () => {
       for (const hub of this.hubs) {
-        if (this.muted.has(hub)) continue
+        if (mutedNow.has(hub)) continue
         try {
           await hub.push(name, envelope)
         } catch {
@@ -220,7 +223,7 @@ export class JobEventServer extends JobEventServerQueries {
   }
 
   async command(request: RecordedRequest): Promise<ApiReply> {
-    return this.working_(() => this.commandInner(request))
+    return this.countedWork(() => this.commandInner(request))
   }
 
   protected async commandInner(request: RecordedRequest): Promise<ApiReply> {
@@ -235,7 +238,8 @@ export class JobEventServer extends JobEventServerQueries {
       sessionId: string
     }
     this.ownBrowserId = browserId
-    const actor: Actor = { browserId, sessionId }
+    // The server keeps the ids as it writes a UUID: in lower case
+    const actor: Actor = { browserId: browserId.toLowerCase(), sessionId: sessionId.toLowerCase() }
     const id = payload.jobExternalId ?? ''
     if (command === 'start') return this.start(request, actor, payload.rootFolderId!, id)
     const scan = this.scanOf(id)
@@ -257,7 +261,7 @@ export class JobEventServer extends JobEventServerQueries {
         scan.lastChangeBy = actor
         await this.emit(scan, actor, 'complete')
       }
-      return { body: this.answer(scan) }
+      return { body: this.answer(scan, askedIdsOf(id, scan.id)) }
     }
     if (command === 'fail') {
       this.note(aliasOf('failLibraryImportScan', scan), request, {})
@@ -301,7 +305,7 @@ export class JobEventServer extends JobEventServerQueries {
           await this.emit(scan, actor, 'changed')
         }
       }
-      return { body: this.answer(scan, { acknowledgement }) }
+      return { body: this.answer(scan, askedIdsOf(id, scan.id), { acknowledgement }) }
     }
     return { statusCode: 400, body: { code: 'unknown_command' } }
   }
@@ -379,8 +383,10 @@ export class JobEventServer extends JobEventServerQueries {
       )
       if (joined) {
         this.note(aliasOf('startLibraryImportScan', joined), request, {})
-        joined.joinedIds.add(sent)
-        if (!joined.joinedBy.some((who) => sameActor(who, actor))) {
+        // Past the cap the join is answered, and neither its id nor its tab is kept
+        const kept = joined.joinedIds.size < MAX_JOINED_IDS
+        if (kept) joined.joinedIds.add(sent)
+        if (kept && !joined.joinedBy.some((who) => sameActor(who, actor))) {
           joined.joinedBy = [...joined.joinedBy, actor]
           joined.lastChangeBy = actor
           await this.emit(joined, actor, 'changed')

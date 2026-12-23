@@ -23,7 +23,10 @@ import {
   incoming,
   incomingBook,
   openLibraryImport,
+  heldFolderList,
+  NO_SERVER,
   pauseClock,
+  runClockUntil,
   stubScanFolders,
   toast,
   REVEAL_MS,
@@ -88,8 +91,24 @@ const holdsNewerRows = (page: Page) =>
 // before they have been handled would play the change in front of the user (the short reveal), not as
 // a return
 async function askAwayAndWaitForTheAnswers(page: Page) {
-  await askServerAgain(page)
-  await expect.poll(() => holdsNewerRows(page)).toBe(true)
+  // The folder results asked for are open until they are answered: waiting for none open leaves no
+  // answer on its way to be handled later
+  let open = 0
+  const asked = (request: Request) => asksFolderResults(request)
+  const onRequest = (request: Request) => asked(request) && open++
+  const onDone = (request: Request) => asked(request) && open--
+  page.on('request', onRequest)
+  page.on('requestfinished', onDone)
+  page.on('requestfailed', onDone)
+  try {
+    await askServerAgain(page)
+    await expect.poll(() => holdsNewerRows(page)).toBe(true)
+    await expect.poll(() => open, { message: 'folder results still being asked for' }).toBe(0)
+  } finally {
+    page.off('request', onRequest)
+    page.off('requestfinished', onDone)
+    page.off('requestfailed', onDone)
+  }
 }
 
 test.describe('Library Import results of a scan another browser ran (API-stubbed)', () => {
@@ -216,9 +235,9 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await pauseClock(page)
     await anotherBrowserFinished(page, api)
     await askAwayAndWaitForTheAnswers(page)
+    const slowLoad = heldFolderList()
     await page.route('**/api/v1/job-events/queries', async (route) => {
-      if (asksFolderResults(route.request()))
-        await new Promise((resolve) => setTimeout(resolve, SLOW_LOAD_MS))
+      if (asksFolderResults(route.request())) await slowLoad.held
       await route.fallback()
     })
 
@@ -226,7 +245,16 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     // The page clock runs on while the wheel is up, as a user's time does
     const wheel = page.getByTestId('results-reveal-pending-text')
     await expect(wheel).toBeVisible()
-    while ((await wheel.count()) > 0) await page.clock.runFor(STEP_MS)
+    // The load takes SLOW_LOAD_MS of the page's time: the clock runs that long, then the answer comes
+    await page.clock.runFor(SLOW_LOAD_MS)
+    slowLoad.release()
+    await runClockUntil(
+      page,
+      NO_SERVER,
+      async () => (await wheel.count()) === 0,
+      STEP_MS,
+      'the wheel to go',
+    )
 
     await expect(revealLine(page)).toHaveText(NEWER_LINE)
     await page.clock.runFor(RETURN_REVEAL_MS - REVEAL_MS - STEP_MS)
