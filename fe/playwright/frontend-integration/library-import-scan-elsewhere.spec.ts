@@ -55,7 +55,9 @@ test.describe('Library Import scans of other browsers, from the server (API-stub
     await api.gotoSynced(page, '/jobs')
     await expect(page.getByTestId('job-row')).toContainText('Scan of Incoming finished')
     await expect(page.getByTestId('job-row')).toContainText('1 unmatched book')
-    await expect(page.getByTestId('job-action')).toHaveAccessibleName('See job results')
+    await expect(page.getByTestId('job-action')).toHaveAccessibleName(
+      /^See job results Scan of Incoming/,
+    )
     // Found when the page opened: not news for the cog
     await expect(cogButton(page)).toHaveAccessibleName('Jobs')
   })

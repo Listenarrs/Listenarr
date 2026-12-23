@@ -206,9 +206,13 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     // The clock stays paused until the line shows, however slow the server is
     await expect(revealLine(page)).toHaveText(NEWER_LINE)
     await expect(startMatching(page)).toBeDisabled()
-    await expect(page.getByTestId('footer-start-matching-wrap')).toHaveAttribute('title', WAIT)
+    await expect(
+      page.getByTestId('footer-start-matching-wrap').locator('.disabled-reason-tip'),
+    ).toHaveText(WAIT)
     await expect(importButton(page)).toBeDisabled()
-    await expect(page.getByTestId('footer-import-wrap')).toHaveAttribute('title', WAIT)
+    await expect(page.getByTestId('footer-import-wrap').locator('.disabled-reason-tip')).toHaveText(
+      WAIT,
+    )
     // Past the book search's 500 ms: still there
     await page.clock.runFor(REVEAL_MS)
     await expect(revealLine(page)).toHaveText(NEWER_LINE)
@@ -216,7 +220,9 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await page.clock.runFor(RETURN_REVEAL_MS - REVEAL_MS)
     await expect(revealLine(page)).toHaveCount(0)
     await expect(startMatching(page)).toBeEnabled()
-    await expect(page.getByTestId('footer-start-matching-wrap')).not.toHaveAttribute('title', /.+/)
+    await expect(
+      page.getByTestId('footer-start-matching-wrap').locator('.disabled-reason-tip'),
+    ).toHaveCount(0)
   })
 
   // The folder loads slowly on the return: the wheel is up for longer than the hold. The line is

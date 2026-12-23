@@ -58,7 +58,7 @@ test.describe('Library Import scans on the cog menu and System > Jobs (API-stubb
     const row = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     await expect(row).toHaveCount(1)
     const action = row.getByTestId('job-action')
-    await expect(action).toHaveAccessibleName('See job results')
+    await expect(action).toHaveAccessibleName(/^See job results Scan of Incoming/)
     await expect(action).toBeEnabled()
 
     await action.click()
@@ -84,10 +84,9 @@ test.describe('Library Import scans on the cog menu and System > Jobs (API-stubb
 
     const row = page.getByTestId('job-row').filter({ hasText: 'Scan root dir: /incoming' })
     const action = row.getByTestId('job-action')
-    await expect(action).toHaveAccessibleName('See job results')
+    await expect(action).toHaveAccessibleName(/^See job results Scan of Incoming/)
     await expect(action).toBeDisabled()
-    await expect(row.locator('.job-action-wrap')).toHaveAttribute(
-      'title',
+    await expect(row.locator('.job-action-wrap')).toHaveText(
       /no longer has the results of this scan/,
     )
 
@@ -212,8 +211,7 @@ test.describe('Library Import scans on the cog menu and System > Jobs (API-stubb
     const stale = seeResults.last()
     await expect(stale).toBeDisabled()
     // The tooltip is on the button's wrapper: a disabled button shows none in every browser
-    await expect(rows.locator('.job-action-wrap').last()).toHaveAttribute(
-      'title',
+    await expect(rows.locator('.job-action-wrap').last()).toHaveText(
       /replaced by a more recent scan of the same folder/,
     )
 

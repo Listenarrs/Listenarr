@@ -123,16 +123,25 @@ watch(ended, (isOver) => {
 })
 
 // The buttons disable for the reveal, and a browser drops the focus of a button that disables: once they
-// work again, the focus goes back to the confirm button, if the modal held it when the reveal began and
-// it is no longer in the modal
+// work again, the focus goes back to the element that had it when the reveal began (Close or confirm), if
+// the modal held it then and it is no longer in the modal
 const details = ref<HTMLElement | null>(null)
-let heldFocus = false
+// The element that had the focus, and its place among the dialog's buttons: the footer may be drawn
+// again meanwhile, and then the button in the same place is the one
+let heldFocus: { element: HTMLElement; place: number } | null = null
+const buttonsOf = (dialog: Element) => [...dialog.querySelectorAll<HTMLElement>('button')]
 const dialogOf = () => details.value?.closest('[role="dialog"]') ?? null
 // When the reveal begins, before the page updates: the focus is still where the user had it
 watch(
   isRevealing,
   (revealing) => {
-    if (revealing) heldFocus = !!dialogOf()?.contains(document.activeElement)
+    if (!revealing) return
+    const active = document.activeElement as HTMLElement | null
+    const dialog = dialogOf()
+    heldFocus =
+      active && dialog?.contains(active)
+        ? { element: active, place: buttonsOf(dialog).indexOf(active) }
+        : null
   },
   { flush: 'sync' },
 )
@@ -141,9 +150,11 @@ watch(
   isRevealing,
   (revealing) => {
     const dialog = dialogOf()
-    if (revealing || !heldFocus || !dialog || dialog.contains(document.activeElement)) return
-    heldFocus = false
-    dialog.querySelector<HTMLElement>('[data-modal-save]')?.focus()
+    const held = heldFocus
+    if (revealing || !held || !dialog || dialog.contains(document.activeElement)) return
+    heldFocus = null
+    const target = dialog.contains(held.element) ? held.element : buttonsOf(dialog)[held.place]
+    target?.focus()
   },
   { flush: 'post' },
 )

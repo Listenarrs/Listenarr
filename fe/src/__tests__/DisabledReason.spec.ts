@@ -30,10 +30,14 @@ function mountWith(reason: string | null | undefined, title = 'Cancel') {
 }
 
 describe('DisabledReason: a disabled button that says why to the keyboard and screen readers', () => {
-  it('keeps the tooltip on the wrapper, as the page had it, and the wrapper keeps its attributes', () => {
+  // A title would be read a second time, as the group's description, next to its name
+  it('shows the reason as a tooltip hidden from assistive technology, not as a title', () => {
     const wrapper = mountWith('The cancel is on its way')
 
-    expect(wrapper.get('[data-testid="wrap"]').attributes('title')).toBe('The cancel is on its way')
+    expect(wrapper.get('[data-testid="wrap"]').attributes('title')).toBeUndefined()
+    const tip = wrapper.get('.disabled-reason-tip')
+    expect(tip.text()).toBe('The cancel is on its way')
+    expect(tip.attributes('aria-hidden')).toBe('true')
     expect(wrapper.classes()).toContain('job-dismiss-wrap')
   })
 
@@ -84,6 +88,24 @@ describe('DisabledReason: a disabled button that says why to the keyboard and sc
       await flushPromises()
 
       expect(document.activeElement).toBe(wrapper.get('button').element)
+    })
+
+    it('moves the focus to the next enabled control of its container when the button it wraps stays disabled', async () => {
+      const container = mount(
+        {
+          components: { DisabledReason },
+          props: ['reason'],
+          template:
+            '<div role="dialog"><button id="before">Back</button><DisabledReason :reason="reason" title="Save"><button disabled>Save</button></DisabledReason><button disabled>Skipped</button><button id="next">Close</button></div>',
+        },
+        { props: { reason: 'Wait' }, attachTo: document.body },
+      )
+      ;(container.get('.disabled-reason').element as HTMLElement).focus()
+
+      await container.setProps({ reason: null })
+      await flushPromises()
+
+      expect(document.activeElement).toBe(container.get('#next').element)
     })
 
     it('leaves the focus where it is when the wrapper did not hold it', async () => {

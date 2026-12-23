@@ -194,9 +194,9 @@ describe('JobsView', () => {
     const cancelButton = rows(w)[0]!.get('[data-testid="job-cancel"]')
 
     expect(cancelButton.attributes('disabled')).toBeDefined()
-    expect(cancelButton.element.parentElement?.getAttribute('title')).toBe(
-      'The cancel is on its way to the server',
-    )
+    expect(
+      cancelButton.element.parentElement?.querySelector('.disabled-reason-tip')?.textContent,
+    ).toBe('The cancel is on its way to the server')
     await cancelButton.trigger('click')
     expect(jobsStore.cancel).not.toHaveBeenCalled()
   })
@@ -210,7 +210,7 @@ describe('JobsView', () => {
 
     // A tab stop named by the action and the reason, said once
     expect(wrap.attributes('tabindex')).toBe('0')
-    expect(wrap.attributes('aria-label')).toBe(`Cancel, unavailable: ${reason}`)
+    expect(wrap.attributes('aria-label')).toBe(`Cancel ${job().title}, unavailable: ${reason}`)
     expect(cancelButton.attributes('aria-describedby')).toBeUndefined()
     expect(cancelButton.attributes('aria-label')).toBe(`Cancel ${job().title}`)
 
@@ -238,12 +238,22 @@ describe('JobsView', () => {
 
     const action = rows(w)[0]!.get('.job-action-wrap')
     expect(action.attributes('tabindex')).toBe('0')
-    expect(action.attributes('aria-label')).toBe(`See job results, unavailable: ${reason}`)
+    expect(action.attributes('aria-label')).toBe(
+      `See job results ${job().title}, unavailable: ${reason}`,
+    )
     expect(action.get('button').attributes('aria-describedby')).toBeUndefined()
     const dismiss = rows(w)[0]!.get('.job-dismiss-wrap')
     expect(dismiss.attributes('aria-label')).toBe(
-      'Dismiss, unavailable: Dismiss waits for the scan to finish being replaced',
+      `Dismiss ${job().title}, unavailable: Dismiss waits for the scan to finish being replaced`,
     )
+  })
+
+  it('leaves the state bar out of what a screen reader reads: the state is in the row already', async () => {
+    jobsStore.jobs = [job()]
+    const { wrapper: w } = await mountView()
+
+    const bar = rows(w)[0]!.get('.jobs-row-bar').element
+    expect(bar.closest('[role="cell"]')?.getAttribute('aria-hidden')).toBe('true')
   })
 
   it('closes the question once the scan can no longer be canceled', async () => {
@@ -361,7 +371,9 @@ describe('JobsView', () => {
     const dismiss = rows(w)[0]!.get('[data-testid="job-dismiss"]')
     expect(dismiss.attributes('disabled')).toBeDefined()
     // On a wrapper: a disabled button shows no tooltip in every browser
-    expect(dismiss.element.parentElement?.getAttribute('title')).toBe(reason)
+    expect(dismiss.element.parentElement?.querySelector('.disabled-reason-tip')?.textContent).toBe(
+      reason,
+    )
     await dismiss.trigger('click')
     expect(jobsStore.dismiss).not.toHaveBeenCalled()
   })

@@ -51,24 +51,27 @@
             <!-- A scan with something to show leads to its folder, like its job's action;
                  otherwise the line says why it does not -->
             <p>
-              <button
-                v-if="jobOf(historyScanTask)?.action?.to"
-                type="button"
-                class="scan-history-link"
-                data-testid="scan-history-link"
-                :aria-label="linkName(historyScanTask)"
-                @click="router.push(jobOf(historyScanTask)!.action!.to!)"
-              >
-                <strong>{{ folderName(historyScanTask) }}</strong>
-                <span class="scan-history-result">{{ resultOf(historyScanTask) }}</span>
-              </button>
+              <!-- One wrapper whether or not the line leads somewhere: the element stays when the
+                   reason goes, and the focus on it moves on to the link -->
               <DisabledReason
-                v-else
                 :reason="jobOf(historyScanTask)?.action?.disabledReason"
-                :action-name="folderName(historyScanTask)"
+                :action-name="`${folderName(historyScanTask)}, ${resultOf(historyScanTask)}`"
               >
-                <strong>{{ folderName(historyScanTask) }}</strong>
-                <span class="scan-history-result">{{ resultOf(historyScanTask) }}</span>
+                <button
+                  v-if="jobOf(historyScanTask)?.action?.to"
+                  type="button"
+                  class="scan-history-link"
+                  data-testid="scan-history-link"
+                  :aria-label="linkName(historyScanTask)"
+                  @click="router.push(jobOf(historyScanTask)!.action!.to!)"
+                >
+                  <strong>{{ folderName(historyScanTask) }}</strong>
+                  <span class="scan-history-result">{{ resultOf(historyScanTask) }}</span>
+                </button>
+                <template v-else>
+                  <strong>{{ folderName(historyScanTask) }}</strong>
+                  <span class="scan-history-result">{{ resultOf(historyScanTask) }}</span>
+                </template>
               </DisabledReason>
               <span class="scan-history-time">{{ timeOf(historyScanTask) }}</span>
               <JobOriginTag

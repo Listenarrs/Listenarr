@@ -71,7 +71,9 @@ describe('ConfirmModal', () => {
     expect(buttons).toHaveLength(2)
     for (const button of buttons) {
       expect(button.disabled).toBe(true)
-      expect(button.parentElement!.title).toBe('Showing what the scan found')
+      expect(button.parentElement!.querySelector('.disabled-reason-tip')?.textContent).toBe(
+        'Showing what the scan found',
+      )
       expect(button.parentElement!.tabIndex).toBe(0)
     }
     wrapper.unmount()

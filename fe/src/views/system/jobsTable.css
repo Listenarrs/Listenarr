@@ -141,6 +141,9 @@
   padding: 0;
   border: none;
   pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The rooms: a job entering a section opens an empty room (the row's height, from nothing), and the
@@ -236,6 +239,14 @@
   padding: 0 1rem;
   border: none;
   pointer-events: none;
+}
+
+/* A line longer than the row is cut, not wrapped over the next row */
+.jobs-view .jobs-row > .data-grid-row-footer > .jobs-row-reveal > .job-change-line {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @keyframes jobs-row-unveil {

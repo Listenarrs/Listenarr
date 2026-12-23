@@ -57,10 +57,11 @@
     <table class="import-table" :style="{ minWidth: `${columns.tableMinWidth}px` }">
       <colgroup>
         <col class="col-check" />
-        <col :style="{ width: `${columns.columnWidths.folder}px` }" />
-        <col :style="{ width: `${columns.columnWidths.path}px` }" />
-        <col :style="{ width: `${columns.columnWidths.format}px` }" />
-        <col :style="{ width: `${columns.columnWidths.match}px` }" />
+        <col
+          v-for="option in columns.sortOptions"
+          :key="option.value"
+          :style="{ width: `${columns.columnWidths[option.value]}px` }"
+        />
       </colgroup>
 
       <thead>

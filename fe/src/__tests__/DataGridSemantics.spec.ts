@@ -87,6 +87,27 @@ describe('DataGrid as a table for assistive technology', () => {
     }
   })
 
+  it('hides a decorative row footer from assistive technology, and reads a meaningful one', () => {
+    const mountFooter = (rowFooterDecorative?: boolean) =>
+      mount(DataGrid<Row>, {
+        props: {
+          columns: COLUMNS,
+          rowKey: (row: Row) => row.id,
+          classPrefix: 'test',
+          rows: ROWS.slice(0, 1),
+          label: 'Jobs',
+          rowFooterDecorative,
+        },
+        slots: { 'row-footer': '<div class="bar">bar</div>' },
+      })
+
+    const footerOf = (wrapper: ReturnType<typeof mountFooter>) =>
+      wrapper.get('.bar').element.closest('[role="cell"]')!
+
+    expect(footerOf(mountFooter(true)).getAttribute('aria-hidden')).toBe('true')
+    expect(footerOf(mountFooter()).hasAttribute('aria-hidden')).toBe(false)
+  })
+
   it('has only cells and column headers directly under its rows', () => {
     const wrapper = mount(DataGrid<Row>, {
       props: {

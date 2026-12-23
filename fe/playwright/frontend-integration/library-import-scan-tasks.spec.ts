@@ -75,8 +75,7 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       const button = modal.getByRole('button', { name, exact: true })
       await expect(button).toBeDisabled()
       // A disabled button takes no focus: the tab stop around it says why
-      await expect(button.locator('xpath=..')).toHaveAttribute(
-        'title',
+      await expect(button.locator('xpath=..').locator('.disabled-reason-tip')).toHaveText(
         "The scan's results are shown in a moment",
       )
     }
@@ -135,8 +134,11 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await expect(scanRunningModal(page)).toContainText('Done')
   })
 
-  // On a phone each answer takes the modal's full width (the footer stacks them)
-  test("lays the running-scan modal's answers out full width on a phone", async ({ page, api }) => {
+  // On a phone the action takes the modal's full width (the footer stacks them), Close keeps its own
+  test("lays the running-scan modal's action out full width on a phone, Close at its natural width", async ({
+    page,
+    api,
+  }) => {
     await page.setViewportSize({ width: 375, height: 740 })
     await api.stubLibraryImportScanJob(incoming.id, 'scan-a')
     await openLibraryImport(page, api)
@@ -144,13 +146,13 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
     await page.getByTestId('scan-button').click()
 
     const footer = await scanRunningModal(page).locator('.modal-footer').boundingBox()
-    for (const name of ['Close', 'Follow its results']) {
-      const answer = await scanRunningModal(page)
-        .getByRole('button', { name, exact: true })
-        .boundingBox()
-      // The footer's padding on each side, nothing more
-      expect(footer!.width - answer!.width).toBeLessThanOrEqual(PHONE_FOOTER_PADDING * 2)
-    }
+    const widthOf = async (name: string) =>
+      (await scanRunningModal(page).getByRole('button', { name, exact: true }).boundingBox())!.width
+    // The footer's padding on each side, nothing more
+    expect(footer!.width - (await widthOf('Follow its results'))).toBeLessThanOrEqual(
+      PHONE_FOOTER_PADDING * 2,
+    )
+    expect(footer!.width - (await widthOf('Close'))).toBeGreaterThan(PHONE_FOOTER_PADDING * 2)
   })
 
   test("a scan's results go to its folder while another folder is shown", async ({ page, api }) => {

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
@@ -107,28 +108,24 @@ describe('the footer while the results area is being updated', () => {
     getSavedUnmatchedFiles.mockReset().mockReturnValueOnce(answer.promise)
     await vi.waitFor(() => expect(store.resultsReveal.pending).toBe(true))
     expect(startMatching()?.attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="footer-start-matching-wrap"]').attributes('title')).toBe(WAIT)
+    expect(reasonShown(wrapper.get('[data-testid="footer-start-matching-wrap"]'))).toBe(WAIT)
     expect(importButton()?.attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(WAIT)
+    expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]'))).toBe(WAIT)
 
     // The reveal says what changed
     answer.resolve({ items: [unmatchedFile('/srv/1/B.mp3')], lastScannedAt: NEWER_AT })
     await vi.waitFor(() => expect(store.resultsReveal.revealing).toBe(true))
     expect(startMatching()?.attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="footer-start-matching-wrap"]').attributes('title')).toBe(WAIT)
+    expect(reasonShown(wrapper.get('[data-testid="footer-start-matching-wrap"]'))).toBe(WAIT)
     expect(importButton()?.attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(WAIT)
+    expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]'))).toBe(WAIT)
 
     // Over: the footer works again
     await vi.advanceTimersByTimeAsync(REVEAL_MS)
     expect(store.resultsReveal.revealing).toBe(false)
     expect(startMatching()?.attributes('disabled')).toBeUndefined()
-    expect(
-      wrapper.get('[data-testid="footer-start-matching-wrap"]').attributes('title'),
-    ).toBeUndefined()
-    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title') ?? '').not.toBe(
-      WAIT,
-    )
+    expect(reasonShown(wrapper.get('[data-testid="footer-start-matching-wrap"]'))).toBeUndefined()
+    expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]')) ?? '').not.toBe(WAIT)
   })
 
   it('says why they wait to the keyboard and screen readers, not only as a tooltip', async () => {

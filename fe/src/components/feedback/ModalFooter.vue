@@ -121,12 +121,12 @@ const waitingReason = computed(() => (props.disabled ? props.disabledReason : un
 }
 
 @media (max-width: 480px) {
-  /* The wrapper of a button takes the width the button took */
-  .modal-footer :deep(.disabled-reason) {
+  /* The wrapper of an action takes the width the action took; Cancel keeps its own */
+  .modal-footer-actions :deep(.disabled-reason) {
     display: flex;
     flex: 1;
   }
-  .modal-footer :deep(.disabled-reason .btn) {
+  .modal-footer-actions :deep(.disabled-reason .btn) {
     flex: 1;
   }
 

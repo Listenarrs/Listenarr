@@ -355,20 +355,33 @@ describe('LibraryImportScanHistory', () => {
       for (const line of [staleLine, lostLine, failedLine, canceledLine])
         expect(link(line!).exists()).toBe(false)
       const reasonOf = (line: typeof staleLine) => line!.get('.scan-history-text .disabled-reason')
-      expect(reasonOf(staleLine).attributes('title')).toContain('replaced by a more recent scan')
-      expect(reasonOf(lostLine).attributes('title')).toContain('no longer has the results')
-      expect(reasonOf(failedLine).attributes('title')).toBe('This scan has no results: it failed')
-      expect(reasonOf(canceledLine).attributes('title')).toBe(
-        'This scan has no results: it was canceled',
-      )
-      // The keyboard reaches the reason, and a screen reader reads it once, after the folder's name
+      const tipOf = (line: typeof staleLine) => reasonOf(line).get('.disabled-reason-tip').text()
+      expect(tipOf(staleLine)).toContain('replaced by a more recent scan')
+      expect(tipOf(lostLine)).toContain('no longer has the results')
+      expect(tipOf(failedLine)).toBe('This scan has no results: it failed')
+      expect(tipOf(canceledLine)).toBe('This scan has no results: it was canceled')
+      // The keyboard reaches the reason, and a screen reader reads it once, after the folder's name and
+      // how the scan ended
       for (const line of [staleLine, lostLine, failedLine, canceledLine]) {
         const reason = reasonOf(line)
         expect(reason.attributes('tabindex')).toBe('0')
+        expect(reason.attributes('title')).toBeUndefined()
         expect(reason.attributes('aria-label')).toBe(
-          `${reason.get('strong').text()}, unavailable: ${reason.attributes('title')}`,
+          `${reason.get('strong').text()}, ${reason.get('.scan-history-result').text()}, unavailable: ${tipOf(line)}`,
         )
       }
+    })
+
+    it('keeps the same element when the reason goes and the line leads to its folder', async () => {
+      const done = scan(1, 'done')
+      const wrapper = mountHistory([done], [jobOf(done, { stale: true })])
+      await toggle(wrapper).trigger('click')
+      const before = lines(wrapper)[0]!.get('.scan-history-text .disabled-reason').element
+
+      await wrapper.setProps({ jobs: [jobOf(done)] })
+
+      expect(link(lines(wrapper)[0]!).exists()).toBe(true)
+      expect(lines(wrapper)[0]!.get('.scan-history-text .disabled-reason').element).toBe(before)
     })
 
     it('shows the phase of its job instead of an icon', async () => {

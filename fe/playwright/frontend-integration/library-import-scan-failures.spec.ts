@@ -179,8 +179,7 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
     await expectJobBarStates(rows, ['failed', 'stale'])
     const staleLink = rows.getByTestId('job-action').last()
     await expect(staleLink).toBeDisabled()
-    await expect(rows.locator('.job-action-wrap').last()).toHaveAttribute(
-      'title',
+    await expect(rows.locator('.job-action-wrap').last()).toHaveText(
       /replaced by a more recent scan of the same folder/,
     )
   })

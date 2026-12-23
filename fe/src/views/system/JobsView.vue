@@ -68,6 +68,7 @@
           ]
         "
         :row-attrs="rowAttrs"
+        row-footer-decorative
       >
         <template #cell-action="{ row: jobEntry }">
           <!-- The reason is on a wrapper: a disabled button shows no tooltip in every browser, and
@@ -77,12 +78,13 @@
             class="job-action-wrap"
             :reason="jobEntry.action.disabledReason"
             :title="jobEntry.action.label"
+            :action-name="`${jobEntry.action.label} ${jobEntry.title}`"
           >
             <button
               type="button"
               class="job-action-btn"
               data-testid="job-action"
-              :aria-label="jobEntry.action.label"
+              :aria-label="`${jobEntry.action.label} ${jobEntry.title}`"
               :disabled="!jobEntry.action.to"
               @click="jobEntry.action.to && router.push(jobEntry.action.to)"
             >
@@ -125,6 +127,7 @@
             class="job-dismiss-wrap"
             :reason="jobEntry.cancelBlockedReason"
             title="Cancel"
+            :action-name="`Cancel ${jobEntry.title}`"
           >
             <button
               class="btn-icon btn-danger-icon"
@@ -141,6 +144,7 @@
             class="job-dismiss-wrap"
             :reason="jobEntry.clearBlockedReason"
             title="Dismiss"
+            :action-name="`Dismiss ${jobEntry.title}`"
           >
             <button
               class="btn-icon btn-danger-icon"
@@ -325,6 +329,8 @@ const announcement = computed(() =>
   jobsStore.jobs
     .map((jobEntry) => lineOf(jobEntry.id))
     .filter((line): line is string => !!line)
+    // A line may end with its own full stop: one between lines, none doubled
+    .map((line) => line.replace(/[.\s]+$/, ''))
     .join('. '),
 )
 // The reveal's timings, for the row's CSS: the shared ones

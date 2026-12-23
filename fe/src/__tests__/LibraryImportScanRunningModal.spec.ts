@@ -203,7 +203,9 @@ describe('LibraryImportScanRunningModal reveal', () => {
 
     for (const button of buttons(wrapper)) {
       expect(button.attributes('disabled')).toBeDefined()
-      expect(button.element.parentElement!.getAttribute('title')).toMatch(/results are shown/i)
+      expect(
+        button.element.parentElement!.querySelector('.disabled-reason-tip')?.textContent,
+      ).toMatch(/results are shown/i)
     }
 
     vi.advanceTimersByTime(500)
@@ -242,6 +244,21 @@ describe('LibraryImportScanRunningModal reveal', () => {
       await wrapper.vm.$nextTick()
 
       expect(document.activeElement).toBe(confirm(wrapper))
+    })
+
+    it('returns to the button that had the focus, Close included, not always to the confirm button', async () => {
+      const wrapper = mountAttached()
+      const close = wrapper.get('.modal-footer .cancel-button').element as HTMLElement
+      close.focus()
+      await wrapper.setProps({ scanTask: { ...runningScan('done'), itemCount: 1 } })
+      ;(document.activeElement as HTMLElement).blur()
+
+      vi.advanceTimersByTime(500)
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+
+      // The footer is drawn again meanwhile: the button in the same place
+      expect(document.activeElement).toBe(wrapper.get('.modal-footer .cancel-button').element)
     })
 
     it('does not take the focus when the modal never had it', async () => {

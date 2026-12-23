@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -168,7 +169,7 @@ describe('LibraryImportFooter', () => {
 
     const importButton = wrapper.get('button.btn.btn-primary')
     expect(importButton.attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toContain(
+    expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]'))).toContain(
       'filesystem initialization',
     )
     await importButton.trigger('click')
@@ -257,14 +258,14 @@ describe('LibraryImportFooter', () => {
     await wrapper.setProps({ unfinishedScan: 'failed' })
 
     expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
-    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+    expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]'))).toBe(
       'The last scan of this folder failed: scan it again to import its books',
     )
 
     await wrapper.setProps({ unfinishedScan: 'canceled' })
 
     expect((importButton().element as HTMLButtonElement).disabled).toBe(true)
-    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+    expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]'))).toBe(
       'The last scan of this folder was canceled: scan it again to import its books',
     )
   })
@@ -431,7 +432,7 @@ describe('LibraryImportFooter', () => {
     )
     const importButton = wrapper.get('button.btn.btn-primary')
     expect(importButton.attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+    expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]'))).toBe(
       'Select the folder to import into',
     )
     await importButton.trigger('click')

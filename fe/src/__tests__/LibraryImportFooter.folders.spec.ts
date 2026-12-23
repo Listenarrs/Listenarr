@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -220,7 +221,7 @@ describe('LibraryImportFooter', () => {
 
       const importButton = wrapper.get('button.btn.btn-primary')
       expect(importButton.attributes('disabled')).toBeDefined()
-      expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBe(
+      expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]'))).toBe(
         'Select the quality profile for new books',
       )
       await importButton.trigger('click')
@@ -228,7 +229,7 @@ describe('LibraryImportFooter', () => {
 
       await wrapper.get(profileSelector).setValue('3')
       expect(importButton.attributes('disabled')).toBeUndefined()
-      expect(wrapper.get('[data-testid="footer-import-wrap"]').attributes('title')).toBeUndefined()
+      expect(reasonShown(wrapper.get('[data-testid="footer-import-wrap"]'))).toBeUndefined()
       await importButton.trigger('click')
       expect(importSelected).toHaveBeenCalledWith('', 3)
     })

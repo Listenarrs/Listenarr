@@ -103,11 +103,16 @@ test.describe('accessibility of the scan pages (API-stubbed)', () => {
     await expect(page.getByTestId('job-row')).toContainText('finished')
     scan.expire()
     await expect(page.getByTestId('job-row').getByTestId('job-action')).toBeDisabled()
-    const reason = await page
-      .getByTestId('job-row')
-      .locator('.job-action-wrap')
-      .getAttribute('title')
+    // The reason is a tooltip text hidden from assistive technology, not a title read a second time
+    const wrap = page.getByTestId('job-row').locator('.job-action-wrap')
+    const reason = await wrap.locator('.disabled-reason-tip').textContent()
     expect(reason).toMatch(/^Stale result/)
+    await expect(wrap).not.toHaveAttribute('title', /.+/)
+    const jobTitle = await page
+      .getByTestId('job-row')
+      .locator('.title-link, .title-text')
+      .first()
+      .textContent()
 
     // From the top of the page, the Tab goes through the page's controls to the reason
     await page.locator('body').click({ position: { x: 0, y: 0 } })
@@ -117,7 +122,7 @@ test.describe('accessibility of the scan pages (API-stubbed)', () => {
     }
 
     await expect(page.locator('.job-action-wrap:focus')).toHaveAccessibleName(
-      `See job results, unavailable: ${reason}`,
+      `See job results ${jobTitle}, unavailable: ${reason}`,
     )
   })
 

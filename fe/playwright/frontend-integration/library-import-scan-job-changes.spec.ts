@@ -107,8 +107,7 @@ test.describe('Library Import scans the server dropped, found at the page round 
     scan.replace('another-browser-scan')
 
     await expect(row.getByTestId('job-action')).toBeDisabled()
-    await expect(row.locator('.job-action-wrap')).toHaveAttribute(
-      'title',
+    await expect(row.locator('.job-action-wrap')).toHaveText(
       /this scan was replaced by a more recent scan of the same folder/,
     )
   })

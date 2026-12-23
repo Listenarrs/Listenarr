@@ -115,6 +115,7 @@
               role="cell"
               class="data-grid-row-footer"
               :aria-colspan="columns.length"
+              :aria-hidden="rowFooterDecorative ? 'true' : undefined"
             >
               <slot name="row-footer" :row="gridEntry.row" />
             </div>
@@ -183,6 +184,8 @@ const props = defineProps<{
   minWidth?: string
   // Its name for assistive technology (the page's)
   label?: string
+  // What the row footer holds is only to look at (a bar): assistive technology skips its cell
+  rowFooterDecorative?: boolean
 }>()
 
 defineSlots<

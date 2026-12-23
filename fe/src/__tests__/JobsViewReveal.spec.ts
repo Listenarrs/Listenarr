@@ -167,6 +167,27 @@ describe('JobsView reveal of a job changing state', () => {
     )
   })
 
+  it('joins the lines with one full stop: a line that ends with its own is not followed by another', async () => {
+    jobsStore.jobs = [job(), job({ id: 'other', title: 'Another scan' })]
+    const w = await mountView()
+
+    jobsStore.jobs = [
+      {
+        ...jobsStore.jobs[0]!,
+        title: 'Scan failed',
+        message: 'Root unavailable.',
+        status: 'failed',
+        ...ended,
+      },
+      { ...jobsStore.jobs[1]!, title: 'Another scan canceled', status: 'canceled', ...ended },
+    ]
+    await w.vm.$nextTick()
+
+    expect(w.get('[data-testid="job-change-announcer"]').text()).toBe(
+      'Scan failed: Root unavailable. Another scan canceled',
+    )
+  })
+
   it.each([
     [
       'a failure, with its reason',

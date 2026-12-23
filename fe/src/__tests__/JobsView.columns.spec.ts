@@ -77,7 +77,9 @@ describe('JobsView', () => {
       expect(rows(w)[0]!.element.firstElementChild?.classList).toContain('col-action')
       // Icon only: the full text is the button's name, and its tooltip
       expect(actionButton(rows(w)[0]!).text()).toBe('')
-      expect(actionButton(rows(w)[0]!).attributes('aria-label')).toBe('Follow job progress')
+      expect(actionButton(rows(w)[0]!).attributes('aria-label')).toBe(
+        `Follow job progress ${job().title}`,
+      )
       expect(rows(w)[0]!.get('.job-action-wrap').attributes('title')).toBe('Follow job progress')
     })
 
@@ -99,7 +101,9 @@ describe('JobsView', () => {
       ]
       const { wrapper: w, router } = await mountView()
 
-      expect(actionButton(rows(w)[1]!).attributes('aria-label')).toBe('See job results')
+      expect(actionButton(rows(w)[1]!).attributes('aria-label')).toBe(
+        `See job results ${job().title}`,
+      )
       await actionButton(rows(w)[1]!).trigger('click')
       await flushPromises()
 
@@ -122,9 +126,9 @@ describe('JobsView', () => {
       const row = rows(w)[0]!
 
       expect(actionButton(row).attributes('disabled')).toBeDefined()
-      expect(row.find('.col-action [title]').attributes('title')).toBe(reason)
+      expect(row.find('.col-action .disabled-reason-tip').text()).toBe(reason)
       // Greyed, still the icon with its name; the reason is the tooltip
-      expect(actionButton(row).attributes('aria-label')).toBe('See job results')
+      expect(actionButton(row).attributes('aria-label')).toBe(`See job results ${job().title}`)
       expect(actionButton(row).find('svg').exists()).toBe(true)
       expect(row.find('a.title-link').exists()).toBe(false)
       expect(row.classes()).toContain('jobs-row--stale')

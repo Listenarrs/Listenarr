@@ -30,7 +30,8 @@
       Couldn't sync jobs with the server. What you see may be out of date. Reload the page (F5) if
       this continues.
     </span>
-    <!-- Always in the page, its text changing: a region that appears with its text is often not read -->
+    <!-- In the banner from the moment it shows, its text changing from try to try: a region that
+         appears with its text is often not read. Empty, it takes no room (and no gap) -->
     <span class="job-events-sync-progress" role="status" data-testid="sync-progress">
       <template v-if="status.trying"
         >Trying again ({{ status.trying.attempt }} of {{ status.trying.of }})…</template
@@ -129,6 +130,11 @@ onBeforeUnmount(() => {
 
 .job-events-sync-progress {
   white-space: nowrap;
+}
+
+/* Nothing to say between series: no box, so no gap of the flex layout either */
+.job-events-sync-progress:empty {
+  display: none;
 }
 
 /* Running down to the next try: a thin bar that empties over the time left */

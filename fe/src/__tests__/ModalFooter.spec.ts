@@ -71,7 +71,8 @@ describe('ModalFooter', () => {
       expect(button.attributes('aria-describedby')).toBeUndefined()
       const group = button.element.parentElement!
       expect(group.getAttribute('tabindex')).toBe('0')
-      expect(group.getAttribute('title')).toBe('Wait a moment')
+      expect(group.getAttribute('title')).toBeNull()
+      expect(group.querySelector('.disabled-reason-tip')?.textContent).toBe('Wait a moment')
       expect(group.getAttribute('aria-label')).toBe(`${button.text()}, unavailable: Wait a moment`)
     }
     expect(wrapper.find('.visually-hidden').exists()).toBe(false)
