@@ -29,7 +29,6 @@ namespace Listenarr.FakeProviders.Routes;
 /// <item><c>contributor-{ASIN}.json</c>: a contributor record (<c>/1.0/catalog/contributors/{ASIN}</c>).</item>
 /// <item><c>author-page-{name}.html</c>: an author page of the store (<c>/author/{Name}/{ASIN}</c>).</item>
 /// </list>
-/// Product requests that have no catalogue record on a host are listed in <see cref="ProductMissScenarios"/>.
 /// </summary>
 internal sealed class AudibleRoutes : ProviderRoutes
 {
@@ -42,13 +41,8 @@ internal sealed class AudibleRoutes : ProviderRoutes
         (["author=Stephen"], "stephen-king-products.json"),
         (["author=SenLinYu", "products_sort_by=Relevance"], "senlinyu-products.json"),
         (["author=SenLinYu", "products_sort_by=BestSellers"], "empty-products.json"),
-    ];
-
-    // Host-specific product misses based on the request alone: the host has no record for the ASIN, so the
-    // request must 404 instead of answering with another region's product fixture.
-    private static readonly (string Host, string Asin)[] ProductMissScenarios =
-    [
-        ("api.audible.fr", "B008DFUGCQ"),
+        (["author=Andy Weir", "products_sort_by=Relevance"], "andy-weir-author-products.json"),
+        (["author=Andy Weir", "products_sort_by=BestSellers"], "empty-products.json"),
     ];
 
     public override string Name => "Audible";
@@ -65,11 +59,6 @@ internal sealed class AudibleRoutes : ProviderRoutes
             IsEqual(segments[2], "products"))
         {
             var asin = segments[3].ToUpperInvariant();
-            if (ProductMissScenarios.Any(scenario =>
-                    IsEqual(requestUri.Host, scenario.Host) && IsEqual(asin, scenario.Asin)))
-            {
-                return new FixtureRoute([], $"{asin}.{requestUri.Host}.json");
-            }
             return new FixtureRoute([$"{asin}.{requestUri.Host}.json", $"{asin}.json"], $"{asin}.json");
         }
 
