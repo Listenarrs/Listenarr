@@ -191,6 +191,11 @@ namespace Listenarr.Tests.Features.Api.Features.Search
             return Task.FromResult<string?>("cache/images/test.jpg");
         }
 
+        public string? GetCachedImageVersion(string? cachedImagePath)
+        {
+            return null;
+        }
+
         public Task<bool> IsKnownMissingAsync(string identifier, string? region = null)
         {
             return Task.FromResult(false);

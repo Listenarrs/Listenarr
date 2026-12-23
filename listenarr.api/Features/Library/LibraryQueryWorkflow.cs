@@ -7,13 +7,15 @@
  * by the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  */
+using Listenarr.Application.Common;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Listenarr.Api.Features.Library;
 
 public sealed class LibraryQueryWorkflow(
     IAudiobookRepository audiobookRepository,
-    IAudiobookFileRepository audiobookFileRepository)
+    IAudiobookFileRepository audiobookFileRepository,
+    IImageCacheService imageCacheService)
 {
     public async Task<IActionResult> GetByAsinAsync(string asin)
     {
@@ -45,7 +47,7 @@ public sealed class LibraryQueryWorkflow(
     public async Task<IActionResult> GetFilesDebugAsync(int id) =>
         new OkObjectResult(await audiobookFileRepository.GetByAudiobookIdAsync(id));
 
-    private static object MapDetails(Audiobook audiobook) => new
+    private object MapDetails(Audiobook audiobook) => new
     {
         id = audiobook.Id,
         title = audiobook.Title,
@@ -61,7 +63,7 @@ public sealed class LibraryQueryWorkflow(
         identifiers = AudiobookIdentifierMapper.GetEffectiveIdentifiers(audiobook)
             .Select(AudiobookIdentifierMapper.ToIdentifierResponse)
             .ToList(),
-        imageUrl = audiobook.ImageUrl,
+        imageUrl = imageCacheService.AppendCacheVersion(audiobook.ImageUrl),
         publishYear = audiobook.PublishYear,
         publisher = audiobook.Publisher,
         language = audiobook.Language,
@@ -112,4 +114,5 @@ public sealed class LibraryQueryWorkflow(
         }).ToList(),
         wanted = AudiobookWantedEvaluator.Compute(audiobook)
     };
+
 }

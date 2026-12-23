@@ -1010,7 +1010,7 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
             var payload = Assert.IsType<MetadataController.AuthorLookupResponse>(ok.Value);
 
             Assert.Equal("AUTHOR123", payload.Asin);
-            Assert.Equal("/config/cache/images/authors/AUTHOR123.jpg", payload.CachedPath);
+            Assert.StartsWith("/config/cache/images/authors/AUTHOR123.jpg?v=", payload.CachedPath);
             Assert.Equal(1, imageCacheLayout.HttpRequestCount);
             Assert.False(await imageCacheLayout.Service.IsKnownMissingAsync("AUTHOR123"));
             Assert.True(File.Exists(Path.Join(imageCacheLayout.AuthorCachePath, "AUTHOR123.jpg")));

@@ -75,6 +75,27 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         }
 
         [Fact]
+        public void GetCachedImageVersion_ChangesWhenCachedFileIsRewritten()
+        {
+            using var layout = new ImageCacheTestLayout();
+            var imagePath = Path.Join(layout.LibraryCachePath, "B0VERSION1.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
+            File.WriteAllBytes(imagePath, new byte[] { 1, 2, 3, 4 });
+
+            var first = layout.Service.GetCachedImageVersion("/config/cache/images/library/B0VERSION1.jpg");
+            Assert.NotNull(first);
+
+            File.WriteAllBytes(imagePath, new byte[] { 1, 2, 3, 4, 5, 6 });
+            File.SetLastWriteTimeUtc(imagePath, DateTime.UtcNow.AddMinutes(5));
+            var second = layout.Service.GetCachedImageVersion("/config/cache/images/library/B0VERSION1.jpg");
+
+            Assert.NotNull(second);
+            Assert.NotEqual(first, second);
+            Assert.Null(layout.Service.GetCachedImageVersion("https://example.com/cover.jpg"));
+            Assert.Null(layout.Service.GetCachedImageVersion("/config/cache/images/library/missing.jpg"));
+        }
+
+        [Fact]
         public async Task MoveToAuthorLibraryStorageAsync_UsesApplicationPathServiceCachePaths()
         {
             var tempRoot = FileService.GetTempPath();

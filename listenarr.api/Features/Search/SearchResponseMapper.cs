@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Common;
 
 namespace Listenarr.Api.Features.Search;
 
@@ -35,8 +36,15 @@ public sealed class SearchResponseMapper
         _imageCacheService = imageCacheService;
     }
 
-    public string BuildApiImagePath(string identifier, HttpContext httpContext, string? sourceUrl = null)
-        => HttpApiVersionUtils.BuildImagePath(identifier, httpContext, sourceUrl: sourceUrl);
+    public string BuildApiImagePath(
+        string identifier,
+        HttpContext httpContext,
+        string? sourceUrl = null,
+        string? cachedImagePath = null)
+    {
+        var path = HttpApiVersionUtils.BuildImagePath(identifier, httpContext, sourceUrl: sourceUrl);
+        return _imageCacheService?.AppendCacheVersion(path, cachedImagePath) ?? path;
+    }
 
     public List<object> SimplifySearchResults(List<SearchResult> results)
     {
@@ -110,7 +118,7 @@ public sealed class SearchResponseMapper
                 var cached = await _imageCacheService.GetCachedImagePathAsync(r.Asin);
                 if (!string.IsNullOrWhiteSpace(cached))
                 {
-                    r.ImageUrl = BuildApiImagePath(r.Asin, httpContext);
+                    r.ImageUrl = BuildApiImagePath(r.Asin, httpContext, cachedImagePath: cached);
                     continue;
                 }
 
@@ -120,7 +128,7 @@ public sealed class SearchResponseMapper
                     var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(r.ImageUrl, r.Asin, honorMissingMarker: false);
                     if (!string.IsNullOrWhiteSpace(downloaded))
                     {
-                        r.ImageUrl = BuildApiImagePath(r.Asin, httpContext);
+                        r.ImageUrl = BuildApiImagePath(r.Asin, httpContext, cachedImagePath: downloaded);
                     }
                 }
             }
@@ -144,12 +152,12 @@ public sealed class SearchResponseMapper
                 var cached = await _imageCacheService.GetCachedImagePathAsync(book.Asin);
                 if (!string.IsNullOrWhiteSpace(cached))
                 {
-                    imageUrl = BuildApiImagePath(book.Asin, httpContext);
+                    imageUrl = BuildApiImagePath(book.Asin, httpContext, cachedImagePath: cached);
                 }
                 else if (!string.IsNullOrWhiteSpace(imageUrl) && (imageUrl.StartsWith("http://") || imageUrl.StartsWith("https://")))
                 {
                     var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(imageUrl, book.Asin, honorMissingMarker: false);
-                    if (!string.IsNullOrWhiteSpace(downloaded)) imageUrl = BuildApiImagePath(book.Asin, httpContext);
+                    if (!string.IsNullOrWhiteSpace(downloaded)) imageUrl = BuildApiImagePath(book.Asin, httpContext, cachedImagePath: downloaded);
                 }
                 else
                 {
@@ -313,7 +321,7 @@ public sealed class SearchResponseMapper
                 var cached = await _imageCacheService.GetCachedImagePathAsync(r.Asin);
                 if (!string.IsNullOrWhiteSpace(cached))
                 {
-                    r.ImageUrl = BuildApiImagePath(r.Asin, httpContext);
+                    r.ImageUrl = BuildApiImagePath(r.Asin, httpContext, cachedImagePath: cached);
                     continue;
                 }
 
@@ -322,7 +330,7 @@ public sealed class SearchResponseMapper
                     var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(r.ImageUrl, r.Asin, honorMissingMarker: false);
                     if (!string.IsNullOrWhiteSpace(downloaded))
                     {
-                        r.ImageUrl = BuildApiImagePath(r.Asin, httpContext);
+                        r.ImageUrl = BuildApiImagePath(r.Asin, httpContext, cachedImagePath: downloaded);
                     }
                 }
             }
@@ -347,12 +355,12 @@ public sealed class SearchResponseMapper
                 var cached = await _imageCacheService.GetCachedImagePathAsync(aud.Asin);
                 if (!string.IsNullOrWhiteSpace(cached))
                 {
-                    imageUrl = BuildApiImagePath(aud.Asin, httpContext);
+                    imageUrl = BuildApiImagePath(aud.Asin, httpContext, cachedImagePath: cached);
                 }
                 else if (!string.IsNullOrWhiteSpace(imageUrl) && (imageUrl.StartsWith("http://") || imageUrl.StartsWith("https://")))
                 {
                     var downloaded = await _imageCacheService.DownloadAndCacheImageAsync(imageUrl, aud.Asin, honorMissingMarker: false);
-                    if (!string.IsNullOrWhiteSpace(downloaded)) imageUrl = BuildApiImagePath(aud.Asin, httpContext);
+                    if (!string.IsNullOrWhiteSpace(downloaded)) imageUrl = BuildApiImagePath(aud.Asin, httpContext, cachedImagePath: downloaded);
                 }
                 else
                 {

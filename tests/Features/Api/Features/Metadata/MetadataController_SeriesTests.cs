@@ -86,6 +86,61 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
         }
 
         [Fact]
+        public async Task LookupSeries_MemoryCachedResponse_DropsCachedPathAfterImageDeleted()
+        {
+            using var memoryCache = new MemoryCache(new MemoryCacheOptions());
+            var metadataService = new Mock<IAudiobookMetadataService>();
+            var audible = new Mock<AudibleService>(SharedHttpClient, Mock.Of<ILogger<AudibleService>>()) { CallBase = false };
+            var audnexus = new Mock<IAudnexusService>();
+            var imageCache = new Mock<IImageCacheService>();
+            var audiobookRepository = new Mock<IAudiobookRepository>();
+            var asinLookup = new Mock<IAsinLookupService>();
+            var authorCatalogService = new Mock<IAuthorCatalogService>();
+            var seriesCatalogService = new Mock<ISeriesCatalogService>();
+            var logger = new Mock<ILogger<MetadataController>>();
+
+            audiobookRepository
+                .Setup(repository => repository.GetCachedSeriesByNameAsync("Mistborn", "us"))
+                .ReturnsAsync(new SeriesCacheEntry
+                {
+                    SeriesName = "Mistborn",
+                    SeriesNameNormalized = "mistborn",
+                    SeriesAsin = "SERIES123",
+                    Region = "us",
+                    Description = "Persisted series description"
+                });
+            imageCache
+                .Setup(service => service.GetCachedImagePathAsync("SERIES123"))
+                .ReturnsAsync("config/cache/images/series/SERIES123.jpg");
+
+            var controller = new MetadataController(
+                metadataService.Object,
+                audible.Object,
+                audnexus.Object,
+                imageCache.Object,
+                memoryCache,
+                audiobookRepository.Object,
+                asinLookup.Object,
+                authorCatalogService.Object,
+                seriesCatalogService.Object,
+                logger.Object);
+
+            var first = await controller.LookupSeries("Mistborn", "us");
+            var firstPayload = Assert.IsType<MetadataController.SeriesLookupResponse>(
+                Assert.IsType<OkObjectResult>(first.Result).Value);
+            Assert.Equal("/config/cache/images/series/SERIES123.jpg", firstPayload.CachedPath);
+
+            imageCache
+                .Setup(service => service.GetCachedImagePathAsync("SERIES123"))
+                .ReturnsAsync((string?)null);
+
+            var second = await controller.LookupSeries("Mistborn", "us");
+            var secondPayload = Assert.IsType<MetadataController.SeriesLookupResponse>(
+                Assert.IsType<OkObjectResult>(second.Result).Value);
+            Assert.Null(secondPayload.CachedPath);
+        }
+
+        [Fact]
         public async Task LookupSeries_RefreshesSeriesImage_FromCatalogAndPersistsIt()
         {
             using var memoryCache = new MemoryCache(new MemoryCacheOptions());
@@ -381,7 +436,7 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
             Assert.Equal("SERIES123", payload.Asin);
             Assert.Equal("Fresh series description", payload.Description);
             Assert.Equal("https://93.184.216.34/final-empire.jpg", payload.Image);
-            Assert.Equal("/config/cache/images/series/SERIES123.jpg", payload.CachedPath);
+            Assert.StartsWith("/config/cache/images/series/SERIES123.jpg?v=", payload.CachedPath);
             Assert.Equal(1, imageCacheLayout.HttpRequestCount);
             Assert.False(await imageCacheLayout.Service.IsKnownMissingAsync("SERIES123"));
             Assert.True(File.Exists(Path.Join(imageCacheLayout.SeriesCachePath, "SERIES123.jpg")));

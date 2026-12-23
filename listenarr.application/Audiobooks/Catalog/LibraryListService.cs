@@ -17,6 +17,8 @@
  */
 
 
+using Listenarr.Application.Common;
+
 namespace Listenarr.Application.Audiobooks.Catalog
 {
     public class LibraryListService : ILibraryListService
@@ -34,17 +36,20 @@ namespace Listenarr.Application.Audiobooks.Catalog
         private readonly IAudiobookFileRepository _audiobookFileRepository;
         private readonly IQualityProfileRepository _qualityProfileRepository;
         private readonly IDownloadRepository _downloadRepository;
+        private readonly IImageCacheService _imageCacheService;
 
         public LibraryListService(
             IAudiobookRepository audiobookRepository,
             IAudiobookFileRepository audiobookFileRepository,
             IQualityProfileRepository qualityProfileRepository,
-            IDownloadRepository downloadRepository)
+            IDownloadRepository downloadRepository,
+            IImageCacheService imageCacheService)
         {
             _audiobookRepository = audiobookRepository;
             _audiobookFileRepository = audiobookFileRepository;
             _qualityProfileRepository = qualityProfileRepository;
             _downloadRepository = downloadRepository;
+            _imageCacheService = imageCacheService;
         }
 
         public async Task<IReadOnlyList<LibraryAudiobookListItem>> GetAllAsync()
@@ -138,7 +143,7 @@ namespace Listenarr.Application.Audiobooks.Catalog
                     Language = a.Language,
                     Runtime = a.Runtime,
                     Edition = a.Edition,
-                    ImageUrl = a.ImageUrl,
+                    ImageUrl = _imageCacheService.AppendCacheVersion(a.ImageUrl),
                     Monitored = a.Monitored,
                     BasePath = a.BasePath,
                     FilePath = a.FilePath,

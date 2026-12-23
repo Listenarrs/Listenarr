@@ -113,7 +113,9 @@ namespace Listenarr.Api.Features.Metadata
                     string? cachedPath = cachedEntry.CachedPath;
                     if (!string.IsNullOrWhiteSpace(cachedEntry.Asin))
                     {
-                        cachedPath = await _imageCacheWorkflow.ResolveCachedAuthorImagePathAsync(cachedEntry.Asin) ?? cachedPath;
+                        // Re-resolve on every hit so a rewritten image gets a new
+                        // version token and a deleted image drops its old path.
+                        cachedPath = await _imageCacheWorkflow.ResolveCachedAuthorImagePathAsync(cachedEntry.Asin);
                     }
 
                     cachedEntry.CachedPath = cachedPath;

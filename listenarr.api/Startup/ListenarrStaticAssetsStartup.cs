@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Common;
 using Serilog;
 
 namespace Listenarr.Api.Startup;
@@ -66,10 +67,9 @@ public static class ListenarrStaticAssetsStartup
                 // anything un-hashed) must revalidate every load or a deploy
                 // can leave browsers on a stale SPA shell pointing at purged
                 // asset hashes (ETag makes the revalidation a 304).
-                ctx.Context.Response.Headers.CacheControl =
-                    ctx.Context.Request.Path.StartsWithSegments("/assets")
-                        ? "public, max-age=31536000, immutable"
-                        : "no-cache";
+                ctx.Context.Response.Headers.CacheControl = GetStaticFileCacheControl(
+                    ctx.Context.Request.Path,
+                    ctx.Context.Request.Query);
             }
         });
 
@@ -83,14 +83,38 @@ public static class ListenarrStaticAssetsStartup
                 OnPrepareResponse = ctx =>
                 {
                     // Direct-path consumers of the image cache get the same
-                    // long-lived policy as the /images API (see
-                    // ImageResponseBuilder); the middleware's ETag covers
-                    // post-expiry revalidation.
-                    ctx.Context.Response.Headers.CacheControl = "public, max-age=604800";
+                    // policy as the /images API (see ImageResponseBuilder).
+                    // Only URLs carrying the file's ?v= token are long-lived;
+                    // unversioned paths always revalidate so a rewritten cover
+                    // is not hidden by a stale browser entry.
+                    ctx.Context.Response.Headers.CacheControl =
+                        GetCacheImagesCacheControl(ctx.Context.Request.Query);
                 }
             });
         }
 
         return app;
+    }
+
+    internal static string GetStaticFileCacheControl(PathString requestPath, IQueryCollection query)
+    {
+        if (requestPath.StartsWithSegments("/assets"))
+        {
+            return "public, max-age=31536000, immutable";
+        }
+
+        if (requestPath.StartsWithSegments("/config/cache/images"))
+        {
+            return GetCacheImagesCacheControl(query);
+        }
+
+        return "no-cache";
+    }
+
+    internal static string GetCacheImagesCacheControl(IQueryCollection query)
+    {
+        var hasCacheVersion = !string.IsNullOrWhiteSpace(
+            query[ImageCacheVersioning.QueryParameter]);
+        return ImageCacheVersioning.GetPublicCacheControl(hasCacheVersion);
     }
 }
