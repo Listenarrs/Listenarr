@@ -66,6 +66,22 @@ namespace Listenarr.Tests.Features.Api.Startup
         }
 
         [Fact]
+        public void GetStaticFileCacheControl_PlaceholderKeepsShortPublicCache()
+        {
+            // Given
+            var placeholder = new PathString("/placeholder.svg");
+            var nested = new PathString("/placeholder.svg/extra");
+
+            // When
+            var cacheControl = ListenarrStaticAssetsStartup.GetStaticFileCacheControl(placeholder, EmptyQuery);
+            var nestedCacheControl = ListenarrStaticAssetsStartup.GetStaticFileCacheControl(nested, EmptyQuery);
+
+            // Then
+            Assert.Equal("public, max-age=300", cacheControl);
+            Assert.Equal("no-cache", nestedCacheControl);
+        }
+
+        [Fact]
         public void GetCacheImagesCacheControl_RequiresVersionTokenForLongCache()
         {
             // Given

@@ -211,7 +211,7 @@ namespace Listenarr.Api.Features.Images
                 if (relativePath == null)
                 {
                     _logger.LogWarning("Image service returned null relativePath for identifier {Identifier}", LogRedaction.SanitizeText(identifier));
-                    Response.Headers["Cache-Control"] = "public, max-age=300";
+                    Response.Headers["Cache-Control"] = ImageCacheVersioning.PlaceholderCacheControl;
                     return NotFound(new { message = "Image not found" });
                 }
 
