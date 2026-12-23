@@ -245,16 +245,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
         }
 
         // The active job that runs before a job: the one Processing if any, else the oldest queued one
-        // ahead of it. A job not made yet (null) has every active job ahead. Called under _enqueueGate
+        // ahead of it; with none, the ended job the worker is still inside. A job not made yet (null) has every active job
+        // ahead. Called under _enqueueGate
         private UnmatchedScanBlocker? FindBlockerAhead(UnmatchedScanJob? waitingJob)
         {
-            // The job the worker is inside blocks every scan behind it, whatever the page was told about it: a canceled
-            // scan is Canceled (and may be dropped for a newer scan of its folder) while the worker still lists its
-            // folder, which can't be interrupted. The next scan is then queued behind it, with blockedBy, and settled like
-            // any queued start once the worker takes it
-            var running = _workerJob;
-            if (running != null && running != waitingJob)
-                return BlockerOf(running);
             UnmatchedScanJob? blocker = null;
             foreach (var candidate in _jobs.Values)
             {
@@ -272,7 +266,14 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (isAhead && (blocker == null || candidate.Sequence < blocker.Sequence)) blocker = candidate;
             }
 
-            return blocker == null ? null : BlockerOf(blocker);
+            if (blocker != null) return BlockerOf(blocker);
+            // Nothing active is ahead: the job the worker is still inside blocks the scans behind it, whatever the page was
+            // told about it. A canceled scan is Canceled (and may be dropped for a newer scan of its folder) while the worker
+            // still lists its folder, which can't be interrupted; the next scan is queued behind it, with blockedBy, and
+            // settled like any queued start once the worker takes it. It only comes after the active jobs: a scan that
+            // really waits ahead (another browser's) is what a start asks its page about, and an ended blocker asks nothing
+            var running = _workerJob;
+            return running != null && running != waitingJob ? BlockerOf(running) : null;
         }
 
         // What a page is told about the scan a start waits behind or joined: where it is, since when, and the status it has

@@ -31,6 +31,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
     {
         private const string FirstFolder = "/library/first";
         private const string OtherFolder = "/library/other";
+        private const string ThirdFolder = "/library/third";
         private static readonly JobEventOrigin FirstTab = new("browser-1", "session-1");
         private static readonly JobEventOrigin OtherTab = new("browser-2", "session-2");
 
@@ -79,6 +80,35 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.Equal(UnmatchedScanStartOutcome.Queued, next.Outcome);
             Assert.Equal(FirstFolder, next.BlockedBy!.RootFolderPath);
+        }
+
+        // An active scan ahead is what a new start waits behind (and what its page asks about): the ended scan the worker
+        // is still inside only blocks when nothing active is ahead of it
+        [Fact]
+        public async Task EnqueueAsync_AnActiveScanIsAheadOfTheCanceledOneTheWorkerRuns_IsBlockedByTheActiveOne()
+        {
+            var queue = CreateQueue();
+            await CancelAScanTheWorkerStillRunsAsync(queue);
+            var second = Guid.NewGuid();
+            var behindCanceled = await queue.EnqueueAsync(FirstFolder, second, OtherTab);
+            Assert.Equal(UnmatchedScanStatus.Canceled, behindCanceled.BlockedBy!.Status);
+            queue.TakeEvents();
+            var third = Guid.NewGuid();
+
+            var answer = await queue.EnqueueAsync(ThirdFolder, third, FirstTab);
+
+            Assert.Equal(UnmatchedScanStartOutcome.Queued, answer.Outcome);
+            Assert.Equal(UnmatchedScanStatus.Queued, answer.BlockedBy!.Status);
+            Assert.Equal(FirstFolder, answer.BlockedBy.RootFolderPath);
+            // The second scan (another browser's) is the one named, not the canceled one: told apart by when it started
+            Assert.True(queue.TryFindJob(second, out var secondJob));
+            Assert.Equal(secondJob!.EnqueuedAt, answer.BlockedBy.StartedAt);
+            var listed = queue.ListJobs();
+            Assert.Equal(UnmatchedScanStatus.Queued, listed.Single(listing => listing.JobExternalId == third).BlockedBy!.Status);
+            Assert.Equal(UnmatchedScanStatus.Canceled, listed.Single(listing => listing.JobExternalId == second).BlockedBy!.Status);
+            var queued = Assert.Single(queue.TakeEvents(), jobEvent => jobEvent.JobExternalId == third);
+            var blockedBy = JsonSerializer.SerializeToElement(queued.Payload["blockedBy"]);
+            Assert.Equal(UnmatchedScanStatus.Queued, blockedBy.GetProperty("status").GetString());
         }
 
         // The page-failed scan the worker still runs is a blocker that ended too, and says Failed
