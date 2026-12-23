@@ -55,9 +55,14 @@ describe('job events: catching up on missed events', () => {
 
   // A tab synced while the server had no event of the type holds no id to replay from (the next expected
   // is count 0): the replay would need an id the server cannot read, so it fetches everything instead
-  it('resyncs, without asking a replay, when it was synced before the first event of the boot', async () => {
+  it('resyncs, without asking a replay, when it was synced before the first event of the boot and the server has events now', async () => {
     const t = setUpService()
     await t.startSyncedAt(-1)
+    t.answerQuery('latest', () => ({
+      bootTimestamp: BOOT,
+      eventReplayLimit: 300,
+      latestEventIds: { [TYPE]: eventId(2) },
+    }))
 
     t.service.tabShown()
     await t.settle()

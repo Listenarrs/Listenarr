@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { JobEventRequestError } from '@/services/jobEvents/jobEventTypes'
 import { BOOT, TYPE, envelope, setUpService } from './support/jobEventHarness'
 
 describe('job events: starting and stopping the service', () => {
@@ -130,6 +131,93 @@ describe('job events: starting and stopping the service', () => {
 
       expect(t.sentQueries.filter(({ query }) => query === 'replay')).toHaveLength(1)
       expect(t.applied.map(({ eventId }) => eventId)).toEqual([`${BOOT}-5`])
+    })
+
+    // A quiet server (no event yet in this boot) leaves the tab with no event id to replay from: asking the
+    // latest says nothing was missed, where a resync every time would fill the window of resyncs
+    describe('with no event applied yet in this boot', () => {
+      const askedLatest = (t: ReturnType<typeof setUpService>) =>
+        t.sentQueries.filter(({ query }) => query === 'latest')
+
+      it('asks the latest and does not resync when the server is as quiet as it was', async () => {
+        const t = setUpService()
+        await t.startSyncedAt(-1)
+
+        for (let shown = 0; shown < 6; shown++) {
+          showTab(t)
+          await t.settle()
+        }
+
+        expect(askedLatest(t)).toHaveLength(6)
+        expect(t.handler.resync).not.toHaveBeenCalled()
+        expect(t.service.status.outOfSync).toBe(false)
+      })
+
+      it('plays the events that came while it asked', async () => {
+        const t = setUpService()
+        await t.startSyncedAt(-1)
+
+        showTab(t)
+        t.push(envelope(0))
+        await t.settle()
+
+        expect(t.applied.map(({ eventId }) => eventId)).toEqual([`${BOOT}-0`])
+        expect(t.handler.resync).not.toHaveBeenCalled()
+      })
+
+      it('resyncs when an event came with a gap before it: the answer predates it', async () => {
+        const t = setUpService()
+        await t.startSyncedAt(-1)
+
+        showTab(t)
+        t.push(envelope(3))
+        await t.settle()
+
+        expect(t.handler.resync).toHaveBeenCalledOnce()
+      })
+
+      it('resyncs when the type has events by now: there is no id to replay from', async () => {
+        const t = setUpService()
+        await t.startSyncedAt(-1)
+        t.answerQuery('latest', () => ({
+          bootTimestamp: BOOT,
+          eventReplayLimit: 300,
+          latestEventIds: { [TYPE]: `${BOOT}-3` },
+        }))
+
+        showTab(t)
+        await t.settle()
+
+        expect(t.handler.resync).toHaveBeenCalledOnce()
+      })
+
+      it('resyncs when the server restarted since', async () => {
+        const t = setUpService()
+        await t.startSyncedAt(-1)
+        t.answerQuery('latest', () => ({
+          bootTimestamp: BOOT + 9_000,
+          eventReplayLimit: 300,
+          latestEventIds: { [TYPE]: null },
+        }))
+
+        showTab(t)
+        await t.settle()
+
+        expect(t.handler.resync).toHaveBeenCalledOnce()
+      })
+
+      it('resyncs when the latest cannot be asked', async () => {
+        const t = setUpService()
+        await t.startSyncedAt(-1)
+        t.answerQuery('latest', () => {
+          throw new JobEventRequestError('refused', 400, { code: 'bad_request' })
+        })
+
+        showTab(t)
+        await t.settle()
+
+        expect(t.handler.resync).toHaveBeenCalledOnce()
+      })
     })
 
     it('does nothing when the tab becomes hidden', async () => {

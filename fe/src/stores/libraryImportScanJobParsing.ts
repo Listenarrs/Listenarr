@@ -166,15 +166,19 @@ export function applyEventToScanJob(job: ScanJob, event: JobEventEnvelope, now: 
 // ended failed, as far as this tab can tell. Its boot is its last event's, else the one the tab last
 // fetched from. A scan still being started (no answer yet) is not a job here: its request is sent again
 // to the new server, which may start it
-export function scansLostInRestart(
+export function failScansLostInRestart(
   held: Record<string, ScanJob>,
   listedIds: Set<string | null>,
-  bootOfList: number,
-  fetchedBoot: number | null,
-) {
-  return Object.values(held).filter(
-    (job) => !listedIds.has(job.jobExternalId) && lostInRestart(job, bootOfList, fetchedBoot),
-  )
+  boots: { bootOfList: number; fetchedBoot: number | null },
+  finishedAt: string,
+): ScanJob[] {
+  return Object.values(held)
+    .filter(
+      (job) =>
+        !listedIds.has(job.jobExternalId) &&
+        lostInRestart(job, boots.bootOfList, boots.fetchedBoot),
+    )
+    .map((job) => failedByRestart(job, finishedAt))
 }
 
 function lostInRestart(job: ScanJob, bootOfList: number, fetchedBoot: number | null) {
@@ -183,7 +187,7 @@ function lostInRestart(job: ScanJob, bootOfList: number, fetchedBoot: number | n
   return boot !== null && boot < bootOfList
 }
 
-export const failedByRestart = (job: ScanJob, finishedAt: string): ScanJob => ({
+const failedByRestart = (job: ScanJob, finishedAt: string): ScanJob => ({
   ...job,
   status: 'failed',
   errorReason: SCAN_SERVER_RESTARTED,
@@ -191,3 +195,36 @@ export const failedByRestart = (job: ScanJob, finishedAt: string): ScanJob => ({
   finishedAt,
   canceling: false,
 })
+
+// A scan the page knows only from a command's answer: it runs until the server says otherwise
+export function newRunningJob(
+  jobExternalId: string,
+  folder: FolderRef,
+  status: 'queued' | 'running',
+  blockedBy: ScanJob['blockedBy'],
+  startedAtMs: number,
+): ScanJob {
+  return {
+    jobExternalId,
+    rootFolderId: folder.id,
+    rootFolderPath: folder.path,
+    status,
+    startedAt: new Date(startedAtMs).toISOString(),
+    finishedAt: null,
+    itemCount: null,
+    warningCount: null,
+    error: null,
+    errorReason: null,
+    replacedBy: null,
+    blockedBy,
+    waitedBehind: null,
+    foundAtOpen: false,
+    settledAutomatically: false,
+    origin: null,
+    joinedBy: [],
+    acknowledgedBy: null,
+    lastChangeBy: null,
+    eventId: null,
+    canceling: false,
+  }
+}

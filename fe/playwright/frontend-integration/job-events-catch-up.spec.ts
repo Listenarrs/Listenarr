@@ -27,6 +27,7 @@ import {
   startScan,
   syncStatus,
   stubScanFolders,
+  setTabHidden,
 } from './support/library-import-scan-helpers.js'
 
 // A tab that misses what the server does catches up from the server: the events it missed in one
@@ -89,6 +90,25 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
     // The tab saw a later event than it expected: it asks for what is between, once
     await expect(scanRows(page)).toHaveCount(3)
     expect(gapReplays(api)).toHaveLength(1)
+  })
+
+  // No event yet in the server's boot: the tab has no id to replay from, and says nothing was missed when
+  // the server is as quiet as it was, instead of fetching everything at every time it is shown
+  test('does not fetch the scans again each time the tab is shown while the server stays quiet', async ({
+    page,
+    api,
+  }) => {
+    await api.gotoSynced(page, '/jobs')
+    const fetched = api.calls('getLibraryImportScanJobs').length
+
+    for (let shown = 0; shown < 5; shown++) {
+      await setTabHidden(page, true)
+      await setTabHidden(page, false)
+      await api.jobEvents.idle()
+    }
+
+    expect(api.calls('getLibraryImportScanJobs')).toHaveLength(fetched)
+    await expect(page.locator('.job-events-sync-banner')).toHaveCount(0)
   })
 
   test('finds the end of a scan whose last event it missed, at the periodic check', async ({

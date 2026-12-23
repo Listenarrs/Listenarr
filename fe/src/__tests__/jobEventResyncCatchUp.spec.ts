@@ -121,6 +121,12 @@ async function startSeriesWithHeldEvent(t: Service, path: Path, recovers: boolea
       eventReplayLimit: path.replayLimit,
     }
   })
+  // The server has the event the tab holds (a catch-up with no id to replay from asks it)
+  t.answerQuery('latest', () => ({
+    bootTimestamp: BOOT,
+    eventReplayLimit: path.replayLimit,
+    latestEventIds: { [TYPE]: eventId(path.held) },
+  }))
   path.replay?.(t)
   t.source.push(JOB_EVENT_OVERFLOW, envelope(0))
   t.push(envelope(path.held))

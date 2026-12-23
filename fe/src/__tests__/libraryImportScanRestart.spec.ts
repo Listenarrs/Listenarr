@@ -89,6 +89,41 @@ describe('the scans of a tab when the server restarted', () => {
     })
   })
 
+  it('keeps the scan it failed over the next resyncs, and over a reload', async () => {
+    const first = setUp()
+    first.jobs.applyEvent(queued(0))
+    first.answers.query.set('list', () => listAnswer([], `${NEWER_BOOT}-0`, NEWER_BOOT))
+    await first.jobs.resync(() => true)
+
+    await first.jobs.resync(() => true)
+    expect(first.jobs.jobOf('scan-a')).toMatchObject({
+      status: 'failed',
+      errorReason: 'server-restarted',
+    })
+
+    const reloaded = setUp()
+    reloaded.answers.query.set('list', () => listAnswer([], `${NEWER_BOOT}-0`, NEWER_BOOT))
+    await reloaded.jobs.resync(() => true)
+    expect(reloaded.jobs.jobOf('scan-a')).toMatchObject({
+      status: 'failed',
+      errorReason: 'server-restarted',
+    })
+  })
+
+  it("does not take the boot of the previous user's last fetch for the next user's", async () => {
+    const t = setUp()
+    t.answers.query.set('list', () => listAnswer([]))
+    await t.jobs.resync(() => true)
+    t.jobs.reset()
+    t.answers.command.set('start', () => startAnswer({ eventId: null }))
+    await t.jobs.start(1)
+    t.answers.query.set('list', () => listAnswer([], `${NEWER_BOOT}-0`, NEWER_BOOT))
+
+    await t.jobs.resync(() => true)
+
+    expect(t.jobs.jobOf('new-job-1')?.status).not.toBe('failed')
+  })
+
   it('never fails a scan on a resync of the same boot', async () => {
     const t = setUp()
     t.jobs.applyEvent(queued(0))

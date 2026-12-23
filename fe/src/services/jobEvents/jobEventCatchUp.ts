@@ -24,6 +24,7 @@ import {
   JobEventRequestError,
   REPLAY_REFUSAL_CODES,
   type JobEventEnvelope,
+  type LatestAnswer,
   type ReplayAnswer,
   type ReplayRange,
 } from '@/services/jobEvents/jobEventTypes'
@@ -87,9 +88,7 @@ export async function catchUpOnce(
 ): Promise<string | null> {
   if (state.busy || state.outOfSync) return null
   // Synced before the boot's first event: no id to replay from (a range needs a real event id)
-  if (state.last!.count < 0) {
-    return 'no event applied yet in this boot'
-  }
+  if (state.last!.count < 0) return catchUpWithoutId(ctx, state)
   const plan = planRanges(state, options.fromLast === true)
   if (plan.ranges.length === 0) {
     // Nothing missing: what was held is in order, or already known
@@ -124,6 +123,30 @@ export async function catchUpOnce(
   const events = [...replayed, ...drain(state)]
   state.busy = null
   return ctx.playInOrder(state, events) ? null : 'a gap is left after the replay'
+}
+
+// With no event applied yet in this boot the tab asks what the server has: the same boot and no event of
+// the type is a server as quiet as the tab knew (nothing was missed, and a resync every time the tab is
+// shown or reconnects would fill the window of resyncs); events, or a newer boot, leave no id to replay
+// from, so the tab resyncs
+async function catchUpWithoutId(ctx: ServiceContext, state: TypeState): Promise<string | null> {
+  state.busy = 'catchUp'
+  const epoch = ctx.epoch()
+  const overtaken = () => ctx.epoch() !== epoch || state.busy !== 'catchUp'
+  let latest: LatestAnswer
+  try {
+    latest = await ctx.ask<LatestAnswer>(state.jobType, 'latest', {})
+  } catch {
+    if (overtaken()) return null
+    state.busy = null
+    return 'the latest event could not be asked'
+  }
+  if (overtaken()) return null
+  state.busy = null
+  if (latest.bootTimestamp !== state.last!.boot) return 'the server restarted'
+  if (latest.latestEventIds[state.jobType]) return 'events came since the tab synced'
+  // An event held with a gap before it (the server's answer predates it) is not played: a resync
+  return ctx.playInOrder(state, drain(state)) ? null : 'a gap is left before the held events'
 }
 
 // Takes the held events out, in id order

@@ -17,8 +17,8 @@
  */
 import {
   STATUS_OF_SERVER,
-  failedByRestart,
-  scansLostInRestart,
+  failScansLostInRestart,
+  newRunningJob,
   applyEventToScanJob,
   blockerOf,
   noteWaitedBehind,
@@ -297,8 +297,16 @@ export function createScanJobs(deps: ScanJobsDeps) {
     const listedIds = new Set((answer.jobs ?? []).map((listed) => textOf(listed.jobExternalId)))
     for (const job of Object.values(fresh))
       if (job.status === 'done' && !listedIds.has(job.jobExternalId)) job.status = 'expired'
-    for (const lost of scansLostInRestart(state.byId, listedIds, answer.bootTimestamp, fetchedBoot))
-      fresh[lost.jobExternalId] = failedByRestart(lost, new Date(deps.now()).toISOString())
+    // Seen ending like any other: the next resync, and a reload, keep it in the history
+    for (const failed of failScansLostInRestart(
+      state.byId,
+      listedIds,
+      { bootOfList: answer.bootTimestamp, fetchedBoot },
+      new Date(deps.now()).toISOString(),
+    )) {
+      fresh[failed.jobExternalId] = failed
+      rememberSeenEnded(failed)
+    }
     fetchedBoot = answer.bootTimestamp
     // What this tab knew and the server now says otherwise is news to the page (the results of its own
     // scan are read then), unlike the scans it finds for the first time
@@ -320,6 +328,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
     learning.clear()
     notTheTabs.clear()
     signedInSince++
+    fetchedBoot = null
     forgetSeenEndedScans(deps.storage)
   }
 
@@ -346,43 +355,12 @@ export function createScanJobs(deps: ScanJobsDeps) {
     announce(job, before, null)
   }
 
-  // A scan the page knows only from a command's answer: it runs until the server says otherwise
-  function newRunningJob(
-    jobExternalId: string,
-    folder: FolderRef,
-    status: 'queued' | 'running',
-    blockedBy: ScanJob['blockedBy'],
-  ): ScanJob {
-    return {
-      jobExternalId,
-      rootFolderId: folder.id,
-      rootFolderPath: folder.path,
-      status,
-      startedAt: new Date(deps.now()).toISOString(),
-      finishedAt: null,
-      itemCount: null,
-      warningCount: null,
-      error: null,
-      errorReason: null,
-      replacedBy: null,
-      blockedBy,
-      waitedBehind: null,
-      foundAtOpen: false,
-      settledAutomatically: false,
-      origin: null,
-      joinedBy: [],
-      acknowledgedBy: null,
-      lastChangeBy: null,
-      eventId: null,
-      canceling: false,
-    }
-  }
-
   const scansOfStart = {
     byId: () => state.byId,
     own: deps.own,
     now: deps.now,
-    newRunningJob: (id: string, folder: FolderRef) => newRunningJob(id, folder, 'running', null),
+    newRunningJob: (id: string, folder: FolderRef) =>
+      newRunningJob(id, folder, 'running', null, deps.now()),
     rememberSeenEnded,
     announce: (job: ScanJob, before: ScanJob | null) => announce(job, before, null),
   }
@@ -418,7 +396,10 @@ export function createScanJobs(deps: ScanJobsDeps) {
     const blockedBy = blockerOf(answer.blockedBy)
     // Overtaken by a sign-out: the scan is told to the caller, and written nowhere
     if (since !== signedInSince)
-      return { outcome, job: newRunningJob(jobExternalId, folder, 'running', blockedBy) }
+      return {
+        outcome,
+        job: newRunningJob(jobExternalId, folder, 'running', blockedBy, deps.now()),
+      }
     let job = state.byId[jobExternalId]
     if (!job) {
       state.byId[jobExternalId] = newRunningJob(
@@ -426,6 +407,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
         folder,
         outcome === 'queued' || blockedBy ? 'queued' : 'running',
         blockedBy,
+        deps.now(),
       )
       job = state.byId[jobExternalId]!
     }
