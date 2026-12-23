@@ -33,7 +33,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
     }
 
     // The active job that keeps a start from running now
-    public sealed record UnmatchedScanBlocker(string RootFolderPath, DateTime StartedAt);
+    // Status: the blocker's status when it was read (Queued, Processing, or Canceled or Failed for a scan the worker
+    // is still inside), so a page can tell a scan that already ended from one that runs
+    public sealed record UnmatchedScanBlocker(string RootFolderPath, DateTime StartedAt, string Status);
 
     // JobExternalId: the job the start runs as, its own or the one it joined (the page follows that one).
     // Actors and LatestEventId are that job's, read in the same step as the start

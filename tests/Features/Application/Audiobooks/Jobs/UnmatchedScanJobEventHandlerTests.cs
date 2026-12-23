@@ -490,6 +490,35 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(FirstTab, failed.Origin);
         }
 
+        // What the page reads: blockedBy tells the blocker's status, as the other statuses are told ("Canceled")
+        [Fact]
+        public async Task StartStatusAndList_BehindACanceledScanTheWorkerStillRuns_TellTheBlockersStatus()
+        {
+            var harness = new Harness();
+            var scan = Guid.NewGuid();
+            await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
+            Assert.True(harness.Queue.TryFindJob(scan, out var job));
+            harness.Queue.UpdateJob(job!.Id, UnmatchedScanStatus.Processing);
+            harness.Queue.Cancel(scan, FirstTab);
+            var next = Guid.NewGuid();
+
+            var started = await harness.Handler.StartAsync(OtherFolderId, next, OtherBrowser, default);
+            var status = harness.Handler.Status(next);
+            var list = harness.Handler.List();
+
+            foreach (var answer in new[] { started, status })
+            {
+                var blockedBy = System.Text.Json.JsonSerializer.SerializeToElement(answer.Body).GetProperty("blockedBy");
+                Assert.Equal("Canceled", blockedBy.GetProperty("status").GetString());
+                Assert.Equal("/library/import", blockedBy.GetProperty("rootFolderPath").GetString());
+                Assert.True(blockedBy.TryGetProperty("startedAt", out _));
+            }
+
+            var listed = System.Text.Json.JsonSerializer.SerializeToElement(list.Body).GetProperty("jobs").EnumerateArray()
+                .Single(row => row.GetProperty("jobExternalId").GetGuid() == next);
+            Assert.Equal("Canceled", listed.GetProperty("blockedBy").GetProperty("status").GetString());
+        }
+
         // The list is the state the event id is read against: the id is taken first, so a change made while the
         // jobs are read (here the purge of an expired scan, which queues its drop event) is applied twice at worst,
         // never covered by the id and missing from the state

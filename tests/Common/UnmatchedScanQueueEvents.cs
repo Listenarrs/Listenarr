@@ -107,7 +107,8 @@ internal static class UnmatchedScanQueueEvents
             var blockerType = blocker.GetType();
             blockedBy = new UnmatchedScanBlocker(
                 (string)blockerType.GetProperty("rootFolderPath")!.GetValue(blocker)!,
-                (DateTime)blockerType.GetProperty("startedAt")!.GetValue(blocker)!);
+                (DateTime)blockerType.GetProperty("startedAt")!.GetValue(blocker)!,
+                (string)blockerType.GetProperty("status")!.GetValue(blocker)!);
         }
 
         return new UnmatchedScanJobChange(

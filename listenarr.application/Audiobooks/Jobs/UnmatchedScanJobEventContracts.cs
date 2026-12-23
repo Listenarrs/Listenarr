@@ -53,13 +53,15 @@ namespace Listenarr.Application.Audiobooks.Jobs
     public sealed record UnmatchedScanFolderResultsQuery(
         [property: JsonPropertyName("rootFolderId")] int RootFolderId);
 
-    // The active scan that keeps a start from running now: where it is, and since when it is in the queue
+    // The scan that keeps a start from running now: where it is, since when it is in the queue, and its status (Queued or
+    // Processing; Canceled or Failed while the worker is still inside a scan that ended)
     public sealed record UnmatchedScanBlockerResponse(
         [property: JsonPropertyName("rootFolderPath")] string RootFolderPath,
-        [property: JsonPropertyName("startedAt")] DateTime StartedAt)
+        [property: JsonPropertyName("startedAt")] DateTime StartedAt,
+        [property: JsonPropertyName("status")] string Status)
     {
         public static UnmatchedScanBlockerResponse? From(UnmatchedScanBlocker? blocker) =>
-            blocker == null ? null : new UnmatchedScanBlockerResponse(blocker.RootFolderPath, blocker.StartedAt);
+            blocker == null ? null : new UnmatchedScanBlockerResponse(blocker.RootFolderPath, blocker.StartedAt, blocker.Status);
     }
 
     // What every answer about a scan carries: its external id, the latest event of it that was sent, and who

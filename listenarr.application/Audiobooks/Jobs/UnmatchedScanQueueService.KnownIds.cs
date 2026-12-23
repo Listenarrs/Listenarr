@@ -60,7 +60,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 return new UnmatchedScanStartResult(
                     unmatchedScanJob.JobExternalId,
                     UnmatchedScanStartOutcome.Joined,
-                    new UnmatchedScanBlocker(unmatchedScanJob.RootFolderPath, unmatchedScanJob.EnqueuedAt),
+                    BlockerOf(unmatchedScanJob),
                     known.Actors,
                     known.LatestEventId);
             // Its own job: started unless it still waits behind another one

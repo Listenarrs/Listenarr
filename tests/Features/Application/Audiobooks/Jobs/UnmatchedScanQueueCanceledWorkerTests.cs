@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Text.Json;
 using Listenarr.Application.Realtime.JobEvents;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -45,6 +46,8 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.Equal(UnmatchedScanStartOutcome.Queued, next.Outcome);
             Assert.Equal(FirstFolder, next.BlockedBy!.RootFolderPath);
+            // The page can tell a scan that already ended from one that runs
+            Assert.Equal(UnmatchedScanStatus.Canceled, next.BlockedBy.Status);
             Assert.NotEqual(canceled, next.JobExternalId);
         }
 
@@ -62,6 +65,55 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.Equal(UnmatchedScanStartOutcome.Started, next.Outcome);
             Assert.Null(next.BlockedBy);
+        }
+
+        // The worker leaves one job at a time: the release of another job (a stale or repeated one) changes nothing
+        [Fact]
+        public async Task ReleaseWorker_OfAnotherJob_LeavesTheWorkersJobInPlace_SoItStillBlocksTheNextStart()
+        {
+            var queue = CreateQueue();
+            await CancelAScanTheWorkerStillRunsAsync(queue);
+
+            queue.ReleaseWorker(Guid.NewGuid());
+            var next = await queue.EnqueueAsync(OtherFolder, Guid.NewGuid(), OtherTab);
+
+            Assert.Equal(UnmatchedScanStartOutcome.Queued, next.Outcome);
+            Assert.Equal(FirstFolder, next.BlockedBy!.RootFolderPath);
+        }
+
+        // The page-failed scan the worker still runs is a blocker that ended too, and says Failed
+        [Fact]
+        public async Task EnqueueAsync_WhileTheWorkerStillRunsAScanThePageFailed_IsQueuedBehindIt_AsFailed()
+        {
+            var queue = CreateQueue();
+            _firstScan = Guid.NewGuid();
+            await queue.EnqueueAsync(FirstFolder, _firstScan, FirstTab);
+            Assert.True(queue.TryFindJob(_firstScan, out var job));
+            queue.UpdateJob(job!.Id, UnmatchedScanStatus.Processing);
+            queue.Fail(_firstScan, "start-unanswered", FirstTab);
+
+            var next = await queue.EnqueueAsync(OtherFolder, Guid.NewGuid(), OtherTab);
+
+            Assert.Equal(UnmatchedScanStatus.Failed, next.BlockedBy!.Status);
+        }
+
+        // Everywhere the blocker is told, with the status it has when read: the listing, and the Queued event
+        [Fact]
+        public async Task TheBlockersStatus_IsToldInTheListingAndTheQueuedEvent()
+        {
+            var queue = CreateQueue();
+            await CancelAScanTheWorkerStillRunsAsync(queue);
+            queue.TakeEvents();
+            var next = Guid.NewGuid();
+
+            await queue.EnqueueAsync(OtherFolder, next, OtherTab);
+
+            var listed = queue.ListJobs().Single(listing => listing.JobExternalId == next);
+            Assert.Equal(UnmatchedScanStatus.Canceled, listed.BlockedBy!.Status);
+            var queued = Assert.Single(queue.TakeEvents(), jobEvent => jobEvent.JobExternalId == next);
+            var blockedBy = JsonSerializer.SerializeToElement(queued.Payload["blockedBy"]);
+            Assert.Equal(UnmatchedScanStatus.Canceled, blockedBy.GetProperty("status").GetString());
+            Assert.Equal(FirstFolder, blockedBy.GetProperty("rootFolderPath").GetString());
         }
 
         // Settled like any start that waited: the worker taking it tells the page it was settled automatically

@@ -66,7 +66,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             var change = Assert.Single(Drain(queue));
             Assert.Equal(second, change.JobExternalId);
-            Assert.Equal(new UnmatchedScanBlocker(OtherFolderPath, firstStartedAt), change.BlockedBy);
+            Assert.Equal(new UnmatchedScanBlocker(OtherFolderPath, firstStartedAt, UnmatchedScanStatus.Queued), change.BlockedBy);
             Assert.Equal(clock.GetUtcNow().UtcDateTime, change.StartedAt);
         }
 

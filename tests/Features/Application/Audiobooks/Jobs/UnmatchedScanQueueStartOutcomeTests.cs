@@ -56,7 +56,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             var answer = await queue.EnqueueAsync(OtherFolderPath, Guid.NewGuid());
 
             Assert.Equal(UnmatchedScanStartOutcome.Queued, answer.Outcome);
-            Assert.Equal(new UnmatchedScanBlocker(RootFolderPath, firstEnqueuedAt), answer.BlockedBy);
+            Assert.Equal(new UnmatchedScanBlocker(RootFolderPath, firstEnqueuedAt, UnmatchedScanStatus.Queued), answer.BlockedBy);
         }
 
         // The blocker is the job that runs now; the queued ones wait for it
@@ -72,6 +72,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.Equal(UnmatchedScanStartOutcome.Queued, answer.Outcome);
             Assert.Equal(RootFolderPath, answer.BlockedBy!.RootFolderPath);
+            Assert.Equal(UnmatchedScanStatus.Processing, answer.BlockedBy.Status);
         }
 
         // The clock does not move between the starts: the order they came in decides, not the time
@@ -121,7 +122,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             Assert.Equal(UnmatchedScanStartOutcome.Joined, answer.Outcome);
             Assert.Equal(first, answer.JobExternalId);
-            Assert.Equal(new UnmatchedScanBlocker(RootFolderPath, firstEnqueuedAt), answer.BlockedBy);
+            Assert.Equal(new UnmatchedScanBlocker(RootFolderPath, firstEnqueuedAt, status), answer.BlockedBy);
         }
 
         [Fact]

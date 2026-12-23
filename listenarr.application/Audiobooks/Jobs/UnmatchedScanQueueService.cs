@@ -130,7 +130,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                         return new UnmatchedScanStartResult(
                             candidateJob.JobExternalId,
                             UnmatchedScanStartOutcome.Joined,
-                            new UnmatchedScanBlocker(candidateJob.RootFolderPath, candidateJob.EnqueuedAt),
+                            BlockerOf(candidateJob),
                             candidateJob.ActorsLocked(),
                             candidateJob.LatestEventId);
                     }
@@ -254,7 +254,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
             // any queued start once the worker takes it
             var running = _workerJob;
             if (running != null && running != waitingJob)
-                return new UnmatchedScanBlocker(running.RootFolderPath, running.EnqueuedAt);
+                return BlockerOf(running);
             UnmatchedScanJob? blocker = null;
             foreach (var candidate in _jobs.Values)
             {
@@ -272,7 +272,15 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 if (isAhead && (blocker == null || candidate.Sequence < blocker.Sequence)) blocker = candidate;
             }
 
-            return blocker == null ? null : new UnmatchedScanBlocker(blocker.RootFolderPath, blocker.EnqueuedAt);
+            return blocker == null ? null : BlockerOf(blocker);
+        }
+
+        // What a page is told about the scan a start waits behind or joined: where it is, since when, and the status it has
+        // now (the worker's job may be Canceled or Failed already, still being listed), read under the job's lock
+        private static UnmatchedScanBlocker BlockerOf(UnmatchedScanJob unmatchedScanJob)
+        {
+            lock (unmatchedScanJob)
+                return new UnmatchedScanBlocker(unmatchedScanJob.RootFolderPath, unmatchedScanJob.EnqueuedAt, unmatchedScanJob.Status);
         }
 
         // By the job's own Id: for the tests only (the worker holds its job, a client names it by its
