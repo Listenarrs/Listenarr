@@ -12,6 +12,18 @@ namespace Listenarr.Tests.Builders
             MetadataSource = "Audible"
         };
 
+        public MetadataSearchResultBuilder WithId(string value)
+        {
+            _metadataSearchResult.Id = value;
+            return this;
+        }
+
+        public MetadataSearchResultBuilder WithAuthor(string value)
+        {
+            _metadataSearchResult.Author = value;
+            return this;
+        }
+
         public MetadataSearchResultBuilder WithAsin(string value)
         {
             _metadataSearchResult.Asin = value;
@@ -45,6 +57,12 @@ namespace Listenarr.Tests.Builders
         public MetadataSearchResultBuilder WithSeries(string value)
         {
             _metadataSearchResult.Series = value;
+            return this;
+        }
+
+        public MetadataSearchResultBuilder WithSeriesNumber(string value)
+        {
+            _metadataSearchResult.SeriesNumber = value;
             return this;
         }
 

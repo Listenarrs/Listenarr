@@ -1,0 +1,37 @@
+{
+  "product": {
+    "asin": "B0TESTASIN",
+    "title": "Fixed Metadata Title",
+    "subtitle": "Recovered Subtitle",
+    "authors": [
+      {
+        "name": "Correct Author"
+      }
+    ],
+    "narrators": [
+      {
+        "name": "Correct Narrator"
+      }
+    ],
+    "publisher_name": "Test Publisher",
+    "publisher_summary": "<p>Recovered description</p>",
+    "category_ladders": [
+      {
+        "ladder": [
+          {
+            "id": "genre-fantasy",
+            "name": "Fantasy"
+          },
+          {
+            "id": "tag-epic-fantasy",
+            "name": "Epic Fantasy"
+          }
+        ]
+      }
+    ],
+    "release_date": "2024-01-05T00:00:00.000Z",
+    "runtime_length_min": 615,
+    "language": "English",
+    "isbn": "9781234567897"
+  }
+}

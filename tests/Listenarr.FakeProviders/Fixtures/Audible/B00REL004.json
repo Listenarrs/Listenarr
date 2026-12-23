@@ -1,0 +1,9 @@
+{
+  "product": {
+    "asin": "B00REL004",
+    "title": "Relative Cover",
+    "product_images": {
+      "500": "/api/v1/images/B00REL001"
+    }
+  }
+}

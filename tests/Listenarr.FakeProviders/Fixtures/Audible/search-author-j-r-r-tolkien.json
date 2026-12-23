@@ -1,0 +1,15 @@
+{
+  "products": [
+    {
+      "asin": "B0TOLKIEN1",
+      "title": "The Hobbit",
+      "authors": [
+        {
+          "name": "J. R. R. Tolkien",
+          "asin": "A1"
+        }
+      ]
+    }
+  ],
+  "total_results": 1
+}

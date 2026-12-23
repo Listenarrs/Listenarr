@@ -76,6 +76,24 @@ namespace Listenarr.Tests.Builders
             return this;
         }
 
+        public AudibleBookResponseBuilder WithImageUrl(string? value)
+        {
+            _audibleBookResponse.ImageUrl = value;
+            return this;
+        }
+
+        public AudibleBookResponseBuilder WithDescription(string? value)
+        {
+            _audibleBookResponse.Description = value;
+            return this;
+        }
+
+        public AudibleBookResponseBuilder WithIsbn(string? value)
+        {
+            _audibleBookResponse.Isbn = value;
+            return this;
+        }
+
         public AudibleBookResponse Build()
         {
             return _audibleBookResponse;

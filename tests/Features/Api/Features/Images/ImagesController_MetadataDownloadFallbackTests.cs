@@ -16,16 +16,19 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Microsoft.AspNetCore.Mvc;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Images
 {
-    public class ImagesController_MetadataDownloadFallbackTests
+    [Trait("Name", "ImagesController_MetadataDownloadFallbackTests")]
+    [Trait("Category", "Images")]
+    public class ImagesController_MetadataDownloadFallbackTests : BaseTests
     {
         [Fact]
         public async Task GetImage_FallsBackToGetMetadataAsync_WhenAudibleNull_AndDownloadsImage()
         {
-            // Arrange
-            var identifier = "BTESTASIN";
+            // Given
+            var identifier = "B0MDTEST1";
             var relativePath = $"config/cache/images/temp/{identifier}.jpg";
             var imageUrl = "https://audnexus.covers/fallback.jpg";
 
@@ -36,22 +39,16 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             // After download, GetCachedImagePathAsync returns the relativePath (first call null, second call returned path)
             mockImageCache.SetupSequence(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null).ReturnsAsync(relativePath);
 
-            using var httpClientForAudible = new System.Net.Http.HttpClient();
-            var audibleMock = new Mock<AudibleService>(httpClientForAudible, Mock.Of<ILogger<AudibleService>>());
-            audibleMock.Setup(a => a.GetBookMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>())).ReturnsAsync((AudibleBookResponse?)null);
+            await _provider.GetRequiredService<IApiConfigurationRepository>().SaveAsync(new ApiConfiguration
+            {
+                Name = "Audnexus",
+                BaseUrl = "https://api.audnex.us",
+                Type = "metadata",
+                IsEnabled = true,
+                Priority = 1
+            });
 
-            var mockMetadata = new Mock<IAudiobookMetadataService>();
-            // Fallback GetMetadataAsync returns envelope with metadata.ImageUrl
-            var meta = new AudibleBookResponse { ImageUrl = imageUrl };
-            mockMetadata.Setup(m => m.GetAudibleMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync((AudibleBookResponse?)null);
-            mockMetadata.Setup(m => m.GetMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync(new AudiobookMetadataEnvelope(
-                    meta,
-                    "Audnexus",
-                    "https://api.audnex.us"));
-
-            // Create temporary content root and the cached image file
-            var tempRoot = Path.Join(Path.GetTempPath(), "listenarr_test_contentroot_fallback");
+            var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_contentroot_fallback_{Guid.NewGuid():N}");
             Directory.CreateDirectory(Path.Join(tempRoot, "config", "cache", "images", "temp"));
             var fullPath = Path.Join(tempRoot, relativePath);
             File.WriteAllText(fullPath, "fake image data");
@@ -59,42 +56,33 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var mockPathService = new Mock<IApplicationPathService>();
             mockPathService.SetupGet(p => p.ContentRootPath).Returns(tempRoot);
 
-            var audnexusMock = Mock.Of<IAudnexusService>();
-            var controller = new ImagesController(mockImageCache.Object, mockMetadata.Object, audibleMock.Object, audnexusMock, Mock.Of<IAudiobookRepository>(), Mock.Of<ILogger<ImagesController>>(), mockPathService.Object, new LocalFileSystem());
-            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
+            var controller = new ImagesController(
+                mockImageCache.Object,
+                _provider.GetRequiredService<IAudiobookMetadataService>(),
+                _provider.GetRequiredService<AudibleService>(),
+                _provider.GetRequiredService<IAudnexusService>(),
+                Mock.Of<IAudiobookRepository>(),
+                Mock.Of<ILogger<ImagesController>>(),
+                mockPathService.Object,
+                new LocalFileSystem());
+            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+            {
+                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext()
+            };
 
-            // Act
+            // When
             var result = await controller.GetImage(identifier);
 
-            // Assert
-            mockMetadata.Verify(m => m.GetAudibleMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()), Times.Once);
-            mockMetadata.Verify(m => m.GetMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()), Times.Once);
+            // Then
             mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
-
-            if (result is PhysicalFileResult fileResult)
-            {
-                Assert.Equal(fullPath, fileResult.FileName);
-            }
-            else
-            {
-                Assert.IsType<NotFoundObjectResult>(result);
-            }
-
-            // Cleanup
-            try
-            {
-                File.Delete(fullPath);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                // Best-effort test cleanup; ignore cleanup failures.
-            }
+            var fileResult = Assert.IsType<PhysicalFileResult>(result);
+            Assert.Equal(fullPath, fileResult.FileName);
 
             try
             {
-                Directory.Delete(Path.Join(tempRoot, "config", "cache", "images", "temp"), true);
+                Directory.Delete(tempRoot, true);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Best-effort test cleanup; ignore cleanup failures.
             }

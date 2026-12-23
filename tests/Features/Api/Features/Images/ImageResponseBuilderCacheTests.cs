@@ -38,6 +38,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [Trait("Scenario", "CachedImage_HasWeekLongPrivateCacheControl")]
         public void CreateCachedImageResult_VersionedUrl_SetsWeekLongPrivateCacheControl()
         {
+            // Given
             var fileSystem = new Mock<IFileSystem>();
             var resolver = new ImagePlaceholderResolver(
                 NullLogger<ImagePlaceholderResolver>.Instance, fileSystem.Object);
@@ -45,6 +46,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 resolver, NullLogger.Instance, contentRootPath: "/tmp");
             var headers = new HeaderDictionary();
 
+            // When
             var result = builder.CreateCachedImageResult(
                 headers,
                 "B000TESTID",
@@ -52,6 +54,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 "/tmp/B000TESTID.jpg",
                 hasCacheVersion: true);
 
+            // Then
             Assert.Equal("private, max-age=604800", headers["Cache-Control"].ToString());
             var file = Assert.IsType<PhysicalFileResult>(result);
             Assert.True(file.EnableRangeProcessing);
@@ -62,6 +65,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [Trait("Scenario", "CachedImage_UnversionedUrl_Revalidates")]
         public void CreateCachedImageResult_UnversionedUrl_RevalidatesEveryUse()
         {
+            // Given
             var fileSystem = new Mock<IFileSystem>();
             var resolver = new ImagePlaceholderResolver(
                 NullLogger<ImagePlaceholderResolver>.Instance, fileSystem.Object);
@@ -69,12 +73,14 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 resolver, NullLogger.Instance, contentRootPath: "/tmp");
             var headers = new HeaderDictionary();
 
+            // When
             var result = builder.CreateCachedImageResult(
                 headers,
                 "B000TESTID",
                 "cache/images/library/B000TESTID.jpg",
                 "/tmp/B000TESTID.jpg");
 
+            // Then
             Assert.Equal("private, no-cache", headers["Cache-Control"].ToString());
             Assert.IsType<PhysicalFileResult>(result);
         }
@@ -83,6 +89,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [Trait("Scenario", "Placeholder_KeepsShortPublicCacheControl")]
         public void CreatePlaceholderResult_KeepsShortPublicCacheControl()
         {
+            // Given
             var fileSystem = new Mock<IFileSystem>();
             fileSystem.Setup(f => f.FileExists(It.IsAny<string>())).Returns(false);
             var resolver = new ImagePlaceholderResolver(
@@ -91,12 +98,12 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 resolver, NullLogger.Instance, contentRootPath: "/tmp");
             var headers = new HeaderDictionary();
 
-            // No placeholder file on disk → redirect branch; header policy is
-            // what matters: placeholders stay short-lived so a later-cached
-            // real cover replaces them quickly.
+            // When no placeholder file exists on disk, the placeholder result stays short-lived
+            // so a later-cached real cover replaces it quickly.
             builder.CreatePlaceholderResult(
                 headers, new PathString("/api/v1/images/B000TESTID"), "identifier", "B000TESTID", "not found");
 
+            // Then
             Assert.Equal("public, max-age=300", headers["Cache-Control"].ToString());
         }
     }

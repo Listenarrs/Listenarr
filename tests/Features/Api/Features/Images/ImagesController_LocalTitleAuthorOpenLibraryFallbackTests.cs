@@ -16,15 +16,20 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Microsoft.AspNetCore.Mvc;
+using Listenarr.Infrastructure.Metadata.Providers.OpenLibrary;
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Images
 {
-    public class ImagesController_LocalTitleAuthorOpenLibraryFallbackTests
+    [Trait("Name", "ImagesController_LocalTitleAuthorOpenLibraryFallbackTests")]
+    [Trait("Category", "Images")]
+    public class ImagesController_LocalTitleAuthorOpenLibraryFallbackTests : BaseTests
     {
         [Fact]
         public async Task GetImage_UsesOpenLibraryTitleAuthorSearch_WhenProvidersAndLocalIdsAreMissing()
         {
-            // Arrange
+            // Given
             var identifier = "B0DQR5KHHF";
             var title = "Alchemised";
             var author = "SenLinYu";
@@ -39,32 +44,15 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(expectedUrl, identifier, It.IsAny<bool>()))
                 .ReturnsAsync(relativePath);
 
-            var mockMetadata = new Mock<IAudiobookMetadataService>();
-            mockMetadata.Setup(m => m.GetAudibleMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync(new AudibleBookResponse { ImageUrl = null, Isbn = null });
-
-            using var audibleHttpClient = new System.Net.Http.HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var audnexusMock = new Mock<IAudnexusService>();
-            audnexusMock.Setup(a => a.GetBookMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>()))
-                .ReturnsAsync(new AudnexusBookResponse { Image = null, Isbn = null });
-
             var repoMock = new Mock<IAudiobookRepository>();
             repoMock.Setup(r => r.GetByAsinAsync(identifier))
-                .ReturnsAsync(new Audiobook
-                {
-                    Asin = identifier,
-                    Title = title,
-                    Authors = new List<string> { author },
-                    Isbn = null,
-                    OpenLibraryId = null
-                });
+                .ReturnsAsync(new AudiobookBuilder()
+                    .WithAsin(identifier)
+                    .WithTitle(title)
+                    .WithAuthor(author)
+                    .Build());
 
-            var openLibraryMock = new Mock<IOpenLibraryService>();
-            openLibraryMock.Setup(o => o.GetIsbnsForTitleAsync(title, author))
-                .ReturnsAsync(new List<string> { isbn });
-
-            var tempRoot = Path.Join(Path.GetTempPath(), "listenarr_test_contentroot_local_title_author_fallback");
+            var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_contentroot_local_title_author_fallback_{Guid.NewGuid():N}");
             Directory.CreateDirectory(Path.Join(tempRoot, "config", "cache", "images", "temp"));
             var fullPath = Path.Join(tempRoot, relativePath);
             File.WriteAllText(fullPath, "fake image data");
@@ -72,13 +60,17 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var mockPathService = new Mock<IApplicationPathService>();
             mockPathService.SetupGet(p => p.ContentRootPath).Returns(tempRoot);
 
+            var openLibraryClient = _provider.GetRequiredService<IHttpClientFactory>().CreateClient("default");
+            var openLibraryService = new OpenLibraryService(
+                openLibraryClient,
+                _provider.GetRequiredService<ILogger<OpenLibraryService>>());
             var controller = new ImagesController(
                 mockImageCache.Object,
-                mockMetadata.Object,
-                audibleMock.Object,
-                audnexusMock.Object,
+                _provider.GetRequiredService<IAudiobookMetadataService>(),
+                _provider.GetRequiredService<AudibleService>(),
+                _provider.GetRequiredService<IAudnexusService>(),
                 repoMock.Object,
-                openLibraryMock.Object,
+                openLibraryService,
                 Mock.Of<ILogger<ImagesController>>(),
                 mockPathService.Object, new LocalFileSystem());
             controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
@@ -86,36 +78,19 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext()
             };
 
-            // Act
+            // When
             var result = await controller.GetImage(identifier);
 
-            // Assert
-            openLibraryMock.Verify(o => o.GetIsbnsForTitleAsync(title, author), Times.Once);
+            // Then
             mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(expectedUrl, identifier, It.IsAny<bool>()), Times.Once);
-
-            if (result is PhysicalFileResult fileResult)
-            {
-                Assert.Equal(fullPath, fileResult.FileName);
-            }
-            else
-            {
-                Assert.IsType<NotFoundObjectResult>(result);
-            }
+            var fileResult = Assert.IsType<PhysicalFileResult>(result);
+            Assert.Equal(fullPath, fileResult.FileName);
 
             try
             {
-                File.Delete(fullPath);
+                Directory.Delete(tempRoot, true);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                // Best-effort test cleanup; ignore cleanup failures.
-            }
-
-            try
-            {
-                Directory.Delete(Path.Join(tempRoot, "config", "cache", "images", "temp"), true);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Best-effort test cleanup; ignore cleanup failures.
             }

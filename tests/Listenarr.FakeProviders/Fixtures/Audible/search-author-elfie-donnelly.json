@@ -1,0 +1,1402 @@
+{
+  "products": [
+    {
+      "asin": "B00ELF0001",
+      "title": "Folge 1",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0002",
+      "title": "Folge 2",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0003",
+      "title": "Folge 3",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0004",
+      "title": "Folge 4",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0005",
+      "title": "Folge 5",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0006",
+      "title": "Folge 6",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0007",
+      "title": "Folge 7",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0008",
+      "title": "Folge 8",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0009",
+      "title": "Folge 9",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0010",
+      "title": "Folge 10",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0011",
+      "title": "Folge 11",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0012",
+      "title": "Folge 12",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0013",
+      "title": "Folge 13",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0014",
+      "title": "Folge 14",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0015",
+      "title": "Folge 15",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0016",
+      "title": "Folge 16",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0017",
+      "title": "Folge 17",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0018",
+      "title": "Folge 18",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0019",
+      "title": "Folge 19",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0020",
+      "title": "Folge 20",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0021",
+      "title": "Folge 21",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0022",
+      "title": "Folge 22",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0023",
+      "title": "Folge 23",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0024",
+      "title": "Folge 24",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0025",
+      "title": "Folge 25",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0026",
+      "title": "Folge 26",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0027",
+      "title": "Folge 27",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0028",
+      "title": "Folge 28",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0029",
+      "title": "Folge 29",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0030",
+      "title": "Folge 30",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0031",
+      "title": "Folge 31",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0032",
+      "title": "Folge 32",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0033",
+      "title": "Folge 33",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0034",
+      "title": "Folge 34",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0035",
+      "title": "Folge 35",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0036",
+      "title": "Folge 36",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0037",
+      "title": "Folge 37",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0038",
+      "title": "Folge 38",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0039",
+      "title": "Folge 39",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0040",
+      "title": "Folge 40",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0041",
+      "title": "Folge 41",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0042",
+      "title": "Folge 42",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0043",
+      "title": "Folge 43",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0044",
+      "title": "Folge 44",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0045",
+      "title": "Folge 45",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0046",
+      "title": "Folge 46",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0047",
+      "title": "Folge 47",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0048",
+      "title": "Folge 48",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0049",
+      "title": "Folge 49",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0050",
+      "title": "Folge 50",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0051",
+      "title": "Folge 51",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0052",
+      "title": "Folge 52",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0053",
+      "title": "Folge 53",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0054",
+      "title": "Folge 54",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0055",
+      "title": "Folge 55",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0056",
+      "title": "Folge 56",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0057",
+      "title": "Folge 57",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0058",
+      "title": "Folge 58",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0059",
+      "title": "Folge 59",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0060",
+      "title": "Folge 60",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0061",
+      "title": "Folge 61",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0062",
+      "title": "Folge 62",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0063",
+      "title": "Folge 63",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0064",
+      "title": "Folge 64",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0065",
+      "title": "Folge 65",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0066",
+      "title": "Folge 66",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0067",
+      "title": "Folge 67",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0068",
+      "title": "Folge 68",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0069",
+      "title": "Folge 69",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0070",
+      "title": "Folge 70",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0071",
+      "title": "Folge 71",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0072",
+      "title": "Folge 72",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0073",
+      "title": "Folge 73",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0074",
+      "title": "Folge 74",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0075",
+      "title": "Folge 75",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0076",
+      "title": "Folge 76",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0077",
+      "title": "Folge 77",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0078",
+      "title": "Folge 78",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0079",
+      "title": "Folge 79",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0080",
+      "title": "Folge 80",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0081",
+      "title": "Folge 81",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0082",
+      "title": "Folge 82",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0083",
+      "title": "Folge 83",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0084",
+      "title": "Folge 84",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0085",
+      "title": "Folge 85",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0086",
+      "title": "Folge 86",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0087",
+      "title": "Folge 87",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0088",
+      "title": "Folge 88",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0089",
+      "title": "Folge 89",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0090",
+      "title": "Folge 90",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0091",
+      "title": "Folge 91",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0092",
+      "title": "Folge 92",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0093",
+      "title": "Folge 93",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0094",
+      "title": "Folge 94",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0095",
+      "title": "Folge 95",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0096",
+      "title": "Folge 96",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0097",
+      "title": "Folge 97",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0098",
+      "title": "Folge 98",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0099",
+      "title": "Folge 99",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0100",
+      "title": "Folge 100",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0101",
+      "title": "Folge 101",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0102",
+      "title": "Folge 102",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0103",
+      "title": "Folge 103",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0104",
+      "title": "Folge 104",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0105",
+      "title": "Folge 105",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0106",
+      "title": "Folge 106",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0107",
+      "title": "Folge 107",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0108",
+      "title": "Folge 108",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0109",
+      "title": "Folge 109",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0110",
+      "title": "Folge 110",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0111",
+      "title": "Folge 111",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0112",
+      "title": "Folge 112",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0113",
+      "title": "Folge 113",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0114",
+      "title": "Folge 114",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0115",
+      "title": "Folge 115",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0116",
+      "title": "Folge 116",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0117",
+      "title": "Folge 117",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0118",
+      "title": "Folge 118",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0119",
+      "title": "Folge 119",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0120",
+      "title": "Folge 120",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0121",
+      "title": "Folge 121",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0122",
+      "title": "Folge 122",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0123",
+      "title": "Folge 123",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0124",
+      "title": "Folge 124",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0125",
+      "title": "Folge 125",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0126",
+      "title": "Folge 126",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    },
+    {
+      "asin": "B00ELF0127",
+      "title": "Folge 127",
+      "language": "de",
+      "authors": [
+        {
+          "asin": "AUTHORELFIE",
+          "name": "Elfie Donnelly"
+        }
+      ]
+    }
+  ],
+  "total_results": 127
+}

@@ -26,10 +26,13 @@ namespace Listenarr.Tests.Features.Application.Common
         [Fact]
         public void AppendVersionToken_ReplacesExistingVersionAndKeepsOtherParameters()
         {
-            var url = ImageCacheVersioning.AppendVersionToken(
-                "/api/v1/images/B000TESTID?url=https%3A%2F%2Fexample.com%2Fcover.jpg&v=old",
-                "new-token");
+            // Given
+            const string urlWithOldToken = "/api/v1/images/B000TESTID?url=https%3A%2F%2Fexample.com%2Fcover.jpg&v=old";
 
+            // When
+            var url = ImageCacheVersioning.AppendVersionToken(urlWithOldToken, "new-token");
+
+            // Then
             Assert.Equal(
                 "/api/v1/images/B000TESTID?url=https%3A%2F%2Fexample.com%2Fcover.jpg&v=new-token",
                 url);
@@ -38,45 +41,66 @@ namespace Listenarr.Tests.Features.Application.Common
         [Fact]
         public void AppendVersionToken_LeavesUrlUnchangedWithoutToken()
         {
-            Assert.Equal("/api/v1/images/B000TESTID", ImageCacheVersioning.AppendVersionToken(
-                "/api/v1/images/B000TESTID",
-                null));
+            // Given
+            const string url = "/api/v1/images/B000TESTID";
+
+            // When
+            var result = ImageCacheVersioning.AppendVersionToken(url, null);
+
+            // Then
+            Assert.Equal(url, result);
         }
 
         [Fact]
         public void TryGetCacheImageFullPath_RejectsNonCacheAndTraversalPaths()
         {
+            // Given
             var root = Path.Join(Path.GetTempPath(), "listenarr-versioning-test");
 
-            Assert.True(ImageCacheVersioning.TryGetCacheImageFullPath(
+            // When
+            var accepted = ImageCacheVersioning.TryGetCacheImageFullPath(
                 "/config/cache/images/library/B000TESTID.jpg?v=abc",
                 root,
-                out var fullPath));
+                out var fullPath);
+            var rejectedExternal = ImageCacheVersioning.TryGetCacheImageFullPath(
+                "https://example.com/config/cache/images/library/B000TESTID.jpg",
+                root,
+                out _);
+            var rejectedTraversal = ImageCacheVersioning.TryGetCacheImageFullPath(
+                "/config/cache/images/library/../authors/B000TESTID.jpg",
+                root,
+                out _);
+            var rejectedOtherRoot = ImageCacheVersioning.TryGetCacheImageFullPath(
+                "/images/B000TESTID.jpg",
+                root,
+                out _);
+
+            // Then
+            Assert.True(accepted);
             Assert.Equal(
                 Path.Join(root, "config", "cache", "images", "library", "B000TESTID.jpg"),
                 fullPath);
-
-            Assert.False(ImageCacheVersioning.TryGetCacheImageFullPath(
-                "https://example.com/config/cache/images/library/B000TESTID.jpg",
-                root,
-                out _));
-            Assert.False(ImageCacheVersioning.TryGetCacheImageFullPath(
-                "/config/cache/images/library/../authors/B000TESTID.jpg",
-                root,
-                out _));
-            Assert.False(ImageCacheVersioning.TryGetCacheImageFullPath(
-                "/images/B000TESTID.jpg",
-                root,
-                out _));
+            Assert.False(rejectedExternal);
+            Assert.False(rejectedTraversal);
+            Assert.False(rejectedOtherRoot);
         }
 
         [Fact]
         public void CacheControlPolicies_OnlyUseLongMaxAgeForVersionedUrls()
         {
-            Assert.Equal("private, max-age=604800", ImageCacheVersioning.GetApiCacheControl(true));
-            Assert.Equal("private, no-cache", ImageCacheVersioning.GetApiCacheControl(false));
-            Assert.Equal("public, max-age=604800", ImageCacheVersioning.GetPublicCacheControl(true));
-            Assert.Equal("no-cache", ImageCacheVersioning.GetPublicCacheControl(false));
+            // Given versioned and unversioned URLs
+
+            // When
+            var privateVersioned = ImageCacheVersioning.GetApiCacheControl(true);
+            var privateUnversioned = ImageCacheVersioning.GetApiCacheControl(false);
+            var publicVersioned = ImageCacheVersioning.GetPublicCacheControl(true);
+            var publicUnversioned = ImageCacheVersioning.GetPublicCacheControl(false);
+
+            // Then
+            Assert.Equal("private, max-age=604800", privateVersioned);
+            Assert.Equal("private, no-cache", privateUnversioned);
+            Assert.Equal("public, max-age=604800", publicVersioned);
+            Assert.Equal("no-cache", publicUnversioned);
         }
     }
 }

@@ -30,6 +30,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [InlineData("http://localhost:1/cover.jpg")]
         public async Task ConnectToValidatedAddressAsync_BlocksPrivateOrLoopbackTargetsBeforeConnecting(string url)
         {
+            // Given
             using var handler = new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
@@ -41,8 +42,10 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
                 Timeout = TimeSpan.FromSeconds(10)
             };
 
+            // When
             var exception = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(url));
 
+            // Then
             Assert.Contains("Blocked image connection", exception.ToString(), StringComparison.Ordinal);
         }
     }

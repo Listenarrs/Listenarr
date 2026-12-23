@@ -1,0 +1,10 @@
+{
+  "asin": "AUTHOR123",
+  "name": "Andy Weir",
+  "description": "Audnexus biography",
+  "image": "https://audnexus.example.com/andy-weir.jpg",
+  "similar": [
+    { "asin": "SIM123", "name": "Blake Crouch" },
+    { "asin": "SIM999", "name": "Ernest Cline" }
+  ]
+}

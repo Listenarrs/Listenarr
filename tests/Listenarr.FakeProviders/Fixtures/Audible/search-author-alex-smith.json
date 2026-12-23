@@ -1,0 +1,15 @@
+{
+  "products": [
+    {
+      "asin": "B0ALEXSMITH",
+      "title": "First Book",
+      "authors": [
+        {
+          "asin": "AUTHOR1",
+          "name": "Alex Smith"
+        }
+      ]
+    }
+  ],
+  "total_results": 1
+}

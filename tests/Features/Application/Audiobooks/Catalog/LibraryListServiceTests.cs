@@ -1,3 +1,4 @@
+using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
@@ -9,16 +10,15 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
         [Fact]
         public async Task GetAllAsync_GivesEachBookItsBrokenReasons_FromItsMainAsin()
         {
-            string[] authors = ["Robin Hobb"];
             var service = CreateService(
                 [
-                    new Audiobook { Id = 1, Title = "Fine", Authors = [.. authors], Asin = "B075ZTX494" },
-                    new Audiobook { Id = 2, Title = "Region missing", Authors = [.. authors], Asin = "B0HM45F8MW" },
+                    new AudiobookBuilder().WithId(1).WithTitle("Fine").WithAuthor("Robin Hobb").WithAsin("B075ZTX494").Build(),
+                    new AudiobookBuilder().WithId(2).WithTitle("Region missing").WithAuthor("Robin Hobb").WithAsin("B0HM45F8MW").Build(),
                     // Its ASIN field is malformed, but its main ASIN identifier is fine
-                    new Audiobook { Id = 3, Title = "Old field", Authors = [.. authors], Asin = "typed by hand" },
+                    new AudiobookBuilder().WithId(3).WithTitle("Old field").WithAuthor("Robin Hobb").WithAsin("typed by hand").Build(),
                     // No identifier: only the ASIN field, so no region
-                    new Audiobook { Id = 4, Title = "No identifier", Authors = [.. authors], Asin = "B0BK9W82PQ" },
-                    new Audiobook { Id = 5, Title = "No author", Authors = [], Asin = "B0OTHER002" },
+                    new AudiobookBuilder().WithId(4).WithTitle("No identifier").WithAuthor("Robin Hobb").WithAsin("B0BK9W82PQ").Build(),
+                    new AudiobookBuilder().WithId(5).WithTitle("No author").WithAsin("B0OTHER002").Build(),
                 ],
                 new Dictionary<int, List<AudiobookExternalIdentifier>>
                 {
@@ -42,19 +42,22 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
         [Fact]
         public async Task GetAllAsync_AppendsCacheVersionToCachedImageUrls()
         {
+            // Given
             const string cachePath = "/config/cache/images/library/BOOK1.jpg";
             var imageCache = new Mock<IImageCacheService>();
             imageCache.Setup(s => s.GetCachedImageVersion(cachePath)).Returns("token1");
             var service = CreateService(
                 [
-                    new Audiobook { Id = 1, Title = "Cached cover", Authors = ["Robin Hobb"], Asin = "B075ZTX494", ImageUrl = cachePath },
-                    new Audiobook { Id = 2, Title = "External cover", Authors = ["Robin Hobb"], Asin = "B0HM45F8MW", ImageUrl = "https://example.com/cover.jpg" },
+                    new AudiobookBuilder().WithId(1).WithTitle("Cached cover").WithAuthor("Robin Hobb").WithAsin("B075ZTX494").WithImageUrl(cachePath).Build(),
+                    new AudiobookBuilder().WithId(2).WithTitle("External cover").WithAuthor("Robin Hobb").WithAsin("B0HM45F8MW").WithImageUrl("https://example.com/cover.jpg").Build(),
                 ],
                 new Dictionary<int, List<AudiobookExternalIdentifier>>(),
                 imageCache.Object);
 
+            // When
             var items = await service.GetAllAsync();
 
+            // Then
             var byId = items.ToDictionary(i => i.Id);
             Assert.Equal($"{cachePath}?v=token1", byId[1].ImageUrl);
             Assert.Equal("https://example.com/cover.jpg", byId[2].ImageUrl);
@@ -65,15 +68,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Catalog
             string value,
             string? region,
             bool isPrimary) =>
-            new()
-            {
-                AudiobookId = audiobookId,
-                Type = AudiobookExternalIdentifierType.Asin,
-                ValueRaw = value,
-                ValueNormalized = value,
-                Region = region,
-                IsPrimary = isPrimary,
-            };
+            new AudiobookExternalIdentifierBuilder()
+                .WithAudiobookId(audiobookId)
+                .WithType(AudiobookExternalIdentifierType.Asin)
+                .WithValue(value)
+                .WithRegion(region)
+                .WithPrimary(isPrimary)
+                .Build();
 
         private static LibraryListService CreateService(
             List<Audiobook> audiobooks,

@@ -1,0 +1,15 @@
+{
+  "products": [
+    {
+      "asin": "B0JOHNSMITH",
+      "title": "John Smith Book",
+      "authors": [
+        {
+          "asin": "B00JOHNSMITH",
+          "name": "John Smith"
+        }
+      ]
+    }
+  ],
+  "total_results": 1
+}
