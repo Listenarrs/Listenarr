@@ -146,9 +146,9 @@ namespace Listenarr.Infrastructure.Images.Cache
                 return false;
             }
 
-            if (IPAddress.TryParse(host, out var ip) && SecurityRequestUtils.IsPrivateOrLoopback(ip))
+            if (IPAddress.TryParse(host, out var ip) && SecurityRequestUtils.IsBlockedOutboundAddress(ip))
             {
-                reason = "Private or loopback IP targets are not allowed";
+                reason = "Non-public IP targets are not allowed";
                 return false;
             }
 
@@ -167,7 +167,7 @@ namespace Listenarr.Infrastructure.Images.Cache
 
                 if (IPAddress.TryParse(host, out var ip))
                 {
-                    return !SecurityRequestUtils.IsPrivateOrLoopback(ip);
+                    return !SecurityRequestUtils.IsBlockedOutboundAddress(ip);
                 }
 
                 var addresses = await Dns.GetHostAddressesAsync(host);
@@ -177,11 +177,11 @@ namespace Listenarr.Infrastructure.Images.Cache
                     return false;
                 }
 
-                var privateOrLoopback = addresses.FirstOrDefault(SecurityRequestUtils.IsPrivateOrLoopback);
-                if (privateOrLoopback != null)
+                var blockedAddress = addresses.FirstOrDefault(SecurityRequestUtils.IsBlockedOutboundAddress);
+                if (blockedAddress != null)
                 {
                     _logger.LogWarning(
-                        "Blocked image URL because DNS resolved to private/loopback address");
+                        "Blocked image URL because DNS resolved to a non-public address");
                     return false;
                 }
 
@@ -232,11 +232,11 @@ namespace Listenarr.Infrastructure.Images.Cache
                 throw new HttpRequestException($"DNS resolution returned no addresses while connecting to image host {host}.");
             }
 
-            var blocked = addresses.FirstOrDefault(SecurityRequestUtils.IsPrivateOrLoopback);
+            var blocked = addresses.FirstOrDefault(SecurityRequestUtils.IsBlockedOutboundAddress);
             if (blocked != null)
             {
                 throw new HttpRequestException(
-                    $"Blocked image connection to {host}: DNS resolved to private or loopback address {blocked}.");
+                    $"Blocked image connection to {host}: address is not public ({blocked}).");
             }
 
             Exception? lastError = null;

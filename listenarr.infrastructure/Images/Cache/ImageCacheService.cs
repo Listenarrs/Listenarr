@@ -38,6 +38,7 @@ namespace Listenarr.Infrastructure.Images.Cache
         private readonly ImageCachePathResolver _pathResolver;
         private readonly ImageCacheStorageLookup _storageLookup;
         private readonly AsyncKeyedLocker<string> _downloadLocks = new();
+        private readonly AsyncKeyedLocker<string> _promotionLocks = new();
 
         public ImageCacheService(
             ILogger<ImageCacheService> logger,
@@ -201,7 +202,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                     _logger.LogWarning(
                         "Image download for {Identifier} from {Url} failed with status code {StatusCode}",
                         LogRedaction.SanitizeText(identifier),
-                        LogRedaction.SanitizeText(finalUri.ToString()),
+                        LogRedaction.SanitizeUrl(finalUri.ToString()),
                         (int)response.StatusCode);
                     return null;
                 }
@@ -209,11 +210,11 @@ namespace Listenarr.Infrastructure.Images.Cache
                 var mediaType = response.Content.Headers.ContentType?.MediaType;
                 if (!ImageCacheContentValidator.IsAllowedDownloadedImageContent(mediaType, finalUri))
                 {
+                    MetadataLookupFailureScope.ReportFailure();
                     _logger.LogWarning(
                         "Blocked image download for {Identifier}: unsupported content type (present={ContentTypePresent})",
                         LogRedaction.SanitizeText(identifier),
                         !string.IsNullOrEmpty(mediaType));
-                    await RecordMissingAsync(identifier, honorMissingMarker);
                     return null;
                 }
 
@@ -225,6 +226,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                         LogRedaction.SanitizeText(identifier),
                         contentLength.Value,
                         MaxDownloadedImageBytes);
+                    MetadataLookupFailureScope.ReportFailure();
                     return null;
                 }
 
@@ -233,8 +235,8 @@ namespace Listenarr.Infrastructure.Images.Cache
                 _logger.LogDebug("Image download read {Bytes} bytes", imageBytes.Length);
                 if (ImageCacheContentValidator.IsPlaceholderImage(imageBytes, mediaType, _logger))
                 {
+                    MetadataLookupFailureScope.ReportFailure();
                     _logger.LogInformation("Skipping placeholder/tiny image for {Identifier}", LogRedaction.SanitizeText(identifier));
-                    await RecordMissingAsync(identifier, honorMissingMarker);
                     return null;
                 }
 
@@ -245,6 +247,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 // Save to temp cache
                 if (!FileSystemSafety.TryValidateMutationTarget(filePath, [_tempCachePath], out filePath, out var tempReason))
                 {
+                    MetadataLookupFailureScope.ReportFailure();
                     _logger.LogWarning("Blocked image cache write for {Identifier}: {Reason}", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(tempReason));
                     return null;
                 }

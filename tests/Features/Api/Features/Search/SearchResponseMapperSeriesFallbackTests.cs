@@ -111,5 +111,40 @@ namespace Listenarr.Tests.Features.Api.Features.Search
 
             Assert.Empty(element.GetProperty("series").EnumerateArray().ToList());
         }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("covers/relative.jpg")]
+        [InlineData("/api/v1/images/B00REL001")]
+        public async Task AudibleMetadata_RelativeImageUrl_DoesNotStartBackgroundDownload(string? imageUrl)
+        {
+            var metadataService = new Mock<IAudiobookMetadataService>();
+            metadataService.Setup(s => s.GetAudibleMetadataAsync("B00REL001", "us", true))
+                .ReturnsAsync(new AudibleBookResponse
+                {
+                    Asin = "B00REL001",
+                    Title = "Relative Cover",
+                    ImageUrl = imageUrl
+                });
+            var imageCache = new Mock<IImageCacheService>();
+            imageCache.Setup(c => c.GetCachedImagePathAsync("B00REL001")).ReturnsAsync((string?)null);
+
+            var mapper = new SearchResponseMapper(
+                metadataService.Object,
+                NullLogger<SearchResponseMapper>.Instance,
+                imageCache.Object);
+
+            var mapped = await mapper.MapMetadataResultToAudibleAsync(
+                new MetadataSearchResult { Asin = "B00REL001", Title = "Relative Cover" },
+                "us",
+                new DefaultHttpContext());
+
+            var element = JsonSerializer.SerializeToElement(mapped);
+            Assert.Equal("/api/v1/images/B00REL001", element.GetProperty("imageUrl").GetString());
+            imageCache.Verify(
+                c => c.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()),
+                Times.Never);
+        }
     }
 }

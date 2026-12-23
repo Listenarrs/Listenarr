@@ -26,6 +26,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         [Theory]
         [InlineData("http://127.0.0.1:1/cover.jpg")]
         [InlineData("http://[::1]:1/cover.jpg")]
+        [InlineData("http://[64:ff9b:1::1]:1/cover.jpg")]
         [InlineData("http://localhost:1/cover.jpg")]
         public async Task ConnectToValidatedAddressAsync_BlocksPrivateOrLoopbackTargetsBeforeConnecting(string url)
         {

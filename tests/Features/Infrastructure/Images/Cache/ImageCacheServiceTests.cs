@@ -62,11 +62,53 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
 
             try
             {
-                var service = new ImageCacheService(logs, http, pathService.Object);
+                using var scope = MetadataLookupFailureScope.Begin();
+                using var service = new ImageCacheService(logs, http, pathService.Object);
                 Assert.Null(await service.DownloadAndCacheImageAsync(url, "AUDIT123"));
                 logs.AssertNoCredentials(secret);
                 Assert.Contains(logs.Lines, line => line.Contains(oversized ? "exceeds" : "unsupported content type", StringComparison.Ordinal));
                 Assert.Contains(logs.Lines, line => line.Contains("Status=200", StringComparison.Ordinal));
+                Assert.False(await service.IsKnownMissingAsync("AUDIT123"));
+                Assert.True(scope.HasFailure);
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
+        }
+
+        [Fact]
+        public async Task DownloadAndCacheImageAsync_StatusFailureLog_RedactsUrlPathAndQuery()
+        {
+            const string secret = "signed-image-secret-token";
+            var url = "https://93.184.216.34/cover/" + secret + "?signature=" + secret;
+            var root = Path.Join(Path.GetTempPath(), "image-redaction-" + Guid.NewGuid().ToString("N"));
+            var logs = new CredentialLogRecorder<ImageCacheService>();
+            var pathService = new Mock<IApplicationPathService>();
+            pathService.SetupGet(service => service.ContentRootPath).Returns(root);
+            foreach (var bucket in new[] { "temp", "library", "authors", "series" })
+            {
+                pathService.Setup(service => service.ResolveFromConfig("cache", "images", bucket))
+                    .Returns(Path.Join(root, "config", "cache", "images", bucket));
+            }
+
+            using var http = new HttpClient(new DelegatingHandlerMock((request, _) =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    RequestMessage = request
+                };
+                return Task.FromResult(response);
+            }));
+
+            try
+            {
+                using var service = new ImageCacheService(logs, http, pathService.Object);
+                Assert.Null(await service.DownloadAndCacheImageAsync(url, "AUDIT456"));
+                logs.AssertNoCredentials(secret);
+                Assert.Contains(logs.Lines, line => line.Contains("failed with status code 503", StringComparison.Ordinal));
+                Assert.Contains(logs.Lines, line => line.Contains("https://93.184.216.34", StringComparison.Ordinal));
+                Assert.DoesNotContain(logs.Lines, line => line.Contains("/cover/", StringComparison.Ordinal));
             }
             finally
             {
@@ -394,31 +436,35 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
         }
 
         [Fact]
-        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenContentTypeIsNotAnImage()
+        public async Task DownloadAndCacheImageAsync_DoesNotRecordMissingMarker_WhenContentTypeIsNotAnImage()
         {
             using var layout = new ImageCacheTestLayout(_ => ImageResponse(
                 mediaType: "text/html",
                 bytes: System.Text.Encoding.UTF8.GetBytes("<html></html>")));
             var service = layout.Service;
+            using var scope = MetadataLookupFailureScope.Begin();
 
             var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000HTML01");
 
             Assert.Null(path);
             Assert.Equal(1, layout.HttpRequestCount);
-            Assert.True(await service.IsKnownMissingAsync("B000HTML01"));
+            Assert.False(await service.IsKnownMissingAsync("B000HTML01"));
+            Assert.True(scope.HasFailure);
         }
 
         [Fact]
-        public async Task DownloadAndCacheImageAsync_RecordsMissingMarker_WhenImageIsPlaceholder()
+        public async Task DownloadAndCacheImageAsync_DoesNotRecordMissingMarker_WhenImageIsPlaceholder()
         {
             using var layout = new ImageCacheTestLayout(_ => ImageResponse(mediaType: "image/gif", bytes: new byte[16]));
             var service = layout.Service;
+            using var scope = MetadataLookupFailureScope.Begin();
 
             var path = await service.DownloadAndCacheImageAsync(ImageUrl, "B000TINY01");
 
             Assert.Null(path);
             Assert.Equal(1, layout.HttpRequestCount);
-            Assert.True(await service.IsKnownMissingAsync("B000TINY01"));
+            Assert.False(await service.IsKnownMissingAsync("B000TINY01"));
+            Assert.True(scope.HasFailure);
         }
 
         [Theory]
@@ -631,6 +677,51 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
             Assert.Equal("config/cache/images/authors/AUTHOR123.png", path);
             Assert.Equal(1, layout.HttpRequestCount);
             Assert.True(File.Exists(Path.Join(layout.AuthorCachePath, "AUTHOR123.png")));
+        }
+
+        [Theory]
+        [InlineData("library", "B00CONC001", "config/cache/images/library/B00CONC001.jpg")]
+        [InlineData("author", "AUTHORCONC1", "config/cache/images/authors/AUTHORCONC1.jpg")]
+        [InlineData("series", "SERIESCONC1", "config/cache/images/series/SERIESCONC1.jpg")]
+        public async Task PromoteTemporaryImage_ConcurrentCallers_AllReturnSamePermanentPath(
+            string storage, string identifier, string expectedRelativePath)
+        {
+            using var layout = new ImageCacheTestLayout();
+            var releaseDownload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var downloadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var requestCount = 0;
+            using var handler = new DelegatingHandlerMock(async (request, cancellationToken) =>
+            {
+                Interlocked.Increment(ref requestCount);
+                downloadStarted.TrySetResult();
+                await releaseDownload.Task.WaitAsync(cancellationToken);
+                return ImageResponse();
+            });
+            using var service = layout.CreateService(handler);
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = Enumerable.Range(0, 12)
+                .Select(_ => Task.Run(async () =>
+                {
+                    await start.Task;
+                    return storage switch
+                    {
+                        "library" => await service.MoveToLibraryStorageAsync(identifier, ImageUrl),
+                        "author" => await service.MoveToAuthorLibraryStorageAsync(identifier, ImageUrl),
+                        _ => await service.MoveToSeriesLibraryStorageAsync(identifier, ImageUrl),
+                    };
+                }))
+                .ToArray();
+
+            start.SetResult();
+            await downloadStarted.Task;
+            await Task.Delay(50);
+            releaseDownload.SetResult();
+
+            var results = await Task.WhenAll(calls);
+
+            Assert.All(results, result => Assert.Equal(expectedRelativePath, result));
+            Assert.Equal(1, requestCount);
+            Assert.True(File.Exists(Path.Join(layout.RepoApiRoot, expectedRelativePath)));
         }
 
         [Fact]

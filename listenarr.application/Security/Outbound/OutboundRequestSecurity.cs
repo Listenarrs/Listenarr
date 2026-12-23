@@ -69,9 +69,9 @@ public static class OutboundRequestSecurity
                 return false;
             }
 
-            if (IPAddress.TryParse(host, out var ip) && SecurityRequestUtils.IsPrivateOrLoopback(ip))
+            if (IPAddress.TryParse(host, out var ip) && SecurityRequestUtils.IsBlockedOutboundAddress(ip))
             {
-                reason = "Private or loopback IP targets are not allowed";
+                reason = "Non-public IP targets are not allowed";
                 return false;
             }
         }
@@ -96,7 +96,7 @@ public static class OutboundRequestSecurity
 
             if (IPAddress.TryParse(host, out var parsedIp))
             {
-                return !SecurityRequestUtils.IsPrivateOrLoopback(parsedIp);
+                return !SecurityRequestUtils.IsBlockedOutboundAddress(parsedIp);
             }
 
             var addresses = await Dns.GetHostAddressesAsync(host);
@@ -106,11 +106,11 @@ public static class OutboundRequestSecurity
                 return false;
             }
 
-            var privateOrLoopback = addresses.FirstOrDefault(SecurityRequestUtils.IsPrivateOrLoopback);
-            if (privateOrLoopback != null)
+            var blockedAddress = addresses.FirstOrDefault(SecurityRequestUtils.IsBlockedOutboundAddress);
+            if (blockedAddress != null)
             {
                 logger.LogWarning(
-                    "Blocked outbound request because DNS resolved to a private/loopback address");
+                    "Blocked outbound request because DNS resolved to a non-public address");
                 return false;
             }
 
