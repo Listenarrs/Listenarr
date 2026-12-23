@@ -1,0 +1,10 @@
+{
+  "product": {
+    "asin": "SERIESIMG1",
+    "title": "Fixture Series",
+    "publisher_summary": "Fixture series description",
+    "product_images": {
+      "500": "https://93.184.216.34/listenarr-test-images/series.png"
+    }
+  }
+}

@@ -11,6 +11,7 @@ name; the class's summary lists its routes and naming rules.
 | Audible     | `api.audible.{tld}`, `www.audible.{tld}`    | `Routes/AudibleRoutes.cs`               |
 | Audnexus    | `api.audnex.us`                             | `Routes/AudnexusRoutes.cs`              |
 | OpenLibrary | `openlibrary.org`, `covers.openlibrary.org` | `Routes/OpenLibraryRoutes.cs`           |
+| Images      | `93.184.216.34` (`/listenarr-test-images/`) | `Routes/TestImagesRoutes.cs`            |
 
 A request without a fixture gets a 404 and a line on stderr naming the file that would answer it:
 
@@ -32,3 +33,9 @@ A provider without a folder yet has no fixture: every request to it gets the 404
 a new `ProviderRoutes` class, registered in `ExternalApiStubHandler.Providers`, and a folder here.
 Hand-written answers (an empty result for a scenario) stay listed in the route class that serves them,
 like `AudibleRoutes.SearchScenarios`.
+
+The PNGs under `Fixtures/Images/` are hand-made, not recorded: valid 16x16 images for tests that need
+a real download. Only `https://93.184.216.34/listenarr-test-images/{file}` is served; other paths on
+that host stay 404, so the missing-image tests keep their placeholder. `Audible/contributor-AUTHORIMG1.json`,
+`Audnexus/author-AUTHORIMG1.json` and `Audible/SERIESIMG1.json` point at them for author and series image
+download tests.

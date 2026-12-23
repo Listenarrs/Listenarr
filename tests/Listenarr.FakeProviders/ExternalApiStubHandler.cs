@@ -42,6 +42,7 @@ internal sealed class ExternalApiStubHandler : HttpMessageHandler
         new AudibleRoutes(),
         new AudnexusRoutes(),
         new OpenLibraryRoutes(),
+        new TestImagesRoutes(),
     ];
 
     // "{Provider}/{file}" -> manifest resource name (the separator of RecursiveDir depends on the OS).
