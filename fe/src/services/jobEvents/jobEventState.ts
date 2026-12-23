@@ -86,4 +86,6 @@ export interface ServiceContext {
   catchUp: (state: TypeState, options?: { fromLast?: boolean }) => Promise<void>
   resync: (state: TypeState, reason: string) => Promise<void>
   resyncAll: (reason: string) => void
+  // Whether the type is asking for its first state: it fetches it itself, nothing else starts one
+  isFirstSyncing: (state: TypeState) => boolean
 }

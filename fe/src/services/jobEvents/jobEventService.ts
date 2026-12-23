@@ -67,12 +67,14 @@ export function createJobEventService(deps: JobEventServiceDeps) {
   const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
   // A request with no answer (the network, a timeout, a 5xx, a 408 or 429) is sent again at the resend
-  // delays, then given up. A refusal is final. Commands are idempotent by their job, so resending is harmless
+  // delays (a 429's Retry-After given in seconds counts; one given as an HTTP date is not read, and the
+  // fixed delays apply), then given up. A refusal is final. Commands are idempotent by their job, so resending is harmless
   async function withResend<T>(
     jobType: string,
     request: string,
     send: (resend: boolean) => Promise<T>,
   ): Promise<T> {
+    const startedAtEpoch = epoch
     for (let sent = 0; ; sent++) {
       try {
         return await send(sent > 0)
@@ -89,6 +91,14 @@ export function createJobEventService(deps: JobEventServiceDeps) {
         // At least what the server asked for, as long as the cap allows
         const asked = Math.min(error.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS)
         await sleep(Math.max(REQUEST_RESEND_DELAYS_MS[sent]!, asked))
+        // The user signed out while it waited: the request is theirs, not the next user's
+        if (epoch !== startedAtEpoch)
+          throw new JobEventRequestError(
+            'The request was dropped: the service stopped',
+            null,
+            undefined,
+            true,
+          )
       }
     }
   }
@@ -274,6 +284,7 @@ export function createJobEventService(deps: JobEventServiceDeps) {
     catchUp: (state, options) => catchUpType(context, state, options),
     resync: (state, reason) => resyncType(context, state, reason),
     resyncAll,
+    isFirstSyncing: (state) => firstSyncing.has(state),
   }
 
   function registerType(jobType: string, handler: JobTypeHandler) {

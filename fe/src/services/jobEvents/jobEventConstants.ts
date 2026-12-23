@@ -40,6 +40,8 @@ export const RESYNC_FIRST_DELAY_MS = 2_000
 export const RESYNC_DELAY_FACTOR = 2
 export const RESYNC_MAX_DELAY_MS = 30_000
 export const RESYNC_MAX_TRIES = 5
+// Fetches in a row a series repeats because a resync was asked meanwhile, before it waits like after a failure
+export const RESYNC_MAX_REPEATS = 3
 // Too many resyncs of a type in a window count as failed tries
 export const RESYNC_WINDOW_MS = 60_000
 export const RESYNC_MAX_PER_WINDOW = 3

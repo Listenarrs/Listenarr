@@ -459,6 +459,20 @@ describe('the scan jobs of the app', () => {
       expect(synced).toBe(true)
     })
 
+    // A page waiting for the first fetch is not left hanging on a promise nobody settles any more
+    it('lets a page that waited for the first fetch go on when the user signs out', async () => {
+      const store = useScanJobsStore()
+      let went = false
+      void store.whenSynced().then(() => (went = true))
+      await Promise.resolve()
+      expect(went).toBe(false)
+
+      registeredHandler().onStop?.()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(went).toBe(true)
+    })
+
     it("tells the pages the next user's first fetch is a first one", async () => {
       const store = useScanJobsStore()
       const resynced = vi.fn()

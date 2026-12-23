@@ -68,6 +68,33 @@ describe('job events: the periodic check of the latest event', () => {
     expect(t.applied.map((event) => event.payload)).toEqual([{ status: 'Completed' }])
   })
 
+  // The first sync asks the latest event itself, then fetches: a second fetch started by the check would
+  // only repeat it
+  it('leaves a type that is in its first sync to it: no second fetch', async () => {
+    const t = setUpService()
+    let firstAnswer!: () => void
+    let asked = 0
+    t.answerQuery('latest', () => {
+      asked++
+      const answer = {
+        bootTimestamp: BOOT,
+        eventReplayLimit: 300,
+        latestEventIds: { [TYPE]: null },
+      }
+      return asked === 1 ? new Promise((resolve) => (firstAnswer = () => resolve(answer))) : answer
+    })
+    t.service.start()
+    await t.settle()
+
+    await vi.advanceTimersByTimeAsync(LATEST_CHECK_INTERVAL_MS)
+
+    expect(asked).toBe(2)
+    expect(t.handler.resync).not.toHaveBeenCalled()
+    firstAnswer()
+    await t.settle()
+    expect(t.handler.resync).toHaveBeenCalledOnce()
+  })
+
   it('resyncs when the server booted again since', async () => {
     const t = setUpService()
     await t.startSyncedAt(4)

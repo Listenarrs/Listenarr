@@ -20,6 +20,7 @@ import {
   RESYNC_FIRST_DELAY_MS,
   RESYNC_MAX_DELAY_MS,
   RESYNC_MAX_PER_WINDOW,
+  RESYNC_MAX_REPEATS,
   RESYNC_MAX_TRIES,
   RESYNC_WINDOW_MS,
 } from '@/services/jobEvents/jobEventConstants'
@@ -99,12 +100,31 @@ export function resyncType(ctx: ServiceContext, state: TypeState, reason: string
 }
 
 // A resync asked for while the series ran joined it: what it fetched may predate the reason, so the
-// series fetches once more (what was held is dropped, the new fetch covers it)
-function askedAgain(state: TypeState): boolean {
-  if (!state.resyncAgain) return false
-  state.held = []
+// series fetches once more (what was held is dropped, the new fetch covers it). A store that fails on
+// every event asks every time: past a few repeats in a row the ask counts as a failed try (it waits)
+function askedAgain(state: TypeState, repeats: number): 'no' | 'again' | 'too-often' {
+  if (!state.resyncAgain) return 'no'
   state.busy = 'resync'
-  return true
+  if (repeats >= RESYNC_MAX_REPEATS) {
+    state.resyncAgain = false
+    return 'too-often'
+  }
+  state.held = []
+  return 'again'
+}
+
+// The delay before the next try: false when a stop came meanwhile
+async function waitForNextTry(
+  ctx: ServiceContext,
+  state: TypeState,
+  epoch: number,
+  attempt: number,
+): Promise<boolean> {
+  const delay = retryDelayMs(attempt)
+  ctx.status.trying = { attempt, of: RESYNC_MAX_TRIES, nextTryAt: ctx.deps.now() + delay }
+  state.busy = 'resync'
+  await ctx.sleep(delay)
+  return ctx.epoch() === epoch
 }
 
 async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
@@ -124,6 +144,14 @@ async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
     counted = true
     return true
   }
+  let repeats = 0
+  // What the series does after an ask for another fetch: repeat the try, or (too often) wait as after a
+  // failed one
+  const afterAsk = (): 'no' | 'again' | 'too-often' => {
+    const asked = askedAgain(state, repeats)
+    if (asked === 'again') repeats++
+    return asked
+  }
   for (let attempt = 1; attempt <= RESYNC_MAX_TRIES; attempt++) {
     ctx.status.trying = { attempt, of: RESYNC_MAX_TRIES, nextTryAt: null }
     state.resyncAgain = false
@@ -131,8 +159,13 @@ async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
     if (tried === 'stopped') return
     if (tried === 'done') {
       // The answer may predate what was held: if the held queue filled, ask again
-      if (askedAgain(state)) {
+      const askedOnFetch = afterAsk()
+      if (askedOnFetch === 'again') {
         attempt--
+        continue
+      }
+      if (askedOnFetch === 'too-often') {
+        if (!(await waitForNextTry(ctx, state, epoch, attempt))) return
         continue
       }
       state.busy = null
@@ -142,8 +175,13 @@ async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
       state.held = []
       const complete = ctx.playInOrder(state, held)
       // A store that failed to apply a held event asks for a resync while it plays them
-      if (askedAgain(state)) {
+      const askedOnPlay = afterAsk()
+      if (askedOnPlay === 'again') {
         attempt--
+        continue
+      }
+      if (askedOnPlay === 'too-often') {
+        if (!(await waitForNextTry(ctx, state, epoch, attempt))) return
         continue
       }
       if (complete) return
@@ -159,8 +197,13 @@ async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
       // (A stop during it makes its reason null: it checks that itself)
       const reason = await catchUpOnce(ctx, state)
       // The held events may have filled up during its replay
-      if (askedAgain(state)) {
+      const askedOnCatchUp = afterAsk()
+      if (askedOnCatchUp === 'again') {
         attempt--
+        continue
+      }
+      if (askedOnCatchUp === 'too-often') {
+        if (!(await waitForNextTry(ctx, state, epoch, attempt))) return
         continue
       }
       if (!reason) return
@@ -170,10 +213,7 @@ async function runSeries(ctx: ServiceContext, state: TypeState): Promise<void> {
       state.busy = 'resync'
     }
     if (attempt === RESYNC_MAX_TRIES) break
-    const delay = retryDelayMs(attempt)
-    ctx.status.trying = { attempt, of: RESYNC_MAX_TRIES, nextTryAt: ctx.deps.now() + delay }
-    await ctx.sleep(delay)
-    if (ctx.epoch() !== epoch) return
+    if (!(await waitForNextTry(ctx, state, epoch, attempt))) return
   }
   // Out of sync: the stores keep their last state, events are held (the newest) and not applied
   state.busy = null

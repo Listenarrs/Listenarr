@@ -101,6 +101,35 @@ describe('job events: commands and queries', () => {
     await expect(answered).resolves.toEqual({ status: 'Canceled' })
   })
 
+  it.each([['command'], ['query']] as const)(
+    'drops a %s that waited for a resend across a sign-out: it is never sent as the next user',
+    async (kind) => {
+      const t = setUpService()
+      const answer = () => {
+        throw new JobEventRequestError('slow down', 429, undefined, false, 20_000)
+      }
+      t.answerCommand('cancel', answer)
+      t.answerQuery('status', answer)
+      const sent = () => (kind === 'command' ? t.sentCommands : t.sentQueries)
+      const asked =
+        kind === 'command'
+          ? t.service.command(TYPE, 'cancel', { jobExternalId: 'scan-a' })
+          : t.service.query(TYPE, 'status', { jobExternalId: 'scan-a' })
+      const outcome = asked.then(
+        () => 'sent',
+        (error: unknown) => error,
+      )
+      await vi.advanceTimersByTimeAsync(1)
+      expect(sent()).toHaveLength(1)
+
+      t.service.stop()
+      await vi.advanceTimersByTimeAsync(20_000 + ALL_RESEND_DELAYS_MS)
+
+      expect(sent()).toHaveLength(1)
+      expect(await outcome).toMatchObject({ message: expect.stringMatching(/stopped/i) })
+    },
+  )
+
   it('sends resend false on the first send of every command, and never on a repeated command', async () => {
     const t = setUpService()
     t.answerCommand('cancel', () => ({ status: 'Canceled' }))

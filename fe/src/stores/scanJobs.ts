@@ -89,6 +89,8 @@ export const useScanJobsStore = defineStore('scanJobs', () => {
   let signedInSince = 0
   // The tab has no scans fetched yet: a page waits for the first fetch
   function awaitFirstSync() {
+    // A page that waited on the old promise goes on (it checks again what it needs): nobody would settle it
+    markFirstSyncDone()
     fetchedOnce = false
     synced.value = false
     firstSyncDone = new Promise<void>((resolve) => {

@@ -18,6 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   RESYNC_MAX_PER_WINDOW,
+  RESYNC_MAX_REPEATS,
   RESYNC_MAX_TRIES,
   RESYNC_WINDOW_MS,
 } from '@/services/jobEvents/jobEventConstants'
@@ -285,6 +286,29 @@ describe('job events: resync', () => {
     await t.settle()
 
     expect(t.handler.resync).toHaveBeenCalledTimes(2)
+  })
+
+  // A store that throws on every event asks for a resync each time: the series must not fetch back to back
+  it('does not fetch back to back for ever when a store fails on every event it plays', async () => {
+    const t = setUpService()
+    await t.startSyncedAt(4)
+    t.handler.applyEvent.mockImplementation(() => {
+      throw new Error('the store failed')
+    })
+    let count = 10
+    t.setResync(async () => {
+      count++
+      // An event arrives during every fetch: it is held, and the store fails on it when it is played
+      t.push(envelope(count + 1))
+      return answerAt(count)()
+    })
+    t.handler.resync.mockClear()
+
+    t.push(envelope(0), JOB_EVENT_OVERFLOW)
+    await t.settle()
+
+    // The first fetch and its repeats, then it waits (no timer has run)
+    expect(t.handler.resync).toHaveBeenCalledTimes(RESYNC_MAX_REPEATS + 1)
   })
 
   it('resyncs again when the held events fill up during the catch-up that ends the series', async () => {

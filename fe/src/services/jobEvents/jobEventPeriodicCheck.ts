@@ -39,7 +39,7 @@ export async function checkLatest(ctx: ServiceContext): Promise<void> {
   if (ctx.epoch() !== epoch) return
   ctx.replayLimit.value = latest.eventReplayLimit
   for (const state of ctx.types.values()) {
-    if (state.busy || state.outOfSync) continue
+    if (state.busy || state.outOfSync || ctx.isFirstSyncing(state)) continue
     if (state.last === null) {
       void ctx.resync(state, 'no event applied yet')
       continue
