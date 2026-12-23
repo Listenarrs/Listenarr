@@ -298,8 +298,9 @@ describe('job events: resync', () => {
     let count = 10
     t.setResync(async () => {
       count++
-      // An event arrives during every fetch: it is held, and the store fails on it when it is played
-      t.push(envelope(count + 1))
+      // An event arrives during every fetch: it is held, and the store fails on it when it is played.
+      // Past a bound it stops, so a series with no cap ends and fails the count below instead of looping
+      if (count <= 10 + RESYNC_MAX_REPEATS + 5) t.push(envelope(count + 1))
       return answerAt(count)()
     })
     t.handler.resync.mockClear()
