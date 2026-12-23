@@ -70,6 +70,62 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             Assert.Equal(definitiveMiss ? 1 : 0, Directory.GetFiles(layout.NegativeCachePath).Length);
         }
 
+        [Theory]
+        [InlineData("text/html")]
+        [InlineData("image/gif")]
+        public async Task GetImage_Invalid2xxImage_DoesNotCacheMissing_AndRetriesOnNextRequest(string mediaType)
+        {
+            var requestNumber = 0;
+            using var layout = new ImageCacheTestLayout(_ =>
+            {
+                requestNumber++;
+                if (requestNumber == 1)
+                {
+                    return mediaType == "text/html"
+                        ? ImageCacheTestLayout.CreateImageResponse(
+                            mediaType: mediaType,
+                            bytes: System.Text.Encoding.UTF8.GetBytes("<html></html>"))
+                        : ImageCacheTestLayout.CreateImageResponse(
+                            mediaType: mediaType,
+                            bytes: new byte[16]);
+                }
+
+                return ImageCacheTestLayout.CreateImageResponse();
+            });
+            const string identifier = "B0BADIMG01";
+            const string imageUrl = "https://93.184.216.34/cover.jpg";
+            var metadata = new Mock<IAudiobookMetadataService>();
+            metadata.Setup(m => m.GetAudibleMetadataAsync(identifier, "us", true))
+                .ReturnsAsync(new AudibleBookResponse
+                {
+                    Asin = identifier,
+                    Title = "Invalid Cover",
+                    ImageUrl = imageUrl
+                });
+            using var audibleHttpClient = new HttpClient();
+            var audible = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
+            var controller = CreateController(
+                layout.Service,
+                metadata.Object,
+                audible.Object,
+                Mock.Of<IAudnexusService>(),
+                Mock.Of<IAudiobookRepository>(),
+                layout.RepoApiRoot);
+
+            await controller.GetImage(identifier);
+
+            Assert.False(await layout.Service.IsKnownMissingAsync(identifier, "us"));
+            Assert.Empty(Directory.GetFiles(layout.NegativeCachePath));
+            Assert.Equal(1, layout.HttpRequestCount);
+
+            var secondResult = await controller.GetImage(identifier);
+
+            var fileResult = Assert.IsType<PhysicalFileResult>(secondResult);
+            Assert.Equal("image/jpeg", fileResult.ContentType);
+            Assert.Equal(2, layout.HttpRequestCount);
+            Assert.False(await layout.Service.IsKnownMissingAsync(identifier, "us"));
+        }
+
         [Fact]
         public async Task GetImage_ConcurrentLookups_KeepProviderFailuresIsolated()
         {

@@ -17,6 +17,7 @@
  */
 using System.Net;
 using Listenarr.Api.Attributes;
+using Listenarr.Api.Security;
 using Listenarr.Tests.Mocks.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -225,6 +226,66 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
             Assert.False(nextWasCalled);
             var denied = Assert.IsType<ObjectResult>(filterContext.Result);
             Assert.Equal(StatusCodes.Status403Forbidden, denied.StatusCode);
+        }
+
+        [Theory]
+        [InlineData("100.64.0.1", false)]
+        [InlineData("2001:db8::1", false)]
+        [InlineData("192.168.1.23", true)]
+        [InlineData("10.0.0.5", true)]
+        [InlineData("127.0.0.1", true)]
+        public async Task ApiKeyManagementFilter_TrustsOnlyPrivateOrLoopbackCallers_WhenAuthenticationDisabled(
+            string remoteAddress, bool expectedTrusted)
+        {
+            var httpContext = new DefaultHttpContext();
+            httpContext.Connection.RemoteIpAddress = IPAddress.Parse(remoteAddress);
+            var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
+            var filterContext = new ActionExecutingContext(
+                actionContext,
+                new List<IFilterMetadata>(),
+                new Dictionary<string, object?>(),
+                controller: null);
+
+            var nextWasCalled = false;
+            var startupConfigService = Mock.Of<IStartupConfigService>(service =>
+                !service.IsAuthenticationRequired());
+
+            await new RequireApiKeyManagementAccessFilter(startupConfigService).OnActionExecutionAsync(
+                filterContext,
+                () =>
+                {
+                    nextWasCalled = true;
+                    return Task.FromResult(new ActionExecutedContext(actionContext, new List<IFilterMetadata>(), controller: null));
+                });
+
+            Assert.Equal(expectedTrusted, nextWasCalled);
+            if (expectedTrusted)
+            {
+                Assert.Null(filterContext.Result);
+            }
+            else
+            {
+                var denied = Assert.IsType<ObjectResult>(filterContext.Result);
+                Assert.Equal(StatusCodes.Status403Forbidden, denied.StatusCode);
+            }
+        }
+
+        [Theory]
+        [InlineData("100.64.0.1", true)]
+        [InlineData("0.0.0.0", true)]
+        [InlineData("198.18.0.1", true)]
+        [InlineData("2001:db8::1", true)]
+        [InlineData("192.168.1.23", false)]
+        [InlineData("10.0.0.5", false)]
+        [InlineData("127.0.0.1", false)]
+        [InlineData("::1", false)]
+        public void ShouldRedactSecretsForCaller_UsesInboundCallerTrustBoundary(
+            string remoteAddress, bool expectedRedaction)
+        {
+            var httpContext = new DefaultHttpContext();
+            httpContext.Connection.RemoteIpAddress = IPAddress.Parse(remoteAddress);
+
+            Assert.Equal(expectedRedaction, HttpSecurityRequestUtils.ShouldRedactSecretsForCaller(httpContext));
         }
 
         [Fact]

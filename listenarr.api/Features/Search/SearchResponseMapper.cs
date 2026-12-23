@@ -365,7 +365,6 @@ public sealed class SearchResponseMapper
                 else
                 {
                     imageUrl = BuildApiImagePath(aud.Asin, httpContext);
-                    _ = _imageCacheService.DownloadAndCacheImageAsync(aud.ImageUrl ?? imageUrl, aud.Asin, honorMissingMarker: false);
                 }
             }
         }

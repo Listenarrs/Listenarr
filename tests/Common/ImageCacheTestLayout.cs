@@ -22,6 +22,8 @@ namespace Listenarr.Tests.Common
 {
     internal sealed class ImageCacheTestLayout : IDisposable
     {
+        private readonly Mock<IApplicationPathService> _applicationPathService;
+
         public ImageCacheTestLayout(Func<HttpRequestMessage, HttpResponseMessage>? respond = null)
         {
             TempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_imagecache_{Guid.NewGuid():N}");
@@ -35,18 +37,23 @@ namespace Listenarr.Tests.Common
             Handler = new StubImageHttpMessageHandler(
                 respond ?? (_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
 
-            var applicationPathService = new Mock<IApplicationPathService>();
-            applicationPathService.SetupGet(service => service.ContentRootPath).Returns(RepoApiRoot);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "temp")).Returns(TempCachePath);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "library")).Returns(LibraryCachePath);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "authors")).Returns(AuthorCachePath);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "series")).Returns(SeriesCachePath);
-            applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "negative")).Returns(NegativeCachePath);
+            _applicationPathService = new Mock<IApplicationPathService>();
+            _applicationPathService.SetupGet(service => service.ContentRootPath).Returns(RepoApiRoot);
+            _applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "temp")).Returns(TempCachePath);
+            _applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "library")).Returns(LibraryCachePath);
+            _applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "authors")).Returns(AuthorCachePath);
+            _applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "series")).Returns(SeriesCachePath);
+            _applicationPathService.Setup(service => service.ResolveFromConfig("cache", "images", "negative")).Returns(NegativeCachePath);
 
-            Service = new ImageCacheService(
+            Service = CreateService(Handler);
+        }
+
+        public ImageCacheService CreateService(HttpMessageHandler handler)
+        {
+            return new ImageCacheService(
                 Mock.Of<ILogger<ImageCacheService>>(),
-                new HttpClient(Handler),
-                applicationPathService.Object);
+                new HttpClient(handler, disposeHandler: false),
+                _applicationPathService.Object);
         }
 
         public ImageCacheService Service { get; }

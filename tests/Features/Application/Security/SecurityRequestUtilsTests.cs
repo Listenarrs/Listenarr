@@ -26,6 +26,51 @@ namespace Listenarr.Tests.Features.Application.Security
     public class SecurityRequestUtilsTests : BaseTests
     {
         [Theory]
+        [InlineData("10.1.2.3")]
+        [InlineData("127.0.0.1")]
+        [InlineData("169.254.1.1")]
+        [InlineData("172.16.0.1")]
+        [InlineData("192.168.1.1")]
+        [InlineData("::1")]
+        [InlineData("fc00::1")]
+        [InlineData("fe80::1")]
+        [InlineData("::ffff:10.0.0.1")]
+        public void IsPrivateOrLoopback_BlocksLoopbackAndPrivateAddresses(string address)
+        {
+            Assert.True(SecurityRequestUtils.IsPrivateOrLoopback(IPAddress.Parse(address)));
+        }
+
+        [Theory]
+        [InlineData("8.8.8.8")]
+        [InlineData("93.184.216.34")]
+        [InlineData("2606:4700:4700::1111")]
+        public void IsPrivateOrLoopback_AllowsPublicAddresses(string address)
+        {
+            Assert.False(SecurityRequestUtils.IsPrivateOrLoopback(IPAddress.Parse(address)));
+        }
+
+        [Theory]
+        [InlineData("0.0.0.0")]
+        [InlineData("100.64.0.1")]
+        [InlineData("192.0.2.1")]
+        [InlineData("198.18.0.1")]
+        [InlineData("203.0.113.1")]
+        [InlineData("224.0.0.1")]
+        [InlineData("::")]
+        [InlineData("2001:db8::1")]
+        [InlineData("64:ff9b::a00:1")]
+        [InlineData("64:ff9b:1::1")]
+        [InlineData("64:ff9b:1:ffff:ffff:ffff:ffff:ffff")]
+        [InlineData("2002:a00:1::1")]
+        public void IsPrivateOrLoopback_DoesNotTrustOutboundOnlyBlockedAddresses(string address)
+        {
+            var ip = IPAddress.Parse(address);
+
+            Assert.False(SecurityRequestUtils.IsPrivateOrLoopback(ip));
+            Assert.True(SecurityRequestUtils.IsBlockedOutboundAddress(ip));
+        }
+
+        [Theory]
         [InlineData("0.0.0.0")]
         [InlineData("10.1.2.3")]
         [InlineData("100.64.0.1")]
@@ -49,20 +94,24 @@ namespace Listenarr.Tests.Features.Application.Security
         [InlineData("ff02::1")]
         [InlineData("2001:db8::1")]
         [InlineData("::ffff:10.0.0.1")]
+        [InlineData("::ffff:100.64.0.1")]
         [InlineData("64:ff9b::a00:1")]
+        [InlineData("64:ff9b:1::1")]
         [InlineData("2002:a00:1::1")]
-        public void IsPrivateOrLoopback_BlocksNonPublicAddresses(string address)
+        public void IsBlockedOutboundAddress_BlocksNonPublicAddresses(string address)
         {
-            Assert.True(SecurityRequestUtils.IsPrivateOrLoopback(IPAddress.Parse(address)));
+            Assert.True(SecurityRequestUtils.IsBlockedOutboundAddress(IPAddress.Parse(address)));
         }
 
         [Theory]
         [InlineData("8.8.8.8")]
         [InlineData("93.184.216.34")]
         [InlineData("2606:4700:4700::1111")]
-        public void IsPrivateOrLoopback_AllowsPublicAddresses(string address)
+        [InlineData("64:ff9b::808:808")]
+        [InlineData("2002:808:808::1")]
+        public void IsBlockedOutboundAddress_AllowsPublicAddresses(string address)
         {
-            Assert.False(SecurityRequestUtils.IsPrivateOrLoopback(IPAddress.Parse(address)));
+            Assert.False(SecurityRequestUtils.IsBlockedOutboundAddress(IPAddress.Parse(address)));
         }
     }
 }
