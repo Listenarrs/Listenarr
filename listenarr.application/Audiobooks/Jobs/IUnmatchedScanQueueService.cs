@@ -41,6 +41,10 @@ namespace Listenarr.Application.Audiobooks.Jobs
         Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId, JobEventOrigin? origin = null, bool resend = false);
         // What the server remembers of an id it holds no job for (see UnmatchedScanJobRecord)
         bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record);
+        // The worker has returned from a job (completed, failed, canceled or stopped): from then on it no longer
+        // blocks the scans queued behind it. A canceled scan is ended for the page at once, but the single worker
+        // may still be listing its folder (that is not interruptible), and the next scan waits for it
+        void ReleaseWorker(Guid unmatchedScanJobId);
         // What the server holds or remembers of an id, read in one step with a single purge (see UnmatchedScanFound)
         UnmatchedScanFound Find(Guid jobExternalId);
         // The active job a queued job waits behind (the running one, else the oldest queued ahead of it). It purges

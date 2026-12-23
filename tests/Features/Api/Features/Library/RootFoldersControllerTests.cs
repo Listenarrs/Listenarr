@@ -43,6 +43,10 @@ namespace Listenarr.Tests.Features.Api.Features.Library
             public Task PurgeWhenDueAsync(CancellationToken cancellationToken) => Task.CompletedTask;
             public Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId, JobEventOrigin? origin = null, bool resend = false) =>
                 Task.FromResult(new UnmatchedScanStartResult(jobExternalId, UnmatchedScanStartOutcome.Started, null));
+            public void ReleaseWorker(Guid unmatchedScanJobId)
+            {
+            }
+
             public UnmatchedScanFound Find(Guid jobExternalId)
             {
                 if (TryFindJob(jobExternalId, out var job) && job != null) return new(job, null, null);

@@ -490,6 +490,27 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(FirstTab, failed.Origin);
         }
 
+        // The list is the state the event id is read against: the id is taken first, so a change made while the
+        // jobs are read (here the purge of an expired scan, which queues its drop event) is applied twice at worst,
+        // never covered by the id and missing from the state
+        [Fact]
+        public async Task List_ANewEventQueuedWhileTheJobsAreRead_IsNotCoveredByTheLatestEventId()
+        {
+            var clock = new MovableClock();
+            var harness = new Harness(clock: clock);
+            var scan = Guid.NewGuid();
+            await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
+            Assert.True(harness.Queue.TryFindJob(scan, out var job));
+            harness.Queue.UpdateJob(job!.Id, UnmatchedScanStatus.Completed, new List<UnmatchedFileResult>());
+            var before = harness.Events.LatestEventId(JobEventTypes.UnmatchedScan);
+            clock.Advance(UnmatchedScanJob.RetainedFor + TimeSpan.FromMinutes(1));
+
+            var list = Success<UnmatchedScanListResponse>(harness.Handler.List());
+
+            Assert.Equal(before.ToString(), list.LatestEventId);
+            Assert.NotEqual(before, harness.Events.LatestEventId(JobEventTypes.UnmatchedScan));
+        }
+
         // The failed joined id's status after the scan was dropped: the scan's latest event is the drop's own
         [Fact]
         public async Task Status_UnderAFailedJoinedIdAfterTheDrop_AnswersFailed_WithTheDropsEvent()
@@ -542,13 +563,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
         private sealed class Harness
         {
-            public Harness(ILogger<UnmatchedScanJobEventHandler>? logger = null)
+            public Harness(ILogger<UnmatchedScanJobEventHandler>? logger = null, TimeProvider? clock = null)
             {
                 Events = new JobEventQueue(NullLogger<JobEventQueue>.Instance, new JobEventLimits { PendingPerType = int.MaxValue });
                 Queue = new UnmatchedScanQueueService(
                     NullLogger<UnmatchedScanQueueService>.Instance,
                     new Mock<IFileSystemSemanticsResolver>().Object,
-                    null,
+                    clock,
                     Events);
                 var rootFolders = new Mock<IRootFolderService>();
                 rootFolders.Setup(service => service.GetByIdAsync(ImportFolderId))

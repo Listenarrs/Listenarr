@@ -427,6 +427,8 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
         public bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record) =>
             inner.TryFindRecord(jobExternalId, out record);
 
+        public void ReleaseWorker(Guid unmatchedScanJobId) => inner.ReleaseWorker(unmatchedScanJobId);
+
         public UnmatchedScanFound Find(Guid jobExternalId) => inner.Find(jobExternalId);
 
         public UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob job, string status) => inner.FindBlocker(job, status);
@@ -473,6 +475,34 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
             NullLogger<UnmatchedScanBackgroundService>.Instance,
             new Mock<IAppMetricsService>().Object);
 
+    // The scan after a canceled one waits for the worker to leave it (see IUnmatchedScanQueueService.ReleaseWorker):
+    // so every job the worker took is released, whether it failed or not
+    [Fact]
+    public async Task ExecuteAsync_ReleasesTheWorkerAfterEveryJobItTook_FailedOrNot()
+    {
+        var first = new UnmatchedScanJob { RootFolderPath = "/library/first", JobExternalId = Guid.NewGuid() };
+        var second = new UnmatchedScanJob { RootFolderPath = "/library/second" };
+        var channel = Channel.CreateUnbounded<UnmatchedScanJob>();
+        await channel.Writer.WriteAsync(first);
+        await channel.Writer.WriteAsync(second);
+        var queue = CreateQueue(channel, first);
+        var processor = CreateFirstFailureProcessor(first, second, out var secondProcessed);
+        var service = CreateService(queue, processor);
+
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await secondProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+
+        queue.Verify(candidate => candidate.ReleaseWorker(first.Id), Times.Once);
+        queue.Verify(candidate => candidate.ReleaseWorker(second.Id), Times.Once);
+    }
+
     private static UnmatchedScanBackgroundService CreateService(
         Mock<IUnmatchedScanQueueService> queue,
         Mock<IUnmatchedScanProcessor> processor) =>
@@ -514,6 +544,7 @@ public sealed class UnmatchedScanBackgroundServiceTests : BaseTests
     {
         var queue = new Mock<IUnmatchedScanQueueService>(MockBehavior.Strict);
         queue.SetupGet(candidate => candidate.Reader).Returns(channel.Reader);
+        queue.Setup(candidate => candidate.ReleaseWorker(It.IsAny<Guid>()));
         queue.Setup(candidate => candidate.PurgeWhenDueAsync(It.IsAny<CancellationToken>()))
             .Returns<CancellationToken>(cancellationToken => Task.Delay(Timeout.Infinite, cancellationToken));
         var update = queue.Setup(candidate => candidate.UpdateJob(

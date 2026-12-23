@@ -43,6 +43,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         private readonly UnmatchedScanJobRecords _records = new();
         // Guarded by _enqueueGate, where every job is made
         private long _lastSequence;
+        // The job the one worker is inside (set when it takes it, cleared by ReleaseWorker). Written under a job's
+        // lock and read under the gate, so a plain volatile reference
+        private volatile UnmatchedScanJob? _workerJob;
         private readonly ILogger<UnmatchedScanQueueService> _logger;
         private readonly IFileSystemSemanticsResolver _semanticsResolver;
         private readonly TimeProvider _clock;
@@ -209,6 +212,13 @@ namespace Listenarr.Application.Audiobooks.Jobs
             lock (_enqueueGate) return _records.TryGet(jobExternalId, out record);
         }
 
+        public void ReleaseWorker(Guid unmatchedScanJobId)
+        {
+            var running = _workerJob;
+            if (running != null && running.Id == unmatchedScanJobId)
+                _ = Interlocked.CompareExchange(ref _workerJob, null, running);
+        }
+
         public UnmatchedScanFound Find(Guid jobExternalId)
         {
             PurgeExpired();
@@ -238,6 +248,13 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // ahead of it. A job not made yet (null) has every active job ahead. Called under _enqueueGate
         private UnmatchedScanBlocker? FindBlockerAhead(UnmatchedScanJob? waitingJob)
         {
+            // The job the worker is inside blocks every scan behind it, whatever the page was told about it: a canceled
+            // scan is Canceled (and may be dropped for a newer scan of its folder) while the worker still lists its
+            // folder, which can't be interrupted. The next scan is then queued behind it, with blockedBy, and settled like
+            // any queued start once the worker takes it
+            var running = _workerJob;
+            if (running != null && running != waitingJob)
+                return new UnmatchedScanBlocker(running.RootFolderPath, running.EnqueuedAt);
             UnmatchedScanJob? blocker = null;
             foreach (var candidate in _jobs.Values)
             {
@@ -314,6 +331,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 // Last, so a page that reads the folder's results on this event finds them there. Under the job's
                 // lock only, which the gate never waits for: queuing never blocks, nothing is sent here. Each is
                 // the server's own change, so no triggeredBy
+                if (tookTheJob) _workerJob = unmatchedScanJob;
                 if (tookTheJob) AnnounceTaken(unmatchedScanJob);
                 else if (wasActive && (status is UnmatchedScanStatus.Completed or UnmatchedScanStatus.Failed))
                     AnnounceEnded(unmatchedScanJob, null);

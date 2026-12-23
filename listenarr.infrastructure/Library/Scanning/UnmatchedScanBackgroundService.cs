@@ -85,6 +85,11 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     {
                         await HandleJobFailureAsync(unmatchedScanJob, ex, stoppingToken);
                     }
+                    finally
+                    {
+                        // The worker is out of the job, however it ended: a canceled scan blocked the next one until now
+                        queue.ReleaseWorker(unmatchedScanJob.Id);
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

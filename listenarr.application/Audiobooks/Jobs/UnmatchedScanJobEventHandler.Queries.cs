@@ -24,12 +24,20 @@ namespace Listenarr.Application.Audiobooks.Jobs
     public sealed partial class UnmatchedScanJobEventHandler
     {
         // Every scan the server holds, newest first, without its results, with the type's last event
-        public JobHandlerResult List() =>
-            JobHandlerResult.Ok(new UnmatchedScanListResponse(
+        public JobHandlerResult List()
+        {
+            // The type's latest event id is read BEFORE the jobs. A job's state is written before its event is queued,
+            // so the jobs read after the id include every change up to it; a change landing between the two reads comes
+            // as an event after the id, and applying it twice is harmless. Read the other way round, the id could
+            // cover an event whose change the list missed, and a tab (which drops every event up to the list's id)
+            // would show the old state for good
+            var latestEventId = jobEvents.LatestEventId(JobType)?.ToString();
+            return JobHandlerResult.Ok(new UnmatchedScanListResponse(
                 queue.ListJobs().Select(listing => new UnmatchedScanListedJobResponse(listing)).ToList(),
-                jobEvents.LatestEventId(JobType)?.ToString(),
+                latestEventId,
                 jobEvents.BootTimestamp,
                 jobEvents.EventReplayLimit));
+        }
 
         // What the server holds or remembers of a scan (a record for 24 hours once it was dropped; not found only for
         // an id it has no trace of: after a restart, or before its start arrived)

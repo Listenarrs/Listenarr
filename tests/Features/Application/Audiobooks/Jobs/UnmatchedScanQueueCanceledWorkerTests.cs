@@ -1,0 +1,109 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+using Listenarr.Application.Realtime.JobEvents;
+using Listenarr.Tests.Common;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
+{
+    // A canceled scan is ended for the page at once, but the one worker may still be listing its folder. The next scan
+    // waits for it, and says so: queued behind that scan, settled like any queued start once the worker takes it
+    [Trait("Area", "Jobs")]
+    [Trait("Name", "UnmatchedScanQueueCanceledWorkerTests")]
+    [Trait("Category", "Application")]
+    public sealed class UnmatchedScanQueueCanceledWorkerTests : BaseTests
+    {
+        private const string FirstFolder = "/library/first";
+        private const string OtherFolder = "/library/other";
+        private static readonly JobEventOrigin FirstTab = new("browser-1", "session-1");
+        private static readonly JobEventOrigin OtherTab = new("browser-2", "session-2");
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task EnqueueAsync_WhileTheWorkerStillRunsACanceledScan_IsQueuedBehindIt(bool sameFolder)
+        {
+            var queue = CreateQueue();
+            var canceled = await CancelAScanTheWorkerStillRunsAsync(queue);
+
+            var next = await queue.EnqueueAsync(sameFolder ? FirstFolder : OtherFolder, Guid.NewGuid(), OtherTab);
+
+            Assert.Equal(UnmatchedScanStartOutcome.Queued, next.Outcome);
+            Assert.Equal(FirstFolder, next.BlockedBy!.RootFolderPath);
+            Assert.NotEqual(canceled, next.JobExternalId);
+        }
+
+        [Fact]
+        public async Task EnqueueAsync_AfterTheWorkerLeftTheCanceledScan_IsNotBlockedByIt()
+        {
+            var queue = CreateQueue();
+            var canceledJobId = Guid.Empty;
+            await CancelAScanTheWorkerStillRunsAsync(queue);
+            Assert.True(queue.TryGetJob(JobIdOf(queue), out var job));
+            canceledJobId = job!.Id;
+
+            queue.ReleaseWorker(canceledJobId);
+            var next = await queue.EnqueueAsync(OtherFolder, Guid.NewGuid(), OtherTab);
+
+            Assert.Equal(UnmatchedScanStartOutcome.Started, next.Outcome);
+            Assert.Null(next.BlockedBy);
+        }
+
+        // Settled like any start that waited: the worker taking it tells the page it was settled automatically
+        [Fact]
+        public async Task TheQueuedStart_WhenTheWorkerTakesIt_IsToldSettledAutomatically()
+        {
+            var queue = CreateQueue();
+            await CancelAScanTheWorkerStillRunsAsync(queue);
+            var next = Guid.NewGuid();
+            await queue.EnqueueAsync(OtherFolder, next, OtherTab);
+            Assert.True(queue.TryFindJob(next, out var nextJob));
+            queue.ReleaseWorker(JobIdOf(queue));
+            queue.TakeEvents();
+
+            queue.UpdateJob(nextJob!.Id, UnmatchedScanStatus.Processing);
+
+            var taken = Assert.Single(queue.TakeEvents());
+            Assert.Equal(true, taken.Payload["settledAutomatically"]);
+        }
+
+        private Guid _firstScan;
+
+        private Guid JobIdOf(UnmatchedScanQueueService queue)
+        {
+            Assert.True(queue.TryFindJob(_firstScan, out var job));
+            return job!.Id;
+        }
+
+        // The scan was taken by the worker (Processing), then canceled while the worker was still inside it
+        private async Task<Guid> CancelAScanTheWorkerStillRunsAsync(UnmatchedScanQueueService queue)
+        {
+            _firstScan = Guid.NewGuid();
+            await queue.EnqueueAsync(FirstFolder, _firstScan, FirstTab);
+            Assert.True(queue.TryFindJob(_firstScan, out var job));
+            queue.UpdateJob(job!.Id, UnmatchedScanStatus.Processing);
+            Assert.Equal(UnmatchedScanStatus.Canceled, queue.Cancel(_firstScan, FirstTab));
+            return _firstScan;
+        }
+
+        private static UnmatchedScanQueueService CreateQueue() =>
+            UnmatchedScanQueueEvents.CreateObserved(
+                NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object);
+    }
+}
