@@ -72,6 +72,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 }
 
                 destinationPath = resolvedDestinationPath;
+                await WaitBeforePromotionMoveAsync(identifier);
                 File.Move(tempPath, destinationPath, overwrite: true);
                 await ClearMissingAsync(identifier);
 
@@ -179,6 +180,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 }
 
                 destinationPath = resolvedDestinationPath;
+                await WaitBeforePromotionMoveAsync(identifier);
                 File.Move(tempPath, destinationPath, overwrite: true);
                 await ClearMissingAsync(identifier);
 
@@ -278,6 +280,7 @@ namespace Listenarr.Infrastructure.Images.Cache
                 }
 
                 destinationPath = resolvedDestinationPath;
+                await WaitBeforePromotionMoveAsync(identifier);
                 File.Move(tempPath, destinationPath, overwrite: true);
                 await ClearMissingAsync(identifier);
 
@@ -404,6 +407,14 @@ namespace Listenarr.Infrastructure.Images.Cache
             // temp file, possibly with another extension) or after a failed download when no
             // previous image existed. Only continue when a refreshed temp image is on disk.
             return (null, File.Exists(GetImagePath(identifier, _tempCachePath)));
+        }
+
+        private async Task WaitBeforePromotionMoveAsync(string identifier)
+        {
+            if (BeforePromotionMoveAsync is not null)
+            {
+                await BeforePromotionMoveAsync(identifier);
+            }
         }
 
         private string? TryGetExistingPromotedPath(string? destinationPath, string destinationRoot)

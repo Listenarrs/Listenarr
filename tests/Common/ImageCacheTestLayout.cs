@@ -48,10 +48,12 @@ namespace Listenarr.Tests.Common
             Service = CreateService(Handler);
         }
 
-        public ImageCacheService CreateService(HttpMessageHandler handler)
+        public ImageCacheService CreateService(
+            HttpMessageHandler handler,
+            ILogger<ImageCacheService>? logger = null)
         {
             return new ImageCacheService(
-                Mock.Of<ILogger<ImageCacheService>>(),
+                logger ?? Mock.Of<ILogger<ImageCacheService>>(),
                 new HttpClient(handler, disposeHandler: false),
                 _applicationPathService.Object);
         }

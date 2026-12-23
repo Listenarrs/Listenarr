@@ -467,6 +467,43 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
             Assert.True(scope.HasFailure);
         }
 
+        [FileLinkFact]
+        public async Task DownloadAndCacheImageAsync_BlockedCacheWrite_ReportsFailureWithoutMissMarker()
+        {
+            const string identifier = "B0BLOCKED1";
+            var url = "https://93.184.216.34/cover.gif";
+            var gifBytes = new byte[2048];
+            gifBytes[0] = (byte)'G';
+            gifBytes[1] = (byte)'I';
+            gifBytes[2] = (byte)'F';
+            gifBytes[3] = (byte)'8';
+            gifBytes[4] = (byte)'9';
+            gifBytes[5] = (byte)'a';
+            gifBytes[6] = 2;
+            gifBytes[8] = 2;
+            var logs = new CredentialLogRecorder<ImageCacheService>();
+            using var layout = new ImageCacheTestLayout(_ => ImageResponse(
+                mediaType: "image/gif",
+                bytes: gifBytes));
+            using var service = layout.CreateService(layout.Handler, logs);
+            var tempImagePath = Path.Join(layout.TempCachePath, identifier + ".gif");
+            var outsidePath = Path.Join(layout.TempRoot, "outside-target.gif");
+            var outsideBytes = new byte[16];
+            await File.WriteAllBytesAsync(outsidePath, outsideBytes);
+            File.CreateSymbolicLink(tempImagePath, outsidePath);
+            using var scope = MetadataLookupFailureScope.Begin();
+
+            var path = await service.DownloadAndCacheImageAsync(url, identifier);
+
+            Assert.Null(path);
+            Assert.Equal(1, layout.HttpRequestCount);
+            Assert.False(await service.IsKnownMissingAsync(identifier));
+            Assert.Empty(Directory.GetFiles(layout.NegativeCachePath));
+            Assert.True(scope.HasFailure);
+            Assert.Contains(logs.Lines, line => line.Contains("Blocked image cache write", StringComparison.Ordinal));
+            Assert.Equal(outsideBytes, await File.ReadAllBytesAsync(outsidePath));
+        }
+
         [Theory]
         [InlineData("http://localhost/cover.jpg")]
         [InlineData("http://0.0.0.0/cover.jpg")]
@@ -722,6 +759,53 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
             Assert.All(results, result => Assert.Equal(expectedRelativePath, result));
             Assert.Equal(1, requestCount);
             Assert.True(File.Exists(Path.Join(layout.RepoApiRoot, expectedRelativePath)));
+        }
+
+        [Theory]
+        [InlineData("library", "B00CROSS01", "config/cache/images/library/B00CROSS01.jpg")]
+        [InlineData("author", "AUTHORCROSS1", "config/cache/images/authors/AUTHORCROSS1.jpg")]
+        [InlineData("series", "SERIESCROSS1", "config/cache/images/series/SERIESCROSS1.jpg")]
+        public async Task PromoteTemporaryImage_TwoServiceInstances_UseDestinationFallback(
+            string storage, string identifier, string expectedRelativePath)
+        {
+            using var layout = new ImageCacheTestLayout();
+            var logsA = new CredentialLogRecorder<ImageCacheService>();
+            var logsB = new CredentialLogRecorder<ImageCacheService>();
+            using var serviceA = layout.CreateService(layout.Handler, logsA);
+            using var serviceB = layout.CreateService(layout.Handler, logsB);
+            var tempImagePath = Path.Join(layout.TempCachePath, identifier + ".jpg");
+            await File.WriteAllBytesAsync(tempImagePath, new byte[] { 1, 2, 3, 4 });
+
+            var arrived = 0;
+            var bothReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task GateAsync(string _)
+            {
+                if (Interlocked.Increment(ref arrived) == 2)
+                {
+                    bothReady.TrySetResult();
+                }
+
+                return bothReady.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            serviceA.BeforePromotionMoveAsync = GateAsync;
+            serviceB.BeforePromotionMoveAsync = GateAsync;
+
+            Task<string?> PromoteAsync(ImageCacheService service) => storage switch
+            {
+                "library" => service.MoveToLibraryStorageAsync(identifier),
+                "author" => service.MoveToAuthorLibraryStorageAsync(identifier),
+                _ => service.MoveToSeriesLibraryStorageAsync(identifier)
+            };
+
+            var results = await Task.WhenAll(PromoteAsync(serviceA), PromoteAsync(serviceB));
+
+            Assert.All(results, result => Assert.Equal(expectedRelativePath, result));
+            Assert.Equal(2, arrived);
+            Assert.False(File.Exists(tempImagePath));
+            Assert.True(File.Exists(Path.Join(layout.RepoApiRoot, expectedRelativePath)));
+            var fallbackLogCount = new[] { logsA, logsB }
+                .Count(log => log.Lines.Any(line => line.Contains("promotion completed concurrently", StringComparison.Ordinal)));
+            Assert.Equal(1, fallbackLogCount);
         }
 
         [Fact]
