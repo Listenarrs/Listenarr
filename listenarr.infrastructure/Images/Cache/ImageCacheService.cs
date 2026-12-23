@@ -40,6 +40,12 @@ namespace Listenarr.Infrastructure.Images.Cache
         private readonly AsyncKeyedLocker<string> _downloadLocks = new();
         private readonly AsyncKeyedLocker<string> _promotionLocks = new();
 
+        /// <summary>
+        /// Test seam awaited after path validation and before a temp image move. It lets tests
+        /// coordinate two service instances that promote the same identifier at the same time.
+        /// </summary>
+        internal Func<string, Task>? BeforePromotionMoveAsync { get; set; }
+
         public ImageCacheService(
             ILogger<ImageCacheService> logger,
             HttpClient httpClient,
