@@ -412,24 +412,20 @@ public sealed class NativeTestWorkflowContractTests : BaseTests
         pending.Push(repositoryRoot);
         while (pending.TryPop(out var directory))
         {
-            foreach (var path in Directory.EnumerateFiles(directory))
+            foreach (var path in Directory.EnumerateFiles(directory).Where(path =>
+                path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)))
             {
-                if (path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                    || path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)
-                    || path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase)
-                    || path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
-                {
-                    yield return path;
-                }
+                yield return path;
             }
 
-            foreach (var child in Directory.EnumerateDirectories(directory))
+            foreach (var child in Directory.EnumerateDirectories(directory).Where(child =>
+                !excludedDirectories.Contains(Path.GetFileName(child))
+                && (File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0))
             {
-                if (!excludedDirectories.Contains(Path.GetFileName(child))
-                    && (File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0)
-                {
-                    pending.Push(child);
-                }
+                pending.Push(child);
             }
         }
     }
