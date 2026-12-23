@@ -30,7 +30,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null);
-            mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier)).ReturnsAsync(true);
+            mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier, "us")).ReturnsAsync(true);
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(authorAsin)).ReturnsAsync(relativePath);
             mockImageCache.Setup(m => m.MoveToAuthorLibraryStorageAsync(authorAsin, null, false)).ReturnsAsync(relativePath);
 
@@ -74,7 +74,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null);
-            mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier)).ReturnsAsync(false);
+            mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier, "us")).ReturnsAsync(false);
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(authorAsin)).ReturnsAsync(tempRelative);
             mockImageCache.Setup(m => m.MoveToAuthorLibraryStorageAsync(authorAsin, null, false)).ReturnsAsync(authorRelative);
             mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(candidateUrl, identifier, false)).ReturnsAsync((string?)null);
@@ -105,7 +105,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var fileResult = Assert.IsType<PhysicalFileResult>(result);
             Assert.Equal(fullPath, fileResult.FileName);
             mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-            mockImageCache.Verify(m => m.MarkMissingAsync(It.IsAny<string>()), Times.Never);
+            mockImageCache.Verify(m => m.MarkMissingAsync(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
 
             Directory.Delete(tempRoot, true);
         }

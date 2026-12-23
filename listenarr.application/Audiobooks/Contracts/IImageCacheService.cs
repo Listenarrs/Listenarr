@@ -26,16 +26,17 @@ namespace Listenarr.Application.Audiobooks.Contracts
         Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true);
         Task<string?> GetCachedImagePathAsync(string identifier);
         /// <summary>
-        /// Returns true when a recent failed image lookup for the identifier is recorded on disk.
+        /// Returns true when a recent missing image is recorded on disk. Provider lookup misses
+        /// are scoped to a region; a null region addresses download-level markers.
         /// </summary>
-        Task<bool> IsKnownMissingAsync(string identifier);
+        Task<bool> IsKnownMissingAsync(string identifier, string? region = null);
         /// <summary>
         /// Records that no image could be found for the identifier so repeated requests skip
         /// provider lookups until the marker expires.
         /// </summary>
-        Task MarkMissingAsync(string identifier);
+        Task MarkMissingAsync(string identifier, string? region = null);
         /// <summary>
-        /// Removes a missing-image marker after a real image is cached or a cached image is deleted.
+        /// Removes all download and regional lookup markers after an image is cached or deleted.
         /// </summary>
         Task ClearMissingAsync(string identifier);
         Task ClearTempCacheAsync();

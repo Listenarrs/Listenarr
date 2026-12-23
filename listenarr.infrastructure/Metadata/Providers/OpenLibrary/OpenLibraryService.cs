@@ -52,6 +52,7 @@ namespace Listenarr.Infrastructure.Metadata.Providers.OpenLibrary
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
+                MetadataLookupFailureScope.ReportFailure((ex as HttpRequestException)?.StatusCode);
                 _logger.LogError(ex, "Error getting ISBNs for title: {Title}", title);
                 return new List<string>();
             }
@@ -115,6 +116,7 @@ namespace Listenarr.Infrastructure.Metadata.Providers.OpenLibrary
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
+                MetadataLookupFailureScope.ReportFailure((ex as HttpRequestException)?.StatusCode);
                 _logger.LogError(ex, "Error searching OpenLibrary for title: {Title}, author: {Author}", LogRedaction.SanitizeText(title), LogRedaction.SanitizeText(author));
                 return new OpenLibrarySearchResponse();
             }

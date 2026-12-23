@@ -131,7 +131,6 @@ public sealed class BackendArchitectureTests : BaseTests
             "Listenarr.Tests.Features.Infrastructure.Configuration.Paths.ApplicationPathServiceTests",
             "Listenarr.Tests.Features.Infrastructure.Converters.JsonValueConvertersTests",
             "Listenarr.Tests.Features.Infrastructure.DependencyInjection.HostedServicesRegistrationTests",
-            "Listenarr.Tests.Features.Infrastructure.DependencyInjection.InfrastructureServiceRegistrationExtensionsTests",
             "Listenarr.Tests.Features.Infrastructure.DownloadClients.Common.UsenetAdapterFilteringTests",
             "Listenarr.Tests.Features.Infrastructure.DownloadClients.Nzbget.NzbgetAdapterTests",
             "Listenarr.Tests.Features.Infrastructure.DownloadClients.Nzbget.NzbgetRemovalWorkflowTests",

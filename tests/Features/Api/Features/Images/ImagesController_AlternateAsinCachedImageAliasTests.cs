@@ -31,7 +31,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(requestedAsin))
                 .ReturnsAsync((string?)null);
-            mockImageCache.Setup(m => m.IsKnownMissingAsync(requestedAsin))
+            mockImageCache.Setup(m => m.IsKnownMissingAsync(requestedAsin, "us"))
                 .ReturnsAsync(true);
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(oldAsin))
                 .ReturnsAsync(relativePath);

@@ -9,17 +9,10 @@
  */
 
 
+using Listenarr.Application.Metadata.Core;
+
 namespace Listenarr.Api.Features.Images
 {
-    internal enum ImageResolutionSource
-    {
-        Unknown,
-        Book,
-        Author
-    }
-
-    internal sealed record ImageCandidateResolution(string? RelativePath, ImageResolutionSource Source, bool SkippedKnownMissing = false);
-
     internal sealed partial class ImageCandidateLookupWorkflow
     {
         private readonly IImageCacheService _imageCacheService;
@@ -54,6 +47,7 @@ namespace Listenarr.Api.Features.Images
         public async Task<ImageCandidateResolution> TryResolveAsync(string identifier, string? relativePath, string? requestedRegion)
         {
             var resolutionSource = ImageResolutionSource.Unknown;
+            using var providerFailures = MetadataLookupFailureScope.Begin();
             try
             {
                 var region = requestedRegion ?? string.Empty;
@@ -174,6 +168,7 @@ namespace Listenarr.Api.Features.Images
                 }
                 catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                 {
+                    MetadataLookupFailureScope.ReportFailure();
                     _logger.LogDebug("Failed to seed image fallback metadata from local library record for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                 }
 
@@ -210,6 +205,7 @@ namespace Listenarr.Api.Features.Images
                         }
                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                         {
+                            MetadataLookupFailureScope.ReportFailure();
                             _logger.LogDebug("Failed probing alternate cached image identifier {AliasIdentifier} for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(aliasIdentifier), LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
@@ -220,7 +216,7 @@ namespace Listenarr.Api.Features.Images
                 // an image that is already cached under another identifier.
                 if (string.IsNullOrWhiteSpace(relativePath) &&
                     !string.IsNullOrWhiteSpace(identifier) &&
-                    await _imageCacheService.IsKnownMissingAsync(identifier))
+                    await _imageCacheService.IsKnownMissingAsync(identifier, region))
                 {
                     relativePath = await TryResolveCachedStoredAuthorImageAsync(identifier);
                     if (string.IsNullOrWhiteSpace(relativePath))
@@ -267,6 +263,7 @@ namespace Listenarr.Api.Features.Images
                         }
                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                         {
+                            MetadataLookupFailureScope.ReportFailure();
                             _logger.LogDebug("Audnexus ASIN lookup failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
@@ -298,6 +295,7 @@ namespace Listenarr.Api.Features.Images
                             }
                             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                             {
+                                MetadataLookupFailureScope.ReportFailure();
                                 _logger.LogDebug("Audible alternate ASIN lookup failed for {Identifier} via {AltAsin} ({ExceptionType})", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(altAsin), ex.GetType().Name);
                             }
 
@@ -319,6 +317,7 @@ namespace Listenarr.Api.Features.Images
                             }
                             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                             {
+                                MetadataLookupFailureScope.ReportFailure();
                                 _logger.LogDebug("Audnexus alternate ASIN lookup failed for {Identifier} via {AltAsin} ({ExceptionType})", LogRedaction.SanitizeText(identifier), LogRedaction.SanitizeText(altAsin), ex.GetType().Name);
                             }
                         }
@@ -386,6 +385,7 @@ namespace Listenarr.Api.Features.Images
                         }
                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                         {
+                            MetadataLookupFailureScope.ReportFailure();
                             _logger.LogDebug("Fallback metadata lookup failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
@@ -447,6 +447,7 @@ namespace Listenarr.Api.Features.Images
                         }
                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                         {
+                            MetadataLookupFailureScope.ReportFailure();
                             _logger.LogDebug("OpenLibrary title/author ISBN fallback failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                         }
                     }
@@ -483,12 +484,14 @@ namespace Listenarr.Api.Features.Images
             }
             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogDebug("Metadata-driven image download failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
             }
 
             return new ImageCandidateResolution(
                 relativePath,
-                string.IsNullOrWhiteSpace(relativePath) ? ImageResolutionSource.Unknown : resolutionSource);
+                string.IsNullOrWhiteSpace(relativePath) ? ImageResolutionSource.Unknown : resolutionSource,
+                CanCacheMissing: string.IsNullOrWhiteSpace(relativePath) && !providerFailures.HasFailure);
         }
     }
 }

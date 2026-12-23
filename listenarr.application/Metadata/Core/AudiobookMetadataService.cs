@@ -110,6 +110,7 @@ namespace Listenarr.Application.Metadata.Core
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
                         {
+                            MetadataLookupFailureScope.ReportFailure();
                             _logger.LogWarning(ex, "Audnexus lookup failed, trying next source");
                         }
                     }
@@ -130,6 +131,7 @@ namespace Listenarr.Application.Metadata.Core
                 }
                 catch (Exception sourceEx) when (sourceEx is not OperationCanceledException && sourceEx is not OutOfMemoryException && sourceEx is not StackOverflowException)
                 {
+                    MetadataLookupFailureScope.ReportFailure();
                     _logger.LogWarning(sourceEx, "Failed to fetch metadata from {SourceName}, trying next source", source.Name);
                     continue;
                 }

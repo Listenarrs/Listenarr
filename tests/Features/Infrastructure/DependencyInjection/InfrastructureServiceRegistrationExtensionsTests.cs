@@ -20,25 +20,27 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Options;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Infrastructure.DependencyInjection
 {
     [Trait("Name", "InfrastructureServiceRegistrationExtensionsTests")]
     [Trait("Category", "ServiceCollection")]
-    public class InfrastructureServiceRegistrationExtensionsTests
+    public class InfrastructureServiceRegistrationExtensionsTests : BaseTests
     {
         [Fact]
         public void AddListenarrInfrastructure_RegistersInfrastructureServices()
         {
             var services = new ServiceCollection();
-
-            services.AddListenarrInfrastructure();
+            services.AddLogging();
+            services.Configure<ExternalRequestOptions>(options => options.TimeoutSeconds = 7);
+            services.AddListenarrInfrastructure(contentRootPath: FileService.GetTempPath());
 
             Assert.Contains(
                 services,
                 descriptor =>
                     descriptor.ServiceType == typeof(IImageCacheService) &&
-                    descriptor.ImplementationType == typeof(ImageCacheService) &&
+                    descriptor.ImplementationFactory != null &&
                     descriptor.Lifetime == ServiceLifetime.Singleton);
 
             Assert.Contains(
@@ -54,6 +56,24 @@ namespace Listenarr.Tests.Features.Infrastructure.DependencyInjection
                 .Get(typeof(ImageCacheService).Name);
 
             Assert.NotEmpty(httpClientOptions.HttpMessageHandlerBuilderActions);
+
+            var imageCache = Assert.IsType<ImageCacheService>(serviceProvider.GetRequiredService<IImageCacheService>());
+            using var scope = serviceProvider.CreateScope();
+            Assert.Same(imageCache, scope.ServiceProvider.GetRequiredService<IImageCacheService>());
+
+            using var client = serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(ImageCacheService));
+            Assert.Equal(TimeSpan.FromSeconds(7), client.Timeout);
+            var handler = serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(nameof(ImageCacheService));
+            while (handler is DelegatingHandler delegating)
+            {
+                handler = delegating.InnerHandler!;
+            }
+            var transport = Assert.IsType<SocketsHttpHandler>(handler);
+            Assert.False(transport.AllowAutoRedirect);
+            Assert.False(transport.UseProxy);
+            Assert.Equal(System.Net.DecompressionMethods.All, transport.AutomaticDecompression);
+            Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> expectedConnector = ImageDownloadValidator.ConnectToValidatedAddressAsync;
+            Assert.Equal(expectedConnector, transport.ConnectCallback);
         }
 
         [Fact]

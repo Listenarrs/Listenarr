@@ -18,6 +18,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Images
 {
@@ -29,8 +30,9 @@ namespace Listenarr.Tests.Features.Api.Features.Images
     /// same result type.
     /// </summary>
     [Trait("Area", "Images")]
+    [Trait("Category", "Images")]
     [Trait("Name", "ImageResponseBuilderCacheTests")]
-    public class ImageResponseBuilderCacheTests
+    public class ImageResponseBuilderCacheTests : BaseTests
     {
         [Fact]
         [Trait("Scenario", "CachedImage_HasWeekLongPrivateCacheControl")]

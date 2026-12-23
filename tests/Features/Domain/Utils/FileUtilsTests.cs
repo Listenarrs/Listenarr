@@ -158,7 +158,13 @@ namespace Listenarr.Tests.Features.Domain.Utils
                 Assert.NotNull(currentUser);
 
                 var rule = new FileSystemAccessRule(currentUser, FileSystemRights.CreateFiles | FileSystemRights.Write, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny);
-                var security = dirInfo.GetAccessControl();
+                // Build a canonical ACL for this fixture instead of modifying the host temp
+                // directory's inherited ACL, which may contain noncanonical entries.
+                var security = new DirectorySecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                security.AddAccessRule(new FileSystemAccessRule(currentUser, FileSystemRights.FullControl,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None, AccessControlType.Allow));
                 security.AddAccessRule(rule);
                 dirInfo.SetAccessControl(security);
 

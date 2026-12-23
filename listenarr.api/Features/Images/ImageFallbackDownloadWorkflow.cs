@@ -9,6 +9,8 @@
  */
 
 
+using Listenarr.Application.Metadata.Core;
+
 namespace Listenarr.Api.Features.Images
 {
     internal sealed class ImageFallbackDownloadWorkflow
@@ -49,6 +51,7 @@ namespace Listenarr.Api.Features.Images
                 }
                 catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                 {
+                    MetadataLookupFailureScope.ReportFailure();
                     _logger.LogWarning("Failed to download metadata-driven image for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                 }
             }
