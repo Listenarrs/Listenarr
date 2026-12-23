@@ -260,6 +260,43 @@ describe('LibraryImportScanRunningModal reveal', () => {
       expect(document.activeElement).toBe(wrapper.get('.modal-footer .cancel-button').element)
     })
 
+    // The place among the buttons is the last resort: a button that comes and goes moves it
+    it.each([
+      [
+        'its mark (the confirm button)',
+        (wrapper: ReturnType<typeof mountAttached>) => confirm(wrapper),
+        '[data-modal-save]',
+      ],
+      [
+        'its label (Close, which has no mark)',
+        (wrapper: ReturnType<typeof mountAttached>) =>
+          wrapper.get('.modal-footer .cancel-button').element as HTMLElement,
+        '.cancel-button',
+      ],
+    ])(
+      'finds the element that had the focus by %s, not by its place',
+      async (_how, held, selector) => {
+        const wrapper = mountAttached()
+        // A button that comes before them while the reveal begins, and is gone when it ends: every place
+        // among the buttons is then one off
+        const extra = document.createElement('button')
+        document.body.querySelector('[role="dialog"]')!.prepend(extra)
+        held(wrapper).focus()
+        await wrapper.setProps({ scanTask: { ...runningScan('done'), itemCount: 1 } })
+        ;(document.activeElement as HTMLElement).blur()
+        extra.remove()
+
+        vi.advanceTimersByTime(500)
+        await wrapper.vm.$nextTick()
+        await wrapper.vm.$nextTick()
+
+        // The dialog is drawn again too: looked up anew
+        expect(document.activeElement).toBe(
+          document.body.querySelector('[role="dialog"]')!.querySelector(selector),
+        )
+      },
+    )
+
     it('does not take the focus when the modal never had it', async () => {
       const wrapper = mountAttached()
       await wrapper.setProps({ scanTask: { ...runningScan('done'), itemCount: 1 } })

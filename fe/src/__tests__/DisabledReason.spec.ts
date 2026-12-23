@@ -187,6 +187,7 @@ describe('DisabledReason: a disabled button that says why to the keyboard and sc
             '<div role="dialog"><DisabledReason :reason="reason" title="Save"><button disabled>Save</button></DisabledReason>' +
             '<button tabindex="-1">Script only</button><button hidden>Hidden</button>' +
             '<div aria-hidden="true"><button>Behind</button></div><button style="visibility: hidden">Invisible</button>' +
+            '<button style="display: none">Gone</button>' +
             '<DisabledReason reason="Other"><button disabled>Other</button></DisabledReason>' +
             '<button id="next">Close</button></div>',
         },
