@@ -34,7 +34,7 @@ public static class ListenarrStaticAssetsStartup
                 if (fileSystem.FileExists(frontendPlaceholderPath))
                 {
                     context.Response.ContentType = "image/svg+xml";
-                    context.Response.Headers.CacheControl = "public, max-age=300";
+                    context.Response.Headers.CacheControl = ImageCacheVersioning.PlaceholderCacheControl;
                     await context.Response.SendFileAsync(frontendPlaceholderPath);
                     return;
                 }
@@ -43,7 +43,7 @@ public static class ListenarrStaticAssetsStartup
                 if (fileSystem.FileExists(fallback))
                 {
                     context.Response.ContentType = "image/svg+xml";
-                    context.Response.Headers.CacheControl = "public, max-age=300";
+                    context.Response.Headers.CacheControl = ImageCacheVersioning.PlaceholderCacheControl;
                     await context.Response.SendFileAsync(fallback);
                     return;
                 }
@@ -99,6 +99,11 @@ public static class ListenarrStaticAssetsStartup
 
     internal static string GetStaticFileCacheControl(PathString requestPath, IQueryCollection query)
     {
+        if (string.Equals(requestPath.Value, "/placeholder.svg", StringComparison.OrdinalIgnoreCase))
+        {
+            return ImageCacheVersioning.PlaceholderCacheControl;
+        }
+
         if (requestPath.StartsWithSegments("/assets"))
         {
             return "public, max-age=31536000, immutable";

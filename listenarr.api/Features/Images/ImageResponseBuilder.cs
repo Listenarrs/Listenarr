@@ -71,7 +71,7 @@ namespace Listenarr.Api.Features.Images
                 if (!string.IsNullOrWhiteSpace(placeholderPath))
                 {
                     _logger.LogInformation("Serving placeholder image for {LogContext}: {LogValue}", LogRedaction.SanitizeText(logContext), LogRedaction.SanitizeText(logValue));
-                    headers["Cache-Control"] = "public, max-age=300";
+                    headers["Cache-Control"] = ImageCacheVersioning.PlaceholderCacheControl;
                     return new PhysicalFileResult(placeholderPath, "image/svg+xml");
                 }
             }
@@ -82,11 +82,11 @@ namespace Listenarr.Api.Features.Images
 
             if (!string.Equals(requestPath.Value, "/placeholder.svg", StringComparison.OrdinalIgnoreCase))
             {
-                headers["Cache-Control"] = "public, max-age=300";
+                headers["Cache-Control"] = ImageCacheVersioning.PlaceholderCacheControl;
                 return new RedirectResult("/placeholder.svg");
             }
 
-            headers["Cache-Control"] = "public, max-age=300";
+            headers["Cache-Control"] = ImageCacheVersioning.PlaceholderCacheControl;
             return new NotFoundObjectResult(new { message = notFoundMessage });
         }
 

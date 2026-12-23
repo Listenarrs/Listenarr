@@ -35,6 +35,7 @@ namespace Listenarr.Application.Common
         public const string PrivateRevalidateCacheControl = "private, no-cache";
         public const string PublicVersionedCacheControl = "public, max-age=604800";
         public const string PublicRevalidateCacheControl = "no-cache";
+        public const string PlaceholderCacheControl = "public, max-age=300";
 
         private const string CacheImagesUrlPrefix = "/config/cache/images/";
         private const string CacheImagesRelativePrefix = "config/cache/images/";
