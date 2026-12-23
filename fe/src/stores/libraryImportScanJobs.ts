@@ -120,6 +120,12 @@ export interface ScanJobsDeps {
 
 export { SEEN_ENDED_STORAGE_KEY }
 
+// What the server says of a refusal (its body's message): the api error itself names only the status
+function wordsOfServer(error: Error & { body?: unknown }): string {
+  const message = (error.body as { message?: unknown } | null | undefined)?.message
+  return typeof message === 'string' && message.trim() ? message : error.message
+}
+
 export class ScanStartRefused extends Error {
   constructor(
     readonly code: string,
@@ -396,7 +402,7 @@ export function createScanJobs(deps: ScanJobsDeps) {
         if (end) return showEndOfStart(scansOfStart, folder, jobExternalIdMade, end)
       }
       if (code && START_REFUSAL_CODES.includes(code))
-        throw new ScanStartRefused(code, (error as Error).message)
+        throw new ScanStartRefused(code, wordsOfServer(error as Error & { body?: unknown }))
       throw error
     }
     // The scan its start made, or the one of its folder that it joined: the answer names it

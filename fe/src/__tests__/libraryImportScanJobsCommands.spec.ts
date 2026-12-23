@@ -161,6 +161,24 @@ describe('the commands of a tab', () => {
       },
     )
 
+    it('is refused with the words of the server, the api error naming only the status', async () => {
+      const t = setUp()
+      t.answers.command.set('start', () => {
+        throw Object.assign(new Error('API error: 409'), {
+          status: 409,
+          code: 'root_folder_scan_unavailable',
+          body: {
+            code: 'root_folder_scan_unavailable',
+            message: 'This folder is not currently available.',
+          },
+        })
+      })
+
+      await expect(t.jobs.start(1)).rejects.toMatchObject({
+        message: 'This folder is not currently available.',
+      })
+    })
+
     describe('a resent start the server answers job_ended', () => {
       const ended =
         (status: string, extra: Record<string, unknown> = {}) =>
