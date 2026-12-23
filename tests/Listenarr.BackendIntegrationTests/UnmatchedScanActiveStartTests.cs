@@ -75,8 +75,6 @@ public sealed class UnmatchedScanActiveStartTests : BackendIntegrationTests
         Assert.Equal(first, (string?)joined["jobExternalId"]);
         Assert.NotNull(joined["blockedBy"]?["rootFolderPath"]);
         Assert.NotNull(joined["blockedBy"]?["startedAt"]);
-        // No worker takes the scan, so it is still Queued: the status is told as the other statuses are
-        Assert.Equal("Queued", (string?)joined["blockedBy"]?["status"]);
     }
 
     // The joining start's answer was lost while the joined scan ended: its resend is told how that scan ended and
@@ -92,6 +90,9 @@ public sealed class UnmatchedScanActiveStartTests : BackendIntegrationTests
         Assert.Equal("started", (string?)started["outcome"]);
         Assert.Equal("joined", (string?)joined["outcome"]);
         Assert.Equal(scan.ToString(), (string?)joined["jobExternalId"]);
+        // The job event service tells the joined scan's status in blockedBy (the old scan-unmatched answer does
+        // not): no worker takes the scan here, so it is still Queued, cased like the other statuses
+        Assert.Equal("Queued", (string?)joined["blockedBy"]?["status"]);
         using var cancel = await Host.SendAsync(
             HttpMethod.Post,
             CommandsPath,
