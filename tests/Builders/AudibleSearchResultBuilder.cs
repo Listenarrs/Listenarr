@@ -37,6 +37,19 @@ namespace Listenarr.Tests.Builders
             return this;
         }
 
+        public AudibleSearchResultBuilder WithImageUrl(string? value)
+        {
+            _result.ImageUrl = value;
+            return this;
+        }
+
+        public AudibleSearchResultBuilder WithNarrator(string value)
+        {
+            _result.Narrators ??= [];
+            _result.Narrators.Add(new AudibleNarrator { Name = value });
+            return this;
+        }
+
         public AudibleSearchResultBuilder WithSeries(
             string name,
             string? position = null,

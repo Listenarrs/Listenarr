@@ -1,0 +1,9 @@
+{
+  "product": {
+    "asin": "B0IMGORDER",
+    "title": "Committed Before Image",
+    "product_images": {
+      "500": "https://example.test/cover.jpg"
+    }
+  }
+}

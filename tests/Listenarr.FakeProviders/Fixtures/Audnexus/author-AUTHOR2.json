@@ -1,0 +1,7 @@
+{
+  "asin": "AUTHOR2",
+  "name": "Alex Smith",
+  "similar": [
+    { "asin": "SIM2", "name": "Author Two Friend" }
+  ]
+}

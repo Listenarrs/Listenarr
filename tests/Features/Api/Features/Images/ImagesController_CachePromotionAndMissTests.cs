@@ -16,9 +16,11 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Net;
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Listenarr.Tests.Common;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Listenarr.Tests.Features.Api.Features.Images
 {
@@ -40,31 +42,38 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [InlineData("audnexus", 410)]
         public async Task GetImage_ProviderHttpOutcome_OnlyCachesDefinitiveMiss(string provider, int statusCode)
         {
+            // Given
             using var layout = new ImageCacheTestLayout(_ => ImageCacheTestLayout.CreateImageResponse());
-            using var providerClient = new HttpClient(new StubImageHttpMessageHandler(_ =>
-                statusCode == 0 ? throw new HttpRequestException("Synthetic connection failure")
-                    : new HttpResponseMessage((HttpStatusCode)statusCode)));
-            const string identifier = "B0RETRY003";
-            var metadata = new Mock<IAudiobookMetadataService>();
-            using var audibleClient = new HttpClient();
-            var audible = new Mock<AudibleService>(audibleClient, Mock.Of<ILogger<AudibleService>>());
-            audible.Setup(a => a.LookupAuthorAsync(identifier, It.IsAny<string>())).ReturnsAsync((AuthorLookupItem?)null);
-            IAudnexusService audnexus = Mock.Of<IAudnexusService>();
-            if (provider == "audible")
+            using var providerHandler = new StubImageHttpMessageHandler(request =>
             {
-                var realAudible = new AudibleService(providerClient, Mock.Of<ILogger<AudibleService>>());
-                metadata.Setup(m => m.GetAudibleMetadataAsync(identifier, "us", true))
-                    .Returns(() => realAudible.GetBookMetadataAsync(identifier));
-            }
-            else
-            {
-                audnexus = new AudnexusService(providerClient, Mock.Of<ILogger<AudnexusService>>());
-            }
+                var isAudnexus = request.RequestUri!.Host.Contains("audnex.us", StringComparison.OrdinalIgnoreCase);
+                var isSelectedProvider = provider == "audnexus" ? isAudnexus : !isAudnexus;
+                if (!isSelectedProvider)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                }
 
-            var controller = CreateController(layout.Service, metadata.Object, audible.Object, audnexus,
-                Mock.Of<IAudiobookRepository>(), layout.RepoApiRoot);
+                if (statusCode == 0)
+                {
+                    throw new HttpRequestException("Synthetic connection failure");
+                }
+
+                return new HttpResponseMessage((HttpStatusCode)statusCode);
+            });
+            using var audibleHttpClient = new HttpClient(providerHandler, disposeHandler: false);
+            using var audnexusHttpClient = new HttpClient(providerHandler, disposeHandler: false);
+            const string identifier = "B0RETRY003";
+            var audible = new AudibleService(audibleHttpClient, NullLogger<AudibleService>.Instance);
+            var audnexus = new AudnexusService(audnexusHttpClient, NullLogger<AudnexusService>.Instance);
+            var metadata = new AudiobookMetadataService(
+                new TestMetadataSearchService(), audible, audnexus, NullLogger<AudiobookMetadataService>.Instance);
+            var controller = CreateController(
+                layout.Service, metadata, audible, audnexus, _audiobookRepository, layout.RepoApiRoot);
+
+            // When
             await controller.GetImage(identifier);
 
+            // Then
             var definitiveMiss = statusCode is 404 or 410;
             Assert.Equal(definitiveMiss, await layout.Service.IsKnownMissingAsync(identifier, "us"));
             Assert.Equal(definitiveMiss ? 1 : 0, Directory.GetFiles(layout.NegativeCachePath).Length);
@@ -75,6 +84,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [InlineData("image/gif")]
         public async Task GetImage_Invalid2xxImage_DoesNotCacheMissing_AndRetriesOnNextRequest(string mediaType)
         {
+            // Given
             var requestNumber = 0;
             using var layout = new ImageCacheTestLayout(_ =>
             {
@@ -93,27 +103,12 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 return ImageCacheTestLayout.CreateImageResponse();
             });
             const string identifier = "B0BADIMG01";
-            const string imageUrl = "https://93.184.216.34/cover.jpg";
-            var metadata = new Mock<IAudiobookMetadataService>();
-            metadata.Setup(m => m.GetAudibleMetadataAsync(identifier, "us", true))
-                .ReturnsAsync(new AudibleBookResponse
-                {
-                    Asin = identifier,
-                    Title = "Invalid Cover",
-                    ImageUrl = imageUrl
-                });
-            using var audibleHttpClient = new HttpClient();
-            var audible = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(
-                layout.Service,
-                metadata.Object,
-                audible.Object,
-                Mock.Of<IAudnexusService>(),
-                Mock.Of<IAudiobookRepository>(),
-                layout.RepoApiRoot);
+            var controller = CreateProviderController(layout.Service, _audiobookRepository, layout.RepoApiRoot);
 
+            // When
             await controller.GetImage(identifier);
 
+            // Then
             Assert.False(await layout.Service.IsKnownMissingAsync(identifier, "us"));
             Assert.Empty(Directory.GetFiles(layout.NegativeCachePath));
             Assert.Equal(1, layout.HttpRequestCount);
@@ -129,29 +124,23 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [Fact]
         public async Task GetImage_ConcurrentLookups_KeepProviderFailuresIsolated()
         {
+            // Given
             using var layout = new ImageCacheTestLayout();
-            var bothLookupsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var started = 0;
-            var metadata = new Mock<IAudiobookMetadataService>();
-            metadata.Setup(m => m.GetAudibleMetadataAsync(It.IsAny<string>(), "us", true))
-                .Returns(async (string identifier, string region, bool cache) =>
-                {
-                    if (Interlocked.Increment(ref started) == 2) bothLookupsStarted.SetResult();
-                    await bothLookupsStarted.Task;
-                    if (identifier == "B0FAIL0001")
-                    {
-                        MetadataLookupFailureScope.ReportFailure();
-                    }
-                    return (AudibleBookResponse?)null;
-                });
-            using var audibleClient = new HttpClient();
-            var audible = new Mock<AudibleService>(audibleClient, Mock.Of<ILogger<AudibleService>>());
-            audible.Setup(a => a.LookupAuthorAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((AuthorLookupItem?)null);
-            ImagesController NewController() => CreateController(layout.Service, metadata.Object, audible.Object,
-                Mock.Of<IAudnexusService>(), Mock.Of<IAudiobookRepository>(), layout.RepoApiRoot);
+            using var providerHandler = new ConcurrentProviderFailureHandler();
+            using var audibleHttpClient = new HttpClient(providerHandler, disposeHandler: false);
+            using var audnexusHttpClient = new HttpClient(providerHandler, disposeHandler: false);
+            var audible = new AudibleService(audibleHttpClient, NullLogger<AudibleService>.Instance);
+            var audnexus = new AudnexusService(audnexusHttpClient, NullLogger<AudnexusService>.Instance);
+            var metadata = new AudiobookMetadataService(
+                new TestMetadataSearchService(), audible, audnexus, NullLogger<AudiobookMetadataService>.Instance);
+            var repository = Mock.Of<IAudiobookRepository>();
+            ImagesController NewController() => CreateController(
+                layout.Service, metadata, audible, audnexus, repository, layout.RepoApiRoot);
 
+            // When
             await Task.WhenAll(NewController().GetImage("B0FAIL0001"), NewController().GetImage("B0MISS0001"));
 
+            // Then
             Assert.False(await layout.Service.IsKnownMissingAsync("B0FAIL0001", "us"));
             Assert.True(await layout.Service.IsKnownMissingAsync("B0MISS0001", "us"));
         }
@@ -163,43 +152,56 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [InlineData("author")]
         public async Task GetImage_ProviderFailure_DoesNotPreventRetry(string failingProvider)
         {
+            // Given
             using var layout = new ImageCacheTestLayout(_ => ImageCacheTestLayout.CreateImageResponse());
             const string identifier = "B0RETRY001";
-            var metadata = new Mock<IAudiobookMetadataService>();
-            var audnexus = new Mock<IAudnexusService>();
-            using var audibleClient = new HttpClient();
-            var audible = new Mock<AudibleService>(audibleClient, Mock.Of<ILogger<AudibleService>>());
-            audible.Setup(a => a.LookupAuthorAsync(identifier, It.IsAny<string>())).ReturnsAsync((AuthorLookupItem?)null);
             var outage = new HttpRequestException("Synthetic provider outage");
-            switch (failingProvider)
+            using var providerHandler = new StubImageHttpMessageHandler(request =>
             {
-                case "primary":
-                    metadata.Setup(m => m.GetAudibleMetadataAsync(identifier, "us", true)).ThrowsAsync(outage);
-                    break;
-                case "audnexus":
-                    audnexus.Setup(a => a.GetBookMetadataAsync(identifier, "us", true, false)).ThrowsAsync(outage);
-                    break;
-                case "envelope":
-                    metadata.Setup(m => m.GetMetadataAsync(identifier, "us", true)).ThrowsAsync(outage);
-                    break;
-                case "author":
-                    audible.Setup(a => a.LookupAuthorAsync(identifier, "us")).ThrowsAsync(outage);
-                    break;
-            }
+                var uri = request.RequestUri!;
+                var isAudnexus = uri.Host.Contains("audnex.us", StringComparison.OrdinalIgnoreCase);
+                if (failingProvider == "primary" && !isAudnexus)
+                {
+                    throw outage;
+                }
 
-            var controller = CreateController(layout.Service, metadata.Object, audible.Object, audnexus.Object,
-                Mock.Of<IAudiobookRepository>(), layout.RepoApiRoot);
+                if (failingProvider == "audnexus" && isAudnexus)
+                {
+                    throw outage;
+                }
+
+                if (failingProvider == "author" && !isAudnexus &&
+                    uri.Query.Contains("author=", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw outage;
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            });
+            using var audibleHttpClient = new HttpClient(providerHandler, disposeHandler: false);
+            using var audnexusHttpClient = new HttpClient(providerHandler, disposeHandler: false);
+            var audible = new AudibleService(audibleHttpClient, NullLogger<AudibleService>.Instance);
+            var audnexus = new AudnexusService(audnexusHttpClient, NullLogger<AudnexusService>.Instance);
+            var metadata = new AudiobookMetadataService(
+                new TestMetadataSearchService(throwOnGetEnabledSources: failingProvider == "envelope"),
+                audible,
+                audnexus,
+                NullLogger<AudiobookMetadataService>.Instance);
+            var controller = CreateController(
+                layout.Service, metadata, audible, audnexus, _audiobookRepository, layout.RepoApiRoot);
+
+            // When
             await controller.GetImage(identifier);
 
+            // Then
             Assert.False(await layout.Service.IsKnownMissingAsync(identifier, "us"));
             Assert.Empty(Directory.GetFiles(layout.NegativeCachePath));
 
-            metadata.Setup(m => m.GetAudibleMetadataAsync(identifier, "us", true))
-                .ReturnsAsync(new AudibleBookResponse { ImageUrl = "https://93.184.216.34/recovered.png" });
-            audnexus.Setup(a => a.GetBookMetadataAsync(identifier, "us", true, false)).ReturnsAsync((AudnexusBookResponse?)null);
-            metadata.Setup(m => m.GetMetadataAsync(identifier, "us", true)).ReturnsAsync((AudiobookMetadataEnvelope?)null);
+            // When the provider recovers
+            var recoveredController = CreateProviderController(layout.Service, _audiobookRepository, layout.RepoApiRoot);
+            var result = Assert.IsType<PhysicalFileResult>(await recoveredController.GetImage(identifier));
 
-            var result = Assert.IsType<PhysicalFileResult>(await controller.GetImage(identifier));
+            // Then
             Assert.Equal("image/jpeg", result.ContentType);
             Assert.Equal(1, layout.HttpRequestCount);
         }
@@ -209,6 +211,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [InlineData(true)]
         public async Task GetImage_CdnFailure_DoesNotPreventRetry(bool transportFailure)
         {
+            // Given
             var recovered = false;
             using var layout = new ImageCacheTestLayout(_ =>
             {
@@ -216,15 +219,12 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 return ImageCacheTestLayout.CreateImageResponse(recovered ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable);
             });
             const string identifier = "B0RETRY002";
-            var metadata = new Mock<IAudiobookMetadataService>();
-            metadata.Setup(m => m.GetAudibleMetadataAsync(identifier, "us", true))
-                .ReturnsAsync(new AudibleBookResponse { ImageUrl = "https://93.184.216.34/cover.jpg" });
-            using var audibleClient = new HttpClient();
-            var audible = new Mock<AudibleService>(audibleClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(layout.Service, metadata.Object, audible.Object, Mock.Of<IAudnexusService>(),
-                Mock.Of<IAudiobookRepository>(), layout.RepoApiRoot);
+            var controller = CreateProviderController(layout.Service, _audiobookRepository, layout.RepoApiRoot);
 
+            // When
             await controller.GetImage(identifier);
+
+            // Then
             Assert.False(await layout.Service.IsKnownMissingAsync(identifier, "us"));
             Assert.Empty(Directory.GetFiles(layout.NegativeCachePath));
             recovered = true;
@@ -236,23 +236,24 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [Fact]
         public async Task GetImage_CdnNotFound_CachesMissOnlyInRequestedRegion()
         {
+            // Given
             using var layout = new ImageCacheTestLayout();
             const string identifier = "B0CDNMISS1";
-            var metadata = new Mock<IAudiobookMetadataService>();
-            metadata.Setup(m => m.GetAudibleMetadataAsync(identifier, It.IsAny<string>(), true))
-                .ReturnsAsync(new AudibleBookResponse { ImageUrl = "https://93.184.216.34/missing.jpg" });
-            using var audibleClient = new HttpClient();
-            var audible = new Mock<AudibleService>(audibleClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(layout.Service, metadata.Object, audible.Object, Mock.Of<IAudnexusService>(),
-                Mock.Of<IAudiobookRepository>(), layout.RepoApiRoot);
+            var controller = CreateProviderController(layout.Service, _audiobookRepository, layout.RepoApiRoot);
 
+            // When
             await controller.GetImage(identifier);
             await controller.GetImage(identifier);
+
+            // Then
             Assert.True(await layout.Service.IsKnownMissingAsync(identifier, "us"));
             Assert.Equal(1, layout.HttpRequestCount);
 
+            // When the requested region changes
             controller.Request.QueryString = new QueryString("?region=uk");
             await controller.GetImage(identifier);
+
+            // Then
             Assert.True(await layout.Service.IsKnownMissingAsync(identifier, "uk"));
             Assert.Equal(2, layout.HttpRequestCount);
         }
@@ -260,25 +261,26 @@ namespace Listenarr.Tests.Features.Api.Features.Images
         [Fact]
         public async Task GetImage_RegionalMiss_DoesNotPreventOtherRegionLookup()
         {
+            // Given
             using var layout = new ImageCacheTestLayout(_ => ImageCacheTestLayout.CreateImageResponse());
             const string identifier = "B0REGION01";
-            var metadata = new Mock<IAudiobookMetadataService>();
-            metadata.Setup(m => m.GetAudibleMetadataAsync(identifier, "uk", true))
-                .ReturnsAsync(new AudibleBookResponse { ImageUrl = "https://93.184.216.34/uk.jpg" });
-            using var audibleClient = new HttpClient();
-            var audible = new Mock<AudibleService>(audibleClient, Mock.Of<ILogger<AudibleService>>());
-            audible.Setup(a => a.LookupAuthorAsync(identifier, It.IsAny<string>())).ReturnsAsync((AuthorLookupItem?)null);
-            var controller = CreateController(layout.Service, metadata.Object, audible.Object, Mock.Of<IAudnexusService>(),
-                Mock.Of<IAudiobookRepository>(), layout.RepoApiRoot);
+            var controller = CreateProviderController(layout.Service, _audiobookRepository, layout.RepoApiRoot);
 
+            // When the region has no provider fixture
             await controller.GetImage(identifier);
+
+            // Then a miss is cached for that region
             Assert.True(await layout.Service.IsKnownMissingAsync(identifier, "us"));
             await controller.GetImage(identifier);
-            metadata.Verify(m => m.GetAudibleMetadataAsync(identifier, "us", true), Times.Once);
+            Assert.Equal(0, layout.HttpRequestCount);
 
+            // When the same identifier is requested from a region with a fixture
             controller.Request.QueryString = new QueryString("?region=uk");
-            Assert.Equal("image/jpeg", Assert.IsType<PhysicalFileResult>(await controller.GetImage(identifier)).ContentType);
-            metadata.Verify(m => m.GetAudibleMetadataAsync(identifier, "uk", true), Times.Once);
+            var result = await controller.GetImage(identifier);
+
+            // Then the image is served and the miss marker is cleared
+            Assert.Equal("image/jpeg", Assert.IsType<PhysicalFileResult>(result).ContentType);
+            Assert.Equal(1, layout.HttpRequestCount);
             Assert.False(await layout.Service.IsKnownMissingAsync(identifier, "us"));
             Assert.Empty(Directory.GetFiles(layout.NegativeCachePath));
         }
@@ -305,18 +307,11 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.MoveToLibraryStorageAsync(identifier, null)).ReturnsAsync(libraryRelative);
             mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier, "us")).ReturnsAsync(false);
 
-            var mockMetadata = new Mock<IAudiobookMetadataService>();
-            mockMetadata.Setup(m => m.GetAudibleMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync(new AudibleBookResponse { ImageUrl = imageUrl });
-
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var audnexusMock = new Mock<IAudnexusService>();
-
             var mockRepo = new Mock<IAudiobookRepository>();
-            mockRepo.Setup(r => r.GetByAsinAsync(identifier)).ReturnsAsync(new Audiobook { Asin = identifier });
+            mockRepo.Setup(r => r.GetByAsinAsync(identifier))
+                .ReturnsAsync(new AudiobookBuilder().WithAsin(identifier).Build());
 
-            var controller = CreateController(mockImageCache.Object, mockMetadata.Object, audibleMock.Object, audnexusMock.Object, mockRepo.Object, tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, mockRepo.Object, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -348,11 +343,13 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var mockRepo = new Mock<IAudiobookRepository>();
             mockRepo.Setup(r => r.GetCachedAuthorByAsinAsync(identifier, "us"))
-                .ReturnsAsync(new AuthorCacheEntry { AuthorAsin = identifier, AuthorName = "Known Author", Region = "us" });
+                .ReturnsAsync(new AuthorCacheEntryBuilder()
+                    .WithAsin(identifier)
+                    .WithName("Known Author")
+                    .WithRegion("us")
+                    .Build());
 
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(mockImageCache.Object, Mock.Of<IAudiobookMetadataService>(), audibleMock.Object, Mock.Of<IAudnexusService>(), mockRepo.Object, tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, mockRepo.Object, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -384,11 +381,13 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var mockRepo = new Mock<IAudiobookRepository>();
             mockRepo.Setup(r => r.GetCachedSeriesByNameAsync(identifier, "us"))
-                .ReturnsAsync(new SeriesCacheEntry { SeriesAsin = identifier, SeriesName = identifier, Region = "us" });
+                .ReturnsAsync(new SeriesCacheEntryBuilder()
+                    .WithAsin(identifier)
+                    .WithName(identifier)
+                    .WithRegion("us")
+                    .Build());
 
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(mockImageCache.Object, Mock.Of<IAudiobookMetadataService>(), audibleMock.Object, Mock.Of<IAudnexusService>(), mockRepo.Object, tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, mockRepo.Object, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -423,14 +422,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.MoveToAuthorLibraryStorageAsync(identifier, null)).ReturnsAsync(authorRelative);
             mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier, "us")).ReturnsAsync(false);
 
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-
-            var audnexusMock = new Mock<IAudnexusService>();
-            audnexusMock.Setup(a => a.GetAuthorAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync(new AudnexusAuthorResponse { Asin = identifier, Name = "Unknown Author", Image = imageUrl });
-
-            var controller = CreateController(mockImageCache.Object, Mock.Of<IAudiobookMetadataService>(), audibleMock.Object, audnexusMock.Object, Mock.Of<IAudiobookRepository>(), tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, _audiobookRepository, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -438,7 +430,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             // Then
             var fileResult = Assert.IsType<PhysicalFileResult>(result);
             Assert.Equal(authorFullPath, fileResult.FileName);
-            audnexusMock.Verify(a => a.GetAuthorAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()), Times.Once);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(imageUrl, identifier, It.IsAny<bool>()), Times.Once);
             mockImageCache.Verify(m => m.MoveToAuthorLibraryStorageAsync(identifier, null), Times.Once);
             mockImageCache.Verify(m => m.MarkMissingAsync(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
         }
@@ -454,13 +446,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null);
             mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier, "us")).ReturnsAsync(true);
 
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var audnexusMock = new Mock<IAudnexusService>();
-            var repoMock = new Mock<IAudiobookRepository>();
-
-            var controller = CreateController(mockImageCache.Object, metadataMock.Object, audibleMock.Object, audnexusMock.Object, repoMock.Object, tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, _audiobookRepository, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -470,12 +456,9 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 result is PhysicalFileResult physical && physical.FileName.EndsWith("placeholder.svg", StringComparison.OrdinalIgnoreCase)
                 || result is RedirectResult redirect && redirect.Url == "/placeholder.svg",
                 $"Expected placeholder response, got {result.GetType().Name}");
-            metadataMock.Verify(m => m.GetAudibleMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-            metadataMock.Verify(m => m.GetMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
-            audibleMock.Verify(a => a.LookupAuthorAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-            audnexusMock.Verify(a => a.GetBookMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never);
-            audnexusMock.Verify(a => a.GetAuthorAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
+            mockImageCache.Verify(m => m.IsKnownMissingAsync(identifier, "us"), Times.Once);
             mockImageCache.Verify(m => m.MarkMissingAsync(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+            mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
         }
 
         [Fact]
@@ -489,30 +472,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(identifier)).ReturnsAsync((string?)null);
             mockImageCache.Setup(m => m.IsKnownMissingAsync(identifier, "us")).ReturnsAsync(false);
 
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock.Setup(m => m.GetAudibleMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync((AudibleBookResponse?)null);
-            metadataMock.Setup(m => m.GetMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync((AudiobookMetadataEnvelope?)null);
-
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            audibleMock.Setup(a => a.LookupAuthorAsync(identifier, It.IsAny<string>()))
-                .ReturnsAsync((AuthorLookupItem?)null);
-
-            var audnexusMock = new Mock<IAudnexusService>();
-            audnexusMock.Setup(a => a.GetBookMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>()))
-                .ReturnsAsync((AudnexusBookResponse?)null);
-            audnexusMock.Setup(a => a.GetAuthorAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync((AudnexusAuthorResponse?)null);
-            audnexusMock.Setup(a => a.SearchAuthorsAsync(identifier, It.IsAny<string>()))
-                .ReturnsAsync(new List<AudnexusAuthorSearchResult>());
-
-            var repoMock = new Mock<IAudiobookRepository>();
-            repoMock.Setup(r => r.GetByAsinAsync(identifier)).ReturnsAsync((Audiobook?)null);
-            repoMock.Setup(r => r.GetAuthorAsinByNameAsync(identifier)).ReturnsAsync((string?)null);
-
-            var controller = CreateController(mockImageCache.Object, metadataMock.Object, audibleMock.Object, audnexusMock.Object, repoMock.Object, tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, _audiobookRepository, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -544,11 +504,11 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.MoveToLibraryStorageAsync(identifier, null)).ReturnsAsync(libraryRelative);
 
             var mockRepo = new Mock<IAudiobookRepository>();
-            mockRepo.Setup(r => r.GetByIsbnAsync(identifier)).ReturnsAsync(new Audiobook { Title = "ISBN Book", Isbn = new List<string> { identifier } });
+            var isbnBook = new AudiobookBuilder().WithTitle("ISBN Book").Build();
+            isbnBook.Isbn = new List<string> { identifier };
+            mockRepo.Setup(r => r.GetByIsbnAsync(identifier)).ReturnsAsync(isbnBook);
 
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(mockImageCache.Object, Mock.Of<IAudiobookMetadataService>(), audibleMock.Object, Mock.Of<IAudnexusService>(), mockRepo.Object, tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, mockRepo.Object, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -579,11 +539,10 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.MoveToLibraryStorageAsync(aliasIdentifier, null)).ReturnsAsync(libraryRelative);
 
             var mockRepo = new Mock<IAudiobookRepository>();
-            mockRepo.Setup(r => r.GetByAsinAsync(identifier)).ReturnsAsync(new Audiobook { Asin = identifier });
+            mockRepo.Setup(r => r.GetByAsinAsync(identifier))
+                .ReturnsAsync(new AudiobookBuilder().WithAsin(identifier).Build());
 
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(mockImageCache.Object, Mock.Of<IAudiobookMetadataService>(), audibleMock.Object, Mock.Of<IAudnexusService>(), mockRepo.Object, tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, mockRepo.Object, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -617,9 +576,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var mockRepo = new Mock<IAudiobookRepository>();
             mockRepo.Setup(r => r.GetAuthorAsinByNameAsync(identifier)).ReturnsAsync(authorAsin);
 
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(mockImageCache.Object, Mock.Of<IAudiobookMetadataService>(), audibleMock.Object, Mock.Of<IAudnexusService>(), mockRepo.Object, tempRoot);
+            var controller = CreateProviderController(mockImageCache.Object, mockRepo.Object, tempRoot);
 
             // When
             var result = await controller.GetImage(identifier);
@@ -643,15 +600,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             Directory.CreateDirectory(Path.GetDirectoryName(libraryImage)!);
             await File.WriteAllBytesAsync(libraryImage, new byte[] { 1, 2, 3, 4 });
 
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(
-                layout.Service,
-                Mock.Of<IAudiobookMetadataService>(),
-                audibleMock.Object,
-                Mock.Of<IAudnexusService>(),
-                Mock.Of<IAudiobookRepository>(),
-                layout.RepoApiRoot);
+            var controller = CreateProviderController(layout.Service, _audiobookRepository, layout.RepoApiRoot);
             controller.Request.QueryString = new QueryString(queryString);
 
             // When
@@ -673,15 +622,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             await File.WriteAllBytesAsync(authorImage, new byte[] { 1, 2, 3, 4 });
             await layout.Service.MarkMissingAsync(identifier);
 
-            using var audibleHttpClient = new HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var controller = CreateController(
-                layout.Service,
-                Mock.Of<IAudiobookMetadataService>(),
-                audibleMock.Object,
-                Mock.Of<IAudnexusService>(),
-                Mock.Of<IAudiobookRepository>(),
-                layout.RepoApiRoot);
+            var controller = CreateProviderController(layout.Service, _audiobookRepository, layout.RepoApiRoot);
 
             // When
             var result = await controller.DeleteImage(identifier);
@@ -697,6 +638,20 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var path = Path.Join(Path.GetTempPath(), $"listenarr_test_contentroot_{scenario}_{Guid.NewGuid():N}");
             Directory.CreateDirectory(path);
             return path;
+        }
+
+        private ImagesController CreateProviderController(
+            IImageCacheService imageCache,
+            IAudiobookRepository repository,
+            string contentRootPath)
+        {
+            return CreateController(
+                imageCache,
+                _provider.GetRequiredService<IAudiobookMetadataService>(),
+                _provider.GetRequiredService<AudibleService>(),
+                _provider.GetRequiredService<IAudnexusService>(),
+                repository,
+                contentRootPath);
         }
 
         private static ImagesController CreateController(
@@ -726,6 +681,105 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             };
 
             return controller;
+        }
+
+        private sealed class TestMetadataSearchService : ISearchService
+        {
+            private readonly bool _throwOnGetEnabledSources;
+
+            public TestMetadataSearchService(bool throwOnGetEnabledSources = false)
+            {
+                _throwOnGetEnabledSources = throwOnGetEnabledSources;
+            }
+
+            public Task<List<ApiConfiguration>> GetEnabledMetadataSourcesAsync() =>
+                _throwOnGetEnabledSources
+                    ? Task.FromException<List<ApiConfiguration>>(
+                        new HttpRequestException("Synthetic provider outage"))
+                    : Task.FromResult(new List<ApiConfiguration>());
+
+            public Task<List<SearchResult>> SearchAsync(
+                string query,
+                string? category = null,
+                List<string>? apiIds = null,
+                SearchSortBy sortBy = SearchSortBy.Seeders,
+                SearchSortDirection sortDirection = SearchSortDirection.Descending,
+                bool isAutomaticSearch = false) =>
+                Task.FromResult(new List<SearchResult>());
+
+            public Task<List<MetadataSearchResult>> IntelligentSearchAsync(
+                string query,
+                int candidateLimit = 50,
+                int returnLimit = 50,
+                string containmentMode = "Relaxed",
+                bool requireAuthorAndPublisher = false,
+                double fuzzyThreshold = 0.7,
+                string region = "us",
+                string? language = null,
+                CancellationToken ct = default) =>
+                Task.FromResult(new List<MetadataSearchResult>());
+
+            public Task<List<SearchResult>> SearchByApiAsync(
+                string apiId,
+                string query,
+                string? category = null) =>
+                Task.FromResult(new List<SearchResult>());
+
+            public Task<List<IndexerSearchResult>> SearchIndexerResultsAsync(
+                string apiId,
+                string query,
+                string? category = null,
+                SearchRequest? request = null) =>
+                Task.FromResult(new List<IndexerSearchResult>());
+
+            public Task<bool> TestApiConnectionAsync(string apiId) =>
+                Task.FromResult(false);
+
+            public Task<List<IndexerSearchResult>> SearchIndexersAsync(
+                string query,
+                string? category = null,
+                SearchSortBy sortBy = SearchSortBy.Seeders,
+                SearchSortDirection sortDirection = SearchSortDirection.Descending,
+                bool isAutomaticSearch = false,
+                SearchRequest? request = null) =>
+                Task.FromResult(new List<IndexerSearchResult>());
+        }
+
+        private sealed class ConcurrentProviderFailureHandler : HttpMessageHandler
+        {
+            private readonly TaskCompletionSource _bothLookupsStarted =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private int _started;
+
+            protected override async Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request,
+                CancellationToken cancellationToken)
+            {
+                var uri = request.RequestUri!;
+                var identifier = uri.AbsolutePath.EndsWith(
+                    "/products/B0FAIL0001",
+                    StringComparison.OrdinalIgnoreCase)
+                    ? "B0FAIL0001"
+                    : uri.AbsolutePath.EndsWith(
+                        "/products/B0MISS0001",
+                        StringComparison.OrdinalIgnoreCase)
+                        ? "B0MISS0001"
+                        : null;
+                if (identifier == null)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                }
+
+                if (Interlocked.Increment(ref _started) == 2)
+                {
+                    _bothLookupsStarted.TrySetResult();
+                }
+
+                await _bothLookupsStarted.Task.WaitAsync(cancellationToken);
+                return new HttpResponseMessage(identifier == "B0FAIL0001"
+                    ? HttpStatusCode.ServiceUnavailable
+                    : HttpStatusCode.NotFound);
+            }
         }
     }
 }

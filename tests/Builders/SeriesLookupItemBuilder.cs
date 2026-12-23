@@ -27,6 +27,24 @@ namespace Listenarr.Tests.Builders
             return this;
         }
 
+        public SeriesLookupItemBuilder WithImage(string? value)
+        {
+            _series.Image = value;
+            return this;
+        }
+
+        public SeriesLookupItemBuilder WithDescription(string? value)
+        {
+            _series.Description = value;
+            return this;
+        }
+
+        public SeriesLookupItemBuilder WithPosition(string? value)
+        {
+            _series.Position = value;
+            return this;
+        }
+
         public SeriesLookupItem Build()
         {
             return _series;

@@ -18,6 +18,8 @@
 using System.Net;
 using Listenarr.Api.Attributes;
 using Listenarr.Api.Security;
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
 using Listenarr.Tests.Mocks.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -28,32 +30,30 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Listenarr.Tests.Features.Api.Features.Configuration
 {
-    public class ConfigurationControllerDownloadClientTests
+    [Trait("Name", "ConfigurationControllerDownloadClientTests")]
+    [Trait("Category", "Configuration")]
+    public class ConfigurationControllerDownloadClientTests : BaseTests
     {
         [Fact]
         public async Task TestDownloadClientConfiguration_RemoteCaller_AllowsPrivateHost_AndRedactsSecrets()
         {
-            // Arrange
+            // Given
             var configurationService = new Mock<IConfigurationService>(MockBehavior.Strict);
             var downloadClientGateway = new Mock<IDownloadClientGateway>(MockBehavior.Strict);
             var logger = NullLogger<DownloadClientController>.Instance;
 
-            var testedClient = new DownloadClientConfiguration
-            {
-                Id = "client-1",
-                Name = "NZBGet",
-                Type = "nzbget",
-                Host = "192.168.1.50",
-                Port = 6789,
-                Username = "nzb-user",
-                Password = "nzb-pass",
-                UseSSL = false,
-                IsEnabled = true,
-                Settings = new Dictionary<string, object>
-                {
-                    ["apiKey"] = "very-secret-api-key"
-                }
-            };
+            var testedClient = new DownloadClientConfigurationBuilder()
+                .WithId("client-1")
+                .WithName("NZBGet")
+                .WithType("nzbget")
+                .WithHost("192.168.1.50")
+                .WithPort(6789)
+                .WithUsername("nzb-user")
+                .WithPassword("nzb-pass")
+                .WithoutSsl()
+                .WithEnabled()
+                .WithApiKey("very-secret-api-key")
+                .Build();
 
             downloadClientGateway
                 .Setup(x => x.TestConnectionAsync(It.IsAny<DownloadClientConfiguration>()))
@@ -71,28 +71,24 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
                 .BuildServiceProvider();
             controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
 
-            var request = new DownloadClientConfiguration
-            {
-                // Keep ID empty so the endpoint does not try to merge from an existing saved config.
-                Id = string.Empty,
-                Name = "NZBGet",
-                Type = "nzbget",
-                Host = "192.168.1.50",
-                Port = 6789,
-                Username = "nzb-user",
-                Password = "nzb-pass",
-                UseSSL = false,
-                IsEnabled = true,
-                Settings = new Dictionary<string, object>
-                {
-                    ["apiKey"] = "very-secret-api-key"
-                }
-            };
+            // Keep ID empty so the endpoint does not try to merge from an existing saved config.
+            var request = new DownloadClientConfigurationBuilder()
+                .WithId(string.Empty)
+                .WithName("NZBGet")
+                .WithType("nzbget")
+                .WithHost("192.168.1.50")
+                .WithPort(6789)
+                .WithUsername("nzb-user")
+                .WithPassword("nzb-pass")
+                .WithoutSsl()
+                .WithEnabled()
+                .WithApiKey("very-secret-api-key")
+                .Build();
 
-            // Act
+            // When
             var actionResult = await controller.TestDownloadClientConfiguration(request);
 
-            // Assert
+            // Then
             var ok = Assert.IsType<OkObjectResult>(actionResult.Result);
             Assert.NotNull(ok.Value);
             var payload = ok.Value!;
@@ -119,27 +115,23 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
         [Fact]
         public async Task TestDownloadClientConfiguration_PrivateNetworkCaller_DoesNotRedactSecrets()
         {
-            // Arrange
+            // Given
             var configurationService = new Mock<IConfigurationService>(MockBehavior.Strict);
             var downloadClientGateway = new Mock<IDownloadClientGateway>(MockBehavior.Strict);
             var logger = NullLogger<DownloadClientController>.Instance;
 
-            var testedClient = new DownloadClientConfiguration
-            {
-                Id = "client-2",
-                Name = "NZBGet",
-                Type = "nzbget",
-                Host = "192.168.1.50",
-                Port = 6789,
-                Username = "nzb-user",
-                Password = "nzb-pass",
-                UseSSL = false,
-                IsEnabled = true,
-                Settings = new Dictionary<string, object>
-                {
-                    ["apiKey"] = "very-secret-api-key"
-                }
-            };
+            var testedClient = new DownloadClientConfigurationBuilder()
+                .WithId("client-2")
+                .WithName("NZBGet")
+                .WithType("nzbget")
+                .WithHost("192.168.1.50")
+                .WithPort(6789)
+                .WithUsername("nzb-user")
+                .WithPassword("nzb-pass")
+                .WithoutSsl()
+                .WithEnabled()
+                .WithApiKey("very-secret-api-key")
+                .Build();
 
             downloadClientGateway
                 .Setup(x => x.TestConnectionAsync(It.IsAny<DownloadClientConfiguration>()))
@@ -155,27 +147,23 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
             httpContext.Connection.RemoteIpAddress = IPAddress.Parse("192.168.1.23");
             controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
 
-            var request = new DownloadClientConfiguration
-            {
-                Id = string.Empty,
-                Name = "NZBGet",
-                Type = "nzbget",
-                Host = "192.168.1.50",
-                Port = 6789,
-                Username = "nzb-user",
-                Password = "nzb-pass",
-                UseSSL = false,
-                IsEnabled = true,
-                Settings = new Dictionary<string, object>
-                {
-                    ["apiKey"] = "very-secret-api-key"
-                }
-            };
+            var request = new DownloadClientConfigurationBuilder()
+                .WithId(string.Empty)
+                .WithName("NZBGet")
+                .WithType("nzbget")
+                .WithHost("192.168.1.50")
+                .WithPort(6789)
+                .WithUsername("nzb-user")
+                .WithPassword("nzb-pass")
+                .WithoutSsl()
+                .WithEnabled()
+                .WithApiKey("very-secret-api-key")
+                .Build();
 
-            // Act
+            // When
             var actionResult = await controller.TestDownloadClientConfiguration(request);
 
-            // Assert
+            // Then
             var ok = Assert.IsType<OkObjectResult>(actionResult.Result);
             Assert.NotNull(ok.Value);
             var payload = ok.Value!;
@@ -202,6 +190,7 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
         [Fact]
         public async Task ApiKeyManagementFilter_RemoteCaller_WhenAuthenticationDisabled_ReturnsForbidden()
         {
+            // Given
             var httpContext = new DefaultHttpContext();
             httpContext.Connection.RemoteIpAddress = IPAddress.Parse("8.8.8.8");
             var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
@@ -215,6 +204,7 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
             var startupConfigService = Mock.Of<IStartupConfigService>(service =>
                 !service.IsAuthenticationRequired());
 
+            // When
             await new RequireApiKeyManagementAccessFilter(startupConfigService).OnActionExecutionAsync(
                 filterContext,
                 () =>
@@ -223,6 +213,7 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
                     return Task.FromResult(new ActionExecutedContext(actionContext, new List<IFilterMetadata>(), controller: null));
                 });
 
+            // Then
             Assert.False(nextWasCalled);
             var denied = Assert.IsType<ObjectResult>(filterContext.Result);
             Assert.Equal(StatusCodes.Status403Forbidden, denied.StatusCode);
@@ -237,6 +228,7 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
         public async Task ApiKeyManagementFilter_TrustsOnlyPrivateOrLoopbackCallers_WhenAuthenticationDisabled(
             string remoteAddress, bool expectedTrusted)
         {
+            // Given
             var httpContext = new DefaultHttpContext();
             httpContext.Connection.RemoteIpAddress = IPAddress.Parse(remoteAddress);
             var actionContext = new ActionContext(httpContext, new RouteData(), new ActionDescriptor());
@@ -250,6 +242,7 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
             var startupConfigService = Mock.Of<IStartupConfigService>(service =>
                 !service.IsAuthenticationRequired());
 
+            // When
             await new RequireApiKeyManagementAccessFilter(startupConfigService).OnActionExecutionAsync(
                 filterContext,
                 () =>
@@ -258,6 +251,7 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
                     return Task.FromResult(new ActionExecutedContext(actionContext, new List<IFilterMetadata>(), controller: null));
                 });
 
+            // Then
             Assert.Equal(expectedTrusted, nextWasCalled);
             if (expectedTrusted)
             {
@@ -282,15 +276,21 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
         public void ShouldRedactSecretsForCaller_UsesInboundCallerTrustBoundary(
             string remoteAddress, bool expectedRedaction)
         {
+            // Given
             var httpContext = new DefaultHttpContext();
             httpContext.Connection.RemoteIpAddress = IPAddress.Parse(remoteAddress);
 
-            Assert.Equal(expectedRedaction, HttpSecurityRequestUtils.ShouldRedactSecretsForCaller(httpContext));
+            // When
+            var shouldRedact = HttpSecurityRequestUtils.ShouldRedactSecretsForCaller(httpContext);
+
+            // Then
+            Assert.Equal(expectedRedaction, shouldRedact);
         }
 
         [Fact]
         public async Task GetApiKey_PrivateNetworkCaller_WhenAuthenticationDisabled_ReturnsApiKey()
         {
+            // Given
             var configurationService = new Mock<IConfigurationService>(MockBehavior.Strict);
             var logger = NullLogger<ApiKeyController>.Instance;
             var userService = Mock.Of<IUserService>();
@@ -311,8 +311,10 @@ namespace Listenarr.Tests.Features.Api.Features.Configuration
                 .BuildServiceProvider();
             controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
 
+            // When
             var actionResult = await controller.GetApiKey();
 
+            // Then
             var ok = Assert.IsType<OkObjectResult>(actionResult.Result);
             Assert.NotNull(ok.Value);
             var apiKeyProp = ok.Value!.GetType().GetProperty("apiKey");

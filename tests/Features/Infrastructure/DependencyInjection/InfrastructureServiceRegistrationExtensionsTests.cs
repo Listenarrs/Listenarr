@@ -31,6 +31,7 @@ namespace Listenarr.Tests.Features.Infrastructure.DependencyInjection
         [Fact]
         public void AddListenarrInfrastructure_RegistersInfrastructureServices()
         {
+            // Given
             var services = new ServiceCollection();
             services.AddLogging();
             services.Configure<ExternalRequestOptions>(options => options.TimeoutSeconds = 7);
@@ -57,18 +58,21 @@ namespace Listenarr.Tests.Features.Infrastructure.DependencyInjection
 
             Assert.NotEmpty(httpClientOptions.HttpMessageHandlerBuilderActions);
 
+            // When
             var imageCache = Assert.IsType<ImageCacheService>(serviceProvider.GetRequiredService<IImageCacheService>());
             using var scope = serviceProvider.CreateScope();
-            Assert.Same(imageCache, scope.ServiceProvider.GetRequiredService<IImageCacheService>());
-
+            var scopedImageCache = scope.ServiceProvider.GetRequiredService<IImageCacheService>();
             using var client = serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(ImageCacheService));
-            Assert.Equal(TimeSpan.FromSeconds(7), client.Timeout);
             var handler = serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(nameof(ImageCacheService));
             while (handler is DelegatingHandler delegating)
             {
                 handler = delegating.InnerHandler!;
             }
             var transport = Assert.IsType<SocketsHttpHandler>(handler);
+
+            // Then
+            Assert.Same(imageCache, scopedImageCache);
+            Assert.Equal(TimeSpan.FromSeconds(7), client.Timeout);
             Assert.False(transport.AllowAutoRedirect);
             Assert.False(transport.UseProxy);
             Assert.Equal(System.Net.DecompressionMethods.All, transport.AutomaticDecompression);

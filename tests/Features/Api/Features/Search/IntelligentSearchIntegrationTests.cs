@@ -15,30 +15,55 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Search
 {
-    public class IntelligentSearchIntegrationTests
+    [Trait("Name", "IntelligentSearchIntegrationTests")]
+    [Trait("Category", "Search")]
+    public class IntelligentSearchIntegrationTests : BaseTests
     {
-        [Fact]
-        public async Task IntelligentSearch_ReturnsEnrichedResults_WhenAudibleIsMocked()
+        private SearchController CreateController(ISearchService searchService)
         {
-            // Build controller directly to avoid in-memory HTTP binding issues in CI environment
-            var mockSearch = new Moq.Mock<ISearchService>();
-            mockSearch.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>()))
-                .Returns(Task.FromResult(new System.Collections.Generic.List<MetadataSearchResult> { new MetadataSearchResult { Asin = "B0TESTASIN", Title = "Clean Title" } }));
+            var controller = new SearchController(
+                searchService,
+                Mock.Of<ILogger<SearchController>>(),
+                _provider.GetRequiredService<AudibleService>(),
+                _provider.GetRequiredService<IAudiobookMetadataService>());
+            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
+            {
+                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext()
+            };
+            return controller;
+        }
 
-            var logger = Mock.Of<Microsoft.Extensions.Logging.ILogger<SearchController>>();
-            var audible = new TestEmptyAudibleService();
-            var metadata = Mock.Of<IAudiobookMetadataService>();
-            var controller = new SearchController(mockSearch.Object, logger, audible, metadata);
-            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
+        [Fact]
+        public async Task IntelligentSearch_ReturnsEnrichedResults_WhenSearchReturnsResults()
+        {
+            // Given a search service that returns one metadata result
+            var mockSearch = new Mock<ISearchService>();
+            mockSearch.Setup(s => s.IntelligentSearchAsync(
+                    It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(),
+                    It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(),
+                    It.IsAny<System.Threading.CancellationToken>()))
+                .ReturnsAsync(new List<MetadataSearchResult>
+                {
+                    new MetadataSearchResultBuilder()
+                        .WithAsin("B0TESTASIN")
+                        .WithTitle("Clean Title")
+                        .Build()
+                });
+            var controller = CreateController(mockSearch.Object);
 
+            // When the intelligent search action runs
             var actionResult = await controller.IntelligentSearch("test-query");
             List<MetadataSearchResult>? returned = null;
             if (actionResult.Value != null) returned = actionResult.Value;
-            else if (actionResult.Result is Microsoft.AspNetCore.Mvc.OkObjectResult ok) returned = ok.Value as List<MetadataSearchResult>;
+            else if (actionResult.Result is Microsoft.AspNetCore.Mvc.OkObjectResult ok)
+                returned = ok.Value as List<MetadataSearchResult>;
 
+            // Then the enriched result is returned
             Assert.NotNull(returned);
             Assert.Single(returned);
             Assert.Equal("B0TESTASIN", returned![0].Asin);
@@ -48,45 +73,60 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task IntelligentSearch_TitlePrefix_MatchesOnlyTitleNotAuthor()
         {
-            var mockSearch = new Moq.Mock<ISearchService>();
-            mockSearch.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>()))
-                .Returns(Task.FromResult(new System.Collections.Generic.List<MetadataSearchResult> { new MetadataSearchResult { Asin = "B000000001", Title = "Ingram: A Novel" }, new MetadataSearchResult { Asin = "B000000002", Title = "Different Book", Author = "Ingram" } }));
+            // Given search results where only one title matches the prefix
+            var mockSearch = new Mock<ISearchService>();
+            mockSearch.Setup(s => s.IntelligentSearchAsync(
+                    It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(),
+                    It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(),
+                    It.IsAny<System.Threading.CancellationToken>()))
+                .ReturnsAsync(new List<MetadataSearchResult>
+                {
+                    new MetadataSearchResultBuilder()
+                        .WithAsin("B000000001")
+                        .WithTitle("Ingram: A Novel")
+                        .Build(),
+                    new MetadataSearchResultBuilder()
+                        .WithAsin("B000000002")
+                        .WithTitle("Different Book")
+                        .WithAuthor("Ingram")
+                        .Build()
+                });
+            var controller = CreateController(mockSearch.Object);
 
-            var logger = Mock.Of<Microsoft.Extensions.Logging.ILogger<SearchController>>();
-            var audible = new TestEmptyAudibleService();
-            var metadata = Mock.Of<IAudiobookMetadataService>();
-            var controller = new SearchController(mockSearch.Object, logger, audible, metadata);
-            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
-
+            // When the title prefix search runs
             var actionResult = await controller.IntelligentSearch("TITLE:Ingram");
             List<MetadataSearchResult>? returned = null;
             if (actionResult.Value != null) returned = actionResult.Value;
-            else if (actionResult.Result is Microsoft.AspNetCore.Mvc.OkObjectResult ok) returned = ok.Value as List<MetadataSearchResult>;
+            else if (actionResult.Result is Microsoft.AspNetCore.Mvc.OkObjectResult ok)
+                returned = ok.Value as List<MetadataSearchResult>;
 
+            // Then a title match is returned
             Assert.NotNull(returned);
             Assert.NotEmpty(returned);
-            Assert.Contains(returned, r => (r.Title ?? string.Empty).IndexOf("Ingram", System.StringComparison.OrdinalIgnoreCase) >= 0);
+            Assert.Contains(returned, r =>
+                (r.Title ?? string.Empty).IndexOf("Ingram", StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         [Fact]
         public async Task IntelligentSearch_FiltersOut_PrintOnly_AmazonResults()
         {
-            var mockSearch = new Moq.Mock<ISearchService>();
-            // Return empty intelligent-search results when Amazon/Audible are empty
-            mockSearch.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>()))
-                .Returns(Task.FromResult(new System.Collections.Generic.List<MetadataSearchResult>()));
+            // Given a search service with no metadata results
+            var mockSearch = new Mock<ISearchService>();
+            mockSearch.Setup(s => s.IntelligentSearchAsync(
+                    It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(),
+                    It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(),
+                    It.IsAny<System.Threading.CancellationToken>()))
+                .ReturnsAsync(new List<MetadataSearchResult>());
+            var controller = CreateController(mockSearch.Object);
 
-            var logger = Mock.Of<Microsoft.Extensions.Logging.ILogger<SearchController>>();
-            var audible = new TestEmptyAudibleService();
-            var metadata = Mock.Of<IAudiobookMetadataService>();
-            var controller = new SearchController(mockSearch.Object, logger, audible, metadata);
-            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
-
+            // When the intelligent search action runs for an ISBN
             var actionResult = await controller.IntelligentSearch("9780261103573");
             List<MetadataSearchResult>? returned = null;
             if (actionResult.Value != null) returned = actionResult.Value;
-            else if (actionResult.Result is Microsoft.AspNetCore.Mvc.OkObjectResult ok) returned = ok.Value as List<MetadataSearchResult>;
+            else if (actionResult.Result is Microsoft.AspNetCore.Mvc.OkObjectResult ok)
+                returned = ok.Value as List<MetadataSearchResult>;
 
+            // Then the result list is empty
             Assert.NotNull(returned);
             Assert.Empty(returned);
         }
@@ -94,132 +134,33 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task IntelligentSearch_Accepts_AudioCD_AmazonResult()
         {
-            var mockSearch = new Moq.Mock<ISearchService>();
-            mockSearch.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>()))
-                .Returns(Task.FromResult(new System.Collections.Generic.List<MetadataSearchResult> { new MetadataSearchResult { Asin = "0563528885", Title = "The Lord of the Rings: The Trilogy", ImageUrl = "http://example.com/audio_cd.jpg" } }));
+            // Given a search service that returns an audio CD metadata result
+            var mockSearch = new Mock<ISearchService>();
+            mockSearch.Setup(s => s.IntelligentSearchAsync(
+                    It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(),
+                    It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(),
+                    It.IsAny<System.Threading.CancellationToken>()))
+                .ReturnsAsync(new List<MetadataSearchResult>
+                {
+                    new MetadataSearchResultBuilder()
+                        .WithAsin("0563528885")
+                        .WithTitle("The Lord of the Rings: The Trilogy")
+                        .WithImageUrl("http://example.com/audio_cd.jpg")
+                        .Build()
+                });
+            var controller = CreateController(mockSearch.Object);
 
-            var logger = Mock.Of<Microsoft.Extensions.Logging.ILogger<SearchController>>();
-            var audible = new TestEmptyAudibleService();
-            var metadata = Mock.Of<IAudiobookMetadataService>();
-            var controller = new SearchController(mockSearch.Object, logger, audible, metadata);
-            controller.ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
-
+            // When the intelligent search action runs for the audio CD
             var actionResult = await controller.IntelligentSearch("9780261103573");
             List<MetadataSearchResult>? returned = null;
             if (actionResult.Value != null) returned = actionResult.Value;
-            else if (actionResult.Result is Microsoft.AspNetCore.Mvc.OkObjectResult ok) returned = ok.Value as List<MetadataSearchResult>;
+            else if (actionResult.Result is Microsoft.AspNetCore.Mvc.OkObjectResult ok)
+                returned = ok.Value as List<MetadataSearchResult>;
 
+            // Then the audio CD result is accepted
             Assert.NotNull(returned);
-            Assert.Contains(returned!, r => string.Equals(r.Asin, "0563528885", StringComparison.OrdinalIgnoreCase));
-        }
-
-
-    }
-
-    internal class TestEmptyOpenLibraryService : IOpenLibraryService
-    {
-        public Task<List<string>> GetIsbnsForTitleAsync(string title, string? author = null)
-        {
-            return Task.FromResult(new List<string>());
-        }
-
-        public Task<OpenLibrarySearchResponse> SearchBooksAsync(string title, string? author = null, int limit = 10)
-        {
-            return Task.FromResult(new OpenLibrarySearchResponse { Docs = new List<OpenLibraryBook>() });
-        }
-    }
-
-    internal class TestEmptyAudibleService : AudibleService
-    {
-        public TestEmptyAudibleService() : base(new System.Net.Http.HttpClient(), new Microsoft.Extensions.Logging.Abstractions.NullLogger<AudibleService>()) { }
-
-        public override Task<AudibleBookResponse?> GetBookMetadataAsync(string asin, string region = "us", bool useCache = true, string? language = null)
-        {
-            return Task.FromResult<AudibleBookResponse?>(null);
-        }
-    }
-
-    internal class TestEmptyAudnexusService : IAudnexusService
-    {
-        public Task<AudnexusBookResponse?> GetBookMetadataAsync(string asin, string region = "us", bool seedAuthors = true, bool update = false)
-        {
-            return Task.FromResult<AudnexusBookResponse?>(null);
-        }
-
-        public Task<List<AudnexusAuthorSearchResult>?> SearchAuthorsAsync(string name, string region = "us")
-        {
-            return Task.FromResult<List<AudnexusAuthorSearchResult>?>(null);
-        }
-
-        public Task<AudnexusAuthorResponse?> GetAuthorAsync(string asin, string region = "us", bool update = false)
-        {
-            return Task.FromResult<AudnexusAuthorResponse?>(null);
-        }
-
-        public Task<AudnexusChapterResponse?> GetChaptersAsync(string asin, string region = "us", bool update = false)
-        {
-            return Task.FromResult<AudnexusChapterResponse?>(null);
-        }
-    }
-
-    // Test image cache that avoids external network calls
-    internal class TestImageCacheService : IImageCacheService
-    {
-        public Task<string?> DownloadAndCacheImageAsync(string imageUrl, string identifier, bool honorMissingMarker = true)
-        {
-            // Return a deterministic, non-network path used by tests
-            return Task.FromResult<string?>("cache/images/test.jpg");
-        }
-
-        public Task<string?> MoveToLibraryStorageAsync(string identifier, string? imageUrl = null, bool honorMissingMarker = true)
-        {
-            return Task.FromResult<string?>("cache/images/library/test.jpg");
-        }
-
-        public Task<string?> MoveToAuthorLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true)
-        {
-            return Task.FromResult<string?>("cache/images/authors/test.jpg");
-        }
-
-        public Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true)
-        {
-            return Task.FromResult<string?>("cache/images/series/test.jpg");
-        }
-
-        public Task<string?> GetCachedImagePathAsync(string identifier)
-        {
-            return Task.FromResult<string?>("cache/images/test.jpg");
-        }
-
-        public string? GetCachedImageVersion(string? cachedImagePath)
-        {
-            return null;
-        }
-
-        public Task<bool> IsKnownMissingAsync(string identifier, string? region = null)
-        {
-            return Task.FromResult(false);
-        }
-
-        public Task MarkMissingAsync(string identifier, string? region = null)
-        {
-            return Task.CompletedTask;
-        }
-
-        public Task ClearMissingAsync(string identifier)
-        {
-            return Task.CompletedTask;
-        }
-
-        public Task ClearTempCacheAsync()
-        {
-            return Task.CompletedTask;
-        }
-
-        public Task ClearExpiredMissingMarkersAsync()
-        {
-            return Task.CompletedTask;
+            Assert.Contains(returned!, r =>
+                string.Equals(r.Asin, "0563528885", StringComparison.OrdinalIgnoreCase));
         }
     }
 }
-

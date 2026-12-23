@@ -22,7 +22,9 @@ using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Domain.Utils
 {
-    public class FileUtilsTests
+    [Trait("Name", "FileUtilsTests")]
+    [Trait("Category", "Domain")]
+    public class FileUtilsTests : BaseTests
     {
         [Fact]
         public void GetUniqueDestinationPath_ReturnsSameIfNotExists()
@@ -140,7 +142,7 @@ namespace Listenarr.Tests.Features.Domain.Utils
         [Trait("Category", "Integration")]
         public void GetUniqueDestinationPath_WriteDeniedByAcl_OnWindows()
         {
-
+            // Given
             var dir = Path.Join(Path.GetTempPath(), "fu-acl-" + Guid.NewGuid());
             Directory.CreateDirectory(dir);
             var desired = Path.Join(dir, "blocked.mp3");
@@ -168,7 +170,7 @@ namespace Listenarr.Tests.Features.Domain.Utils
                 security.AddAccessRule(rule);
                 dirInfo.SetAccessControl(security);
 
-                // Generate unique path
+                // When
                 var result = FileUtils.GetUniqueDestinationPath(desired, File.Exists);
 
                 // Attempt to write to the result path - should throw UnauthorizedAccessException when ACL denies write
@@ -182,6 +184,7 @@ namespace Listenarr.Tests.Features.Domain.Utils
                     threw = true;
                 }
 
+                // Then
                 Assert.True(threw, "Expected UnauthorizedAccessException when writing to path in ACL-denied directory");
             }
             finally

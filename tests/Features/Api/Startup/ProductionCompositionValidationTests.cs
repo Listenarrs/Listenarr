@@ -221,6 +221,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
     [Fact]
     public async Task HttpClients_KeepSafePipelineAndAttemptDiagnosticsWithoutCredentials()
     {
+        // Given
         var contentRoot = CreateContentRoot();
         try
         {
@@ -261,9 +262,13 @@ public sealed class ProductionCompositionValidationTests : BaseTests
             const string webhookUrl = "https://discord.com/api/webhooks/private-id/private-credential";
             using var request = new HttpRequestMessage(HttpMethod.Post, webhookUrl);
             HttpDiagnosticContext.Create(HttpDiagnosticOperation.NotificationDelivery, webhookUrl).Apply(request);
+
+            // When
             using var response = await notifications.SendAsync(request);
             using var controlResponse = await control.GetAsync("https://private-host-marker.example/private-tracker-passkey?apikey=settings-key");
             using var imageResponse = await images.GetAsync("https://private-image-host.example/private-image-capability?signature=image-signature");
+
+            // Then
             Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(System.Net.HttpStatusCode.OK, controlResponse.StatusCode);
             handler.Protected().Verify("SendAsync", Times.Once(), ItExpr.Is<HttpRequestMessage>(message =>

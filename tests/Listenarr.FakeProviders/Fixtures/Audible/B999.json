@@ -1,0 +1,10 @@
+{
+  "product": {
+    "asin": "B999",
+    "title": "Cache Me",
+    "product_images": {
+      "500": "http://example.com/cacheme.jpg"
+    },
+    "runtime_length_min": 90
+  }
+}

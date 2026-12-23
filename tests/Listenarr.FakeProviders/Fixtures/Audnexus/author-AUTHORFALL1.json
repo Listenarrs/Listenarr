@@ -1,0 +1,9 @@
+{
+  "asin": "AUTHORFALL1",
+  "name": "Fallback Author",
+  "description": "Audnexus biography",
+  "image": "https://audnexus.example.com/andy-weir.jpg",
+  "similar": [
+    { "asin": "SIM123", "name": "Blake Crouch" }
+  ]
+}

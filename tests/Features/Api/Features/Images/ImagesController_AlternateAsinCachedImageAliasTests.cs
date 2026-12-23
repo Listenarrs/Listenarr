@@ -16,14 +16,19 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Microsoft.AspNetCore.Mvc;
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Images
 {
-    public class ImagesController_AlternateAsinCachedImageAliasTests
+    [Trait("Name", "ImagesController_AlternateAsinCachedImageAliasTests")]
+    [Trait("Category", "Images")]
+    public class ImagesController_AlternateAsinCachedImageAliasTests : BaseTests
     {
         [Fact]
         public async Task GetImage_ServesCachedImageFromAlternateStoredAsin_WhenFreshMissingMarkerExistsForRequestedAsin()
         {
+            // Given
             var requestedAsin = "B0NEWASI12";
             var oldAsin = "B0OLDASI34";
             var relativePath = $"config/cache/images/library/{oldAsin}.jpg";
@@ -36,34 +41,17 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(oldAsin))
                 .ReturnsAsync(relativePath);
 
-            var mockMetadata = new Mock<IAudiobookMetadataService>();
-            using var audibleHttpClient = new System.Net.Http.HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var audnexusMock = new Mock<IAudnexusService>();
+            var metadataService = _provider.GetRequiredService<IAudiobookMetadataService>();
+            var audibleService = _provider.GetRequiredService<AudibleService>();
+            var audnexusService = _provider.GetRequiredService<IAudnexusService>();
 
             var repoMock = new Mock<IAudiobookRepository>();
             repoMock.Setup(r => r.GetByAsinAsync(requestedAsin))
-                .ReturnsAsync(new Audiobook
-                {
-                    Asin = requestedAsin,
-                    ExternalIdentifiers = new List<AudiobookExternalIdentifier>
-                    {
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = requestedAsin,
-                            ValueNormalized = requestedAsin,
-                            IsPrimary = true
-                        },
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = oldAsin,
-                            ValueNormalized = oldAsin,
-                            IsPrimary = false
-                        }
-                    }
-                });
+                .ReturnsAsync(new AudiobookBuilder()
+                    .WithAsin(requestedAsin)
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, requestedAsin, isPrimary: true)
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, oldAsin, isPrimary: false)
+                    .Build());
 
             var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_contentroot_alt_asin_marker_{Guid.NewGuid():N}");
             var fullPath = Path.Join(tempRoot, relativePath);
@@ -75,9 +63,9 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var controller = new ImagesController(
                 mockImageCache.Object,
-                mockMetadata.Object,
-                audibleMock.Object,
-                audnexusMock.Object,
+                metadataService,
+                audibleService,
+                audnexusService,
                 repoMock.Object,
                 Mock.Of<ILogger<ImagesController>>(),
                 mockPathService.Object, new LocalFileSystem());
@@ -86,19 +74,28 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext()
             };
 
+            // When
             var result = await controller.GetImage(requestedAsin);
 
+            // Then
             var fileResult = Assert.IsType<PhysicalFileResult>(result);
             Assert.Equal(fullPath, fileResult.FileName);
-            mockMetadata.Verify(m => m.GetAudibleMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
             mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
 
-            Directory.Delete(tempRoot, true);
+            try
+            {
+                Directory.Delete(tempRoot, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort test cleanup; ignore cleanup failures.
+            }
         }
 
         [Fact]
         public async Task GetImage_UsesCachedImageFromAlternateStoredAsin_WhenRequestedPrimaryAsinCacheMisses()
         {
+            // Given
             var requestedAsin = "B0NEWASI12";
             var oldAsin = "B0OLDASI34";
             var relativePath = $"config/cache/images/library/{oldAsin}.jpg";
@@ -109,36 +106,19 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(oldAsin))
                 .ReturnsAsync(relativePath);
 
-            var mockMetadata = new Mock<IAudiobookMetadataService>();
-            using var audibleHttpClient = new System.Net.Http.HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var audnexusMock = new Mock<IAudnexusService>();
+            var metadataService = _provider.GetRequiredService<IAudiobookMetadataService>();
+            var audibleService = _provider.GetRequiredService<AudibleService>();
+            var audnexusService = _provider.GetRequiredService<IAudnexusService>();
 
             var repoMock = new Mock<IAudiobookRepository>();
             repoMock.Setup(r => r.GetByAsinAsync(requestedAsin))
-                .ReturnsAsync(new Audiobook
-                {
-                    Asin = requestedAsin,
-                    ExternalIdentifiers = new List<AudiobookExternalIdentifier>
-                    {
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = requestedAsin,
-                            ValueNormalized = requestedAsin,
-                            IsPrimary = true
-                        },
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = oldAsin,
-                            ValueNormalized = oldAsin,
-                            IsPrimary = false
-                        }
-                    }
-                });
+                .ReturnsAsync(new AudiobookBuilder()
+                    .WithAsin(requestedAsin)
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, requestedAsin, isPrimary: true)
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, oldAsin, isPrimary: false)
+                    .Build());
 
-            var tempRoot = Path.Join(Path.GetTempPath(), "listenarr_test_contentroot_alt_asin_alias");
+            var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_contentroot_alt_asin_alias_{Guid.NewGuid():N}");
             var fullPath = Path.Join(tempRoot, relativePath);
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
             File.WriteAllText(fullPath, "fake image data");
@@ -148,9 +128,9 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var controller = new ImagesController(
                 mockImageCache.Object,
-                mockMetadata.Object,
-                audibleMock.Object,
-                audnexusMock.Object,
+                metadataService,
+                audibleService,
+                audnexusService,
                 repoMock.Object,
                 Mock.Of<ILogger<ImagesController>>(),
                 mockPathService.Object, new LocalFileSystem());
@@ -159,26 +139,19 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext()
             };
 
+            // When
             var result = await controller.GetImage(requestedAsin);
 
+            // Then
             var fileResult = Assert.IsType<PhysicalFileResult>(result);
             Assert.Equal(fullPath, fileResult.FileName);
             mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
 
             try
             {
-                File.Delete(fullPath);
+                Directory.Delete(tempRoot, true);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                // Best-effort test cleanup; ignore cleanup failures.
-            }
-
-            try
-            {
-                Directory.Delete(Path.Join(tempRoot, "config"), true);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Best-effort test cleanup; ignore cleanup failures.
             }

@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Text.Json;
+using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,19 +35,14 @@ namespace Listenarr.Tests.Features.Api.Features.Search
     [Trait("Category", "Api")]
     public class SearchResponseMapperSeriesFallbackTests : BaseTests
     {
-        private static SearchResponseMapper MapperWithNoAudibleLookup()
+        private SearchResponseMapper MapperWithNoAudibleLookup()
         {
-            var metadataService = new Mock<IAudiobookMetadataService>();
-            metadataService
-                .Setup(s => s.GetAudibleMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync((AudibleBookResponse?)null);
-
             return new SearchResponseMapper(
-                metadataService.Object,
+                _provider.GetRequiredService<IAudiobookMetadataService>(),
                 NullLogger<SearchResponseMapper>.Instance);
         }
 
-        private static async Task<JsonElement> MapAsync(MetadataSearchResult md)
+        private async Task<JsonElement> MapAsync(MetadataSearchResult md)
         {
             var mapped = await MapperWithNoAudibleLookup()
                 .MapMetadataResultToAudibleAsync(md, "us", new DefaultHttpContext());
@@ -54,32 +50,39 @@ namespace Listenarr.Tests.Features.Api.Features.Search
             return JsonSerializer.SerializeToElement(mapped);
         }
 
-        private static MetadataSearchResult SheAndAllan() => new()
-        {
-            Asin = "B00CQ5WAXW",
-            Title = "She And Allan",
-            Author = "H. Rider Haggard",
-            Series = "Ayesha",
-            SeriesNumber = "0",
-        };
+        private static MetadataSearchResult SheAndAllan() => new MetadataSearchResultBuilder()
+            .WithAsin("B00CQ5WAXW")
+            .WithTitle("She And Allan")
+            .WithAuthor("H. Rider Haggard")
+            .WithSeries("Ayesha")
+            .WithSeriesNumber("0")
+            .Build();
 
         [Fact]
         public async Task SeriesFallback_ReportsNoSeriesIdentifier()
         {
-            var element = await MapAsync(SheAndAllan());
+            // Given a metadata result whose Audible product has no fixture
+            var metadata = SheAndAllan();
 
+            // When the result is mapped to the Audible response shape
+            var element = await MapAsync(metadata);
+
+            // Then the series fallback reports no series identifier
             var series = Assert.Single(element.GetProperty("series").EnumerateArray().ToList());
-
             Assert.Equal(JsonValueKind.Null, series.GetProperty("asin").ValueKind);
         }
 
         [Fact]
         public async Task SeriesFallback_StillCarriesTheNameAndPosition()
         {
-            var element = await MapAsync(SheAndAllan());
+            // Given a metadata result with a series name and position
+            var metadata = SheAndAllan();
 
+            // When the result is mapped to the Audible response shape
+            var element = await MapAsync(metadata);
+
+            // Then the series fallback keeps the name and position
             var series = Assert.Single(element.GetProperty("series").EnumerateArray().ToList());
-
             Assert.Equal("Ayesha", series.GetProperty("name").GetString());
             Assert.Equal("0", series.GetProperty("position").GetString());
         }
@@ -92,10 +95,14 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task AuthorFallback_AlsoReportsNoIdentifier()
         {
-            var element = await MapAsync(SheAndAllan());
+            // Given a metadata result with an author name
+            var metadata = SheAndAllan();
 
+            // When the result is mapped to the Audible response shape
+            var element = await MapAsync(metadata);
+
+            // Then the author fallback reports no author identifier
             var author = Assert.Single(element.GetProperty("authors").EnumerateArray().ToList());
-
             Assert.Equal(JsonValueKind.Null, author.GetProperty("asin").ValueKind);
             Assert.Equal("H. Rider Haggard", author.GetProperty("name").GetString());
         }
@@ -103,45 +110,48 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task NoSeries_ReportsAnEmptySeriesList()
         {
-            var md = SheAndAllan();
-            md.Series = null;
-            md.SeriesNumber = null;
+            // Given a metadata result without a series
+            var metadata = new MetadataSearchResultBuilder()
+                .WithAsin("B00CQ5WAXW")
+                .WithTitle("She And Allan")
+                .WithAuthor("H. Rider Haggard")
+                .Build();
 
-            var element = await MapAsync(md);
+            // When the result is mapped to the Audible response shape
+            var element = await MapAsync(metadata);
 
+            // Then the fallback series list is empty
             Assert.Empty(element.GetProperty("series").EnumerateArray().ToList());
         }
 
         [Theory]
-        [InlineData(null)]
-        [InlineData("")]
-        [InlineData("covers/relative.jpg")]
-        [InlineData("/api/v1/images/B00REL001")]
-        public async Task AudibleMetadata_RelativeImageUrl_DoesNotStartBackgroundDownload(string? imageUrl)
+        [InlineData("B00REL001")]
+        [InlineData("B00REL002")]
+        [InlineData("B00REL003")]
+        [InlineData("B00REL004")]
+        public async Task AudibleMetadata_RelativeImageUrl_DoesNotStartBackgroundDownload(string asin)
         {
-            var metadataService = new Mock<IAudiobookMetadataService>();
-            metadataService.Setup(s => s.GetAudibleMetadataAsync("B00REL001", "us", true))
-                .ReturnsAsync(new AudibleBookResponse
-                {
-                    Asin = "B00REL001",
-                    Title = "Relative Cover",
-                    ImageUrl = imageUrl
-                });
+            // Given Audible fixture metadata with a blank, relative, or API-relative image URL
+            var metadataService = _provider.GetRequiredService<IAudiobookMetadataService>();
             var imageCache = new Mock<IImageCacheService>();
-            imageCache.Setup(c => c.GetCachedImagePathAsync("B00REL001")).ReturnsAsync((string?)null);
-
+            imageCache.Setup(c => c.GetCachedImagePathAsync(asin)).ReturnsAsync((string?)null);
             var mapper = new SearchResponseMapper(
-                metadataService.Object,
+                metadataService,
                 NullLogger<SearchResponseMapper>.Instance,
                 imageCache.Object);
 
+            // When the metadata result is mapped to the Audible response shape
             var mapped = await mapper.MapMetadataResultToAudibleAsync(
-                new MetadataSearchResult { Asin = "B00REL001", Title = "Relative Cover" },
+                new MetadataSearchResultBuilder()
+                    .WithAsin(asin)
+                    .WithTitle("Relative Cover")
+                    .Build(),
                 "us",
                 new DefaultHttpContext());
 
+            // Then the mapper serves the API image path and starts no background download
             var element = JsonSerializer.SerializeToElement(mapped);
-            Assert.Equal("/api/v1/images/B00REL001", element.GetProperty("imageUrl").GetString());
+            Assert.Equal($"/api/v1/images/{asin}", element.GetProperty("imageUrl").GetString());
             imageCache.Verify(
                 c => c.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()),
                 Times.Never);

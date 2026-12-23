@@ -5,11 +5,17 @@ namespace Listenarr.Tests.Builders
     {
         private readonly SeriesCatalogFetchResult _result = new();
 
-        public SeriesCatalogFetchResultBuilder WithSeries(string name, string? asin = null)
+        public SeriesCatalogFetchResultBuilder WithSeries(
+            string name,
+            string? asin = null,
+            string? description = null,
+            string? image = null)
         {
             _result.Series = new SeriesLookupItemBuilder()
                 .WithName(name)
                 .WithAsin(asin)
+                .WithDescription(description)
+                .WithImage(image)
                 .Build();
 
             return this;

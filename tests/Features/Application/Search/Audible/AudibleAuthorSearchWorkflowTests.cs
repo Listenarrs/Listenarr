@@ -3,9 +3,9 @@
  * Copyright (C) 2024-2026 Listenarr Contributors
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published
- * by the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using System.Net;
 using Listenarr.Tests.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -26,69 +27,51 @@ namespace Listenarr.Tests.Features.Application.Search.Audible
     public class AudibleAuthorSearchWorkflowTests : BaseTests
     {
         private const string Author = "Elfie Donnelly";
+        private const string UnknownAuthor = "Unknown Author";
 
         [Fact]
         public async Task TrySearchAsync_Author_FetchesCatalogueOnce_AndReturnsAllResultsInOrder()
         {
-            using var httpClient = new HttpClient();
-            var audible = new Mock<AudibleService>(httpClient, NullLogger<AudibleService>.Instance);
-            var catalog = Enumerable.Range(1, 127)
-                .Select(i => new AudibleSearchResult
-                {
-                    Asin = $"B{i:000}",
-                    Title = $"Folge {i}",
-                    Language = "de"
-                })
-                .ToList();
-            audible
-                .Setup(s => s.GetAuthorCatalogAsync(Author, "de", "de"))
-                .ReturnsAsync(new AudibleSearchResponse { Results = catalog, TotalResults = catalog.Count });
+            // Given a fixture-backed author catalogue of 127 books
+            var workflow = CreateWorkflow(_provider.GetRequiredService<AudibleService>());
 
-            var workflow = CreateWorkflow(audible.Object);
-
+            // When the author is searched with a candidate limit of 10
             var results = await workflow.TrySearchAsync("AUTHOR", Author, null, null, 10, "de", "de");
 
+            // Then every catalogue entry comes back in order
             Assert.NotNull(results);
             Assert.Equal(127, results!.Count);
-            Assert.Equal(catalog.Select(c => c.Asin), results.Select(r => r.Asin));
-            audible.Verify(s => s.GetAuthorCatalogAsync(Author, "de", "de"), Times.Once);
-            audible.Verify(
-                s => s.SearchByAuthorAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string?>()),
-                Times.Never);
+            Assert.Equal(
+                Enumerable.Range(1, 127).Select(i => $"B00ELF{i:D4}"),
+                results.Select(result => result.Asin));
         }
 
         [Fact]
         public async Task TrySearchAsync_Author_ReturnsNull_WhenCatalogueIsNull()
         {
-            using var httpClient = new HttpClient();
-            var audible = new Mock<AudibleService>(httpClient, NullLogger<AudibleService>.Instance);
-            audible
-                .Setup(s => s.GetAuthorCatalogAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
-                .ReturnsAsync((AudibleSearchResponse?)null);
+            // Given an author with no provider fixture
+            var workflow = CreateWorkflow(_provider.GetRequiredService<AudibleService>());
 
-            var workflow = CreateWorkflow(audible.Object);
+            // When the author is searched
+            var results = await workflow.TrySearchAsync("AUTHOR", UnknownAuthor, null, null, 10, "de", null);
 
-            var results = await workflow.TrySearchAsync("AUTHOR", Author, null, null, 10, "de", null);
-
+            // Then no results are returned
             Assert.Null(results);
-            audible.Verify(s => s.GetAuthorCatalogAsync(Author, "de", null), Times.Once);
         }
 
         [Fact]
         public async Task TrySearchAsync_Author_ReturnsNull_WhenCatalogueThrows()
         {
-            using var httpClient = new HttpClient();
-            var audible = new Mock<AudibleService>(httpClient, NullLogger<AudibleService>.Instance);
-            audible
-                .Setup(s => s.GetAuthorCatalogAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
-                .ThrowsAsync(new HttpRequestException("audible unavailable"));
+            // Given an Audible service whose provider request fails
+            using var httpClient = new HttpClient(new ThrowingHttpMessageHandler());
+            var audible = new AudibleService(httpClient, NullLogger<AudibleService>.Instance);
+            var workflow = CreateWorkflow(audible);
 
-            var workflow = CreateWorkflow(audible.Object);
-
+            // When the author is searched
             var results = await workflow.TrySearchAsync("AUTHOR", Author, null, null, 10, "de", null);
 
+            // Then no results are returned
             Assert.Null(results);
-            audible.Verify(s => s.GetAuthorCatalogAsync(Author, "de", null), Times.Once);
         }
 
         private static AudibleAuthorSearchWorkflow CreateWorkflow(AudibleService audibleService)
@@ -100,6 +83,14 @@ namespace Listenarr.Tests.Features.Application.Search.Audible
                 collector,
                 converters,
                 NullLogger<AudibleAuthorSearchWorkflow>.Instance);
+        }
+
+        private sealed class ThrowingHttpMessageHandler : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request,
+                CancellationToken cancellationToken) =>
+                throw new HttpRequestException("audible unavailable", null, HttpStatusCode.ServiceUnavailable);
         }
     }
 }

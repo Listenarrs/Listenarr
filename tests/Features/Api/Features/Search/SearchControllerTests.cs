@@ -17,41 +17,48 @@
  */
 using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Search
 {
-    public class SearchControllerTests
+    [Trait("Name", "SearchControllerTests")]
+    [Trait("Category", "Search")]
+    public class SearchControllerTests : BaseTests
     {
-        private static readonly HttpClient SharedAudibleHttpClient = new();
+        private AudibleService AudibleService => _provider.GetRequiredService<AudibleService>();
 
-        private static Mock<AudibleService> CreateAudibleServiceMock()
-        {
-            return new Mock<AudibleService>(SharedAudibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-        }
+        private IAudiobookMetadataService MetadataService =>
+            _provider.GetRequiredService<IAudiobookMetadataService>();
 
         [Fact]
         public async Task IntelligentSearch_ReturnsEnrichedResults()
         {
-            // Arrange
+            // Given a search service that returns one sample result
             var sample = new List<MetadataSearchResult>
             {
-                new MetadataSearchResult { Id = "1", Title = "Sample", Asin = "B000000000" }
+                new MetadataSearchResultBuilder()
+                    .WithId("1")
+                    .WithTitle("Sample")
+                    .WithAsin("B000000000")
+                    .Build()
             };
 
             // Use a minimal test implementation of ISearchService to avoid expression-tree issues with optional parameters in Moq
             var mockService = new TestSearchServiceForIntelligent(sample);
 
-            var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = CreateAudibleServiceMock();
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-            var controller = new SearchController(mockService, logger, mockAudibleService.Object, mockMetadataService.Object);
+            var controller = new SearchController(
+                mockService,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService);
             // Provide a default HttpContext so RequestAborted can be accessed in the controller
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act
+            // When
             var actionResult = await controller.IntelligentSearch("query");
 
-            // Assert
+            // Then
             List<MetadataSearchResult>? returned = null;
             if (actionResult.Value != null)
             {
@@ -70,31 +77,37 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task IntelligentSearch_CachesImages_WhenAsinAndImageUrlPresent()
         {
-            // Arrange
+            // Given a search service that returns one result with an external cover URL
             var mockService = new Mock<ISearchService>();
             var sample = new List<MetadataSearchResult>
             {
-                new MetadataSearchResult { Id = "1", Title = "Sample", Asin = "B00001", ImageUrl = "http://cdn.example/cover.jpg" }
+                new MetadataSearchResultBuilder()
+                    .WithId("1")
+                    .WithTitle("Sample")
+                    .WithAsin("B00001")
+                    .WithImageUrl("http://cdn.example/cover.jpg")
+                    .Build()
             };
             mockService.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(sample);
             // Also support legacy SearchAsync call sites in tests that expect SearchResult lists
             mockService.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<List<string>?>(), It.IsAny<SearchSortBy>(), It.IsAny<SearchSortDirection>(), It.IsAny<bool>())).ReturnsAsync(new List<SearchResult>());
 
-            var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = CreateAudibleServiceMock();
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(It.IsAny<string>())).ReturnsAsync((string?)null);
             mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync("config/cache/images/B00001.jpg");
 
-            var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object, imageCacheService: mockImageCache.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService,
+                imageCacheService: mockImageCache.Object);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act
+            // When
             var actionResult = await controller.IntelligentSearch("query");
 
-            // Assert
+            // Then
             List<MetadataSearchResult>? returned = null;
             if (actionResult.Value != null)
             {
@@ -113,29 +126,35 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task Search_CachesImage_WhenAlreadyCached_DoesNotDownload()
         {
-            // Arrange
+            // Given a result whose image is already cached
             var mockService = new Mock<ISearchService>();
             var sample = new List<MetadataSearchResult>
             {
-                new MetadataSearchResult { Id = "1", Title = "Sample", Asin = "B00001", ImageUrl = "http://cdn.example/cover.jpg" }
+                new MetadataSearchResultBuilder()
+                    .WithId("1")
+                    .WithTitle("Sample")
+                    .WithAsin("B00001")
+                    .WithImageUrl("http://cdn.example/cover.jpg")
+                    .Build()
             };
             mockService.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(sample);
-
-            var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = CreateAudibleServiceMock();
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(It.IsAny<string>())).ReturnsAsync("config/cache/images/B00001.jpg");
             mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync("config/cache/images/B00001.jpg");
 
-            var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object, imageCacheService: mockImageCache.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService,
+                imageCacheService: mockImageCache.Object);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act
+            // When
             var actionResult = await controller.IntelligentSearch("query");
 
-            // Assert
+            // Then
             List<MetadataSearchResult>? returned = null;
             if (actionResult.Value != null)
             {
@@ -155,20 +174,21 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task SearchAudibleByTitleAndAuthor_ReturnsBadRequest_WhenMissingParameters()
         {
-            // Arrange
+            // Given an advanced search request with no title or author
             var mockService = new Mock<ISearchService>();
-            var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = CreateAudibleServiceMock();
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-            var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act
+            // When
             var req = new SearchRequest { Mode = SearchMode.Advanced, Title = null, Author = null };
             var reqJson = System.Text.Json.JsonSerializer.SerializeToElement(req);
             var actionResult = await controller.Search(reqJson);
 
-            // Assert
+            // Then
             Assert.NotNull(actionResult.Result);
             Assert.IsType<BadRequestObjectResult>(actionResult.Result);
         }
@@ -176,9 +196,16 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task SearchAudibleByTitleAndAuthor_ReturnsResults_WhenTitleProvided()
         {
-            // Arrange
+            // Given an advanced search where the search service returns the B123 fixture book
             var mockService = new Mock<ISearchService>();
-            mockService.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(new List<MetadataSearchResult> { new MetadataSearchResult { Asin = "B123", Title = "Test Book", ImageUrl = "http://example.com/cover.jpg" } });
+            mockService.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(new List<MetadataSearchResult>
+            {
+                new MetadataSearchResultBuilder()
+                    .WithAsin("B123")
+                    .WithTitle("Test Book")
+                    .WithImageUrl("http://example.com/cover.jpg")
+                    .Build()
+            });
 
             // Also add a test to ensure indexer results are returned in the new DTO shape
             mockService.Setup(s => s.SearchAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<List<string>?>(), It.IsAny<SearchSortBy>(), It.IsAny<SearchSortDirection>(), It.IsAny<bool>())).ReturnsAsync(new List<SearchResult> {
@@ -198,29 +225,22 @@ namespace Listenarr.Tests.Features.Api.Features.Search
                     PublishedDate = "2010-01-21T00:05:36Z",
                     DownloadType = "Torrent"
                 }
-            }); var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = new FakeAudibleService(new AudibleSearchResponse
-            {
-                Results = new System.Collections.Generic.List<AudibleSearchResult>
-                {
-                    new AudibleSearchResult { Asin = "B123", Title = "Test Book", ImageUrl = "http://example.com/cover.jpg", LengthMinutes = 90 }
-                },
-                TotalResults = 1
             });
-            // (FakeAudibleService returns the sample response)
-
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-            mockMetadataService.Setup(m => m.GetAudibleMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync(new AudibleBookResponse { Asin = "B123", Title = "Test Book", ImageUrl = "http://example.com/cover.jpg", LengthMinutes = 90 });
-
+            var logger = Mock.Of<ILogger<SearchController>>();
             var mockImageCache = new Mock<IImageCacheService>();
             // Simulate not cached initially, then a successful download
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(It.IsAny<string>())).ReturnsAsync((string?)null);
             mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync("config/cache/images/temp/B123.jpg");
 
-            var controller = new SearchController(mockService.Object, logger, mockAudibleService, mockMetadataService.Object, imageCacheService: mockImageCache.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                logger,
+                AudibleService,
+                MetadataService,
+                imageCacheService: mockImageCache.Object);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act
+            // When
             var req = new SearchRequest { Mode = SearchMode.Advanced, Title = "Test", Author = "Author", Pagination = new Pagination { Page = 1, Limit = 10 } };
             var reqJson = System.Text.Json.JsonSerializer.SerializeToElement(req);
             var actionResult = await controller.Search(reqJson);
@@ -244,7 +264,7 @@ namespace Listenarr.Tests.Features.Api.Features.Search
                 Source = "MyAnonamouse"
             };
             mockService2.Setup(s => s.SearchIndexerResultsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<SearchRequest?>())).ReturnsAsync(new List<Listenarr.Domain.Search.IndexerSearchResult> { mamResult });
-            var controller2 = new SearchController(mockService2.Object, logger, mockAudibleService, mockMetadataService.Object);
+            var controller2 = new SearchController(mockService2.Object, logger, AudibleService, MetadataService);
             controller2.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
             var apiResult = await controller2.SearchByApi("1", "Dune Frank Herbert");
             Assert.NotNull(apiResult.Result ?? apiResult.Value);
@@ -272,7 +292,7 @@ namespace Listenarr.Tests.Features.Api.Features.Search
             // New test: when caller provides MAM query params, they are passed into SearchIndexerResultsAsync as a SearchRequest
             var mockService3 = new Mock<ISearchService>();
             mockService3.Setup(s => s.SearchIndexerResultsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<SearchRequest?>())).ReturnsAsync(new List<Listenarr.Domain.Search.IndexerSearchResult>());
-            var controller3 = new SearchController(mockService3.Object, logger, mockAudibleService, mockMetadataService.Object);
+            var controller3 = new SearchController(mockService3.Object, logger, AudibleService, MetadataService);
             controller3.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
             // Call with mamFilter and mamSearchInFilenames set via query params
@@ -285,7 +305,7 @@ namespace Listenarr.Tests.Features.Api.Features.Search
             mockService3.Verify(s => s.SearchIndexerResultsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.Is<SearchRequest?>(r => r != null && r.MyAnonamouse != null && r.MyAnonamouse.EnrichResults == true && r.MyAnonamouse.EnrichTopResults == 2)), Times.Once);
 
 
-            // Assert
+            // Then
             var audibleReturned = actionResult.Value as AudibleSearchResponse;
             if (audibleReturned == null && actionResult.Result is OkObjectResult ok)
                 audibleReturned = ok.Value as AudibleSearchResponse;
@@ -364,33 +384,21 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task SearchAudibleByTitleAndAuthor_FallsBackToTitleOnly_WhenAuthorMissing()
         {
-            // Arrange
+            // Given an advanced search with a title and an empty author
             var mockService = new Mock<ISearchService>();
-            var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = CreateAudibleServiceMock();
-            var sampleResponse = new AudibleSearchResponse
-            {
-                Results =
-                [
-                    new() { Asin = "BHP1", Title = "Harry Potter and the Test", Language = "english" },
-                    new() { Asin = "BHP2", Title = "Harry Potter en Français", Language = "french" }
-                ],
-                TotalResults = 2
-            };
-
-            mockAudibleService.Setup(a => a.SearchByTitleAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(sampleResponse);
-
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-
-            var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act: provide title and empty author, and nonstandard region 'english' to exercise normalization
+            // When
             var req = new SearchRequest { Mode = SearchMode.Advanced, Title = "Harry Potter", Author = string.Empty, Pagination = new Pagination { Page = 1, Limit = 50 }, Region = "us", Language = "english" };
             var reqJson = System.Text.Json.JsonSerializer.SerializeToElement(req);
             var actionResult = await controller.Search(reqJson);
 
-            // Assert
+            // Then
             if (actionResult.Result is OkObjectResult ok)
                 Assert.NotNull(ok.Value);
             else
@@ -408,33 +416,21 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task SearchAudible_FiltersByLanguage_WhenProvided()
         {
-            // Arrange
+            // Given an advanced search that requests only English results
             var mockService = new Mock<ISearchService>();
-            var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = CreateAudibleServiceMock();
-            var sampleResponse = new AudibleSearchResponse
-            {
-                Results = new System.Collections.Generic.List<AudibleSearchResult>
-                {
-                    new AudibleSearchResult { Asin = "B1", Title = "One", Language = "english" },
-                    new AudibleSearchResult { Asin = "B2", Title = "Deux", Language = "french" }
-                },
-                TotalResults = 2
-            };
-
-            mockAudibleService.Setup(a => a.SearchBooksAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(sampleResponse);
-
-
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-            var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act: request only English results
+            // When
             var req = new SearchRequest { Mode = SearchMode.Advanced, Title = "Harry Potter", Pagination = new Pagination { Page = 1, Limit = 50 }, Region = "us", Language = "english" };
             var reqJson = System.Text.Json.JsonSerializer.SerializeToElement(req);
             var actionResult = await controller.Search(reqJson);
 
-            // Assert
+            // Then
             if (actionResult.Result is OkObjectResult ok)
                 Assert.NotNull(ok.Value);
             else
@@ -450,31 +446,21 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task SearchAudible_NormalizesRuntimeFields_ReturnsRuntimeLengthMin()
         {
-            // Arrange
+            // Given an advanced search for a runtime normalization scenario
             var mockService = new Mock<ISearchService>();
-            var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = CreateAudibleServiceMock();
-            var sampleResponse = new AudibleSearchResponse
-            {
-                Results = new System.Collections.Generic.List<AudibleSearchResult>
-                {
-                    new AudibleSearchResult { Asin = "BRT1", Title = "Run Time Test", LengthMinutes = 123 }
-                },
-                TotalResults = 1
-            };
-
-            mockAudibleService.Setup(a => a.SearchBooksAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(sampleResponse);
-
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-            var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act
+            // When
             var req = new SearchRequest { Mode = SearchMode.Advanced, Title = "Run Time Test", Pagination = new Pagination { Page = 1, Limit = 50 }, Region = "us" };
             var reqJson = System.Text.Json.JsonSerializer.SerializeToElement(req);
             var actionResult = await controller.Search(reqJson);
 
-            // Assert
+            // Then
             if (actionResult.Result is OkObjectResult ok)
                 Assert.NotNull(ok.Value);
             else
@@ -494,24 +480,27 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task SearchAudibleByTitleAndAuthor_AggregatesPages_TitleOnly()
         {
-            // Arrange
+            // Given the unified intelligent pipeline returns 50 metadata candidates for a title-only request
             var mockService = new Mock<ISearchService>();
-            var logger = Mock.Of<ILogger<SearchController>>();
-
-            // Arrange: unified intelligent pipeline returns 50 metadata candidates for the title-only request
-            var pagedResults = Enumerable.Range(1, 50).Select(i => new MetadataSearchResult { Asin = $"P1_{i}", Title = "Paginated" }).ToList();
+            var pagedResults = Enumerable.Range(1, 50).Select(i => new MetadataSearchResultBuilder()
+                .WithAsin($"P1_{i}")
+                .WithTitle("Paginated")
+                .Build()).ToList();
             mockService.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(pagedResults);
 
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-            var controller = new SearchController(mockService.Object, logger, CreateAudibleServiceMock().Object, mockMetadataService.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act
+            // When
             var req = new SearchRequest { Mode = SearchMode.Advanced, Title = "Paginated", Author = string.Empty, Pagination = new Pagination { Page = 1, Limit = 50 }, Region = "us" };
             var reqJson = System.Text.Json.JsonSerializer.SerializeToElement(req);
             var actionResult = await controller.Search(reqJson);
 
-            // Assert: controller returns a flattened list of SearchResult for advanced searches
+            // Then controller returns a flattened list of SearchResult for advanced searches
             // Unified API may return a JSON array of Audible-like results for metadata candidates
             object? raw = null;
             if (actionResult.Value != null) raw = actionResult.Value;
@@ -530,34 +519,21 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task SearchAudible_PreservesTotalResults_WhenLanguageFilterApplied()
         {
-            // Arrange
+            // Given an advanced search that requests only English results
             var mockService = new Mock<ISearchService>();
-            var logger = Mock.Of<ILogger<SearchController>>();
-            var mockAudibleService = CreateAudibleServiceMock();
-            var sampleResponse = new AudibleSearchResponse
-            {
-                Results = new List<AudibleSearchResult>
-                {
-                    new AudibleSearchResult { Asin = "BX1", Title = "One", Language = "english" },
-                    new AudibleSearchResult { Asin = "BX2", Title = "Deux", Language = "french" }
-                },
-                TotalResults = 50 // provider indicates 50 results exist across pages
-            };
-
-            mockAudibleService.Setup(a => a.SearchBooksAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(sampleResponse);
-
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-
-
-            var controller = new SearchController(mockService.Object, logger, mockAudibleService.Object, mockMetadataService.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act: request only English results
+            // When
             var req = new SearchRequest { Mode = SearchMode.Advanced, Title = "Harry Potter", Pagination = new Pagination { Page = 1, Limit = 50 }, Region = "us", Language = "english" };
             var reqJson = System.Text.Json.JsonSerializer.SerializeToElement(req);
             var actionResult = await controller.Search(reqJson);
 
-            // Assert
+            // Then
             if (actionResult.Result is OkObjectResult ok)
                 Assert.NotNull(ok.Value);
             else
@@ -572,29 +548,36 @@ namespace Listenarr.Tests.Features.Api.Features.Search
         [Fact]
         public async Task AdvancedSearch_TitleAuthor_EnsuresImagesAreCached()
         {
-            // Arrange: unified intelligent pipeline returns an audible-like result that needs image caching
+            // Given the unified intelligent pipeline returns a fixture-backed result that needs image caching
             var mockService = new Mock<ISearchService>();
-            var intelligentResult = new List<MetadataSearchResult> { new MetadataSearchResult { Asin = "B999", Title = "Cache Me", ImageUrl = "http://example.com/cacheme.jpg" } };
+            var intelligentResult = new List<MetadataSearchResult>
+            {
+                new MetadataSearchResultBuilder()
+                    .WithAsin("B999")
+                    .WithTitle("Cache Me")
+                    .WithImageUrl("http://example.com/cacheme.jpg")
+                    .Build()
+            };
             mockService.Setup(s => s.IntelligentSearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<double>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(intelligentResult);
-
-            var mockMetadataService = new Mock<IAudiobookMetadataService>();
-            mockMetadataService.Setup(m => m.GetAudibleMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync(new AudibleBookResponse { Asin = "B999", Title = "Cache Me", ImageUrl = "http://example.com/cacheme.jpg", LengthMinutes = 90 });
 
             var mockImageCache = new Mock<IImageCacheService>();
             mockImageCache.Setup(m => m.GetCachedImagePathAsync(It.IsAny<string>())).ReturnsAsync((string?)null);
             mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>())).ReturnsAsync("config/cache/images/temp/B999.jpg");
 
-            var logger = Mock.Of<ILogger<SearchController>>();
-
-            var controller = new SearchController(mockService.Object, logger, CreateAudibleServiceMock().Object, mockMetadataService.Object, imageCacheService: mockImageCache.Object);
+            var controller = new SearchController(
+                mockService.Object,
+                Mock.Of<ILogger<SearchController>>(),
+                AudibleService,
+                MetadataService,
+                imageCacheService: mockImageCache.Object);
             controller.ControllerContext = new ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() };
 
-            // Act
+            // When
             var req = new SearchRequest { Mode = SearchMode.Advanced, Title = "Cache Me", Author = "Nobody" };
             var reqJson = System.Text.Json.JsonSerializer.SerializeToElement(req);
             var actionResult = await controller.Search(reqJson);
 
-            // Assert: controller returns flattened list of SearchResult for advanced searches
+            // Then controller returns flattened list of SearchResult for advanced searches
             // unified advanced search returns Audible-like JSON for metadata results
             object? raw = null;
             if (actionResult.Value != null) raw = actionResult.Value;
@@ -610,23 +593,6 @@ namespace Listenarr.Tests.Features.Api.Features.Search
             var first = resultsEl2[0];
             Assert.Equal("B999", first.GetProperty("asin").GetString());
             Assert.Equal("/api/v1/images/B999", first.GetProperty("imageUrl").GetString());
-        }
-    }
-
-    // Fake audible service that returns a predetermined response for paged title+author searches
-    internal class FakeAudibleService : AudibleService
-    {
-        private readonly AudibleSearchResponse _response;
-
-        public FakeAudibleService(AudibleSearchResponse response)
-            : base(new System.Net.Http.HttpClient(), Mock.Of<ILogger<AudibleService>>())
-        {
-            _response = response;
-        }
-
-        public override Task<AudibleSearchResponse?> SearchByTitleAndAuthorPagedAsync(string title, string author, int page = 1, int limit = 100, string region = "us", string? language = null)
-        {
-            return Task.FromResult<AudibleSearchResponse?>(_response);
         }
     }
 

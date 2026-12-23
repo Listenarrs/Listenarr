@@ -1,0 +1,9 @@
+{
+  "product": {
+    "asin": "BTESTASIN",
+    "title": "Metadata Cover",
+    "product_images": {
+      "500": "https://audnexus.covers/cover.jpg"
+    }
+  }
+}

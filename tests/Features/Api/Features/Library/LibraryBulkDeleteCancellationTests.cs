@@ -1,3 +1,4 @@
+using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
 using Microsoft.AspNetCore.Mvc;
 
@@ -13,11 +14,10 @@ public sealed class LibraryBulkDeleteCancellationTests : BaseTests
     {
         // Given
         const int audiobookId = 4201;
-        var audiobook = new Audiobook
-        {
-            Id = audiobookId,
-            Title = "Cancelable bulk delete"
-        };
+        var audiobook = new AudiobookBuilder()
+            .WithId(audiobookId)
+            .WithTitle("Cancelable bulk delete")
+            .Build();
         var preflightStarted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var releasePreflight = new TaskCompletionSource<Audiobook?>(
@@ -63,11 +63,10 @@ public sealed class LibraryBulkDeleteCancellationTests : BaseTests
     {
         // Given
         const int audiobookId = 4203;
-        var audiobook = new Audiobook
-        {
-            Id = audiobookId,
-            Title = "Committed bulk delete cancellation"
-        };
+        var audiobook = new AudiobookBuilder()
+            .WithId(audiobookId)
+            .WithTitle("Committed bulk delete cancellation")
+            .Build();
         using var cancellation = new CancellationTokenSource();
         var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
         repository.Setup(service => service.GetForUpdateSnapshotAsync(
@@ -118,11 +117,10 @@ public sealed class LibraryBulkDeleteCancellationTests : BaseTests
         // Given
         const int firstId = 4204;
         const int secondId = 4205;
-        var first = new Audiobook
-        {
-            Id = firstId,
-            Title = "Committed first bulk delete"
-        };
+        var first = new AudiobookBuilder()
+            .WithId(firstId)
+            .WithTitle("Committed first bulk delete")
+            .Build();
         using var cancellation = new CancellationTokenSource();
         var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
         repository.Setup(service => service.GetForUpdateSnapshotAsync(
@@ -180,12 +178,11 @@ public sealed class LibraryBulkDeleteCancellationTests : BaseTests
     {
         // Given
         const int audiobookId = 4202;
-        var audiobook = new Audiobook
-        {
-            Id = audiobookId,
-            Title = "Committed bulk delete",
-            Asin = "BULKCANCEL"
-        };
+        var audiobook = new AudiobookBuilder()
+            .WithId(audiobookId)
+            .WithTitle("Committed bulk delete")
+            .WithAsin("BULKCANCEL")
+            .Build();
         var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
         repository.Setup(service => service.GetForUpdateSnapshotAsync(
                 audiobookId,
@@ -240,13 +237,12 @@ public sealed class LibraryBulkDeleteCancellationTests : BaseTests
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         await File.WriteAllBytesAsync(fullPath, new byte[] { 1, 2, 3, 4 });
 
-        var audiobook = new Audiobook
-        {
-            Id = audiobookId,
-            Title = "Bulk delete cached image",
-            Asin = useAsin ? identifier : null,
-            ImageUrl = useAsin ? null : "/" + relativePath
-        };
+        var audiobook = new AudiobookBuilder()
+            .WithId(audiobookId)
+            .WithTitle("Bulk delete cached image")
+            .WithAsin(useAsin ? identifier : null)
+            .WithImageUrl(useAsin ? null : "/" + relativePath)
+            .Build();
         var repository = new Mock<IAudiobookRepository>(MockBehavior.Strict);
         repository.Setup(service => service.GetForUpdateSnapshotAsync(
                 audiobookId,

@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using System.Text.Json;
+using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
 using Microsoft.AspNetCore.Mvc;
 
@@ -29,13 +30,13 @@ namespace Listenarr.Tests.Features.Api.Features.Library
         [Fact]
         public async Task GetByIdAsync_AppendsCacheVersionToCachedImageUrl()
         {
+            // Given
             const string cachePath = "/config/cache/images/library/BOOK1.jpg";
-            var audiobook = new Audiobook
-            {
-                Id = 1,
-                Title = "Cached cover",
-                ImageUrl = cachePath
-            };
+            var audiobook = new AudiobookBuilder()
+                .WithId(1)
+                .WithTitle("Cached cover")
+                .WithImageUrl(cachePath)
+                .Build();
             var repository = new Mock<IAudiobookRepository>();
             repository.Setup(r => r.GetByIdAsync(1))
                 .ReturnsAsync(audiobook);
@@ -46,8 +47,10 @@ namespace Listenarr.Tests.Features.Api.Features.Library
                 Mock.Of<IAudiobookFileRepository>(),
                 imageCache.Object);
 
+            // When
             var result = await workflow.GetByIdAsync(1);
 
+            // Then
             var ok = Assert.IsType<OkObjectResult>(result.Result);
             var json = JsonSerializer.Serialize(ok.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             using var document = JsonDocument.Parse(json);

@@ -1,0 +1,8 @@
+{
+  "asin": "AUTHORBIO1",
+  "name": "Andy Weir",
+  "description": "Audnexus biography that should be ignored",
+  "similar": [
+    { "asin": "SIM123", "name": "Blake Crouch" }
+  ]
+}

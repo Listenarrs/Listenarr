@@ -1,0 +1,10 @@
+{
+  "product": {
+    "asin": "B123",
+    "title": "Test Book",
+    "product_images": {
+      "500": "http://example.com/cover.jpg"
+    },
+    "runtime_length_min": 90
+  }
+}

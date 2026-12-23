@@ -389,6 +389,7 @@ public sealed class NativeTestWorkflowContractTests : BaseTests
     [Fact]
     public async Task ContractSourceEnumeration_ExcludesGeneratedCopiesAndKeepsWorkflowSources()
     {
+        // Given
         var source = await FileService.GetFileAsync(FileService.GetTempDirectory("tests"), "Current.cs");
         var workflow = await FileService.GetFileAsync(FileService.GetTempDirectory(Path.Join(".github", "workflows")), "native.yml");
         foreach (var directory in new[] { ".git", ".tmp", ".codex-build", "output", "artifacts", "bin", "obj", "node_modules", "publish", "docker-publish" })
@@ -396,8 +397,10 @@ public sealed class NativeTestWorkflowContractTests : BaseTests
             await FileService.GetFileAsync(FileService.GetTempDirectory(Path.Join(directory, "nested")), "Generated.cs");
         }
 
+        // When
         var actual = EnumerateContractSourceFiles(FileService.GetTempPath()).Order(StringComparer.Ordinal).ToArray();
 
+        // Then
         Assert.Equal(new[] { source, workflow }.Order(StringComparer.Ordinal), actual);
     }
 

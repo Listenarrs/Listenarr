@@ -1,0 +1,15 @@
+{
+  "products": [
+    {
+      "asin": "B0ANDYWEIR",
+      "title": "The Martian",
+      "authors": [
+        {
+          "asin": "AUTHOR123",
+          "name": "Andy Weir"
+        }
+      ]
+    }
+  ],
+  "total_results": 1
+}

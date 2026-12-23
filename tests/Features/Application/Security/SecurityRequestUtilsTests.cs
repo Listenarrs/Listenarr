@@ -37,7 +37,14 @@ namespace Listenarr.Tests.Features.Application.Security
         [InlineData("::ffff:10.0.0.1")]
         public void IsPrivateOrLoopback_BlocksLoopbackAndPrivateAddresses(string address)
         {
-            Assert.True(SecurityRequestUtils.IsPrivateOrLoopback(IPAddress.Parse(address)));
+            // Given
+            var ip = IPAddress.Parse(address);
+
+            // When
+            var isPrivateOrLoopback = SecurityRequestUtils.IsPrivateOrLoopback(ip);
+
+            // Then
+            Assert.True(isPrivateOrLoopback);
         }
 
         [Theory]
@@ -46,7 +53,14 @@ namespace Listenarr.Tests.Features.Application.Security
         [InlineData("2606:4700:4700::1111")]
         public void IsPrivateOrLoopback_AllowsPublicAddresses(string address)
         {
-            Assert.False(SecurityRequestUtils.IsPrivateOrLoopback(IPAddress.Parse(address)));
+            // Given
+            var ip = IPAddress.Parse(address);
+
+            // When
+            var isPrivateOrLoopback = SecurityRequestUtils.IsPrivateOrLoopback(ip);
+
+            // Then
+            Assert.False(isPrivateOrLoopback);
         }
 
         [Theory]
@@ -64,10 +78,16 @@ namespace Listenarr.Tests.Features.Application.Security
         [InlineData("2002:a00:1::1")]
         public void IsPrivateOrLoopback_DoesNotTrustOutboundOnlyBlockedAddresses(string address)
         {
+            // Given
             var ip = IPAddress.Parse(address);
 
-            Assert.False(SecurityRequestUtils.IsPrivateOrLoopback(ip));
-            Assert.True(SecurityRequestUtils.IsBlockedOutboundAddress(ip));
+            // When
+            var isPrivateOrLoopback = SecurityRequestUtils.IsPrivateOrLoopback(ip);
+            var isBlockedOutbound = SecurityRequestUtils.IsBlockedOutboundAddress(ip);
+
+            // Then
+            Assert.False(isPrivateOrLoopback);
+            Assert.True(isBlockedOutbound);
         }
 
         [Theory]
@@ -100,7 +120,14 @@ namespace Listenarr.Tests.Features.Application.Security
         [InlineData("2002:a00:1::1")]
         public void IsBlockedOutboundAddress_BlocksNonPublicAddresses(string address)
         {
-            Assert.True(SecurityRequestUtils.IsBlockedOutboundAddress(IPAddress.Parse(address)));
+            // Given
+            var ip = IPAddress.Parse(address);
+
+            // When
+            var isBlockedOutbound = SecurityRequestUtils.IsBlockedOutboundAddress(ip);
+
+            // Then
+            Assert.True(isBlockedOutbound);
         }
 
         [Theory]
@@ -111,7 +138,14 @@ namespace Listenarr.Tests.Features.Application.Security
         [InlineData("2002:808:808::1")]
         public void IsBlockedOutboundAddress_AllowsPublicAddresses(string address)
         {
-            Assert.False(SecurityRequestUtils.IsBlockedOutboundAddress(IPAddress.Parse(address)));
+            // Given
+            var ip = IPAddress.Parse(address);
+
+            // When
+            var isBlockedOutbound = SecurityRequestUtils.IsBlockedOutboundAddress(ip);
+
+            // Then
+            Assert.False(isBlockedOutbound);
         }
     }
 }

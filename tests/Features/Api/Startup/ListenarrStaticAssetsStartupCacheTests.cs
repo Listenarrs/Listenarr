@@ -35,52 +35,65 @@ namespace Listenarr.Tests.Features.Api.Startup
         [Fact]
         public void GetStaticFileCacheControl_ContentHashedAssetsStayImmutable()
         {
+            // Given
+            const string hashedAsset = "/assets/index-abc123.js";
+
+            // When
+            var cacheControl = ListenarrStaticAssetsStartup.GetStaticFileCacheControl(
+                new PathString(hashedAsset),
+                EmptyQuery);
+
+            // Then
             Assert.Equal(
                 "public, max-age=31536000, immutable",
-                ListenarrStaticAssetsStartup.GetStaticFileCacheControl(
-                    new PathString("/assets/index-abc123.js"),
-                    EmptyQuery));
+                cacheControl);
         }
 
         [Fact]
         public void GetStaticFileCacheControl_IndexAndOtherFilesRevalidate()
         {
-            Assert.Equal(
-                "no-cache",
-                ListenarrStaticAssetsStartup.GetStaticFileCacheControl(
-                    new PathString("/index.html"),
-                    EmptyQuery));
-            Assert.Equal(
-                "no-cache",
-                ListenarrStaticAssetsStartup.GetStaticFileCacheControl(
-                    new PathString("/favicon.ico"),
-                    EmptyQuery));
+            // Given
+            var index = new PathString("/index.html");
+            var favicon = new PathString("/favicon.ico");
+
+            // When
+            var indexCacheControl = ListenarrStaticAssetsStartup.GetStaticFileCacheControl(index, EmptyQuery);
+            var faviconCacheControl = ListenarrStaticAssetsStartup.GetStaticFileCacheControl(favicon, EmptyQuery);
+
+            // Then
+            Assert.Equal("no-cache", indexCacheControl);
+            Assert.Equal("no-cache", faviconCacheControl);
         }
 
         [Fact]
         public void GetCacheImagesCacheControl_RequiresVersionTokenForLongCache()
         {
-            Assert.Equal(
-                "public, max-age=604800",
-                ListenarrStaticAssetsStartup.GetCacheImagesCacheControl(VersionedQuery));
-            Assert.Equal(
-                "no-cache",
-                ListenarrStaticAssetsStartup.GetCacheImagesCacheControl(EmptyQuery));
+            // Given
+            var versionedQuery = VersionedQuery;
+            var emptyQuery = EmptyQuery;
+
+            // When
+            var versioned = ListenarrStaticAssetsStartup.GetCacheImagesCacheControl(versionedQuery);
+            var unversioned = ListenarrStaticAssetsStartup.GetCacheImagesCacheControl(emptyQuery);
+
+            // Then
+            Assert.Equal("public, max-age=604800", versioned);
+            Assert.Equal("no-cache", unversioned);
         }
 
         [Fact]
         public void GetStaticFileCacheControl_CacheImagePathUsesVersionPolicy()
         {
-            Assert.Equal(
-                "public, max-age=604800",
-                ListenarrStaticAssetsStartup.GetStaticFileCacheControl(
-                    new PathString("/config/cache/images/library/id.jpg"),
-                    VersionedQuery));
-            Assert.Equal(
-                "no-cache",
-                ListenarrStaticAssetsStartup.GetStaticFileCacheControl(
-                    new PathString("/config/cache/images/library/id.jpg"),
-                    EmptyQuery));
+            // Given
+            var cacheImagePath = new PathString("/config/cache/images/library/id.jpg");
+
+            // When
+            var versioned = ListenarrStaticAssetsStartup.GetStaticFileCacheControl(cacheImagePath, VersionedQuery);
+            var unversioned = ListenarrStaticAssetsStartup.GetStaticFileCacheControl(cacheImagePath, EmptyQuery);
+
+            // Then
+            Assert.Equal("public, max-age=604800", versioned);
+            Assert.Equal("no-cache", unversioned);
         }
     }
 }

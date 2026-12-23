@@ -16,15 +16,19 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Microsoft.AspNetCore.Mvc;
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Api.Features.Images
 {
-    public class ImagesController_LocalIsbnOpenLibraryFallbackTests
+    [Trait("Name", "ImagesController_LocalIsbnOpenLibraryFallbackTests")]
+    [Trait("Category", "Images")]
+    public class ImagesController_LocalIsbnOpenLibraryFallbackTests : BaseTests
     {
         [Fact]
         public async Task GetImage_UsesLocalLibraryIsbn_ForOpenLibraryFallback_WhenProvidersLackImage()
         {
-            // Arrange
+            // Given
             var identifier = "B0DQR5KHHF";
             var isbn = "0062867482";
             var expectedUrl = $"https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg";
@@ -37,21 +41,15 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Setup(m => m.DownloadAndCacheImageAsync(expectedUrl, identifier, It.IsAny<bool>()))
                 .ReturnsAsync(relativePath);
 
-            var mockMetadata = new Mock<IAudiobookMetadataService>();
-            mockMetadata.Setup(m => m.GetAudibleMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>()))
-                .ReturnsAsync(new AudibleBookResponse { ImageUrl = null, Isbn = null });
-
-            using var audibleHttpClient = new System.Net.Http.HttpClient();
-            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
-            var audnexusMock = new Mock<IAudnexusService>();
-            audnexusMock.Setup(a => a.GetBookMetadataAsync(identifier, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>()))
-                .ReturnsAsync(new AudnexusBookResponse { Image = null, Isbn = null });
-
+            var book = new AudiobookBuilder()
+                .WithAsin(identifier)
+                .WithIsbn(isbn)
+                .Build();
             var repoMock = new Mock<IAudiobookRepository>();
             repoMock.Setup(r => r.GetByAsinAsync(identifier))
-                .ReturnsAsync(new Audiobook { Asin = identifier, Isbn = new List<string> { isbn } });
+                .ReturnsAsync(book);
 
-            var tempRoot = Path.Join(Path.GetTempPath(), "listenarr_test_contentroot_local_isbn_fallback");
+            var tempRoot = Path.Join(Path.GetTempPath(), $"listenarr_test_contentroot_local_isbn_fallback_{Guid.NewGuid():N}");
             Directory.CreateDirectory(Path.Join(tempRoot, "config", "cache", "images", "temp"));
             var fullPath = Path.Join(tempRoot, relativePath);
             File.WriteAllText(fullPath, "fake image data");
@@ -61,9 +59,9 @@ namespace Listenarr.Tests.Features.Api.Features.Images
 
             var controller = new ImagesController(
                 mockImageCache.Object,
-                mockMetadata.Object,
-                audibleMock.Object,
-                audnexusMock.Object,
+                _provider.GetRequiredService<IAudiobookMetadataService>(),
+                _provider.GetRequiredService<AudibleService>(),
+                _provider.GetRequiredService<IAudnexusService>(),
                 repoMock.Object,
                 Mock.Of<ILogger<ImagesController>>(),
                 mockPathService.Object, new LocalFileSystem());
@@ -72,35 +70,19 @@ namespace Listenarr.Tests.Features.Api.Features.Images
                 HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext()
             };
 
-            // Act
+            // When
             var result = await controller.GetImage(identifier);
 
-            // Assert
+            // Then
             mockImageCache.Verify(m => m.DownloadAndCacheImageAsync(expectedUrl, identifier, It.IsAny<bool>()), Times.Once);
-
-            if (result is PhysicalFileResult fileResult)
-            {
-                Assert.Equal(fullPath, fileResult.FileName);
-            }
-            else
-            {
-                Assert.IsType<NotFoundObjectResult>(result);
-            }
+            var fileResult = Assert.IsType<PhysicalFileResult>(result);
+            Assert.Equal(fullPath, fileResult.FileName);
 
             try
             {
-                File.Delete(fullPath);
+                Directory.Delete(tempRoot, true);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                // Best-effort test cleanup; ignore cleanup failures.
-            }
-
-            try
-            {
-                Directory.Delete(Path.Join(tempRoot, "config", "cache", "images", "temp"), true);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException && ex is not StackOverflowException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Best-effort test cleanup; ignore cleanup failures.
             }

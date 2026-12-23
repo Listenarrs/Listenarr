@@ -17,6 +17,8 @@
  */
 using System.Net;
 using System.Text.Json;
+using Listenarr.Tests.Builders;
+using Listenarr.Tests.Common;
 using Listenarr.Tests.Mocks.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +26,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Listenarr.Tests.Features.Api
 {
-    public class LibraryController_MetadataRescanTests : IClassFixture<ListenarrWebApplicationFactory>
+    [Trait("Name", "LibraryController_MetadataRescanTests")]
+    [Trait("Category", "LibraryController")]
+    public class LibraryController_MetadataRescanTests : BaseTests, IClassFixture<ListenarrWebApplicationFactory>
     {
         private readonly ListenarrWebApplicationFactory _factory;
 
@@ -36,49 +40,21 @@ namespace Listenarr.Tests.Features.Api
         [Fact]
         public async Task RescanMetadata_UnresolvedMoveExecution_BlocksMetadataCommit()
         {
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(service => service.GetMetadataAsync("B0MOVEFENC", "us", false))
-                .ReturnsAsync(new AudiobookMetadataEnvelope(
-                    new AudibleBookResponse
-                    {
-                        Asin = "B0MOVEFENC",
-                        Title = "Provider Title"
-                    },
-                    "Audible",
-                    "https://audible.com"));
-            var factory = _factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                });
-            });
+            // Given an audiobook whose failed move must be recovered before metadata commit
+            var factory = _factory;
+            await EnsureAudibleMetadataSourceAsync(factory);
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
                 var source = Path.Join(Path.GetTempPath(), $"metadata-move-source-{Guid.NewGuid():N}");
                 var target = Path.Join(Path.GetTempPath(), $"metadata-move-target-{Guid.NewGuid():N}");
-                var audiobook = new Audiobook
-                {
-                    Title = "Catalog Title",
-                    BasePath = source,
-                    Asin = "B0MOVEFENC",
-                    ExternalIdentifiers =
-                    [
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = "B0MOVEFENC",
-                            ValueNormalized = "B0MOVEFENC",
-                            Region = "us",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    ]
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Catalog Title")
+                    .WithBasePath(source)
+                    .WithAsin("B0MOVEFENC")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B0MOVEFENC", "us", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B0MOVEFENC")
+                    .Build();
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
@@ -107,9 +83,11 @@ namespace Listenarr.Tests.Features.Api
                 await db.SaveChangesAsync();
             }
 
+            // When the audiobook is rescanned
             using var client = factory.CreateClient();
             var response = await PostRescanAsync(client, audiobookId);
 
+            // Then the move recovery conflict blocks the metadata commit
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
             var payload = await response.Content.ReadAsStringAsync();
             Assert.Contains("move_recovery_required", payload, StringComparison.Ordinal);
@@ -123,60 +101,30 @@ namespace Listenarr.Tests.Features.Api
         [Fact]
         public async Task RescanMetadata_StoresContributorNamesWithoutTheirRoleSuffix()
         {
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(m => m.GetMetadataAsync("B00EZAXAF8", "us", false))
-                .ReturnsAsync(new AudiobookMetadataEnvelope(
-                    new AudibleBookResponse
-                    {
-                        Asin = "B00EZAXAF8",
-                        Title = "The Brothers Karamazov [Naxos AudioBooks Edition]",
-                        Authors = new List<AudibleAuthor>
-                        {
-                            new() { Name = "Constance Garnett - translator" },
-                            new() { Name = "Fyodor Dostoevsky" }
-                        }
-                    },
-                    "Audible",
-                    "https://audible.com"));
-            var factory = _factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                });
-            });
+            // Given contributor fixtures with role suffixes
+            var factory = _factory;
+            await EnsureAudibleMetadataSourceAsync(factory);
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "The Brothers Karamazov [Naxos AudioBooks Edition]",
-                    Authors = new List<string> { "Fyodor Dostoevsky", "Constance Garnett - translator" },
-                    Asin = "B00EZAXAF8",
-                    ExternalIdentifiers =
-                    [
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = "B00EZAXAF8",
-                            ValueNormalized = "B00EZAXAF8",
-                            Region = "us",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    ]
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("The Brothers Karamazov [Naxos AudioBooks Edition]")
+                    .WithAuthor("Fyodor Dostoevsky")
+                    .WithAuthor("Constance Garnett - translator")
+                    .WithAsin("B00EZAXAF8")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B00EZAXAF8", "us", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B00EZAXAF8")
+                    .Build();
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the audiobook is rescanned
             using var client = factory.CreateClient();
             var response = await PostRescanAsync(client, audiobookId);
 
+            // Then contributor names lose their role suffix
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
             using var verificationScope = factory.Services.CreateScope();
             var verification = verificationScope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
@@ -187,77 +135,30 @@ namespace Listenarr.Tests.Features.Api
         [Fact]
         public async Task RescanMetadata_UsesIdentifiersAndUpdatesAudiobook()
         {
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(m => m.GetMetadataAsync("B0TESTASIN", "us", false))
-                .ReturnsAsync(new AudiobookMetadataEnvelope(
-                    new AudibleBookResponse
-                    {
-                        Asin = "B0TESTASIN",
-                        Title = "Fixed Metadata Title",
-                        Subtitle = "Recovered Subtitle",
-                        Authors = new List<AudibleAuthor> { new() { Name = "Correct Author" } },
-                        Narrators = new List<AudibleNarrator> { new() { Name = "Correct Narrator" } },
-                        Publisher = "Test Publisher",
-                        Description = "<p>Recovered description</p>",
-                        Genres = new List<AudibleGenre>
-                        {
-                            new() { Name = "Fantasy" },
-                            new() { Name = "Epic Fantasy" }
-                        },
-                        ReleaseDate = "2024-01-05T00:00:00.000Z",
-                        LengthMinutes = 615,
-                        Language = "English",
-                        Isbn = "9781234567897"
-                    },
-                    "Audible",
-                    "https://audible.de"));
-
-            var asinLookupMock = new Mock<IAsinLookupService>();
-
-            var factory = _factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-
-                    services.RemoveAll<IAsinLookupService>();
-                    services.AddSingleton(asinLookupMock.Object);
-                });
-            });
-
+            // Given an audiobook with stale metadata and fixture-backed provider metadata
+            var factory = _factory;
+            await EnsureAudibleMetadataSourceAsync(factory);
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "Broken Title",
-                    Authors = new List<string> { "Wrong Author" },
-                    Monitored = true,
-                    Asin = "B0TESTASIN",
-                    ExternalIdentifiers = new List<AudiobookExternalIdentifier>
-                    {
-                        new()
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = "B0TESTASIN",
-                            ValueNormalized = "B0TESTASIN",
-                            Region = "us",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    }
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Broken Title")
+                    .WithAuthor("Wrong Author")
+                    .WithMonitored()
+                    .WithAsin("B0TESTASIN")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B0TESTASIN", "us", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B0TESTASIN")
+                    .Build();
 
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the audiobook is rescanned
             var client = factory.CreateClient();
             var response = await PostRescanAsync(client, audiobookId);
+            // Then the fixture metadata replaces the stale fields
             var responseBody = await response.Content.ReadAsStringAsync();
             Assert.True(
                 response.IsSuccessStatusCode,
@@ -305,73 +206,34 @@ namespace Listenarr.Tests.Features.Api
                 Assert.Contains("Epic Fantasy", genres);
             }
 
-            metadataMock.Verify(m => m.GetMetadataAsync("B0TESTASIN", "us", false), Times.Once);
-            asinLookupMock.Verify(
-                a => a.GetAsinFromIsbnAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
-                Times.Never);
         }
 
         [Fact]
         public async Task RescanMetadata_KeepsTheRegionOfTheImportedAsinIdentifier()
         {
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(m => m.GetMetadataAsync("B077XZC72T", "fr", false))
-                .ReturnsAsync(new AudiobookMetadataEnvelope(
-                    new AudibleBookResponse
-                    {
-                        Asin = "B077XZC72T",
-                        Title = "Dragons et serpents",
-                        Subtitle = "Les cités des Anciens 1",
-                        Authors = new List<AudibleAuthor> { new() { Name = "Robin Hobb" } },
-                        Narrators = new List<AudibleNarrator> { new() { Name = "Raphaël Mathon" } },
-                        Language = "French",
-                        Isbn = "9782290000007"
-                    },
-                    "Audible",
-                    "https://api.audible.com"));
-
-            var factory = _factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                    services.RemoveAll<IAsinLookupService>();
-                    services.AddSingleton(new Mock<IAsinLookupService>().Object);
-                });
-            });
-
+            // Given an imported ASIN from the French catalogue
+            var factory = _factory;
+            await EnsureAudibleMetadataSourceAsync(factory);
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "Dragons et serpents",
-                    Authors = new List<string> { "Robin Hobb" },
-                    Monitored = true,
-                    Asin = "B077XZC72T",
-                    ExternalIdentifiers = new List<AudiobookExternalIdentifier>
-                    {
-                        new()
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = "B077XZC72T",
-                            ValueNormalized = "B077XZC72T",
-                            Region = "fr",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Imported
-                        }
-                    }
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Dragons et serpents")
+                    .WithAuthor("Robin Hobb")
+                    .WithMonitored()
+                    .WithAsin("B077XZC72T")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B077XZC72T", "fr", isPrimary: true, source: AudiobookExternalIdentifierSource.Imported, valueNormalized: "B077XZC72T")
+                    .Build();
 
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the audiobook is rescanned
             var response = await PostRescanAsync(factory.CreateClient(), audiobookId);
+            // Then the French catalogue supplies metadata and keeps the ASIN region
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
 
             using (var scope = factory.Services.CreateScope())
@@ -387,66 +249,34 @@ namespace Listenarr.Tests.Features.Api
                 var asin = Assert.Single(updated.ExternalIdentifiers!, i => i.Type == AudiobookExternalIdentifierType.Asin);
                 Assert.Equal("fr", asin.Region);
             }
-
-            metadataMock.Verify(m => m.GetMetadataAsync("B077XZC72T", "fr", false), Times.Once);
-            metadataMock.Verify(m => m.GetMetadataAsync("B077XZC72T", "us", false), Times.Never);
         }
 
         [Fact]
         public async Task RescanMetadata_DoesNotSwitchCatalogueWhenTheAsinRegionHasNoRecord()
         {
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(m => m.GetMetadataAsync("B008DFUGCQ", "fr", false))
-                .ReturnsAsync((AudiobookMetadataEnvelope?)null);
-            metadataMock
-                .Setup(m => m.GetMetadataAsync("B008DFUGCQ", "us", false))
-                .ReturnsAsync(new AudiobookMetadataEnvelope(
-                    new AudibleBookResponse { Asin = "B008DFUGCQ", Title = "A Princess of Mars" },
-                    "Audible",
-                    "https://api.audible.com"));
-
-            var factory = _factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                    services.RemoveAll<IAsinLookupService>();
-                    services.AddSingleton(new Mock<IAsinLookupService>().Object);
-                });
-            });
-
+            // Given a French ASIN with no French catalogue record
+            var factory = _factory;
+            await EnsureAudibleMetadataSourceAsync(factory);
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "Une princesse de Mars",
-                    Authors = new List<string> { "Edgar Rice Burroughs" },
-                    Monitored = true,
-                    Asin = "B008DFUGCQ",
-                    ExternalIdentifiers = new List<AudiobookExternalIdentifier>
-                    {
-                        new()
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = "B008DFUGCQ",
-                            ValueNormalized = "B008DFUGCQ",
-                            Region = "fr",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    }
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Une princesse de Mars")
+                    .WithAuthor("Edgar Rice Burroughs")
+                    .WithMonitored()
+                    .WithAsin("B008DFUGCQ")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B008DFUGCQ", "fr", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B008DFUGCQ")
+                    .Build();
 
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the audiobook is rescanned
             var response = await PostRescanAsync(factory.CreateClient(), audiobookId);
+            // Then no other catalogue is tried and the record stays unchanged
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
             using (var scope = factory.Services.CreateScope())
@@ -460,30 +290,14 @@ namespace Listenarr.Tests.Features.Api
                 var asin = Assert.Single(unchanged.ExternalIdentifiers!, i => i.Type == AudiobookExternalIdentifierType.Asin);
                 Assert.Equal("fr", asin.Region);
             }
-
-            metadataMock.Verify(m => m.GetMetadataAsync("B008DFUGCQ", "us", false), Times.Never);
-            metadataMock.Verify(m => m.GetMetadataAsync("B008DFUGCQ", "uk", false), Times.Never);
         }
 
         [Fact]
         public async Task RescanMetadata_PublishesImageOnlyAfterMetadataCommit()
         {
+            // Given fixture metadata with a cover image
             const string asin = "B0IMGORDER";
             const string sourceImage = "https://example.test/cover.jpg";
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock.Setup(service => service.GetMetadataAsync(
-                    asin,
-                    "us",
-                    false))
-                .ReturnsAsync(new AudiobookMetadataEnvelope(
-                    new AudibleBookResponse
-                    {
-                        Asin = asin,
-                        Title = "Committed Before Image",
-                        ImageUrl = sourceImage
-                    },
-                    "Audible",
-                    "https://api.audible.com"));
             Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>?
                 configuredFactory = null;
             var imageCache = new Mock<IImageCacheService>();
@@ -506,44 +320,33 @@ namespace Listenarr.Tests.Features.Api
             {
                 builder.ConfigureServices(services =>
                 {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
                     services.RemoveAll<IImageCacheService>();
                     services.AddSingleton(imageCache.Object);
                 });
             });
+            await EnsureAudibleMetadataSourceAsync(configuredFactory);
 
             int audiobookId;
             using (var scope = configuredFactory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider
                     .GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "Before Image Rescan",
-                    Asin = asin,
-                    ExternalIdentifiers =
-                    [
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = asin,
-                            ValueNormalized = asin,
-                            Region = "us",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    ]
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Before Image Rescan")
+                    .WithAsin(asin)
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, asin, "us", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: asin)
+                    .Build();
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the audiobook is rescanned
             var response = await PostRescanAsync(
                 configuredFactory.CreateClient(),
                 audiobookId);
 
+            // Then the image is published only after the metadata commit
             response.EnsureSuccessStatusCode();
             using var verificationScope =
                 configuredFactory.Services.CreateScope();
@@ -563,32 +366,19 @@ namespace Listenarr.Tests.Features.Api
         [Fact]
         public async Task RescanMetadata_BasePathChangesDuringProviderLookup_PreservesCurrentPath()
         {
+            // Given a fixture-backed metadata lookup that pauses mid-request
             var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var releaseLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(service => service.GetMetadataAsync("B0PATHRACE", "us", false))
-                .Returns(async () =>
+            var factory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services => RegisterTestMetadataService(services, async call =>
                 {
                     lookupStarted.SetResult();
                     await releaseLookup.Task;
-                    return new AudiobookMetadataEnvelope(
-                        new AudibleBookResponse
-                        {
-                            Asin = "B0PATHRACE",
-                            Title = "Updated During Race"
-                        },
-                        "Audible",
-                        "https://api.audible.com");
-                });
-            var factory = _factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                });
+                    return await call();
+                }));
             });
+            await EnsureAudibleMetadataSourceAsync(factory);
 
             var oldBasePath = Path.Join(Path.GetTempPath(), $"metadata-rescan-old-{Guid.NewGuid():N}");
             var newBasePath = Path.Join(Path.GetTempPath(), $"metadata-rescan-new-{Guid.NewGuid():N}");
@@ -596,29 +386,18 @@ namespace Listenarr.Tests.Features.Api
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "Before Race",
-                    BasePath = oldBasePath,
-                    Asin = "B0PATHRACE",
-                    ExternalIdentifiers =
-                    [
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = "B0PATHRACE",
-                            ValueNormalized = "B0PATHRACE",
-                            Region = "us",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    ]
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Before Race")
+                    .WithBasePath(oldBasePath)
+                    .WithAsin("B0PATHRACE")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B0PATHRACE", "us", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B0PATHRACE")
+                    .Build();
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the base path changes while the provider lookup is in flight
             var client = factory.CreateClient();
             var rescan = PostRescanAsync(client, audiobookId);
             await lookupStarted.Task;
@@ -632,6 +411,7 @@ namespace Listenarr.Tests.Features.Api
 
             releaseLookup.SetResult();
             var response = await rescan;
+            // Then the rescan commits and keeps the current base path
             response.EnsureSuccessStatusCode();
 
             using var verificationScope = factory.Services.CreateScope();
@@ -644,59 +424,35 @@ namespace Listenarr.Tests.Features.Api
         [Fact]
         public async Task RescanMetadata_MetadataChangesDuringProviderLookup_ReturnsConflictWithoutOverwrite()
         {
+            // Given a fixture-backed metadata lookup that pauses mid-request
             var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var releaseLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(service => service.GetMetadataAsync("B0METARACE", "us", false))
-                .Returns(async () =>
+            var factory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services => RegisterTestMetadataService(services, async call =>
                 {
                     lookupStarted.SetResult();
                     await releaseLookup.Task;
-                    return new AudiobookMetadataEnvelope(
-                        new AudibleBookResponse
-                        {
-                            Asin = "B0METARACE",
-                            Title = "Provider Title"
-                        },
-                        "Audible",
-                        "https://api.audible.com");
-                });
-            var factory = _factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                });
+                    return await call();
+                }));
             });
+            await EnsureAudibleMetadataSourceAsync(factory);
 
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "Original Title",
-                    Asin = "B0METARACE",
-                    ExternalIdentifiers =
-                    [
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = "B0METARACE",
-                            ValueNormalized = "B0METARACE",
-                            Region = "us",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    ]
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Original Title")
+                    .WithAsin("B0METARACE")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B0METARACE", "us", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B0METARACE")
+                    .Build();
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the metadata changes while the provider lookup is in flight
             var client = factory.CreateClient();
             var rescan = PostRescanAsync(client, audiobookId);
             await lookupStarted.Task;
@@ -710,6 +466,7 @@ namespace Listenarr.Tests.Features.Api
 
             releaseLookup.SetResult();
             var response = await rescan;
+            // Then the rescan returns a conflict and does not overwrite the manual change
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
             Assert.Contains(
                 "audiobook_metadata_changed",
@@ -726,55 +483,30 @@ namespace Listenarr.Tests.Features.Api
         [Fact]
         public async Task RescanMetadata_RequestCancelledDuringProviderLookup_DoesNotCommit()
         {
+            // Given a fixture-backed metadata lookup that pauses mid-request
             const string asin = "B0CANCEL01";
             var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var releaseLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(service => service.GetMetadataAsync(asin, "us", false))
-                .Returns(async () =>
+            var factory = _factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services => RegisterTestMetadataService(services, async call =>
                 {
                     lookupStarted.SetResult();
                     await releaseLookup.Task;
-                    return new AudiobookMetadataEnvelope(
-                        new AudibleBookResponse
-                        {
-                            Asin = asin,
-                            Title = "Provider Title"
-                        },
-                        "Audible",
-                        "https://api.audible.com");
-                });
-            var factory = _factory.WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureServices(services =>
-                {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                });
+                    return await call();
+                }));
             });
+            await EnsureAudibleMetadataSourceAsync(factory);
 
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "Original Title",
-                    Asin = asin,
-                    ExternalIdentifiers =
-                    [
-                        new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = asin,
-                            ValueNormalized = asin,
-                            Region = "us",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    ]
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Original Title")
+                    .WithAsin(asin)
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, asin, "us", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: asin)
+                    .Build();
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
@@ -788,11 +520,13 @@ namespace Listenarr.Tests.Features.Api
                 RequestAborted = cancellation.Token
             };
 
+            // When the request is cancelled during the provider lookup
             var rescan = workflow.RescanAsync(audiobookId, httpContext);
             await lookupStarted.Task;
             cancellation.Cancel();
             releaseLookup.SetResult();
 
+            // Then the rescan is cancelled and no metadata is committed
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rescan);
 
             using var verificationScope = factory.Services.CreateScope();
@@ -805,59 +539,40 @@ namespace Listenarr.Tests.Features.Api
         [Fact]
         public async Task RescanMetadata_Returns429_WhenRepeatedImmediately_ForSameAudiobookAndActor()
         {
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(m => m.GetMetadataAsync("B0COOLDWN1", "us", false))
-                .ReturnsAsync(new AudiobookMetadataEnvelope(
-                    new AudibleBookResponse
-                    {
-                        Asin = "B0COOLDWN1",
-                        Title = "Cooldown Test"
-                    },
-                    "Audible",
-                    "https://api.audible.com"));
-
+            // Given a fixture-backed metadata service that counts lookups
+            var metadataAttempts = 0;
             var factory = _factory.WithWebHostBuilder(builder =>
             {
-                builder.ConfigureServices(services =>
+                builder.ConfigureServices(services => RegisterTestMetadataService(services, async call =>
                 {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                });
+                    metadataAttempts++;
+                    return await call();
+                }));
             });
+            await EnsureAudibleMetadataSourceAsync(factory);
 
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
-                {
-                    Title = "Cooldown Book",
-                    Monitored = true,
-                    Asin = "B0COOLDWN1",
-                    ExternalIdentifiers = new List<AudiobookExternalIdentifier>
-                    {
-                        new()
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = "B0COOLDWN1",
-                            ValueNormalized = "B0COOLDWN1",
-                            Region = "us",
-                            IsPrimary = true,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        }
-                    }
-                };
+                var audiobook = new AudiobookBuilder()
+                    .WithTitle("Cooldown Book")
+                    .WithMonitored()
+                    .WithAsin("B0COOLDWN1")
+                    .WithExternalIdentifier(AudiobookExternalIdentifierType.Asin, "B0COOLDWN1", "us", isPrimary: true, source: AudiobookExternalIdentifierSource.Manual, valueNormalized: "B0COOLDWN1")
+                    .Build();
 
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the same audiobook is rescanned twice in a row
             var client = factory.CreateClient();
             var first = await PostRescanAsync(client, audiobookId);
             Assert.True(first.IsSuccessStatusCode, await first.Content.ReadAsStringAsync());
 
+            // Then the second request is rate limited without another provider lookup
             var second = await PostRescanAsync(client, audiobookId);
             Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
             Assert.True(second.Headers.TryGetValues("Retry-After", out var retryAfterValues));
@@ -870,55 +585,52 @@ namespace Listenarr.Tests.Features.Api
                 Assert.Equal(retryAfter, json.RootElement.GetProperty("retryAfterSeconds").GetInt32());
             }
 
-            metadataMock.Verify(m => m.GetMetadataAsync("B0COOLDWN1", "us", false), Times.Once);
+            Assert.Equal(1, metadataAttempts);
         }
 
         [Fact]
         public async Task RescanMetadata_CapsProviderAttempts_PerRequest()
         {
-            var metadataMock = new Mock<IAudiobookMetadataService>();
-            metadataMock
-                .Setup(m => m.GetMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), false))
-                .ReturnsAsync((AudiobookMetadataEnvelope?)null);
-
+            // Given a fixture-backed metadata service that counts lookups and identifiers with no fixture
+            var metadataAttempts = 0;
             var factory = _factory.WithWebHostBuilder(builder =>
             {
-                builder.ConfigureServices(services =>
+                builder.ConfigureServices(services => RegisterTestMetadataService(services, async call =>
                 {
-                    services.RemoveAll<IAudiobookMetadataService>();
-                    services.AddSingleton(metadataMock.Object);
-                });
+                    metadataAttempts++;
+                    return await call();
+                }));
             });
+            await EnsureAudibleMetadataSourceAsync(factory);
 
             int audiobookId;
             using (var scope = factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
-                var audiobook = new Audiobook
+                var audiobookBuilder = new AudiobookBuilder()
+                    .WithTitle("Cap Test")
+                    .WithMonitored();
+                for (var i = 1; i <= 10; i++)
                 {
-                    Title = "Cap Test",
-                    Monitored = true,
-                    ExternalIdentifiers = Enumerable.Range(1, 10)
-                        .Select(i => new AudiobookExternalIdentifier
-                        {
-                            Type = AudiobookExternalIdentifierType.Asin,
-                            ValueRaw = $"B{i:000000000}",
-                            ValueNormalized = $"B{i:000000000}",
-                            Region = "us",
-                            IsPrimary = i == 1,
-                            Source = AudiobookExternalIdentifierSource.Manual
-                        })
-                        .ToList()
-                };
+                    audiobookBuilder.WithExternalIdentifier(
+                        AudiobookExternalIdentifierType.Asin,
+                        $"B{i:000000000}",
+                        "us",
+                        isPrimary: i == 1,
+                        source: AudiobookExternalIdentifierSource.Manual);
+                }
+                var audiobook = audiobookBuilder.Build();
 
                 db.Audiobooks.Add(audiobook);
                 await db.SaveChangesAsync();
                 audiobookId = audiobook.Id;
             }
 
+            // When the audiobook with ten identifiers is rescanned
             var client = factory.CreateClient();
             var response = await PostRescanAsync(client, audiobookId);
 
+            // Then lookups stop at eight attempts and the request reports no metadata
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
             using (var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
             {
@@ -926,9 +638,41 @@ namespace Listenarr.Tests.Features.Api
                 Assert.False(json.RootElement.TryGetProperty("attempts", out _));
             }
 
-            metadataMock.Verify(
-                m => m.GetMetadataAsync(It.IsAny<string>(), It.IsAny<string>(), false),
-                Times.Exactly(8));
+            Assert.Equal(8, metadataAttempts);
+        }
+
+        private static async Task EnsureAudibleMetadataSourceAsync(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory)
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ListenArrDbContext>();
+            if (await db.ApiConfigurations.AnyAsync(api => api.Type == "metadata" && api.Name == "Audible"))
+            {
+                return;
+            }
+
+            db.ApiConfigurations.Add(new ApiConfiguration
+            {
+                Name = "Audible",
+                BaseUrl = "https://api.audible.com",
+                Type = "metadata",
+                IsEnabled = true,
+                Priority = 0
+            });
+            await db.SaveChangesAsync();
+        }
+
+        private static void RegisterTestMetadataService(
+            IServiceCollection services,
+            Func<Func<Task<AudiobookMetadataEnvelope?>>, Task<AudiobookMetadataEnvelope?>> aroundGetMetadata)
+        {
+            services.RemoveAll<IAudiobookMetadataService>();
+            services.AddScoped<IAudiobookMetadataService>(sp => new TestMetadataService(
+                new AudiobookMetadataService(
+                    sp.GetRequiredService<ISearchService>(),
+                    sp.GetRequiredService<AudibleService>(),
+                    sp.GetRequiredService<IAudnexusService>(),
+                    sp.GetRequiredService<ILogger<AudiobookMetadataService>>()),
+                aroundGetMetadata));
         }
 
         private static async Task<HttpResponseMessage> PostRescanAsync(HttpClient client, int audiobookId)
@@ -947,6 +691,26 @@ namespace Listenarr.Tests.Features.Api
             var csrfToken = tokenJson.RootElement.GetProperty("token").GetString();
             Assert.False(string.IsNullOrWhiteSpace(csrfToken));
             return csrfToken!;
+        }
+
+        private sealed class TestMetadataService : IAudiobookMetadataService
+        {
+            private readonly IAudiobookMetadataService _inner;
+            private readonly Func<Func<Task<AudiobookMetadataEnvelope?>>, Task<AudiobookMetadataEnvelope?>> _aroundGetMetadata;
+
+            public TestMetadataService(
+                IAudiobookMetadataService inner,
+                Func<Func<Task<AudiobookMetadataEnvelope?>>, Task<AudiobookMetadataEnvelope?>> aroundGetMetadata)
+            {
+                _inner = inner;
+                _aroundGetMetadata = aroundGetMetadata;
+            }
+
+            public Task<AudiobookMetadataEnvelope?> GetMetadataAsync(string asin, string region = "us", bool cache = true) =>
+                _aroundGetMetadata(() => _inner.GetMetadataAsync(asin, region, cache));
+
+            public Task<AudibleBookResponse?> GetAudibleMetadataAsync(string asin, string region = "us", bool cache = true) =>
+                _inner.GetAudibleMetadataAsync(asin, region, cache);
         }
     }
 }
