@@ -82,6 +82,7 @@ namespace Listenarr.Application.Metadata.Audible
                 var response = await _httpClient.SendAsync(request, cts.Token);
                 if (!response.IsSuccessStatusCode)
                 {
+                    MetadataLookupFailureScope.ReportFailure(response.StatusCode);
                     _logger.LogWarning("Audible API returned status code {StatusCode} for URL {Url}", response.StatusCode, url);
                     return null;
                 }
@@ -91,11 +92,13 @@ namespace Listenarr.Application.Metadata.Audible
             }
             catch (TaskCanceledException ex)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogWarning(ex, "Audible API request timed out for URL: {Url}", url);
                 return null;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogError(ex, "Error performing Audible API request for URL: {Url}", url);
                 return null;
             }

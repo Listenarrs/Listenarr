@@ -20,8 +20,9 @@ using Listenarr.Tests.Common;
 namespace Listenarr.Tests.Features.Api.Features.Metadata
 {
     [Trait("Area", "Metadata")]
+    [Trait("Category", "Metadata")]
     [Trait("Name", "MetadataImageCacheWorkflowTests")]
-    public class MetadataImageCacheWorkflowTests
+    public class MetadataImageCacheWorkflowTests : BaseTests
     {
         [Fact]
         public async Task ResolveCachedAuthorImagePathAsync_PromotesTempImageToAuthorStorage()

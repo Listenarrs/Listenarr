@@ -17,11 +17,13 @@
  */
 using System.Net;
 using Listenarr.Application.Security.Outbound;
+using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Application.Security
 {
     [Trait("Name", "SecurityRequestUtilsTests")]
-    public class SecurityRequestUtilsTests
+    [Trait("Category", "Security")]
+    public class SecurityRequestUtilsTests : BaseTests
     {
         [Theory]
         [InlineData("0.0.0.0")]

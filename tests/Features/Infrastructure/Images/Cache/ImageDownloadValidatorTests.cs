@@ -15,10 +15,13 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Tests.Common;
+
 namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
 {
     [Trait("Name", "ImageDownloadValidatorTests")]
-    public class ImageDownloadValidatorTests
+    [Trait("Category", "Images")]
+    public class ImageDownloadValidatorTests : BaseTests
     {
         [Theory]
         [InlineData("http://127.0.0.1:1/cover.jpg")]

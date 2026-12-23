@@ -182,7 +182,10 @@ namespace Listenarr.Api.Features.Images
                         else
                         {
                             _logger.LogWarning("Image not found for identifier: {Identifier}", LogRedaction.SanitizeText(identifier));
-                            await _imageCacheService.MarkMissingAsync(identifier!);
+                            if (resolution.CanCacheMissing)
+                            {
+                                await _imageCacheService.MarkMissingAsync(identifier!, region);
+                            }
                         }
 
                         return CreatePlaceholderResult(

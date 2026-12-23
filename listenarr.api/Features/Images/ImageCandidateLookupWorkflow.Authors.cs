@@ -3,6 +3,8 @@
  * Copyright (C) 2024-2026 Listenarr Contributors
  */
 
+using Listenarr.Application.Metadata.Core;
+
 namespace Listenarr.Api.Features.Images
 {
     internal sealed partial class ImageCandidateLookupWorkflow
@@ -41,6 +43,7 @@ namespace Listenarr.Api.Features.Images
             }
             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
             {
+                MetadataLookupFailureScope.ReportFailure();
                 _logger.LogDebug("Failed to lookup stored author ASIN for identifier {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                 return null;
             }
@@ -78,6 +81,7 @@ namespace Listenarr.Api.Features.Images
                 }
                 catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                 {
+                    MetadataLookupFailureScope.ReportFailure();
                     _logger.LogDebug("Audible author lookup failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                 }
 
@@ -104,6 +108,7 @@ namespace Listenarr.Api.Features.Images
                             }
                             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                             {
+                                MetadataLookupFailureScope.ReportFailure();
                                 _logger.LogDebug("Audnexus GetAuthorAsync failed for ASIN {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                             }
                         }
@@ -134,6 +139,7 @@ namespace Listenarr.Api.Features.Images
                                         }
                                         catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                                         {
+                                            MetadataLookupFailureScope.ReportFailure();
                                             _logger.LogDebug("Audnexus GetAuthorAsync failed for ASIN {Asin} ({ExceptionType})", LogRedaction.SanitizeText(authorAsin), ex.GetType().Name);
                                         }
                                     }
@@ -145,6 +151,7 @@ namespace Listenarr.Api.Features.Images
                             }
                             catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                             {
+                                MetadataLookupFailureScope.ReportFailure();
                                 _logger.LogDebug("Failed to lookup author ASINs in database for identifier {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                             }
 
@@ -167,6 +174,7 @@ namespace Listenarr.Api.Features.Images
                     }
                     catch (Exception ex) when (ImageIdentifierHelper.IsRecoverableImageLookupException(ex))
                     {
+                        MetadataLookupFailureScope.ReportFailure();
                         _logger.LogDebug("Audnexus author search failed for {Identifier} ({ExceptionType})", LogRedaction.SanitizeText(identifier), ex.GetType().Name);
                     }
                 }
