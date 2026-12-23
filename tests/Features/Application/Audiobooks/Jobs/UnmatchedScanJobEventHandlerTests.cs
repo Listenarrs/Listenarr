@@ -466,6 +466,30 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(later.ToString(), status.EventId);
         }
 
+        // The answers of a joiner's fail and acknowledge say what its status says right after: the scan's latest event
+        [Fact]
+        public async Task FailAndAcknowledge_UnderAJoinedId_AnswerTheScansLatestEvent_AsItsStatusDoes()
+        {
+            var harness = new Harness();
+            var scan = Guid.NewGuid();
+            var joinedId = Guid.NewGuid();
+            await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
+            await harness.Handler.StartAsync(ImportFolderId, joinedId, OtherBrowser, default);
+            var later = new JobEventId(1, 99);
+            harness.Queue.OnSent(new JobEvent(JobEventTypes.UnmatchedScan, UnmatchedScanEventNames.JobChanged, later, scan, null, new Dictionary<string, object?>()));
+            var fail = harness.Handler.Commands.Single(command => command.Name == UnmatchedScanJobEventHandler.FailCommand);
+
+            var failed = Success<UnmatchedScanStopResponse>(
+                await fail.Handle(new JobCommandContext(OtherBrowser), new UnmatchedScanFailCommand(joinedId, "start-unanswered"), default));
+            var acknowledged = Success<UnmatchedScanAcknowledgeResponse>(harness.Handler.Acknowledge(joinedId, OtherBrowser));
+            var status = Success<UnmatchedScanStatusResponse>(harness.Handler.Status(joinedId));
+
+            Assert.Equal(later.ToString(), status.EventId);
+            Assert.Equal(status.EventId, failed.EventId);
+            Assert.Equal(status.EventId, acknowledged.EventId);
+            Assert.Equal(FirstTab, failed.Origin);
+        }
+
         // The failed joined id's status after the scan was dropped: the scan's latest event is the drop's own
         [Fact]
         public async Task Status_UnderAFailedJoinedIdAfterTheDrop_AnswersFailed_WithTheDropsEvent()

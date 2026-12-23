@@ -155,6 +155,31 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.False(queue.TryFindJob(past, out _));
         }
 
+        // The record of a failed joined id can be forgotten (a day) while the scan is still held: the id then starts as an
+        // unknown one and joins, but it must not be attached to the scan again
+        [Fact]
+        public async Task EnqueueAsync_OfAFailedJoinedIdWhoseRecordWasForgotten_JoinsWithoutBeingAttachedAgain()
+        {
+            var clock = new MovableClock();
+            var queue = UnmatchedScanQueueEvents.CreateObserved(
+                NullLogger<UnmatchedScanQueueService>.Instance,
+                new Mock<IFileSystemSemanticsResolver>().Object,
+                clock);
+            var scan = Guid.NewGuid();
+            var failedId = Guid.NewGuid();
+            await queue.EnqueueAsync(RootFolderPath, scan, FirstTab);
+            await queue.EnqueueAsync(RootFolderPath, failedId, Joiner);
+            queue.Fail(failedId, PageReason, Joiner);
+            clock.Advance(UnmatchedScanJobRecords.RetainedFor + TimeSpan.FromMinutes(1));
+            Assert.False(queue.TryFindRecord(failedId, out _));
+
+            var again = await queue.EnqueueAsync(RootFolderPath, failedId, Joiner, resend: true);
+
+            Assert.Equal(UnmatchedScanStartOutcome.Joined, again.Outcome);
+            Assert.Equal(scan, again.JobExternalId);
+            Assert.False(queue.TryFindJob(failedId, out _));
+        }
+
         // After the drop the failed id follows the scan like the other joined ids: its record carries the scan's actors and
         // its latest event, and keeps Failed with its own reason
         [Fact]

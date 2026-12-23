@@ -43,7 +43,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         bool TryFindRecord(Guid jobExternalId, out UnmatchedScanJobRecord? record);
         // What the server holds or remembers of an id, read in one step with a single purge (see UnmatchedScanFound)
         UnmatchedScanFound Find(Guid jobExternalId);
-        // The active job a queued job waits behind (the running one, else the oldest queued ahead of it).
+        // The active job a queued job waits behind (the running one, else the oldest queued ahead of it). It purges
+        // nothing: the caller has just read the job through Find, TryFindJob or TryGetLastJobForPath, which purged
+        // the expired ones in the same request. The answer is made of the status passed in, never read again.
         // status is the job's status in the snapshot the answer is made of: it is never read again, so
         // the answer can't tell a status and a blocker taken at two moments
         UnmatchedScanBlocker? FindBlocker(UnmatchedScanJob unmatchedScanJob, string status);

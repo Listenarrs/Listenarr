@@ -160,26 +160,21 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 ? snapshot.ErrorReason ?? UnmatchedScanFailureReason.ScanFailed
                 : null;
 
-        // Who acted on a scan and its latest sent event: from the scan the server holds, else from its record
-        private (UnmatchedScanActors Actors, JobEventId? LatestEventId) ActorsOf(Guid jobExternalId)
+        // Who acted on a scan, its latest sent event and its status, as a status query reads them (through Find, so the
+        // record of a joined id answers the scan's latest event too): from the scan the server holds, else from its record
+        private (UnmatchedScanActors Actors, JobEventId? LatestEventId, string Status) KnownAbout(Guid jobExternalId)
         {
-            if (queue.TryFindJob(jobExternalId, out var unmatchedScanJob) && unmatchedScanJob != null)
+            var found = queue.Find(jobExternalId);
+            if (found.Job != null)
             {
-                var snapshot = unmatchedScanJob.Snapshot();
-                return (snapshot.Actors, snapshot.LatestEventId);
+                var snapshot = found.Job.Snapshot();
+                return (snapshot.Actors, snapshot.LatestEventId, snapshot.Status);
             }
 
-            return queue.TryFindRecord(jobExternalId, out var record) && record != null
-                ? (record.Actors ?? UnmatchedScanActors.None, record.LatestEventId)
-                : (UnmatchedScanActors.None, null);
+            return found.Record is { } record
+                ? (record.Actors ?? UnmatchedScanActors.None, LatestEventOf(found), record.Status)
+                : (UnmatchedScanActors.None, null, UnmatchedScanStatus.Canceled);
         }
-
-        private string StatusOf(Guid jobExternalId) =>
-            queue.TryFindJob(jobExternalId, out var unmatchedScanJob) && unmatchedScanJob != null
-                ? unmatchedScanJob.Snapshot().Status
-                : queue.TryFindRecord(jobExternalId, out var record) && record != null
-                    ? record.Status
-                    : UnmatchedScanStatus.Canceled;
 
         private async Task<FileSystemPathSemantics> ResolveFolderSemanticsAsync(RootFolder folder)
         {

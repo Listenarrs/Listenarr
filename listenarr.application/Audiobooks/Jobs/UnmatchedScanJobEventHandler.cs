@@ -190,12 +190,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
         {
             var acknowledgement = queue.Acknowledge(jobExternalId, origin);
             if (acknowledgement == UnmatchedScanAcknowledgement.UnknownJob) return JobNotFound();
-            var (actors, latestEventId) = ActorsOf(jobExternalId);
+            var (actors, latestEventId, status) = KnownAbout(jobExternalId);
             return JobHandlerResult.Ok(new UnmatchedScanAcknowledgeResponse(
                 jobExternalId,
                 actors,
                 latestEventId,
-                StatusOf(jobExternalId),
+                status,
                 acknowledgement switch
                 {
                     UnmatchedScanAcknowledgement.Recorded => UnmatchedScanAcknowledgeResponse.RecordedAnswer,
@@ -206,7 +206,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         private JobHandlerResult Stopped(Guid jobExternalId, string status)
         {
-            var (actors, latestEventId) = ActorsOf(jobExternalId);
+            var (actors, latestEventId, _) = KnownAbout(jobExternalId);
             return JobHandlerResult.Ok(new UnmatchedScanStopResponse(jobExternalId, actors, latestEventId, status));
         }
 

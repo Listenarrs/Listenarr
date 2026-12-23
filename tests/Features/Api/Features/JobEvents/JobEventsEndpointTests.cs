@@ -131,7 +131,22 @@ public sealed class JobEventsEndpointTests : BaseTests
 
         var failure = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
 
-        Assert.Contains(JobEventTypes.UnmatchedScan, failure.ToString());
+        // The validator's own refusal, not any failure that happens to name the job type
+        Assert.Contains(
+            CausesOf(failure),
+            cause => cause is InvalidOperationException
+                && cause.Message == $"Two job event handlers are registered for the job type {JobEventTypes.UnmatchedScan}.");
+    }
+
+    // The host wraps what a hosted service throws at start: every exception in the chain
+    private static IEnumerable<Exception> CausesOf(Exception failure)
+    {
+        for (var cause = failure; cause != null; cause = cause.InnerException)
+        {
+            yield return cause;
+            if (cause is AggregateException aggregate)
+                foreach (var inner in aggregate.InnerExceptions.SelectMany(CausesOf)) yield return inner;
+        }
     }
 
     private sealed class TwinHandler : IJobEventHandler

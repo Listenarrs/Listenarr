@@ -131,7 +131,12 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
                 // A failed joined id already has its record (Failed, with its reason): it keeps both and follows the scan from
                 // now on, with its actors and latest event
-                foreach (var failedId in failedJoinedIds) _records.FollowScan(failedId, record.Actors, record.LatestEventId);
+                foreach (var failedId in failedJoinedIds)
+                {
+                    // Off the lookups since it failed: removed again so no mapping of it can outlive the job
+                    _jobIdByJobExternalId.TryRemove(KeyValuePair.Create(failedId, unmatchedScanJob.Id));
+                    _records.FollowScan(failedId, record.Actors, record.LatestEventId);
+                }
             }
         }
 

@@ -28,7 +28,6 @@ public sealed class JobEventOverflowLogTests : BaseTests
 {
     private const string UnmatchedScan = JobEventTypes.UnmatchedScan;
     private const int PendingLimit = 2;
-    private static readonly TimeSpan LockProbeWait = TimeSpan.FromSeconds(2);
 
     [Fact]
     public void Enqueue_PastThePendingLimit_WarnsWithTheFirstAndLastDroppedEventIds()
@@ -44,14 +43,14 @@ public sealed class JobEventOverflowLogTests : BaseTests
         Assert.Contains(queued[^1].EventId.ToString(), warning);
     }
 
-    // A logger that blocks, or logs to a slow sink, must not hold every producer behind the queue's lock: another
-    // thread asking the queue for its latest id while the warning is written must be answered
+    // A logger that blocks, or logs to a slow sink, must not hold every producer behind the queue's lock: the thread
+    // that writes the warning must not hold it
     [Fact]
     public void Enqueue_PastThePendingLimit_WritesTheWarningOutsideTheQueuesLock()
     {
         var logger = new ProbingLogger();
         var queue = new JobEventQueue(logger, new JobEventLimits { PendingPerType = PendingLimit });
-        logger.Probe = () => Task.Run(() => queue.LatestEventId(UnmatchedScan)).Wait(LockProbeWait);
+        logger.Probe = () => !queue.HoldsItsLock;
 
         for (var queued = 0; queued <= PendingLimit; queued++)
             queue.Enqueue(UnmatchedScan, "UnmatchedScanJobChanged", Guid.NewGuid(), null, new Dictionary<string, object?>());

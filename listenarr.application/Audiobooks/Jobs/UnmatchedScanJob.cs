@@ -140,8 +140,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // True when the id is kept: there is room (MaxJoinedIds), or it already is. Called under the job's lock
         internal bool TryAddJoinedId(Guid joinedId)
         {
-            if (_joinedIds.Contains(joinedId) || _failedJoinedIds.Contains(joinedId)) return true;
-            if (_joinedIds.Count + _failedJoinedIds.Count >= MaxJoinedIds) return false;
+            if (_joinedIds.Contains(joinedId)) return true;
+            // A failed id is never attached again, even once its record was forgotten: its tab gave up on it
+            if (_failedJoinedIds.Contains(joinedId) || _joinedIds.Count + _failedJoinedIds.Count >= MaxJoinedIds) return false;
             _joinedIds.Add(joinedId);
             return true;
         }

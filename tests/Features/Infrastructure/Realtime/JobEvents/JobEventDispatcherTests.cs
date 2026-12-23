@@ -92,13 +92,15 @@ public sealed class JobEventDispatcherTests : BaseTests
     // The size bound is real: padding is no part of a UUID, and a padded id is the id itself. What reaches the
     // handler (and is stored in the job and sent to every tab) is the 36-character canonical form
     [Theory]
-    [InlineData(PaddedWithSpaces, false)]
-    [InlineData(PaddedWithSpaces, true)]
-    [InlineData(null, true)]
-    public async Task ExecuteCommandAsync_APaddedOrUpperCaseUuid_ReachesTheHandlerAsItsCanonicalForm(string? padding, bool upperCase)
+    [InlineData(null, PaddedWithSpaces, false)]
+    [InlineData(null, PaddedWithSpaces, true)]
+    [InlineData(PaddedWithSpaces, null, false)]
+    [InlineData(PaddedWithSpaces, PaddedWithSpaces, true)]
+    [InlineData(null, null, true)]
+    public async Task ExecuteCommandAsync_APaddedOrUpperCaseUuid_ReachesTheHandlerAsItsCanonicalForm(string? leading, string? trailing, bool upperCase)
     {
         var harness = new Harness();
-        string Spelled(string uuid) => (upperCase ? uuid.ToUpperInvariant() : uuid) + padding;
+        string Spelled(string uuid) => leading + (upperCase ? uuid.ToUpperInvariant() : uuid) + trailing;
 
         await harness.Dispatcher.ExecuteCommandAsync(
             Command(browserId: Spelled(BrowserId), sessionId: Spelled(SessionId)),

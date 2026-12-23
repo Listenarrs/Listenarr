@@ -73,18 +73,19 @@ namespace Listenarr.Application.Audiobooks.Jobs
                 known.LatestEventId);
         }
 
-        // Called under _enqueueGate and the job's lock. Past the cap the join is still answered, but its id is not
-        // kept: a resend of it after the scan ended would then start a new scan, as before ids were kept
+        // Called under _enqueueGate and the job's lock. Past the cap, or for an id that already failed on this scan, the
+        // join is still answered but its id is not kept: a resend of it after the scan ended would then start a new
+        // scan, as before ids were kept
         private void KeepJoinedId(UnmatchedScanJob unmatchedScanJob, Guid joinedId)
         {
             if (unmatchedScanJob.TryAddJoinedId(joinedId))
                 _jobIdByJobExternalId[joinedId] = unmatchedScanJob.Id;
             else
                 _logger.LogWarning(
-                    "Job {JobId} keeps no more than {Max} joined ids: the start {JobExternalId} joins it without being kept",
+                    "Job {JobId} does not keep the joined id {JobExternalId} (it holds {Max} at most, or the id failed on it): the start joins it without being kept",
                     unmatchedScanJob.Id,
-                    UnmatchedScanJob.MaxJoinedIds,
-                    joinedId);
+                    joinedId,
+                    UnmatchedScanJob.MaxJoinedIds);
         }
     }
 }

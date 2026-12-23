@@ -38,11 +38,10 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
             if (string.IsNullOrWhiteSpace(envelope.BrowserId) || string.IsNullOrWhiteSpace(envelope.SessionId))
                 return Refuse(JobEventErrorCodes.OriginRequired, "A command carries the browserId and the sessionId of its sender.");
             // Stored in every job and event and sent to every tab, so their size is bounded: the page makes them UUIDs
-            var notUuids = new[] { (BrowserIdField, envelope.BrowserId), (SessionIdField, envelope.SessionId) }
-                .Where(id => !Guid.TryParseExact(id.Item2, UuidFormat, out _))
-                .Select(id => new JobFieldError(id.Item1, "Must be a UUID."))
-                .ToArray();
-            if (notUuids.Length > 0) return JobHandlerResult.InvalidPayload(notUuids);
+            var notUuids = new List<JobFieldError>();
+            if (!TryCanonicalUuid(envelope.BrowserId, out var browserId)) notUuids.Add(new JobFieldError(BrowserIdField, "Must be a UUID."));
+            if (!TryCanonicalUuid(envelope.SessionId, out var sessionId)) notUuids.Add(new JobFieldError(SessionIdField, "Must be a UUID."));
+            if (notUuids.Count > 0) return JobHandlerResult.InvalidPayload([.. notUuids]);
             if (envelope is { ResendGiven: true, Resend: null })
                 return JobHandlerResult.InvalidPayload([new JobFieldError(ResendField, "Must be true or false.")]);
             var handler = HandlerOf(envelope.JobType);
@@ -52,7 +51,7 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
             if (!JobPayloadBinder.TryBind(command.RequestType, envelope.Payload, out var request, out var fieldErrors))
                 return JobHandlerResult.InvalidPayload([.. fieldErrors]);
             return await command.Handle(
-                new JobCommandContext(new JobEventOrigin(CanonicalUuid(envelope.BrowserId), CanonicalUuid(envelope.SessionId)), envelope.Resend is true),
+                new JobCommandContext(new JobEventOrigin(browserId, sessionId), envelope.Resend is true),
                 request!,
                 cancellationToken);
         }
@@ -73,7 +72,12 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
         // Parsed, not just checked: TryParseExact lets white space around the 36 characters through, so the id that is
         // stored, compared and sent to every tab is the parsed one, lower case without padding. The same browser in any
         // spelling is then one origin (and one participant, one joiner)
-        private static string CanonicalUuid(string uuid) => Guid.ParseExact(uuid, UuidFormat).ToString(UuidFormat);
+        private static bool TryCanonicalUuid(string? uuid, out string canonical)
+        {
+            var parsed = Guid.TryParseExact(uuid, UuidFormat, out var guid);
+            canonical = guid.ToString(UuidFormat);
+            return parsed;
+        }
 
         private IJobEventHandler? HandlerOf(string? jobType) =>
             _handlers.FirstOrDefault(candidate => candidate.JobType == jobType);

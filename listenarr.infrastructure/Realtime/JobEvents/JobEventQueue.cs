@@ -131,6 +131,9 @@ namespace Listenarr.Infrastructure.Realtime.JobEvents
             }
         }
 
+        // Whether the calling thread holds the queue's lock: for the tests only (the overflow log is written without it)
+        internal bool HoldsItsLock => Monitor.IsEntered(_gate);
+
         // Takes every pending event at once, in id order, without waiting: for the tests only (the sender
         // waits for the next one)
         internal IReadOnlyList<JobEvent> TakePending()
