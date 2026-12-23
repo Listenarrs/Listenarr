@@ -150,6 +150,38 @@ describe('DataGrid as a table for assistive technology', () => {
     expect(wrapper.get('.data-grid-header').attributes('aria-rowindex')).toBe('1')
   })
 
+  // Vue keeps the memo of a line by its place among those drawn, and its key: a line that stays in its
+  // place while one is inserted above it (the list scrolls by the line it made room for) is not drawn
+  // again unless the number it says is among the keys
+  it('renumbers a line that kept its place when one was inserted above it', async () => {
+    const wrapper = mountGrid({
+      rows: ROWS,
+      virtual: { rowHeight: 40, buffer: 2 },
+      rowMemo: (row: Row) => [row.name],
+      label: 'Jobs',
+    })
+    const container = wrapper.get('.test-grid-container')
+    Object.defineProperty(container.element, 'clientHeight', { value: 400 })
+    const scrollTo = async (line: number) => {
+      container.element.scrollTop = 40 * line
+      await container.trigger('scroll')
+    }
+    const placeOf = (name: string) =>
+      wrapper
+        .findAll('.data-grid-row')
+        .find((row) => row.text().endsWith(name))
+        ?.attributes('aria-rowindex')
+    await scrollTo(20)
+    expect(placeOf('Row 25')).toBe('27')
+
+    // Both in one render, as the browser does when it keeps the line in view
+    const scrolled = scrollTo(21)
+    await wrapper.setProps({ rows: [{ id: 100, name: 'Row new' }, ...ROWS] })
+    await scrolled
+
+    expect(placeOf('Row 25')).toBe('28')
+  })
+
   it('says nothing of the count when every line is drawn: the browser counts them', () => {
     const wrapper = mountGrid({ rows: ROWS.slice(0, 3), label: 'Jobs' })
 

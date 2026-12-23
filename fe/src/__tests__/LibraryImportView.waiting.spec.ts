@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -220,7 +221,7 @@ describe('LibraryImportView when a scan is being canceled', () => {
     expect(cancel.attributes('disabled')).toBeDefined()
     // On a wrapper: a disabled button shows no tooltip in every browser
     expect(cancel.attributes('title')).toBeUndefined()
-    expect(cancel.element.parentElement?.getAttribute('title')).toBe(
+    expect(reasonShown({ element: cancel.element.parentElement! })).toBe(
       'The cancel is on its way to the server',
     )
   })
@@ -243,7 +244,7 @@ describe('LibraryImportView when the scan running is of another folder', () => {
 
     const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
     expect(cancel.attributes('disabled')).toBeDefined()
-    expect(cancel.element.parentElement?.getAttribute('title')).toBe(
+    expect(reasonShown({ element: cancel.element.parentElement! })).toBe(
       'The scan running is of Folder 3: show that folder to cancel it',
     )
   })
@@ -257,7 +258,7 @@ describe('LibraryImportView when the scan running is of another folder', () => {
 
     const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
     expect(cancel.attributes('disabled')).toBeUndefined()
-    expect(cancel.element.parentElement?.getAttribute('title')).toBeNull()
+    expect(reasonShown({ element: cancel.element.parentElement! })).toBeUndefined()
   })
 
   // Another browser's scan, found in the server's list: in the history, not the page's current scan
@@ -274,7 +275,7 @@ describe('LibraryImportView when the scan running is of another folder', () => {
     expect(wrapper.text()).not.toContain('Scanning for unmatched')
     const cancel = wrapper.get('[data-testid="cancel-scan-button"]')
     expect(cancel.attributes('disabled')).toBeDefined()
-    expect(cancel.element.parentElement?.getAttribute('title')).toBe(
+    expect(reasonShown({ element: cancel.element.parentElement! })).toBe(
       'Another browser started this scan: cancel it from the Jobs page, where you are asked first',
     )
   })
@@ -293,9 +294,9 @@ describe('LibraryImportView when the scan running is of another folder', () => {
     const { wrapper } = await mountView()
 
     expect(
-      wrapper
-        .get('[data-testid="cancel-scan-button"]')
-        .element.parentElement?.getAttribute('title'),
-    ).toBeNull()
+      reasonShown({
+        element: wrapper.get('[data-testid="cancel-scan-button"]').element.parentElement!,
+      }),
+    ).toBeUndefined()
   })
 })

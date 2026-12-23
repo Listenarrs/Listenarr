@@ -267,6 +267,15 @@ export async function expectReason(wrapper: Locator, reason: string | RegExp) {
  * of what is under it (nothing cuts it, whatever grid or modal holds the wrapper).
  */
 export async function expectTipWhole(page: Page, wrapper: Locator) {
+  // A disabled button gets no mouse events in every browser: under the pointer is the wrapper, not it
+  const underPointer = await wrapper.evaluate((element) => {
+    const button = element.querySelector(':disabled')
+    if (!button) return 'no disabled control'
+    const box = button.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    return hit && !button.contains(hit) ? 'wrapper' : 'the disabled control'
+  })
+  expect(underPointer).not.toBe('the disabled control')
   await wrapper.hover()
   const tip = await tipOf(wrapper)
   await expect(tip).toBeVisible()
@@ -276,6 +285,17 @@ export async function expectTipWhole(page: Page, wrapper: Locator) {
   expect(box.y).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+  // Above the overlay of a modal that holds the wrapper, whichever of the two the page drew last
+  const layers = await page.evaluate(
+    (id) => {
+      const overlay = document.querySelector('.modal-overlay')
+      const layerOf = (element: Element | null) =>
+        element ? Number(getComputedStyle(element).zIndex) : null
+      return { tip: layerOf(document.getElementById(id)), overlay: layerOf(overlay) }
+    },
+    (await wrapper.getAttribute('data-tip-id')) ?? '',
+  )
+  if (layers.overlay !== null) expect(layers.tip).toBeGreaterThan(layers.overlay)
   // What is at each corner of the tooltip (it takes no pointer for itself, so the test lets it)
   const corners = await tip.evaluate((element) => {
     element.style.pointerEvents = 'auto'

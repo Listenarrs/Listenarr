@@ -168,13 +168,23 @@ function focusTarget(element: HTMLElement): HTMLElement | null {
 
 <style>
 /* Not scoped, not in the wrapper: the tooltip is a child of the body */
+:root {
+  /* Above the overlay of a modal (3000, modals.css), whichever of the two is drawn last */
+  --disabled-reason-tip-layer: 3100;
+}
 .disabled-reason {
   position: relative;
+}
+/* A disabled button gets no mouse events in some browsers, and the wrapper none of its hover: the pointer
+   goes through the button to the wrapper, which shows the tooltip. The button takes no click or focus
+   when disabled anyway */
+.disabled-reason :disabled {
+  pointer-events: none;
 }
 .disabled-reason-tip {
   display: none;
   position: fixed;
-  z-index: 3000;
+  z-index: var(--disabled-reason-tip-layer);
   width: max-content;
   max-width: min(20rem, calc(100vw - 1rem));
   padding: 0.25rem 0.5rem;

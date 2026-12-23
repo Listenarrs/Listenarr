@@ -68,7 +68,7 @@
         <template
           v-for="(gridEntry, shownAt) in shownEntries"
           :key="gridEntry.key"
-          v-memo="memoKeys(gridEntry)"
+          v-memo="memoKeys(gridEntry, shownAt)"
         >
           <div
             v-if="gridEntry.kind === 'section'"
@@ -248,11 +248,14 @@ const shownEntries = computed(() =>
 )
 
 // The v-memo keys of an entry: a heading's own text, a row's keys from the page, and for a row
-// of a page without keys a new object, which never equals the last render's
-function memoKeys(gridEntry: Entry): unknown[] {
+// of a page without keys a new object, which never equals the last render's. Vue keeps the memo of a
+// line by its place among those drawn, and scrolling gives that place another line: the place it
+// says in the table (aria-rowindex) is among the keys
+function memoKeys(gridEntry: Entry, shownAt: number): unknown[] {
+  const place = rowIndexOf(shownAt)
   if (gridEntry.kind === 'section')
-    return [gridEntry.label, gridEntry.count, gridEntry.slot, gridEntry.note]
-  return props.rowMemo ? props.rowMemo(gridEntry.row) : [{}]
+    return [gridEntry.label, gridEntry.count, gridEntry.slot, gridEntry.note, place]
+  return props.rowMemo ? [...props.rowMemo(gridEntry.row), place] : [{}]
 }
 
 // A line's place in the table, the header being the first row: only said when the lines in view are

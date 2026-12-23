@@ -57,8 +57,8 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
     // Another folder shown: nothing of its own to cancel, and the button says whose scan runs
     await folderSelect(page).selectOption(String(archive.id))
     await expect(cancelScanButton(page)).toBeDisabled()
-    await expect(page.locator('.cancel-scan-wrap')).toHaveAttribute(
-      'title',
+    await expectReason(
+      page.locator('.cancel-scan-wrap'),
       'The scan running is of Incoming: show that folder to cancel it',
     )
     await folderSelect(page).selectOption(String(incoming.id))
@@ -90,11 +90,9 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
     await expect.poll(() => api.calls('cancelLibraryImportScan-scan-a').length).toBe(1)
 
     await expect(cancelScanButton(page)).toBeDisabled()
-    // The reason is on the button's wrapper: a disabled button shows no tooltip in every browser
-    await expect(page.locator('.cancel-scan-wrap')).toHaveAttribute(
-      'title',
-      'The cancel is on its way to the server',
-    )
+    // The reason is on the button's wrapper: a disabled button shows no tooltip in every browser (and the
+    // keyboard reaches the wrapper)
+    await expectReason(page.locator('.cancel-scan-wrap'), 'The cancel is on its way to the server')
     await folderSelect(page).selectOption(String(archive.id))
     await page.getByTestId('scan-button').click()
     await expect(scanRunningModal(page)).toContainText('A scan is already running')

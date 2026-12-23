@@ -64,9 +64,13 @@
       Scan
     </button>
 
-    <!-- Enabled only while the folder shown is being scanned. The reason is on a wrapper: a
-         disabled button shows no tooltip in every browser -->
-    <span class="cancel-scan-wrap" :title="cancelBlockedReason">
+    <!-- Enabled only while the folder shown is being scanned. The reason, when it waits for something, is
+         on a wrapper (a disabled button shows no tooltip in every browser, and takes no focus) -->
+    <DisabledReason
+      class="cancel-scan-wrap"
+      :reason="cancelBlockedReason"
+      action-name="Cancel Scan"
+    >
       <button
         class="btn btn-danger btn-sm"
         data-testid="cancel-scan-button"
@@ -76,12 +80,13 @@
         <PhStop :size="15" />
         Cancel Scan
       </button>
-    </span>
+    </DisabledReason>
   </div>
 </template>
 
 <script setup lang="ts">
 import { PhFolderPlus, PhMagnifyingGlass, PhStop } from '@phosphor-icons/vue'
+import DisabledReason from '@/components/ui/DisabledReason.vue'
 import { useFilesystemReadinessStore } from '@/stores/filesystemReadiness'
 import { useLibraryImportStore } from '@/stores/libraryImport'
 import { useRootFoldersStore } from '@/stores/rootFolders'
