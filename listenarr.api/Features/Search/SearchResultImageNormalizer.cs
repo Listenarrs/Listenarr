@@ -16,6 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+using Listenarr.Application.Common;
 
 namespace Listenarr.Api.Features.Search
 {
@@ -64,7 +65,7 @@ namespace Listenarr.Api.Features.Search
                 var cached = await imageCacheService.GetCachedImagePathAsync(result.Asin);
                 if (!string.IsNullOrWhiteSpace(cached))
                 {
-                    result.ImageUrl = BuildApiImagePath(result.Asin, httpContext);
+                    result.ImageUrl = BuildVersionedApiImagePath(result.Asin, httpContext, imageCacheService, cached);
                     return;
                 }
 
@@ -72,7 +73,7 @@ namespace Listenarr.Api.Features.Search
                 {
                     var downloaded = await imageCacheService.DownloadAndCacheImageAsync(result.ImageUrl, result.Asin, honorMissingMarker: false);
                     result.ImageUrl = !string.IsNullOrWhiteSpace(downloaded)
-                        ? BuildApiImagePath(result.Asin, httpContext)
+                        ? BuildVersionedApiImagePath(result.Asin, httpContext, imageCacheService, downloaded)
                         : BuildApiImagePath(result.Asin, httpContext, result.ImageUrl);
                 }
                 else if (setApiPathWhenNoExternalImage)
@@ -89,6 +90,16 @@ namespace Listenarr.Api.Features.Search
         private static bool IsExternalHttpUrl(string url)
         {
             return url.StartsWith("http://") || url.StartsWith("https://");
+        }
+
+        private static string BuildVersionedApiImagePath(
+            string identifier,
+            HttpContext httpContext,
+            IImageCacheService imageCacheService,
+            string cachedImagePath)
+        {
+            var path = HttpApiVersionUtils.BuildImagePath(identifier, httpContext);
+            return imageCacheService.AppendCacheVersion(path, cachedImagePath);
         }
 
         private static string BuildApiImagePath(string identifier, HttpContext httpContext, string? sourceUrl = null)

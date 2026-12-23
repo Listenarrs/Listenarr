@@ -26,6 +26,12 @@ namespace Listenarr.Application.Audiobooks.Contracts
         Task<string?> MoveToSeriesLibraryStorageAsync(string identifier, string? imageUrl = null, bool forceRefresh = false, bool honorMissingMarker = true);
         Task<string?> GetCachedImagePathAsync(string identifier);
         /// <summary>
+        /// Returns a version token for a cached image path or public cache URL.
+        /// The token changes when the cached file is rewritten, so callers can
+        /// append <c>?v=</c> and bypass stale browser cache entries.
+        /// </summary>
+        string? GetCachedImageVersion(string? cachedImagePath);
+        /// <summary>
         /// Returns true when a recent missing image is recorded on disk. Provider lookup misses
         /// are scoped to a region; a null region addresses download-level markers.
         /// </summary>

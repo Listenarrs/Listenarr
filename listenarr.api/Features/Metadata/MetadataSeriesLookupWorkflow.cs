@@ -87,6 +87,13 @@ namespace Listenarr.Api.Features.Metadata
                 else if (_cache.TryGetValue(cacheKey, out MetadataSeriesLookupCacheEntry? cachedEntry) && cachedEntry != null)
                 {
                     cachedEntry.Asin ??= normalizedAsin;
+                    if (!string.IsNullOrWhiteSpace(cachedEntry.Asin))
+                    {
+                        // Re-resolve on every hit so a rewritten image gets a new
+                        // version token and a deleted image drops its old path.
+                        cachedEntry.CachedPath =
+                            await _imageCacheWorkflow.ResolveCachedSeriesImagePathAsync(cachedEntry.Asin);
+                    }
                     return MetadataSeriesLookupResult.Ok(_lookupResponseCache.MapSeriesLookupResponse(cachedEntry, normalizedName));
                 }
 

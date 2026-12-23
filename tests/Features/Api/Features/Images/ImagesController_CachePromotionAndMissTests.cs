@@ -575,6 +575,37 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             mockImageCache.Verify(m => m.MarkMissingAsync(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
         }
 
+        [Theory]
+        [InlineData("?v=abc-4", "private, max-age=604800")]
+        [InlineData("", "private, no-cache")]
+        public async Task GetImage_CacheControl_DependsOnVersionToken(string queryString, string expectedCacheControl)
+        {
+            // Given
+            using var layout = new ImageCacheTestLayout();
+            const string identifier = "B0CACHE001";
+            var libraryImage = Path.Join(layout.LibraryCachePath, $"{identifier}.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(libraryImage)!);
+            await File.WriteAllBytesAsync(libraryImage, new byte[] { 1, 2, 3, 4 });
+
+            using var audibleHttpClient = new HttpClient();
+            var audibleMock = new Mock<AudibleService>(audibleHttpClient, Mock.Of<ILogger<AudibleService>>());
+            var controller = CreateController(
+                layout.Service,
+                Mock.Of<IAudiobookMetadataService>(),
+                audibleMock.Object,
+                Mock.Of<IAudnexusService>(),
+                Mock.Of<IAudiobookRepository>(),
+                layout.RepoApiRoot);
+            controller.Request.QueryString = new QueryString(queryString);
+
+            // When
+            var result = await controller.GetImage(identifier);
+
+            // Then
+            Assert.IsType<PhysicalFileResult>(result);
+            Assert.Equal(expectedCacheControl, controller.Response.Headers.CacheControl.ToString());
+        }
+
         [Fact]
         public async Task DeleteImage_RemovesCachedImageAndClearsMissingMarker()
         {

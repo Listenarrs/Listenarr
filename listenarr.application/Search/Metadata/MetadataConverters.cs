@@ -232,7 +232,8 @@ public class MetadataConverters
                 var cachedPath = await _imageCacheService.GetCachedImagePathAsync(asin);
                 if (!string.IsNullOrWhiteSpace(cachedPath))
                 {
-                    imageUrl = ApiVersionUtils.BuildImagePath(asin, _requestContextAccessor?.Current?.Path);
+                    var cachedImagePath = ApiVersionUtils.BuildImagePath(asin, _requestContextAccessor?.Current?.Path);
+                    imageUrl = _imageCacheService!.AppendCacheVersion(cachedImagePath, cachedPath);
                     _logger.LogInformation("Using cached image for ASIN {Asin}: {ImageUrl}", asin, imageUrl);
                 }
                 else
@@ -383,7 +384,8 @@ public class MetadataConverters
                 var cachedPath = await _imageCacheService.GetCachedImagePathAsync(asin);
                 if (!string.IsNullOrWhiteSpace(cachedPath))
                 {
-                    imageUrl = ApiVersionUtils.BuildImagePath(asin, _requestContextAccessor?.Current?.Path);
+                    var cachedImagePath = ApiVersionUtils.BuildImagePath(asin, _requestContextAccessor?.Current?.Path);
+                    imageUrl = _imageCacheService!.AppendCacheVersion(cachedImagePath, cachedPath);
                     _logger.LogInformation("Using cached image for ASIN {Asin}: {ImageUrl}", asin, imageUrl);
                 }
                 else

@@ -65,6 +65,25 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
         }
 
         [Fact]
+        public async Task ResolveCachedAuthorImagePathAsync_AppendsCacheVersionToken()
+        {
+            // Given
+            var repo = new Mock<IAudiobookRepository>();
+            var imageCache = new Mock<IImageCacheService>();
+            imageCache.Setup(s => s.GetCachedImagePathAsync("AUTHOR123"))
+                .ReturnsAsync("config/cache/images/authors/AUTHOR123.jpg");
+            imageCache.Setup(s => s.GetCachedImageVersion("config/cache/images/authors/AUTHOR123.jpg"))
+                .Returns("abc-4");
+            var workflow = new MetadataImageCacheWorkflow(repo.Object, imageCache.Object, Mock.Of<ILogger>());
+
+            // When
+            var cachedPath = await workflow.ResolveCachedAuthorImagePathAsync("AUTHOR123");
+
+            // Then
+            Assert.Equal("/config/cache/images/authors/AUTHOR123.jpg?v=abc-4", cachedPath);
+        }
+
+        [Fact]
         public async Task ResolveCachedAuthorImagePathAsync_KeepsPermanentPathWithoutMoving()
         {
             // Given
@@ -162,6 +181,36 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
         }
 
         [Fact]
+        public async Task ResolveCachedAuthorImagePathAsync_ChangesVersionAfterRewriteAndClearsAfterDelete()
+        {
+            // Given
+            using var layout = new ImageCacheTestLayout();
+            var authorImage = Path.Join(layout.AuthorCachePath, "AUTHOR123.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(authorImage)!);
+            await File.WriteAllBytesAsync(authorImage, new byte[] { 1, 2, 3, 4 });
+            var workflow = new MetadataImageCacheWorkflow(
+                Mock.Of<IAudiobookRepository>(),
+                layout.Service,
+                Mock.Of<ILogger>());
+
+            // When
+            var first = await workflow.ResolveCachedAuthorImagePathAsync("AUTHOR123");
+
+            await File.WriteAllBytesAsync(authorImage, new byte[] { 1, 2, 3, 4, 5, 6 });
+            File.SetLastWriteTimeUtc(authorImage, DateTime.UtcNow.AddMinutes(5));
+            var second = await workflow.ResolveCachedAuthorImagePathAsync("AUTHOR123");
+
+            File.Delete(authorImage);
+            var afterDelete = await workflow.ResolveCachedAuthorImagePathAsync("AUTHOR123");
+
+            // Then
+            Assert.StartsWith("/config/cache/images/authors/AUTHOR123.jpg?v=", first);
+            Assert.StartsWith("/config/cache/images/authors/AUTHOR123.jpg?v=", second);
+            Assert.NotEqual(first, second);
+            Assert.Null(afterDelete);
+        }
+
+        [Fact]
         public async Task TryCacheAuthorImageAsync_ReturnsExistingCachedImage_WhenFreshMissingMarkerExists()
         {
             // Given
@@ -177,7 +226,7 @@ namespace Listenarr.Tests.Features.Api.Features.Metadata
             var cachedPath = await workflow.TryCacheAuthorImageAsync("AUTHOR123", "https://93.184.216.34/author.jpg");
 
             // Then
-            Assert.Equal("/config/cache/images/authors/AUTHOR123.jpg", cachedPath);
+            Assert.StartsWith("/config/cache/images/authors/AUTHOR123.jpg?v=", cachedPath);
             Assert.Equal(0, layout.HttpRequestCount);
         }
     }

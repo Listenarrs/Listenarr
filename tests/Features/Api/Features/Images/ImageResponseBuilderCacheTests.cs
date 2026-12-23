@@ -36,7 +36,7 @@ namespace Listenarr.Tests.Features.Api.Features.Images
     {
         [Fact]
         [Trait("Scenario", "CachedImage_HasWeekLongPrivateCacheControl")]
-        public void CreateCachedImageResult_SetsWeekLongPrivateCacheControl()
+        public void CreateCachedImageResult_VersionedUrl_SetsWeekLongPrivateCacheControl()
         {
             var fileSystem = new Mock<IFileSystem>();
             var resolver = new ImagePlaceholderResolver(
@@ -46,12 +46,37 @@ namespace Listenarr.Tests.Features.Api.Features.Images
             var headers = new HeaderDictionary();
 
             var result = builder.CreateCachedImageResult(
-                headers, "B000TESTID", "cache/images/library/B000TESTID.jpg", "/tmp/B000TESTID.jpg");
+                headers,
+                "B000TESTID",
+                "cache/images/library/B000TESTID.jpg",
+                "/tmp/B000TESTID.jpg",
+                hasCacheVersion: true);
 
             Assert.Equal("private, max-age=604800", headers["Cache-Control"].ToString());
             var file = Assert.IsType<PhysicalFileResult>(result);
             Assert.True(file.EnableRangeProcessing);
             Assert.Equal("image/jpeg", file.ContentType);
+        }
+
+        [Fact]
+        [Trait("Scenario", "CachedImage_UnversionedUrl_Revalidates")]
+        public void CreateCachedImageResult_UnversionedUrl_RevalidatesEveryUse()
+        {
+            var fileSystem = new Mock<IFileSystem>();
+            var resolver = new ImagePlaceholderResolver(
+                NullLogger<ImagePlaceholderResolver>.Instance, fileSystem.Object);
+            var builder = new ImageResponseBuilder(
+                resolver, NullLogger.Instance, contentRootPath: "/tmp");
+            var headers = new HeaderDictionary();
+
+            var result = builder.CreateCachedImageResult(
+                headers,
+                "B000TESTID",
+                "cache/images/library/B000TESTID.jpg",
+                "/tmp/B000TESTID.jpg");
+
+            Assert.Equal("private, no-cache", headers["Cache-Control"].ToString());
+            Assert.IsType<PhysicalFileResult>(result);
         }
 
         [Fact]

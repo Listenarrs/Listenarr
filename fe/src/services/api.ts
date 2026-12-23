@@ -82,14 +82,39 @@ import {
 
 const getApiImageOrigin = (): string => (import.meta.env.DEV ? '' : API_ORIGIN)
 const getApiImagesBaseUrl = (): string => `${getApiImageOrigin()}${API_BASE_PATH}/images`
-const buildApiImageUrl = (identifier: string, sourceUrl?: string): string => {
+const buildApiImageUrl = (
+  identifier: string,
+  sourceUrl?: string,
+  cacheVersion?: string,
+): string => {
   let url = `${getApiImagesBaseUrl()}/${encodeURIComponent(identifier)}`
-  if (sourceUrl) {
-    const params = new URLSearchParams()
-    params.append('url', sourceUrl)
-    url += `?${params.toString()}`
-  }
+  const params = new URLSearchParams()
+  if (sourceUrl) params.append('url', sourceUrl)
+  if (cacheVersion) params.append('v', cacheVersion)
+  if ([...params].length > 0) url += `?${params.toString()}`
   return url
+}
+
+// Convert a stored image-cache path into the images API endpoint while keeping
+// the file's cache-version token (?v=) intact.
+const buildApiImageUrlFromCachePath = (
+  imageUrl: string,
+  bucket: 'library' | 'authors',
+): string | null => {
+  const queryIndex = imageUrl.indexOf('?')
+  const pathPart = queryIndex >= 0 ? imageUrl.slice(0, queryIndex) : imageUrl
+  const queryPart = queryIndex >= 0 ? imageUrl.slice(queryIndex + 1) : ''
+  const marker = `/config/cache/images/${bucket}/`
+  const markerIndex = pathPart.indexOf(marker)
+  if (markerIndex < 0) return null
+
+  const filename = pathPart.slice(markerIndex + marker.length)
+  if (!filename) return null
+  const identifier = filename.replace(/\.[^.]+$/, '')
+  if (!identifier) return null
+
+  const cacheVersion = new URLSearchParams(queryPart).get('v') || undefined
+  return buildApiImageUrl(identifier, undefined, cacheVersion)
 }
 const ABSOLUTE_URL_REGEX = /^https?:\/\//i
 
@@ -1747,29 +1772,20 @@ class ApiService {
       return imageUrl
     }
     // If the stored path is the library cache path, convert to our images API endpoint
-    // Example stored path: /config/cache/images/library/B0DD5FX7QG.jpg
+    // Example stored path: /config/cache/images/library/B0DD5FX7QG.jpg?v=abc
     try {
-      const libMatch = imageUrl.match(/\/config\/cache\/images\/library\/(.+)$/)
-      if (libMatch && libMatch[1]) {
-        // Extract filename (with extension) and strip extension to use as identifier
-        const filename = libMatch[1]
-        const identifier = filename.replace(/\.[^.]+$/, '')
-        return buildApiImageUrl(identifier)
-      }
+      const libraryUrl = buildApiImageUrlFromCachePath(imageUrl, 'library')
+      if (libraryUrl) return libraryUrl
     } catch {
       // fall back to default behavior below on any error
       logger.debug('[ApiService] getImageUrl library-detect error')
     }
 
     // If the stored path is the authors cache path, convert to our images API endpoint
-    // Example stored path: /config/cache/images/authors/AUTHORASIN.jpg
+    // Example stored path: /config/cache/images/authors/AUTHORASIN.jpg?v=abc
     try {
-      const authorMatch = imageUrl.match(/\/config\/cache\/images\/authors\/(.+)$/)
-      if (authorMatch && authorMatch[1]) {
-        const filename = authorMatch[1]
-        const identifier = filename.replace(/\.[^.]+$/, '')
-        return buildApiImageUrl(identifier)
-      }
+      const authorUrl = buildApiImageUrlFromCachePath(imageUrl, 'authors')
+      if (authorUrl) return authorUrl
     } catch {
       logger.debug('[ApiService] getImageUrl authors-detect error')
     }
