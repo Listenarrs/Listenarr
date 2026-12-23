@@ -94,17 +94,17 @@ const holdsNewerRows = (page: Page) =>
 async function askAwayAndWaitForTheAnswers(page: Page) {
   // The folder results asked for are open until they are answered: waiting for none open leaves no
   // answer on its way to be handled later
-  let open = 0
-  const asked = (request: Request) => asksFolderResults(request)
-  const onRequest = (request: Request) => asked(request) && open++
-  const onDone = (request: Request) => asked(request) && open--
+  // Counted by request: a close of one never seen (it began before the listening) takes nothing off
+  const open = new Set<Request>()
+  const onRequest = (request: Request) => asksFolderResults(request) && open.add(request)
+  const onDone = (request: Request) => open.delete(request)
   page.on('request', onRequest)
   page.on('requestfinished', onDone)
   page.on('requestfailed', onDone)
   try {
     await askServerAgain(page)
     await expect.poll(() => holdsNewerRows(page)).toBe(true)
-    await expect.poll(() => open, { message: 'folder results still being asked for' }).toBe(0)
+    await expect.poll(() => open.size, { message: 'folder results still being asked for' }).toBe(0)
   } finally {
     page.off('request', onRequest)
     page.off('requestfinished', onDone)

@@ -99,10 +99,12 @@ export class JobEventStubs extends ApiStubsCore {
     })
     const closed = (request: Request) => {
       if (!open.delete(request)) return
-      this.jobEvents.requestClosed()
+      this.jobEvents.requestClosed(request)
     }
     page.on('requestfinished', closed)
     page.on('requestfailed', closed)
+    // A closed page answers nothing more: what it still had open is closed with it
+    page.on('close', () => [...open].forEach(closed))
   }
 
   /** The hub of a page the test connected: what `jobEvents.mute` and `unmute` take. */

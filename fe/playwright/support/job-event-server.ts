@@ -248,7 +248,7 @@ export class JobEventServer extends JobEventServerQueries {
     if (command === 'cancel') {
       this.note(aliasOf('cancelLibraryImportScan', scan), request, {})
       // The server's work, event included, comes with its answer: a held answer holds both back
-      await this.held(scan.options.holdCancelUntil)
+      await this.held(scan.options.holdCancelUntil, request.source)
       if (scan.unseenEnd) {
         // The scan had completed just before: the cancel changes nothing, and the end is told now
         Object.assign(scan, { status: 'Completed', items: scan.unseenEnd.items })
@@ -433,12 +433,12 @@ export class JobEventServer extends JobEventServerQueries {
       this.savedResultsDropped.delete(scan.rootFolderId)
       await this.emit(scan, null, 'complete')
     }
-    return {
-      heldUntil: scan.options.holdStartUntil,
-      body: this.answer(scan, {
-        outcome: scan.status === 'Queued' ? 'queued' : 'started',
-        blockedBy: scan.status === 'Queued' ? (scan.blockedBy ?? null) : null,
-      }),
-    }
+    const body = this.answer(scan, {
+      outcome: scan.status === 'Queued' ? 'queued' : 'started',
+      blockedBy: scan.status === 'Queued' ? (scan.blockedBy ?? null) : null,
+    })
+    // Held like a cancel's answer: the page's request stays open, and the server is idle meanwhile
+    await this.held(scan.options.holdStartUntil, request.source)
+    return { body }
   }
 }

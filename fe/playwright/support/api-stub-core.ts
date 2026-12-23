@@ -15,6 +15,8 @@ export type RecordedRequest = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   body: any
   headers: Record<string, string>
+  /** The browser's request (not enumerable: a spec comparing a recorded request does not see it); a request a rule test builds has none. */
+  readonly source?: Request
 }
 
 export type RecordedCall = {
@@ -43,12 +45,14 @@ function recordRequest(request: Request): RecordedRequest {
   } catch {
     // Keep the raw text.
   }
-  return {
+  const recorded = {
     method: request.method(),
     url: request.url(),
     body: body ?? null,
     headers: request.headers(),
   }
+  Object.defineProperty(recorded, 'source', { value: request, enumerable: false })
+  return recorded as RecordedRequest
 }
 
 /**

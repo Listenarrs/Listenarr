@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import type { Request } from '@playwright/test'
 import type { LibraryImportUnmatchedFile } from './api-stubs.js'
 import {
   EVENT_REPLAY_LIMIT,
@@ -35,13 +36,16 @@ export class JobEventServerState {
   protected readonly buffer: Array<{ eventId: string; envelope: unknown; lost: boolean }> = []
   /** The events being told to the pages, one after another: the order the controls were called in. */
   protected pushes: Promise<void> = Promise.resolve()
-  /** Commands the server is working on (a command the test holds back on purpose is not; a query is answered at once, and not counted). */
+  /** Commands the server is working on (a command the test holds back on purpose is not). A query is answered at once; the page's request for it is counted by `requestsOpen`. */
   protected working = 0
   protected quiet: Array<() => void> = []
   /** Requests of the page to the job event service that have no answer yet. */
   protected requestsOpen = 0
-  /** Answers the test holds back on purpose, now: the page's requests for them stay open. */
-  protected answersHeld = 0
+  /**
+   * Answers the test holds back on purpose, now, each with the request it answers: that request stays
+   * open. One the page gives up (its timeout, a closed page) is no longer held, as its request is closed.
+   */
+  protected readonly holds = new Set<{ request: Request | undefined }>()
   /** What each folder's saved results say, and the folders whose saved results the server dropped. */
   readonly saved = new Map<
     number,
@@ -93,7 +97,7 @@ export class JobEventServerState {
       const pushes = this.pushes
       await pushes
       if (pushes !== this.pushes) continue
-      if (this.working === 0 && this.requestsOpen <= this.answersHeld) return
+      if (this.working === 0 && this.requestsOpen <= this.holds.size) return
       await new Promise<void>((resolve) => this.quiet.push(resolve))
     }
   }
@@ -129,21 +133,23 @@ export class JobEventServerState {
     this.requestsOpen++
   }
 
-  requestClosed() {
+  requestClosed(request: Request) {
+    for (const hold of this.holds) if (hold.request === request) this.holds.delete(hold)
     this.requestsOpen--
     this.wake()
   }
 
   // An answer the test holds back on purpose is not work: idle does not wait for it
-  protected async held<T>(until: Promise<T> | undefined): Promise<void> {
+  protected async held<T>(until: Promise<T> | undefined, request?: Request): Promise<void> {
     if (!until) return
+    const hold = { request }
     this.working--
-    this.answersHeld++
+    this.holds.add(hold)
     this.wake()
     try {
       await until
     } finally {
-      this.answersHeld--
+      this.holds.delete(hold)
       this.working++
     }
   }
