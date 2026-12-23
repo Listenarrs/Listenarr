@@ -74,24 +74,25 @@ public static class ListenarrStaticAssetsStartup
         });
 
         var cacheImagesPath = Path.Join(app.Environment.ContentRootPath, "config", "cache", "images");
-        if (fileSystem.DirectoryExists(cacheImagesPath))
+        // Create the cache root before mapping the provider so direct cache paths keep
+        // working on a fresh install. The directory is created lazily by ImageCacheService
+        // on first use, which is after the static file middleware is configured.
+        fileSystem.CreateDirectory(cacheImagesPath);
+        app.UseStaticFiles(new StaticFileOptions
         {
-            app.UseStaticFiles(new StaticFileOptions
+            FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(cacheImagesPath),
+            RequestPath = "/config/cache/images",
+            OnPrepareResponse = ctx =>
             {
-                FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(cacheImagesPath),
-                RequestPath = "/config/cache/images",
-                OnPrepareResponse = ctx =>
-                {
-                    // Direct-path consumers of the image cache get the same
-                    // policy as the /images API (see ImageResponseBuilder).
-                    // Only URLs carrying the file's ?v= token are long-lived;
-                    // unversioned paths always revalidate so a rewritten cover
-                    // is not hidden by a stale browser entry.
-                    ctx.Context.Response.Headers.CacheControl =
-                        GetCacheImagesCacheControl(ctx.Context.Request.Query);
-                }
-            });
-        }
+                // Direct-path consumers of the image cache get the same
+                // policy as the /images API (see ImageResponseBuilder).
+                // Only URLs carrying the file's ?v= token are long-lived;
+                // unversioned paths always revalidate so a rewritten cover
+                // is not hidden by a stale browser entry.
+                ctx.Context.Response.Headers.CacheControl =
+                    GetCacheImagesCacheControl(ctx.Context.Request.Query);
+            }
+        });
 
         return app;
     }
