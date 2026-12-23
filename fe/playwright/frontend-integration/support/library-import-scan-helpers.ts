@@ -268,15 +268,27 @@ export async function expectReason(wrapper: Locator, reason: string | RegExp) {
  */
 export async function expectTipWhole(page: Page, wrapper: Locator) {
   // A disabled button gets no mouse events in every browser: under the pointer is the wrapper, not it
+  // and the cursor there still says the button can't be pressed. Asked once the hover is done: it waits
+  // for the wrapper to take the pointer (a Jobs row being revealed takes none yet)
+  await wrapper.hover()
   const underPointer = await wrapper.evaluate((element) => {
     const button = element.querySelector(':disabled')
-    if (!button) return 'no disabled control'
+    if (!button) return { hit: 'no disabled control', cursor: null }
     const box = button.getBoundingClientRect()
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
-    return hit && !button.contains(hit) ? 'wrapper' : 'the disabled control'
+    const where = !hit
+      ? 'nothing'
+      : button.contains(hit)
+        ? 'the disabled control'
+        : element.contains(hit)
+          ? 'wrapper'
+          : 'outside the wrapper'
+    return { hit: where, cursor: hit ? getComputedStyle(hit).cursor : null }
   })
-  expect(underPointer).not.toBe('the disabled control')
-  await wrapper.hover()
+  if (underPointer.hit !== 'no disabled control') {
+    expect(underPointer.hit).toBe('wrapper')
+    expect(underPointer.cursor).toBe('not-allowed')
+  }
   const tip = await tipOf(wrapper)
   await expect(tip).toBeVisible()
   const viewport = page.viewportSize()!

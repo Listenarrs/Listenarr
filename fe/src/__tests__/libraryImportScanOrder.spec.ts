@@ -22,9 +22,13 @@ import {
   newStore,
   reconnect,
   resetHarness,
+  runningEvent,
   saveHistory,
   savedScan,
   saveTask,
+  server,
+  serverPushes,
+  startAnswer,
 } from './support/libraryImportScanHarness'
 
 vi.mock(
@@ -66,5 +70,18 @@ describe('the history, in the order the scans started', () => {
     await store.triggerScan(1)
 
     expect(store.scanHistory.map((scan) => scan.jobExternalId)).toEqual(['foreign', 'own-old'])
+  })
+
+  // The start answer says no start time, so the tab's own scan starts on the browser's clock; scans of
+  // other browsers come with the server's. Its first event says the server's, which it then keeps
+  it('takes the start time of its own scan from the server once an event of it says it', async () => {
+    server.commandAnswers.set('start', () => startAnswer('own-new'))
+    const store = await newStore()
+    await store.triggerScan(1)
+    const serverStartedAt = '2026-10-21T10:00:00Z'
+
+    serverPushes(runningEvent('own-new', { startedAt: serverStartedAt }))
+
+    expect(store.scanTask?.startedAt).toBe(serverStartedAt)
   })
 })

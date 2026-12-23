@@ -207,6 +207,37 @@ describe('JobsView', () => {
       expect([...drawnJobs]).toEqual(['running'])
     })
 
+    // The jobs store builds every job's links again whenever any job changes: same place, new objects
+    it('leaves a row alone when another job changes, though its links were built again', async () => {
+      jobsStore.jobs = [job({ id: 'unchanged' }), job({ id: 'changing' })]
+      const { wrapper: w } = await mountView()
+      vi.mocked(jobDuration).mockClear()
+
+      jobsStore.jobs = jobsStore.jobs.map((jobEntry) => ({
+        ...jobEntry,
+        to: { name: 'library-import', query: { rootFolder: '7' } },
+        action: { ...jobEntry.action!, to: { name: 'library-import', query: { rootFolder: '7' } } },
+        ...(jobEntry.id === 'changing' ? { message: 'Library Import · started at 10:41' } : {}),
+      }))
+      await w.vm.$nextTick()
+
+      const drawnJobs = new Set(vi.mocked(jobDuration).mock.calls.map(([drawn]) => drawn.id))
+      expect([...drawnJobs]).toEqual(['changing'])
+    })
+
+    it('draws a row again when only its link changed', async () => {
+      jobsStore.jobs = [job()]
+      const { wrapper: w } = await mountView()
+      vi.mocked(jobDuration).mockClear()
+
+      jobsStore.jobs = [
+        { ...jobsStore.jobs[0]!, to: { name: 'library-import', query: { rootFolder: '8' } } },
+      ]
+      await w.vm.$nextTick()
+
+      expect(vi.mocked(jobDuration)).toHaveBeenCalled()
+    })
+
     // The memo keys of a row must not hide a change the row shows
     it('draws a row again when its status is the only thing that changed', async () => {
       jobsStore.jobs = [job({ status: 'failed', active: false, cancelable: false })]

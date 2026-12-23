@@ -197,7 +197,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRouter, type RouteLocationRaw } from 'vue-router'
 import { PhArrowSquareOut, PhBroom, PhEye, PhGear, PhStop, PhX } from '@phosphor-icons/vue'
 import { EmptyState } from '@/components/base'
 import { useJobsStore, type JobEntry } from '@/stores/jobs'
@@ -289,6 +289,12 @@ function duration(jobEntry: JobEntry): string | null {
   return jobDuration(jobEntry, now.value)
 }
 
+// A link compared by what it leads to: the jobs store builds every job's links again whenever any job
+// changes, so comparing the objects would draw every row again
+function linkKey(to: RouteLocationRaw | undefined): string | null {
+  return to === undefined ? null : JSON.stringify(to)
+}
+
 // What a row shows or acts on: it is drawn again when one of these changes, and not for another
 // field. The clock is one of them for a running job only, so the ticks leave the ended rows alone
 function jobRowMemo(jobEntry: JobEntry): unknown[] {
@@ -300,7 +306,7 @@ function jobRowMemo(jobEntry: JobEntry): unknown[] {
     jobEntry.active,
     jobEntry.startedAt,
     jobEntry.finishedAt,
-    jobEntry.to,
+    linkKey(jobEntry.to),
     jobEntry.cancelable,
     jobEntry.cancelBlockedReason,
     jobEntry.startedElsewhere,
@@ -309,7 +315,7 @@ function jobRowMemo(jobEntry: JobEntry): unknown[] {
     jobEntry.clearBlockedReason,
     jobEntry.action?.kind,
     jobEntry.action?.label,
-    jobEntry.action?.to,
+    linkKey(jobEntry.action?.to),
     jobEntry.action?.disabledReason,
     jobEntry.active ? now.value : null,
     lineOf(jobEntry.id),

@@ -144,6 +144,9 @@ export function applyEventToScanJob(job: ScanJob, event: JobEventEnvelope, now: 
   const status = STATUS_OF_SERVER[textOf(payload.status) ?? '']
   keepEnd(job, status, payload)
   if (status) job.status = status
+  // The server's start time: a scan this tab started began on the browser's clock (the start answer
+  // says none), and the lists sort every scan by one clock
+  job.startedAt = textOf(payload.startedAt) ?? job.startedAt
   const ended = job.status !== 'queued' && job.status !== 'running'
   if (!job.endedAs) job.finishedAt = ended ? new Date(now).toISOString() : null
   if (job.status !== 'queued' && job.blockedBy) job.waitedBehind = job.blockedBy.rootFolderPath

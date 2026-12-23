@@ -181,6 +181,10 @@ function focusTarget(element: HTMLElement): HTMLElement | null {
 .disabled-reason :disabled {
   pointer-events: none;
 }
+/* The pointer is over the wrapper then, not the button: the wrapper shows the button's not-allowed cursor */
+.disabled-reason:has(:disabled) {
+  cursor: not-allowed;
+}
 .disabled-reason-tip {
   display: none;
   position: fixed;
