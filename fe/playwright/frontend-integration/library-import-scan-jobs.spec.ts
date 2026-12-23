@@ -31,6 +31,7 @@ import {
   folderSelect,
   expectJobBarStates,
   stubScanFolders,
+  expectReason,
 } from './support/library-import-scan-helpers.js'
 
 // The cog menu and the Jobs page list the scans, mark them stale when the server says so, and clear them.
@@ -86,9 +87,7 @@ test.describe('Library Import scans on the cog menu and System > Jobs (API-stubb
     const action = row.getByTestId('job-action')
     await expect(action).toHaveAccessibleName(/^See job results Scan of Incoming/)
     await expect(action).toBeDisabled()
-    await expect(row.locator('.job-action-wrap')).toHaveText(
-      /no longer has the results of this scan/,
-    )
+    await expectReason(row.locator('.job-action-wrap'), /no longer has the results of this scan/)
 
     // Stale because of the restart: listed under Stale, not counted on the cog
     const cog = page.getByTestId('jobs-menu')
@@ -211,7 +210,8 @@ test.describe('Library Import scans on the cog menu and System > Jobs (API-stubb
     const stale = seeResults.last()
     await expect(stale).toBeDisabled()
     // The tooltip is on the button's wrapper: a disabled button shows none in every browser
-    await expect(rows.locator('.job-action-wrap').last()).toHaveText(
+    await expectReason(
+      rows.locator('.job-action-wrap').last(),
       /replaced by a more recent scan of the same folder/,
     )
 

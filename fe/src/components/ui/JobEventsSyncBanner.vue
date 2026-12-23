@@ -31,7 +31,8 @@
       this continues.
     </span>
     <!-- In the banner from the moment it shows, its text changing from try to try: a region that
-         appears with its text is often not read. Empty, it takes no room (and no gap) -->
+         appears with its text is often not read, so it stays in the page when empty (hidden by its
+         style, not removed) -->
     <span class="job-events-sync-progress" role="status" data-testid="sync-progress">
       <template v-if="status.trying"
         >Trying again ({{ status.trying.attempt }} of {{ status.trying.of }})…</template
@@ -113,13 +114,17 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.75rem;
-  padding: 0.3rem 1rem;
+  /* Spacing is on the children (below), not a gap: a hidden child leaves none */
+  padding: 0.175rem calc(1rem - 0.375rem);
   background: #4a2116;
   border-bottom: 1px solid rgba(255, 183, 77, 0.28);
   color: #ffd8a8;
   font-size: 0.875rem;
   line-height: 1.3;
+}
+
+.job-events-sync-banner > * {
+  margin: 0.125rem 0.375rem;
 }
 
 /* On a narrow screen the text takes its own lines, and the progress and the button follow */
@@ -132,9 +137,15 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* Nothing to say between series: no box, so no gap of the flex layout either */
+/* Nothing to say between series: the region stays in the accessibility tree (a region that appears
+   with its text is often not read), out of the layout and out of sight, so it takes no room */
 .job-events-sync-progress:empty {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* Running down to the next try: a thin bar that empties over the time left */

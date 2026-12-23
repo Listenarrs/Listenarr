@@ -31,6 +31,7 @@ import {
   toast,
   REVEAL_MS,
   goInApp,
+  expectReason,
 } from './support/library-import-scan-helpers.js'
 
 // Coming back to the page it stays 1.5 s (returnHoldMs), then fades over 200 ms
@@ -206,13 +207,9 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     // The clock stays paused until the line shows, however slow the server is
     await expect(revealLine(page)).toHaveText(NEWER_LINE)
     await expect(startMatching(page)).toBeDisabled()
-    await expect(
-      page.getByTestId('footer-start-matching-wrap').locator('.disabled-reason-tip'),
-    ).toHaveText(WAIT)
+    await expectReason(page.getByTestId('footer-start-matching-wrap'), WAIT)
     await expect(importButton(page)).toBeDisabled()
-    await expect(page.getByTestId('footer-import-wrap').locator('.disabled-reason-tip')).toHaveText(
-      WAIT,
-    )
+    await expectReason(page.getByTestId('footer-import-wrap'), WAIT)
     // Past the book search's 500 ms: still there
     await page.clock.runFor(REVEAL_MS)
     await expect(revealLine(page)).toHaveText(NEWER_LINE)
@@ -220,9 +217,10 @@ test.describe('Library Import results of a scan another browser ran (API-stubbed
     await page.clock.runFor(RETURN_REVEAL_MS - REVEAL_MS)
     await expect(revealLine(page)).toHaveCount(0)
     await expect(startMatching(page)).toBeEnabled()
-    await expect(
-      page.getByTestId('footer-start-matching-wrap').locator('.disabled-reason-tip'),
-    ).toHaveCount(0)
+    await expect(page.getByTestId('footer-start-matching-wrap')).not.toHaveAttribute(
+      'data-tip-id',
+      /.+/,
+    )
   })
 
   // The folder loads slowly on the return: the wheel is up for longer than the hold. The line is

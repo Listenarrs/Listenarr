@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { PhCheck, PhStop } from '@phosphor-icons/vue'
@@ -72,7 +73,7 @@ describe('ModalFooter', () => {
       const group = button.element.parentElement!
       expect(group.getAttribute('tabindex')).toBe('0')
       expect(group.getAttribute('title')).toBeNull()
-      expect(group.querySelector('.disabled-reason-tip')?.textContent).toBe('Wait a moment')
+      expect(reasonShown({ element: group })).toBe('Wait a moment')
       expect(group.getAttribute('aria-label')).toBe(`${button.text()}, unavailable: Wait a moment`)
     }
     expect(wrapper.find('.visually-hidden').exists()).toBe(false)

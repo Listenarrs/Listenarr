@@ -15,11 +15,14 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-// The reason a DisabledReason wrapper shows as its tooltip (a text hidden from assistive technology),
-// or undefined when it shows none
-export const reasonShown = (wrap: {
-  find: (selector: string) => { exists(): boolean; text(): string }
-}): string | undefined => {
-  const tip = wrap.find('.disabled-reason-tip')
-  return tip.exists() ? tip.text() : undefined
+// The reason a DisabledReason wrapper shows as its tooltip (a text hidden from assistive technology, drawn
+// at the page's level: the wrapper names it), or undefined when it shows none
+export const tipOf = (wrapper: Element): HTMLElement | null => {
+  const id = wrapper.getAttribute('data-tip-id')
+  if (!id) return null
+  // Inline when the test stubs the teleport
+  return wrapper.querySelector<HTMLElement>(`[id="${id}"]`) ?? document.getElementById(id)
 }
+
+export const reasonShown = (wrap: { element: Element }): string | undefined =>
+  tipOf(wrap.element)?.textContent ?? undefined

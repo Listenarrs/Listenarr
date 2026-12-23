@@ -58,7 +58,10 @@
                 :action-name="`${folderName(historyScanTask)}, ${resultOf(historyScanTask)}`"
               >
                 <button
-                  v-if="jobOf(historyScanTask)?.action?.to"
+                  v-if="
+                    jobOf(historyScanTask)?.action?.to &&
+                    !jobOf(historyScanTask)?.action?.disabledReason
+                  "
                   type="button"
                   class="scan-history-link"
                   data-testid="scan-history-link"

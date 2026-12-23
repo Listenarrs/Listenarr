@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, it, expect } from 'vitest'
 import { ConfirmModal } from '@/components/feedback'
@@ -71,9 +72,7 @@ describe('ConfirmModal', () => {
     expect(buttons).toHaveLength(2)
     for (const button of buttons) {
       expect(button.disabled).toBe(true)
-      expect(button.parentElement!.querySelector('.disabled-reason-tip')?.textContent).toBe(
-        'Showing what the scan found',
-      )
+      expect(reasonShown({ element: button.parentElement! })).toBe('Showing what the scan found')
       expect(button.parentElement!.tabIndex).toBe(0)
     }
     wrapper.unmount()

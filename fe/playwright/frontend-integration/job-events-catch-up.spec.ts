@@ -265,6 +265,9 @@ test.describe('a tab that misses the events of the server (API-stubbed)', () => 
       // Out of tries: the red message, with Sync now
       await runClockUntil(tab, api.jobEvents, () => tries() >= RESYNC_MAX_TRIES, 1_000)
       await expect(banner(tab)).toBeVisible()
+      // The status region is there, empty and out of sight, before a try is announced in it
+      await expect(banner(tab).getByTestId('sync-progress')).toBeAttached()
+      await expect(banner(tab).getByTestId('sync-progress')).toHaveCSS('position', 'absolute')
       await expect(banner(tab).getByRole('button', { name: 'Sync now' })).toBeEnabled()
       await tab.clock.runFor(LATEST_CHECK_INTERVAL_MS)
       expect(tries()).toBe(RESYNC_MAX_TRIES)

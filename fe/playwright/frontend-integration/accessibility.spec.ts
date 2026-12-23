@@ -28,6 +28,8 @@ import {
   signedIn,
   stubScanFolders,
   waitingModal,
+  tipOf,
+  expectTipWhole,
 } from './support/library-import-scan-helpers.js'
 
 // What a keyboard and a screen reader find on the pages of the scans: the Jobs table as a table, the
@@ -105,7 +107,7 @@ test.describe('accessibility of the scan pages (API-stubbed)', () => {
     await expect(page.getByTestId('job-row').getByTestId('job-action')).toBeDisabled()
     // The reason is a tooltip text hidden from assistive technology, not a title read a second time
     const wrap = page.getByTestId('job-row').locator('.job-action-wrap')
-    const reason = await wrap.locator('.disabled-reason-tip').textContent()
+    const reason = await (await tipOf(wrap)).textContent()
     expect(reason).toMatch(/^Stale result/)
     await expect(wrap).not.toHaveAttribute('title', /.+/)
     const jobTitle = await page
@@ -124,6 +126,21 @@ test.describe('accessibility of the scan pages (API-stubbed)', () => {
     await expect(page.locator('.job-action-wrap:focus')).toHaveAccessibleName(
       `See job results ${jobTitle}, unavailable: ${reason}`,
     )
+  })
+
+  // The tooltip is not cut by the grid's cells and scroll area, even for the first row
+  test('the tooltip of a button that waits is whole on the Jobs page, in its first row', async ({
+    page,
+    api,
+  }) => {
+    const scan = await api.stubLibraryImportScanJob(incoming.id, 'old', { startedElsewhere: true })
+    scan.finish([incomingBook])
+    await api.gotoSynced(page, '/jobs')
+    await expect(page.getByTestId('job-row')).toContainText('finished')
+    scan.expire()
+    await expect(page.getByTestId('job-row').getByTestId('job-action')).toBeDisabled()
+
+    await expectTipWhole(page, page.getByTestId('job-row').locator('.job-action-wrap'))
   })
 
   test('the cog is a disclosure: Escape closes it and gives the focus back to its button', async ({

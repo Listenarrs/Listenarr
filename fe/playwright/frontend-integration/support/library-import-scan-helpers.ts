@@ -249,3 +249,48 @@ export async function syncStatus(page: Page) {
     return { outOfSync, trying: trying ? { ...trying } : null }
   })
 }
+
+// The tooltip of a DisabledReason wrapper: drawn at the page's level, the wrapper names it
+export async function tipOf(wrapper: Locator): Promise<Locator> {
+  const id = await wrapper.getAttribute('data-tip-id')
+  return wrapper.page().locator(`[id="${id}"]`)
+}
+
+// The reason a wrapper says (waited for: the wrapper may get it a moment after the test looks)
+export async function expectReason(wrapper: Locator, reason: string | RegExp) {
+  await expect(wrapper).toHaveAttribute('data-tip-id', /.+/)
+  await expect(await tipOf(wrapper)).toHaveText(reason)
+}
+
+/**
+ * Hovers the wrapper of a button that waits: its tooltip is shown whole, inside the viewport, and on top
+ * of what is under it (nothing cuts it, whatever grid or modal holds the wrapper).
+ */
+export async function expectTipWhole(page: Page, wrapper: Locator) {
+  await wrapper.hover()
+  const tip = await tipOf(wrapper)
+  await expect(tip).toBeVisible()
+  const viewport = page.viewportSize()!
+  const box = (await tip.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+  // What is at each corner of the tooltip (it takes no pointer for itself, so the test lets it)
+  const corners = await tip.evaluate((element) => {
+    element.style.pointerEvents = 'auto'
+    const rect = element.getBoundingClientRect()
+    // Inside the rounded corners (4 px radius)
+    const inset = 6
+    return [
+      [rect.left + inset, rect.top + inset],
+      [rect.right - inset, rect.top + inset],
+      [rect.left + inset, rect.bottom - inset],
+      [rect.right - inset, rect.bottom - inset],
+    ].map(([x, y]) => {
+      const hit = document.elementFromPoint(x!, y!)
+      return hit === element || element.contains(hit)
+    })
+  })
+  expect(corners).toEqual([true, true, true, true])
+}

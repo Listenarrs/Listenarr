@@ -15,8 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { tipOf } from './support/reasonShown'
 import DisabledReason from '@/components/ui/DisabledReason.vue'
 
 function mountWith(reason: string | null | undefined, title = 'Cancel') {
@@ -35,10 +36,79 @@ describe('DisabledReason: a disabled button that says why to the keyboard and sc
     const wrapper = mountWith('The cancel is on its way')
 
     expect(wrapper.get('[data-testid="wrap"]').attributes('title')).toBeUndefined()
-    const tip = wrapper.get('.disabled-reason-tip')
-    expect(tip.text()).toBe('The cancel is on its way')
-    expect(tip.attributes('aria-hidden')).toBe('true')
+    const tip = tipOf(wrapper.element)!
+    expect(tip.textContent).toBe('The cancel is on its way')
+    expect(tip.getAttribute('aria-hidden')).toBe('true')
+    // At the page's level, so no grid cell or modal cuts it
+    expect(tip.parentElement).toBe(document.body)
     expect(wrapper.classes()).toContain('job-dismiss-wrap')
+  })
+
+  describe('the tooltip', () => {
+    const VIEWPORT_WIDTH = 1000
+    beforeEach(() => {
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(VIEWPORT_WIDTH)
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+      document.body.innerHTML = ''
+    })
+
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect
+
+    function mountAt(anchor: DOMRect, box: DOMRect) {
+      const wrapper = mountWith('Wait for the scan', 'Cancel')
+      vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue(anchor)
+      vi.spyOn(tipOf(wrapper.element)!, 'getBoundingClientRect').mockReturnValue(box)
+      return wrapper
+    }
+
+    it('shows on hover and on the keyboard focus of the wrapper, and goes with them', async () => {
+      const wrapper = mountWith('Wait for the scan', 'Cancel')
+      const tip = tipOf(wrapper.element)!
+      expect(tip.classList.contains('disabled-reason-tip--open')).toBe(false)
+
+      await wrapper.trigger('mouseenter')
+      expect(tip.classList.contains('disabled-reason-tip--open')).toBe(true)
+      await wrapper.trigger('mouseleave')
+      expect(tip.classList.contains('disabled-reason-tip--open')).toBe(false)
+
+      await wrapper.trigger('focus')
+      expect(tip.classList.contains('disabled-reason-tip--open')).toBe(true)
+      await wrapper.trigger('blur')
+      expect(tip.classList.contains('disabled-reason-tip--open')).toBe(false)
+    })
+
+    it('stands above the wrapper, from its left edge', async () => {
+      const wrapper = mountAt(rect(100, 200, 40, 30), rect(0, 0, 150, 24))
+
+      await wrapper.trigger('mouseenter')
+      await flushPromises()
+
+      const style = tipOf(wrapper.element)!.style
+      expect(style.left).toBe('100px')
+      expect(style.top).toBe(`${200 - 24 - 6}px`)
+    })
+
+    it('ends where the wrapper ends when it would pass the right edge of the viewport', async () => {
+      const width = VIEWPORT_WIDTH
+      const wrapper = mountAt(rect(width - 60, 200, 40, 30), rect(0, 0, 150, 24))
+
+      await wrapper.trigger('mouseenter')
+      await flushPromises()
+
+      expect(tipOf(wrapper.element)!.style.left).toBe(`${width - 20 - 150}px`)
+    })
+
+    it('stands below the wrapper when there is no room above it', async () => {
+      const wrapper = mountAt(rect(100, 10, 40, 30), rect(0, 0, 150, 24))
+
+      await wrapper.trigger('mouseenter')
+      await flushPromises()
+
+      expect(tipOf(wrapper.element)!.style.top).toBe(`${10 + 30 + 6}px`)
+    })
   })
 
   // The group is read once: "Cancel, unavailable: <reason>". The button inside carries no second
@@ -106,6 +176,46 @@ describe('DisabledReason: a disabled button that says why to the keyboard and sc
       await flushPromises()
 
       expect(document.activeElement).toBe(container.get('#next').element)
+    })
+
+    it('skips, when it looks for a control, what is hidden, only for a script, or another wrapper', async () => {
+      const container = mount(
+        {
+          components: { DisabledReason },
+          props: ['reason'],
+          template:
+            '<div role="dialog"><DisabledReason :reason="reason" title="Save"><button disabled>Save</button></DisabledReason>' +
+            '<button tabindex="-1">Script only</button><button hidden>Hidden</button>' +
+            '<div aria-hidden="true"><button>Behind</button></div><button style="visibility: hidden">Invisible</button>' +
+            '<DisabledReason reason="Other"><button disabled>Other</button></DisabledReason>' +
+            '<button id="next">Close</button></div>',
+        },
+        { props: { reason: 'Wait' }, attachTo: document.body },
+      )
+      ;(container.get('.disabled-reason').element as HTMLElement).focus()
+
+      await container.setProps({ reason: null })
+      await flushPromises()
+
+      expect(document.activeElement).toBe(container.get('#next').element)
+    })
+
+    it('falls back to the dialog itself when nothing in it can take the focus', async () => {
+      const container = mount(
+        {
+          components: { DisabledReason },
+          props: ['reason'],
+          template:
+            '<div role="dialog" tabindex="-1"><DisabledReason :reason="reason" title="Save"><button disabled>Save</button></DisabledReason></div>',
+        },
+        { props: { reason: 'Wait' }, attachTo: document.body },
+      )
+      ;(container.get('.disabled-reason').element as HTMLElement).focus()
+
+      await container.setProps({ reason: null })
+      await flushPromises()
+
+      expect(document.activeElement).toBe(container.get('[role="dialog"]').element)
     })
 
     it('leaves the focus where it is when the wrapper did not hold it', async () => {

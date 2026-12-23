@@ -126,10 +126,34 @@ watch(ended, (isOver) => {
 // work again, the focus goes back to the element that had it when the reveal began (Close or confirm), if
 // the modal held it then and it is no longer in the modal
 const details = ref<HTMLElement | null>(null)
-// The element that had the focus, and its place among the dialog's buttons: the footer may be drawn
-// again meanwhile, and then the button in the same place is the one
-let heldFocus: { element: HTMLElement; place: number } | null = null
+// What the element that had the focus is known by, for the footer may be drawn again meanwhile: a
+// stable mark (data-modal-save, data-testid), else its label, and only as a last resort its place among
+// the dialog's buttons. A wrapper that says why a button waits stands for the button it wraps.
+type HeldFocus = { mark: string | null; label: string; place: number }
+let heldFocus: HeldFocus | null = null
 const buttonsOf = (dialog: Element) => [...dialog.querySelectorAll<HTMLElement>('button')]
+const labelOf = (element: HTMLElement) => (element.textContent ?? '').replace(/\s+/g, ' ').trim()
+
+function heldFocusOf(active: HTMLElement, dialog: Element): HeldFocus {
+  const control = active.matches('.disabled-reason')
+    ? (active.querySelector<HTMLElement>('button') ?? active)
+    : active
+  const mark = control.hasAttribute('data-modal-save')
+    ? '[data-modal-save]'
+    : control.dataset.testid
+      ? `[data-testid="${control.dataset.testid}"]`
+      : null
+  return { mark, label: labelOf(control), place: buttonsOf(dialog).indexOf(control) }
+}
+
+function elementHeldBy(held: HeldFocus, dialog: Element): HTMLElement | null {
+  if (held.mark) {
+    const marked = dialog.querySelector<HTMLElement>(held.mark)
+    if (marked) return marked
+  }
+  const named = buttonsOf(dialog).filter((button) => labelOf(button) === held.label)
+  return named.length === 1 ? named[0]! : (buttonsOf(dialog)[held.place] ?? null)
+}
 const dialogOf = () => details.value?.closest('[role="dialog"]') ?? null
 // When the reveal begins, before the page updates: the focus is still where the user had it
 watch(
@@ -138,10 +162,7 @@ watch(
     if (!revealing) return
     const active = document.activeElement as HTMLElement | null
     const dialog = dialogOf()
-    heldFocus =
-      active && dialog?.contains(active)
-        ? { element: active, place: buttonsOf(dialog).indexOf(active) }
-        : null
+    heldFocus = active && dialog?.contains(active) ? heldFocusOf(active, dialog) : null
   },
   { flush: 'sync' },
 )
@@ -153,8 +174,7 @@ watch(
     const held = heldFocus
     if (revealing || !held || !dialog || dialog.contains(document.activeElement)) return
     heldFocus = null
-    const target = dialog.contains(held.element) ? held.element : buttonsOf(dialog)[held.place]
-    target?.focus()
+    elementHeldBy(held, dialog)?.focus()
   },
   { flush: 'post' },
 )

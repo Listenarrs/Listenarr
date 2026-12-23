@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
@@ -355,7 +356,7 @@ describe('LibraryImportScanHistory', () => {
       for (const line of [staleLine, lostLine, failedLine, canceledLine])
         expect(link(line!).exists()).toBe(false)
       const reasonOf = (line: typeof staleLine) => line!.get('.scan-history-text .disabled-reason')
-      const tipOf = (line: typeof staleLine) => reasonOf(line).get('.disabled-reason-tip').text()
+      const tipOf = (line: typeof staleLine) => reasonShown(reasonOf(line))
       expect(tipOf(staleLine)).toContain('replaced by a more recent scan')
       expect(tipOf(lostLine)).toContain('no longer has the results')
       expect(tipOf(failedLine)).toBe('This scan has no results: it failed')
@@ -382,6 +383,26 @@ describe('LibraryImportScanHistory', () => {
 
       expect(link(lines(wrapper)[0]!).exists()).toBe(true)
       expect(lines(wrapper)[0]!.get('.scan-history-text .disabled-reason').element).toBe(before)
+    })
+
+    it('never offers a link with an unavailable name: a reason wins over a destination', async () => {
+      const done = scan(1, 'done')
+      // Both set, which the jobs store never builds: the line must still not offer the link
+      const both: JobEntry = {
+        ...jobOf(done),
+        action: {
+          kind: 'results',
+          label: 'See job results',
+          to: folderPage(done),
+          disabledReason: 'Stale result: this scan was replaced by a more recent scan',
+        },
+      }
+      const wrapper = mountHistory([done], [both])
+      await toggle(wrapper).trigger('click')
+
+      const line = lines(wrapper)[0]!
+      expect(link(line).exists()).toBe(false)
+      expect(line.get('.disabled-reason').attributes('aria-label')).toContain(', unavailable: ')
     })
 
     it('shows the phase of its job instead of an icon', async () => {

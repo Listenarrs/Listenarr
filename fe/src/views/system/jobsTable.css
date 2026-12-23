@@ -141,9 +141,6 @@
   padding: 0;
   border: none;
   pointer-events: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* The rooms: a job entering a section opens an empty room (the row's height, from nothing), and the

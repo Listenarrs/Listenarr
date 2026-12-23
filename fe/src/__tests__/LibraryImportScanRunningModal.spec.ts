@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { resultsReveal } from '@/utils/resultsReveal'
@@ -203,9 +204,7 @@ describe('LibraryImportScanRunningModal reveal', () => {
 
     for (const button of buttons(wrapper)) {
       expect(button.attributes('disabled')).toBeDefined()
-      expect(
-        button.element.parentElement!.querySelector('.disabled-reason-tip')?.textContent,
-      ).toMatch(/results are shown/i)
+      expect(reasonShown({ element: button.element.parentElement! })).toMatch(/results are shown/i)
     }
 
     vi.advanceTimersByTime(500)

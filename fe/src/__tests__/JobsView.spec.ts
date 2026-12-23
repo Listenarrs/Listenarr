@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -194,9 +195,9 @@ describe('JobsView', () => {
     const cancelButton = rows(w)[0]!.get('[data-testid="job-cancel"]')
 
     expect(cancelButton.attributes('disabled')).toBeDefined()
-    expect(
-      cancelButton.element.parentElement?.querySelector('.disabled-reason-tip')?.textContent,
-    ).toBe('The cancel is on its way to the server')
+    expect(reasonShown({ element: cancelButton.element.parentElement! })).toBe(
+      'The cancel is on its way to the server',
+    )
     await cancelButton.trigger('click')
     expect(jobsStore.cancel).not.toHaveBeenCalled()
   })
@@ -371,9 +372,7 @@ describe('JobsView', () => {
     const dismiss = rows(w)[0]!.get('[data-testid="job-dismiss"]')
     expect(dismiss.attributes('disabled')).toBeDefined()
     // On a wrapper: a disabled button shows no tooltip in every browser
-    expect(dismiss.element.parentElement?.querySelector('.disabled-reason-tip')?.textContent).toBe(
-      reason,
-    )
+    expect(reasonShown({ element: dismiss.element.parentElement! })).toBe(reason)
     await dismiss.trigger('click')
     expect(jobsStore.dismiss).not.toHaveBeenCalled()
   })

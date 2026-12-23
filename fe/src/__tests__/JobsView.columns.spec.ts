@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { reasonShown } from './support/reasonShown'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -126,7 +127,7 @@ describe('JobsView', () => {
       const row = rows(w)[0]!
 
       expect(actionButton(row).attributes('disabled')).toBeDefined()
-      expect(row.find('.col-action .disabled-reason-tip').text()).toBe(reason)
+      expect(reasonShown(row.get('.col-action .disabled-reason'))).toBe(reason)
       // Greyed, still the icon with its name; the reason is the tooltip
       expect(actionButton(row).attributes('aria-label')).toBe(`See job results ${job().title}`)
       expect(actionButton(row).find('svg').exists()).toBe(true)

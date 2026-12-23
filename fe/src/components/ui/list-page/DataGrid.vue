@@ -184,7 +184,8 @@ const props = defineProps<{
   minWidth?: string
   // Its name for assistive technology (the page's)
   label?: string
-  // What the row footer holds is only to look at (a bar): assistive technology skips its cell
+  // What the row footer holds is only to look at (Jobs: the state bar and the change line, which the
+  // page's announcer says): assistive technology skips its cell
   rowFooterDecorative?: boolean
 }>()
 

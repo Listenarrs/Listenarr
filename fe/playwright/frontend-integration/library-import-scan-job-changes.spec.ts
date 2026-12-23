@@ -29,6 +29,7 @@ import {
   waitForScanStatus,
   runUntil,
   REVEAL_MS,
+  expectReason,
 } from './support/library-import-scan-helpers.js'
 
 const GONE_LINE = 'Results no longer available: the server no longer has them'
@@ -107,7 +108,8 @@ test.describe('Library Import scans the server dropped, found at the page round 
     scan.replace('another-browser-scan')
 
     await expect(row.getByTestId('job-action')).toBeDisabled()
-    await expect(row.locator('.job-action-wrap')).toHaveText(
+    await expectReason(
+      row.locator('.job-action-wrap'),
       /this scan was replaced by a more recent scan of the same folder/,
     )
   })

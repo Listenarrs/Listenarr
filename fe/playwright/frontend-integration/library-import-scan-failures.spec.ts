@@ -34,6 +34,7 @@ import {
   folderSelect,
   expectJobBarStates,
   stubScanFolders,
+  expectReason,
 } from './support/library-import-scan-helpers.js'
 
 // Cancel Scan on a scan of the folder shown, and what a failed scan shows in place of the results.
@@ -179,7 +180,8 @@ test.describe('Library Import scan cancel and failure (API-stubbed)', () => {
     await expectJobBarStates(rows, ['failed', 'stale'])
     const staleLink = rows.getByTestId('job-action').last()
     await expect(staleLink).toBeDisabled()
-    await expect(rows.locator('.job-action-wrap').last()).toHaveText(
+    await expectReason(
+      rows.locator('.job-action-wrap').last(),
       /replaced by a more recent scan of the same folder/,
     )
   })

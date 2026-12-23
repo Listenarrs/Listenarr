@@ -19,9 +19,14 @@
      tooltip of its own, so its wrapper carries the reason: the tooltip, and a tab stop (the keyboard
      reaches it) that screen readers read once, as "<action>, unavailable: <reason>". The button inside
      is not described by the reason a second time, nor is the group by a title: the tooltip is a text
-     hidden from assistive technology. When the reason goes while the wrapper holds the focus, the focus
-     moves on to the button it wraps if that is enabled, else to the next enabled control of its
-     container (or the dialog), so it is not lost.
+     hidden from assistive technology.
+     The tooltip is drawn at the page's level (teleported to the body, placed from the wrapper's
+     position): inside a grid cell or a modal it would be cut by their overflow. It shows on hover and
+     on the keyboard focus of the wrapper, above it (below when there is no room above), and keeps to the
+     viewport: aligned to the wrapper's right edge when it would pass the right one.
+     When the reason goes while the wrapper holds the focus, the focus moves on to the button it wraps
+     if that is enabled, else to the next enabled control of its container (or the dialog), so it is not
+     lost.
      No reason: a plain wrapper. -->
 <template>
   <span
@@ -31,14 +36,29 @@
     :tabindex="reason ? 0 : undefined"
     :role="reason ? 'group' : undefined"
     :aria-label="reason ? groupName : undefined"
+    :data-tip-id="reason ? tipId : undefined"
+    @mouseenter="hovered = true"
+    @mouseleave="hovered = false"
+    @focus="focused = true"
+    @blur="focused = false"
   >
     <slot />
-    <span v-if="reason" class="disabled-reason-tip" aria-hidden="true">{{ reason }}</span>
+    <Teleport v-if="reason" to="body">
+      <span
+        :id="tipId"
+        ref="tip"
+        class="disabled-reason-tip"
+        :class="{ 'disabled-reason-tip--open': open }"
+        :style="placement"
+        aria-hidden="true"
+        >{{ reason }}</span
+      >
+    </Teleport>
   </span>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = defineProps<{
   // Why the button waits; nothing when it does not
@@ -55,6 +75,58 @@ const groupName = computed(() => {
 })
 
 const wrapper = ref<HTMLElement | null>(null)
+const tip = ref<HTMLElement | null>(null)
+
+// The id of the tooltip text: the page finds it from the wrapper (the tooltip is not inside it)
+const tipId = `disabled-reason-tip-${Math.random().toString(36).slice(2, 10)}`
+
+const hovered = ref(false)
+const focused = ref(false)
+const open = computed(() => !!props.reason && (hovered.value || focused.value))
+// Where the tooltip stands, in the viewport's coordinates: hidden until it is placed
+const placement = ref<Record<string, string>>({ visibility: 'hidden' })
+
+const GAP_PX = 6
+const VIEWPORT_MARGIN_PX = 8
+
+function place() {
+  const anchor = wrapper.value?.getBoundingClientRect()
+  const box = tip.value?.getBoundingClientRect()
+  if (!anchor || !box) return
+  const width = document.documentElement.clientWidth
+  let left = anchor.left
+  // Past the right edge: the tooltip ends where the wrapper does, and never leaves the left one
+  if (left + box.width > width - VIEWPORT_MARGIN_PX) left = anchor.right - box.width
+  left = Math.max(VIEWPORT_MARGIN_PX, left)
+  // Above the wrapper, below it when there is no room above
+  let top = anchor.top - box.height - GAP_PX
+  if (top < VIEWPORT_MARGIN_PX) top = anchor.bottom + GAP_PX
+  placement.value = { left: `${left}px`, top: `${top}px`, visibility: 'visible' }
+}
+
+// The page moves under an open tooltip (scroll in a grid, a resized window): it follows the wrapper
+function follow() {
+  if (open.value) place()
+}
+
+watch(open, async (isOpen) => {
+  if (!isOpen) {
+    placement.value = { visibility: 'hidden' }
+    window.removeEventListener('scroll', follow, true)
+    window.removeEventListener('resize', follow)
+    return
+  }
+  // Measured once it is displayed
+  await nextTick()
+  place()
+  window.addEventListener('scroll', follow, true)
+  window.addEventListener('resize', follow)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', follow, true)
+  window.removeEventListener('resize', follow)
+})
 
 watch(
   () => props.reason,
@@ -67,18 +139,25 @@ watch(
   },
 )
 
+// What a keyboard reaches: not what is hidden, nor what only a script focuses, nor another wrapper
 const CONTROLS = 'button, [href], input, select, textarea, [tabindex]'
-const isEnabled = (control: HTMLElement) =>
-  !(control as HTMLButtonElement).disabled && control.getAttribute('aria-disabled') !== 'true'
+const isUsable = (control: HTMLElement) =>
+  !(control as HTMLButtonElement).disabled &&
+  control.getAttribute('tabindex') !== '-1' &&
+  control.getAttribute('aria-disabled') !== 'true' &&
+  !control.matches('.disabled-reason') &&
+  !control.closest('[hidden], [aria-hidden="true"], [inert]') &&
+  getComputedStyle(control).visibility !== 'hidden' &&
+  getComputedStyle(control).display !== 'none'
 
 // The wrapped control if it is enabled, else the next enabled one of the container after it (then any
 // of the container's), else the dialog
 function focusTarget(element: HTMLElement): HTMLElement | null {
-  const own = [...element.querySelectorAll<HTMLElement>(CONTROLS)].find(isEnabled)
+  const own = [...element.querySelectorAll<HTMLElement>(CONTROLS)].find(isUsable)
   if (own) return own
   const container = element.closest<HTMLElement>('[role="dialog"], form') ?? element.parentElement
   const others = [...(container?.querySelectorAll<HTMLElement>(CONTROLS) ?? [])].filter(
-    (control) => !element.contains(control) && isEnabled(control),
+    (control) => !element.contains(control) && isUsable(control),
   )
   const after = others.find(
     (control) => element.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -87,18 +166,17 @@ function focusTarget(element: HTMLElement): HTMLElement | null {
 }
 </script>
 
-<style scoped>
+<style>
+/* Not scoped, not in the wrapper: the tooltip is a child of the body */
 .disabled-reason {
   position: relative;
 }
 .disabled-reason-tip {
   display: none;
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  z-index: 10;
+  position: fixed;
+  z-index: 3000;
   width: max-content;
-  max-width: 20rem;
+  max-width: min(20rem, calc(100vw - 1rem));
   padding: 0.25rem 0.5rem;
   border-radius: 4px;
   background: var(--color-bg-elevated, #222);
@@ -106,8 +184,7 @@ function focusTarget(element: HTMLElement): HTMLElement | null {
   font-size: 0.8rem;
   pointer-events: none;
 }
-.disabled-reason:hover > .disabled-reason-tip,
-.disabled-reason:focus > .disabled-reason-tip {
+.disabled-reason-tip--open {
   display: block;
 }
 </style>

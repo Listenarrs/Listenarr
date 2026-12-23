@@ -36,6 +36,8 @@ import {
   rootFolders,
   runUntil,
   stubScanFolders,
+  expectReason,
+  expectTipWhole,
 } from './support/library-import-scan-helpers.js'
 
 // Library Import scans as tasks of the folder that started them: the running-scan modal, one scan at a time
@@ -75,9 +77,8 @@ test.describe('Library Import scan tasks (API-stubbed)', () => {
       const button = modal.getByRole('button', { name, exact: true })
       await expect(button).toBeDisabled()
       // A disabled button takes no focus: the tab stop around it says why
-      await expect(button.locator('xpath=..').locator('.disabled-reason-tip')).toHaveText(
-        "The scan's results are shown in a moment",
-      )
+      await expectReason(button.locator('xpath=..'), "The scan's results are shown in a moment")
+      await expectTipWhole(page, button.locator('xpath=..'))
     }
 
     await page.clock.runFor(500)
