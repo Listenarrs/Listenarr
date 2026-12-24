@@ -893,18 +893,19 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
             await File.WriteAllBytesAsync(tempImagePath, new byte[] { 1, 2, 3, 4 });
 
             var arrived = 0;
-            var bothReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task GateAsync(string _)
+            var serviceBAtGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseServiceB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            serviceA.BeforePromotionMoveAsync = _ =>
             {
-                if (Interlocked.Increment(ref arrived) == 2)
-                {
-                    bothReady.TrySetResult();
-                }
-
-                return bothReady.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            }
-            serviceA.BeforePromotionMoveAsync = GateAsync;
-            serviceB.BeforePromotionMoveAsync = GateAsync;
+                Interlocked.Increment(ref arrived);
+                return Task.CompletedTask;
+            };
+            serviceB.BeforePromotionMoveAsync = _ =>
+            {
+                Interlocked.Increment(ref arrived);
+                serviceBAtGate.TrySetResult();
+                return releaseServiceB.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            };
 
             Task<string?> PromoteAsync(ImageCacheService service) => storage switch
             {
@@ -913,17 +914,22 @@ namespace Listenarr.Tests.Features.Infrastructure.Images.Cache
                 _ => service.MoveToSeriesLibraryStorageAsync(identifier)
             };
 
-            // When
-            var results = await Task.WhenAll(PromoteAsync(serviceA), PromoteAsync(serviceB));
+            // When: both services pass their pre-move checks, one completes the move,
+            // then the other service uses the destination fallback.
+            var serviceBTask = PromoteAsync(serviceB);
+            await serviceBAtGate.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var resultA = await PromoteAsync(serviceA);
+            releaseServiceB.TrySetResult();
+            var resultB = await serviceBTask;
+            var results = new[] { resultA, resultB };
 
             // Then
             Assert.All(results, result => Assert.Equal(expectedRelativePath, result));
             Assert.Equal(2, arrived);
             Assert.False(File.Exists(tempImagePath));
             Assert.True(File.Exists(Path.Join(layout.RepoApiRoot, expectedRelativePath)));
-            var fallbackLogCount = new[] { logsA, logsB }
-                .Count(log => log.Lines.Any(line => line.Contains("promotion completed concurrently", StringComparison.Ordinal)));
-            Assert.Equal(1, fallbackLogCount);
+            Assert.DoesNotContain(logsA.Lines, line => line.Contains("promotion completed concurrently", StringComparison.Ordinal));
+            Assert.Contains(logsB.Lines, line => line.Contains("promotion completed concurrently", StringComparison.Ordinal));
         }
 
         [Fact]
