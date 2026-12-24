@@ -4,7 +4,7 @@
 		<CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
 		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
 		<RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
-		<EFVersion>11.0.1</EFVersion>
+		<EFVersion>10.0.16</EFVersion>
 	</PropertyGroup>
 
 	<ItemGroup>
