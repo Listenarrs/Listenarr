@@ -4,9 +4,9 @@
     "net10.0": {
       "AsyncKeyedLock": {
         "type": "Direct",
-        "requested": "[8.1.7, )",
-        "resolved": "8.1.7",
-        "contentHash": "+q+I9BSi6mwBGZWfVv+Zlk8XO5GZ7ZSdEjkPK1HAySV7/NnthfkbwMB7FEIm0sl3EOX8zWln+QolHv8WNleKZQ=="
+        "requested": "[9.0.0, )",
+        "resolved": "9.0.0",
+        "contentHash": "0MMOYyX1CWz50yVUn+zELoLlNxKUSmlEWY5LITMmuCE84+WWELTOnkBSSQS07rJIJ1cy86T/XHOfBgoAHrOluw=="
       },
       "Microsoft.Extensions.Caching.Abstractions": {
         "type": "Direct",
