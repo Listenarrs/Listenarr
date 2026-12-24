@@ -29,6 +29,22 @@
         </p>
       </NoticeBox>
 
+      <section v-if="lastSelected" class="previous-match" data-testid="previous-match">
+        <p>Previously selected audiobook:</p>
+        <FindMatchResults :search-results="[lastSelected]" @select="reuseMatch" />
+        <p>For chapters or parts of the same book that appeared in separate rows.</p>
+        <p v-if="!canReuseMatch">This result needs an ASIN to reuse the same audiobook.</p>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-testid="reuse-match"
+          :disabled="!canReuseMatch"
+          @click="reuseMatch"
+        >
+          Use the same audiobook
+        </button>
+      </section>
+
       <section
         v-if="item.matchSuggestions?.length"
         class="automatic-suggestions"
@@ -127,6 +143,7 @@ import { Modal, ModalBody, ModalFooter, ModalHeader } from '@/components/feedbac
 import { useResultsRoomFit } from '@/composables/useResultsRoomFit'
 import NoticeBox from '@/components/base/NoticeBox.vue'
 import BookMatchCard from '@/components/domain/bookMatch/BookMatchCard.vue'
+import FindMatchResults from '@/components/domain/bookMatch/FindMatchResults.vue'
 import MatchLegend from '@/components/domain/bookMatch/MatchLegend.vue'
 import MatchConfidence from '@/components/domain/bookMatch/MatchConfidence.vue'
 import { assessBookCandidate } from '@/utils/matching/bookMatching'
@@ -161,13 +178,15 @@ import {
   formatMatchConfidence,
 } from '@/utils/matching/confidence'
 
-const props = defineProps<{ item: LibraryImportItem }>()
+const props = defineProps<{ item: LibraryImportItem; lastSelected?: SearchResult | null }>()
 const emit = defineEmits<{
   close: []
   select: [result: SearchResult]
 }>()
 
 const store = useLibraryImportStore()
+// Import resolves existing books by ASIN; an unidentified result could create a duplicate.
+const canReuseMatch = computed(() => !!props.lastSelected?.asin?.trim())
 function prepareManualResults(results: SearchResult[], signal: AbortSignal) {
   return prepareSearchMatches(results, libraryImportReference(props.item), {
     region: bookMatch.value?.region || configuredRegion.value,
@@ -288,6 +307,12 @@ function confirm() {
   emit('close')
 }
 
+function reuseMatch() {
+  if (!props.lastSelected || !canReuseMatch.value) return
+  emit('select', props.lastSelected)
+  emit('close')
+}
+
 function pickSuggestion(result: SearchResult) {
   if (!bookMatch.value || isSearching.value) return
   bookMatch.value.pickedSearchResult = result
@@ -326,5 +351,10 @@ onBeforeUnmount(() => onSearching(false))
 }
 .find-match-info {
   margin-bottom: 0.75rem;
+}
+
+.previous-match {
+  margin-bottom: 1rem;
+  color: #ccc;
 }
 </style>
