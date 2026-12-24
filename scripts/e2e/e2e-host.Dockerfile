@@ -38,7 +38,7 @@ FROM ${LISTENARR_IMAGE}
 # dotnet-coverage profiler needs libxml2. Install before copying the test host output so a change to
 # the entrypoint or the coverage filter does not repeat the apt work.
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ffmpeg libxml2 \
+	&& apt-get install -y --no-install-recommends ffmpeg libxml2-16 \
 	&& apt-get clean \
 	&& rm -rf /var/lib/apt/lists/*
 
