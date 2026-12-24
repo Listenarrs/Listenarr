@@ -4,9 +4,9 @@
     "net10.0": {
       "AsyncKeyedLock": {
         "type": "Direct",
-        "requested": "[8.1.7, )",
-        "resolved": "8.1.7",
-        "contentHash": "+q+I9BSi6mwBGZWfVv+Zlk8XO5GZ7ZSdEjkPK1HAySV7/NnthfkbwMB7FEIm0sl3EOX8zWln+QolHv8WNleKZQ=="
+        "requested": "[9.0.0, )",
+        "resolved": "9.0.0",
+        "contentHash": "0MMOYyX1CWz50yVUn+zELoLlNxKUSmlEWY5LITMmuCE84+WWELTOnkBSSQS07rJIJ1cy86T/XHOfBgoAHrOluw=="
       },
       "BencodeNET": {
         "type": "Direct",
@@ -16,9 +16,9 @@
       },
       "HtmlAgilityPack": {
         "type": "Direct",
-        "requested": "[1.13.1, )",
-        "resolved": "1.13.1",
-        "contentHash": "wkKKu0oltLJQRBf862+O0yqBAvo+RVisLXFFTlThWCuw1gjATkna1ZKQBcwHUyJUUZhkPUvyxFJcyqXSAvNkag=="
+        "requested": "[1.13.2, )",
+        "resolved": "1.13.2",
+        "contentHash": "aRdHf89RC1hE+XuvPXNwq6w2tNJpCRfxE+ubiEVtyxJPz5RyoilwRd/k3m/VpE8E0nXclmYMD+UfgOgwW0d1LA=="
       },
       "Microsoft.EntityFrameworkCore": {
         "type": "Direct",
@@ -341,7 +341,7 @@
       "listenarr.application": {
         "type": "Project",
         "dependencies": {
-          "AsyncKeyedLock": "[8.1.7, )",
+          "AsyncKeyedLock": "[9.0.0, )",
           "Listenarr.Domain": "[1.0.0, )"
         }
       },
