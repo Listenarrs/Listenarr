@@ -103,7 +103,7 @@ public sealed class ReleasedJournalRecoveryUpgradeTests : BaseTests
                     legacySeed.Audiobooks.Add(audiobook);
                     await legacySeed.SaveChangesAsync();
                 }
-                await legacy.Database.ExecuteSqlInterpolatedAsync($"""
+                await legacy.Database.ExecuteSqlAsync($"""
                     INSERT INTO "FileMutationJournals" (
                         "OperationId", "ProtocolVersion", "Action", "SourcePath", "DestinationPath",
                         "SourceParentDirectoryObjectIdentity", "DestinationParentDirectoryObjectIdentity",

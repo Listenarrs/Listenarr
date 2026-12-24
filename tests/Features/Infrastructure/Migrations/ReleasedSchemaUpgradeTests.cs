@@ -35,7 +35,7 @@ public sealed class ReleasedSchemaUpgradeTests
             {
                 var migrator = db.GetService<IMigrator>();
                 await migrator.MigrateAsync("20261029020400_AddReleaseBlocklist");
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO "Audiobooks" ("Id", "Title", "Explicit", "Abridged", "Monitored")
                     VALUES ({legacyBookId}, {"Legacy Book"}, {false}, {false}, {true});
                     """);
@@ -80,7 +80,7 @@ public sealed class ReleasedSchemaUpgradeTests
                 var migrator = db.GetService<IMigrator>();
                 await migrator.MigrateAsync(
                     "20260810160640_AddMoveJobRelocationForeignKey");
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO "FileMutationJournals" (
                         "OperationId", "Action", "SourcePath", "DestinationPath",
                         "SourcePhysicalObjectIdentity", "SourceLength", "State",
@@ -118,7 +118,7 @@ public sealed class ReleasedSchemaUpgradeTests
                 });
                 await verified.SaveChangesAsync();
 
-                await verified.Database.ExecuteSqlInterpolatedAsync($"""
+                await verified.Database.ExecuteSqlAsync($"""
                     INSERT INTO "FileMutationJournals" (
                         "OperationId", "Action", "SourcePath", "DestinationPath",
                         "SourceParentDirectoryObjectIdentity",

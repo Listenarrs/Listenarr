@@ -8,13 +8,13 @@ FROM golang:1.26.2-alpine AS gosu-builder
 ARG GOSU_VERSION=1.19
 RUN CGO_ENABLED=0 go install github.com/tianon/gosu@${GOSU_VERSION}
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
 WORKDIR /app
 EXPOSE 4545
 ENV ASPNETCORE_URLS=http://*:4545
 ENV DOCKER_ENV=true
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 # Ensure Node.js is available in the build image so MSBuild targets that run
 # the frontend (npm/vite) can execute during `dotnet publish`.

@@ -10,7 +10,7 @@
 # writes one Cobertura report per process lifetime there when it stops.
 ARG LISTENARR_IMAGE=listenarr-e2e-app
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS test-host-build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS test-host-build
 ARG DOTNET_COVERAGE_VERSION=18.12.0
 WORKDIR /src
 # The coverage tool and the NuGet restore depend only on the project files. Install and restore

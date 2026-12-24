@@ -15,7 +15,7 @@ Before making code, dependency, workflow, or documentation changes, review and f
 Repository-specific guidance takes precedence over general examples in this file. Keep infrastructure-shaped dependencies out of `listenarr.application`; define application-owned ports there and implement adapters in infrastructure/API.
 
 ## Project Overview
-- **Backend**: ASP.NET Core Web API (.NET 10.0+ / net10.0) with modular service architecture
+- **Backend**: ASP.NET Core Web API (.NET 11.0+ / net11.0) with modular service architecture
 - **Frontend**: Vue.js 3 + TypeScript + Pinia + Vue Router + Vite
 - **Purpose**: Search multiple APIs for audiobook torrents/NZBs, manage downloads via clients (qBittorrent, Transmission, SABnzbd, NZBGet), and process files with metadata using Audnexus API
 - **Database**: SQLite with Entity Framework Core (ListenArrDbContext)
@@ -96,9 +96,9 @@ The Listenarr logo combines headphones and a book to represent audiobook listeni
 ## How to Run This Project
 
 ### Prerequisites
-- **.NET 10.0 SDK or later (net10.0)** - [Download](https://dotnet.microsoft.com/download)  
+- **.NET 11.0 SDK or later (net11.0)** - [Download](https://dotnet.microsoft.com/download)
 
-**Note:** Build/test environments in this repo target net10.0. Running with a different SDK may create build/run inconsistencies.
+**Note:** Build/test environments in this repo target net11.0. Running with a different SDK may create build/run inconsistencies.
 - **Node.js 26.x (26.12.1 or later)** - [Download](https://nodejs.org/)
 - **npm** (comes with Node.js)
 
@@ -239,7 +239,7 @@ docker-compose up --build
 - **Discord bot:** The dev/test Discord stub lives at `tools/discord-bot` — prefer updating the `README.md` there or the stub only when necessary; tests expect this stub to exist.
 - **Dev tools & scripts:** Misc scripts that are not API-specific may live under `tools/`, but major tooling is colocated with the API as shown above.
 - **Runtime notes:** Always run from the **repository root** (e.g., `npm run dev`) so the app uses the development DB at `.env/development/config/database/listenarr.db` and log paths under `.env/development/config/logs/`.
-- **Environment:** Project targets **.NET 10 (net10.0)** and Node.js **24.x+**. Use those versions for local dev and CI to avoid build/test inconsistencies.
+- **Environment:** Project targets **.NET 11 (net11.0)** and Node.js **24.x+**. Use those versions for local dev and CI to avoid build/test inconsistencies.
 - **Logging & debugging:** When adding diagnostics, prefer INFO-level logs for flow transitions and DEBUG for verbose data. Add clear early-return logs to background services (e.g., `DownloadMonitorService`) to make runtime behavior observable.
 
 > Quick tip: if a change affects DI constructors, update tests to include any newly required parameters (or adjust constructors to provide backward-compatible defaults) so builds stay green.

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const frontendDirectory = path.join(repositoryRoot, 'fe')
-const apiAssembly = path.join(repositoryRoot, 'listenarr.api', 'bin', 'Release', 'net10.0', 'Listenarr.Api.dll')
+const apiAssembly = path.join(repositoryRoot, 'listenarr.api', 'bin', 'Release', 'net11.0', 'Listenarr.Api.dll')
 const generatedDirectory = path.join(frontendDirectory, 'playwright', 'support', 'generated-api')
 const contractOperations = {
   '/api/v1/configuration/apis': ['get'],
