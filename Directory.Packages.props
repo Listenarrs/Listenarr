@@ -19,7 +19,7 @@
 		<PackageVersion Include="Microsoft.AspNetCore.SignalR.Common" Version="10.0.16" />
 		<PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
 		<PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="$(EFVersion)" />
-		<PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.8" />
+		<PackageVersion Include="Microsoft.Data.Sqlite" Version="$(EFVersion)" />
 		<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(EFVersion)" />
 		<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(EFVersion)" />
 		<PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="$(EFVersion)" />
