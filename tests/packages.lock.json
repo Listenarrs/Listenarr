@@ -730,7 +730,7 @@
       "listenarr.fakeproviders": {
         "type": "Project",
         "dependencies": {
-          "Listenarr.Api": "[1.11.12, )"
+          "Listenarr.Api": "[1.11.14, )"
         }
       },
       "listenarr.infrastructure": {
