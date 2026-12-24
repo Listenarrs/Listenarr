@@ -6,6 +6,9 @@ namespace Listenarr.Infrastructure.FileSystem;
 
 internal sealed partial class PinnedDirectoryCreation
 {
+    private const int FcntlGetStatusFlags = 3;
+    private const int FcntlSetStatusFlags = 4;
+
     private static void CreateRelativeHardLinkWindows(
         SafeFileHandle sourceHandle,
         SafeFileHandle destinationDirectoryHandle,
@@ -90,12 +93,60 @@ internal sealed partial class PinnedDirectoryCreation
             mode: 0);
         if (fd >= 0)
         {
-            return new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
+            var handle = new SafeFileHandle(new IntPtr(fd), ownsHandle: true);
+            try
+            {
+                ClearNonBlockingOnRegularFile(handle);
+                return handle;
+            }
+            catch
+            {
+                handle.Dispose();
+                throw;
+            }
         }
 
         throw new Win32Exception(
             Marshal.GetLastWin32Error(),
             $"Could not open pinned file '{fullPath}'.");
+    }
+
+    // O_NONBLOCK stops open() from blocking on a FIFO before the file type is known.
+    // It has no effect on ordinary regular files. .NET 11 reads the real O_NONBLOCK
+    // state to classify a handle as asynchronous, and a nonblocking handle takes a
+    // read path that ignores the requested offset. Clear the flag on a regular file
+    // so managed streams use ordinary positional reads.
+    private static void ClearNonBlockingOnRegularFile(SafeFileHandle handle)
+    {
+        if (!HandleIsRegularFile(handle))
+        {
+            return;
+        }
+
+        var descriptor = handle.DangerousGetHandle().ToInt32();
+        var statusFlags = Fcntl(descriptor, FcntlGetStatusFlags, IntPtr.Zero);
+        if (statusFlags < 0)
+        {
+            throw new Win32Exception(
+                Marshal.GetLastWin32Error(),
+                "Could not read the pinned file status flags.");
+        }
+
+        var nonBlocking = UnixOpenFlags.NonBlockingFlag();
+        if ((statusFlags & nonBlocking) == 0)
+        {
+            return;
+        }
+
+        if (Fcntl(
+                descriptor,
+                FcntlSetStatusFlags,
+                new IntPtr(statusFlags & ~nonBlocking)) != 0)
+        {
+            throw new Win32Exception(
+                Marshal.GetLastWin32Error(),
+                "Could not clear nonblocking mode on the pinned file handle.");
+        }
     }
 
     private static SafeFileHandle OpenRelativeFileForWriteUnix(

@@ -321,6 +321,12 @@ internal sealed partial class PinnedDirectoryCreation
         int command,
         IntPtr buffer);
 
+    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static extern int Fcntl(
+        int fileDescriptor,
+        int command,
+        IntPtr argument);
+
     [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
     private static extern int FStatMac(
         int fileDescriptor,
