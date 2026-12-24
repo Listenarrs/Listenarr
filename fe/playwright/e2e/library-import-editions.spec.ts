@@ -31,7 +31,7 @@ test('Repair ranks against real registered files without trusting the existing c
   listenarr,
 }) => {
   await openLibraryImport(page)
-  await scan(page)
+  await scan(page, ['done'])
   const root = await listenarr.rootFolder('E2E Import')
   const { items } = await listenarr.get<{ items: UnmatchedFileItem[] }>(
     `/api/v1/rootfolders/${root.id}/unmatched`,
@@ -231,7 +231,7 @@ test('a corrupt discovered track prevents automatic matching despite an exact pl
   listenarr,
 }) => {
   await openLibraryImport(page)
-  await scan(page)
+  await scan(page, ['done'])
   const root = await listenarr.rootFolder('E2E Import')
   const saved = () =>
     listenarr.get<{ items: UnmatchedFileItem[] }>(`/api/v1/rootfolders/${root.id}/unmatched`)
@@ -256,7 +256,7 @@ test('a corrupt discovered track prevents automatic matching despite an exact pl
   )
   expect(probe.error).toBeUndefined()
   expect(probe.status, probe.stdout + probe.stderr).toBeGreaterThan(0)
-  await scan(page)
+  await scan(page, ['done'])
   const rescanned = (await saved()).items.find((item) => item.title === 'Allan Quatermain')!
   expect(rescanned.fileCount).toBe(original.fileCount + 1)
   expect(rescanned.sourceFiles).toEqual(expect.arrayContaining([...original.sourceFiles!, corrupt]))
@@ -282,7 +282,7 @@ test('manual search shows confidence against real scanned audio and retains an o
   listenarr,
 }) => {
   await openLibraryImport(page)
-  await scan(page)
+  await scan(page, ['done'])
   const root = await listenarr.rootFolder('E2E Import')
   const { items } = await listenarr.get<{ items: UnmatchedFileItem[] }>(
     `/api/v1/rootfolders/${root.id}/unmatched`,
@@ -315,7 +315,7 @@ test('the real scanner totals every track rather than only the representative fi
   listenarr,
 }) => {
   await openLibraryImport(page)
-  await scan(page)
+  await scan(page, ['done'])
   const root = await listenarr.rootFolder('E2E Import')
   const { items } = await listenarr.get<{ items: UnmatchedFileItem[] }>(
     `/api/v1/rootfolders/${root.id}/unmatched`,
@@ -353,7 +353,7 @@ test('the real scanner totals every track rather than only the representative fi
 for (const scenario of ['closest', 'tie', 'wrong-work', 'short-clip'] as const) {
   test(`real scanned audio ranks catalogue editions: ${scenario}`, async ({ page, listenarr }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     const root = await listenarr.rootFolder('E2E Import')
     const { items } = await listenarr.get<{ items: UnmatchedFileItem[] }>(
       `/api/v1/rootfolders/${root.id}/unmatched`,

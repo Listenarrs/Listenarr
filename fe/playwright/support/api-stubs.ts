@@ -1,337 +1,40 @@
-import { expect, type Page, type Request } from '@playwright/test'
-import type {
-  GetDownloadsGetDownloadsApiV1DownloadsResponses,
-  GetFileSystemCheckVolumeApiV1FilesystemCheckVolumeResponses,
-  GetFileSystemValidatePathApiV1FilesystemValidateResponses,
-  GetLibraryGetAudiobookApiV1LibraryIdResponses,
-  GetLibraryGetAllApiV1LibraryResponses,
-  GetSettingsGetApplicationSettingsApiV1ConfigurationSettingsResponses,
-  GetStartupConfigurationGetBootstrapConfigApiV1ConfigurationBootstrapResponses,
-  GetSystemGetServiceHealthApiV1SystemHealthResponses,
-} from './generated-api/index.js'
+import { anyApiRoute, type ApiReply, type ReplySource } from './api-stub-core.js'
+import { JobEventStubs } from './api-stub-job-events.js'
+import {
+  fileSystemCheckVolumeFixture,
+  fileSystemValidateFixture,
+  libraryAudiobookFixture,
+  settingsFixture,
+  systemReadinessFixture,
+  type AudiobookResponse,
+  type BootstrapResponse,
+  type DownloadsResponse,
+  type FileSystemCheckVolumeResponse,
+  type LibraryResponse,
+  type RepairIdentifier,
+  type RootFolder,
+  type SettingsResponse,
+  type SystemHealthResponse,
+} from './api-fixtures.js'
 
-type DocumentedResponse<T> = unknown extends T ? never : T
-type BootstrapResponse = DocumentedResponse<
-  GetStartupConfigurationGetBootstrapConfigApiV1ConfigurationBootstrapResponses[200]
->
-type DownloadsResponse = DocumentedResponse<GetDownloadsGetDownloadsApiV1DownloadsResponses[200]>
-type FileSystemCheckVolumeResponse = DocumentedResponse<
-  GetFileSystemCheckVolumeApiV1FilesystemCheckVolumeResponses[200]
->
-type FileSystemValidateResponse = DocumentedResponse<
-  GetFileSystemValidatePathApiV1FilesystemValidateResponses[200]
->
-type AudiobookResponse = DocumentedResponse<GetLibraryGetAudiobookApiV1LibraryIdResponses[200]>
-type SettingsResponse = DocumentedResponse<
-  GetSettingsGetApplicationSettingsApiV1ConfigurationSettingsResponses[200]
->
-type SystemHealthResponse = DocumentedResponse<
-  GetSystemGetServiceHealthApiV1SystemHealthResponses[200]
->
-type LibraryResponse = DocumentedResponse<GetLibraryGetAllApiV1LibraryResponses[200]>
-type LibraryAudiobook = LibraryResponse[number]
-type DownloadRecord = DownloadsResponse[number]
-export type ApiReply = { statusCode?: number; body?: unknown; delay?: number }
+export type { ApiReply, OwnReplySource, RecordedRequest } from './api-stub-core.js'
+export * from './api-fixtures.js'
+export type {
+  LibraryImportScanJob,
+  LibraryImportScanJobOptions,
+  ScanBlocker,
+} from './job-event-server.js'
+
 type RepairWriteReplies = {
   identifiers?: ApiReply[]
   metadata?: ApiReply[]
   rescan?: ApiReply[]
 }
 
-type LibraryImportUnmatchedFile = {
-  fullPath: string
-  sourceFiles: string[]
-  relativePath: string
-  bookFolder: string
-  size: number
-  fileCount: number
-  durationSeconds?: number | null
-  narrator?: string
-  narrators?: string[]
-  title?: string
-  author?: string
-  asin?: string
-  format: string
-}
-
-type LibraryImportSearchResult = {
-  id: string
-  asin: string
-  title: string
-  authors: { name: string }[]
-  region: string
-  runtime?: number
-  narrators?: { name: string }[]
-  series?: { name: string; sequence?: number | null }[]
-}
-
-export type RepairIdentifier = {
-  type: string
-  value: string
-  region?: string | null
-  isPrimary: boolean
-  source: string
-}
-
-type RepairSearchResult = {
-  asin: string
-  title: string
-  authors: { name: string }[]
-  region: string
-  runtime?: number
-}
-
-export type RootFolder = {
-  id: number
-  name: string
-  path: string
-  isDefault: boolean
-  storageState: string
-  canChangePath: boolean
-  canMutateFilesystem?: boolean
-  canScanFilesystem?: boolean
-}
-
-type SystemReadiness = {
-  isReady: boolean
-  filesystemReady: boolean
-  filesystemStatus: string
-}
-
-export const settingsFixture = (overrides: Partial<SettingsResponse> = {}) =>
-  ({
-    folderNamingPattern: '{Author}/{Series}/{Title}',
-    fileNamingPattern: '{Author}/{Title}',
-    multiFileNamingPattern: '{Title}-{DiskNumber:00}',
-    completedFileAction: 'move',
-    maxConcurrentDownloads: 2,
-    pollingIntervalSeconds: 30,
-    ...overrides,
-  }) satisfies Partial<SettingsResponse>
-
-export const audiobookFixture = (
-  overrides: Partial<AudiobookResponse> & { fileCount?: number } = {},
-): AudiobookResponse => ({
-  id: 1,
-  title: 'Test Book',
-  authors: ['Test Author'],
-  files: [],
-  ...overrides,
-})
-
-export const libraryAudiobookFixture = (
-  overrides: Partial<LibraryAudiobook> = {},
-): LibraryAudiobook => ({
-  id: 1,
-  title: 'Test Book',
-  authors: ['Test Author'],
-  ...overrides,
-})
-
-export const libraryImportUnmatchedFixture = (
-  overrides: Partial<LibraryImportUnmatchedFile> = {},
-): LibraryImportUnmatchedFile => ({
-  fullPath: '/incoming/Test Author/Test Book/Test Book.m4b',
-  sourceFiles: ['/incoming/Test Author/Test Book/Test Book.m4b'],
-  relativePath: 'Test Author/Test Book',
-  bookFolder: '/incoming/Test Author/Test Book',
-  size: 1024,
-  fileCount: 1,
-  durationSeconds: 36000,
-  title: 'Test Book',
-  author: 'Test Author',
-  format: 'M4B',
-  ...overrides,
-})
-
-export const libraryImportSearchResultFixture = (
-  overrides: Partial<LibraryImportSearchResult> = {},
-): LibraryImportSearchResult => ({
-  id: 'B000000001',
-  asin: 'B000000001',
-  title: 'Test Book',
-  authors: [{ name: 'Test Author' }],
-  region: 'us',
-  runtime: 600,
-  ...overrides,
-})
-
-export const repairSearchResultFixture = (
-  overrides: Partial<RepairSearchResult> = {},
-): RepairSearchResult => ({
-  asin: 'B008DFUGCQ',
-  title: 'Dune',
-  authors: [{ name: 'Frank Herbert' }],
-  region: 'us',
-  ...overrides,
-})
-
-export const downloadFixture = (overrides: Partial<DownloadRecord> = {}): DownloadRecord => ({
-  id: '1',
-  title: 'Test Download',
-  status: 'Queued',
-  ...overrides,
-})
-
-export const rootFolderFixture = (overrides: Partial<RootFolder> = {}): RootFolder => ({
-  id: 1,
-  name: 'Audiobooks',
-  path: '/audiobooks',
-  isDefault: true,
-  storageState: 'Healthy',
-  canChangePath: true,
-  ...overrides,
-})
-
-const fileSystemCheckVolumeFixture = (overrides: Partial<FileSystemCheckVolumeResponse> = {}) =>
-  ({
-    sameVolume: true,
-    willBreakHardlinks: false,
-    sourceVolume: '/mnt',
-    destVolume: '/mnt',
-    message: 'Same volume',
-    ...overrides,
-  }) satisfies FileSystemCheckVolumeResponse
-
-const fileSystemValidateFixture = (overrides: Partial<FileSystemValidateResponse> = {}) =>
-  ({
-    isValid: true,
-    exists: true,
-    isWritable: true,
-    message: 'Valid',
-    ...overrides,
-  }) satisfies FileSystemValidateResponse
-
-const systemReadinessFixture = (overrides: Partial<SystemReadiness> = {}): SystemReadiness => ({
-  isReady: true,
-  filesystemReady: true,
-  filesystemStatus: 'Ready',
-  ...overrides,
-})
-
-type RecordedRequest = {
-  method: string
-  url: string
-  /** The parsed JSON body, or the raw text when the body is not JSON. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  body: any
-  headers: Record<string, string>
-}
-
-type RecordedCall = {
-  request: RecordedRequest
-  /** The stubbed reply; absent for a spy, which lets an earlier stub answer. */
-  response?: { statusCode: number; body: unknown }
-}
-
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-type ReplySource = ApiReply | ((request: RecordedRequest) => ApiReply)
-type PendingCall = RecordedCall & { settled: boolean }
-
-const anyApiRoute = /\/api\/v1\//
-const waitTimeout = 10_000
-
-function recordRequest(request: Request): RecordedRequest {
-  let body: unknown = request.postData()
-  try {
-    body = request.postDataJSON()
-  } catch {
-    // Keep the raw text.
-  }
-  return {
-    method: request.method(),
-    url: request.url(),
-    body: body ?? null,
-    headers: request.headers(),
-  }
-}
-
-/**
- * Every API route the frontend integration specs stub. A spec asks for the responses it needs through the
- * helpers below and reads what the application sent with `wait(alias)` and `calls(alias)`.
- *
- * As in the browser, the stub registered last answers first. A spy records the request and leaves
- * the answer to the stub registered before it.
- */
-export class ApiStubs {
-  private readonly recorded = new Map<string, PendingCall[]>()
-  private readonly consumed = new Map<string, number>()
-
-  constructor(private readonly page: Page) {}
-
-  /** Every request an alias has received so far, including the ones still waiting for their reply. */
-  calls(alias: string): RecordedCall[] {
-    return this.recorded.get(alias) ?? []
-  }
-
-  /**
-   * The next request of an alias that no earlier `wait` returned, once it has been answered.
-   * Requests are handed out in the order they arrived, whether they arrived before or after the call.
-   */
-  async wait(alias: string, timeout = waitTimeout): Promise<RecordedCall> {
-    if (!this.recorded.has(alias)) throw new Error(`No API stub is registered as '${alias}'.`)
-    const index = this.consumed.get(alias) ?? 0
-    this.consumed.set(alias, index + 1)
-    await expect
-      .poll(() => this.recorded.get(alias)![index]?.settled ?? false, {
-        message: `request ${index + 1} to the '${alias}' API stub`,
-        timeout,
-      })
-      .toBe(true)
-    return this.recorded.get(alias)![index]!
-  }
-
-  private async register(
-    method: Method | RegExp | undefined,
-    url: string | RegExp,
-    alias: string | undefined,
-    reply?: ReplySource,
-  ) {
-    let calls = alias ? this.recorded.get(alias) : undefined
-    if (alias && !calls) {
-      calls = []
-      this.recorded.set(alias, calls)
-    }
-    const aliasCalls = calls ?? []
-    await this.page.route(url, async (route) => {
-      const request = route.request()
-      const matches =
-        method === undefined ||
-        (typeof method === 'string' ? request.method() === method : method.test(request.method()))
-      if (!matches) return route.fallback()
-
-      const recorded = recordRequest(request)
-      const call: PendingCall = { request: recorded, settled: false }
-      aliasCalls.push(call)
-      if (reply === undefined) {
-        call.settled = true
-        return route.fallback()
-      }
-
-      const {
-        statusCode = 200,
-        body,
-        delay,
-      } = typeof reply === 'function' ? reply(recorded) : reply
-      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
-      call.response = { statusCode, body }
-      try {
-        if (body === undefined) await route.fulfill({ status: statusCode })
-        else await route.fulfill({ status: statusCode, json: body })
-      } catch {
-        // The page left or cancelled the request while the reply was delayed.
-      } finally {
-        call.settled = true
-      }
-    })
-  }
-
-  private stubJson(method: Method, route: string, body: unknown, alias: string, statusCode = 200) {
-    return this.register(method, route, alias, { statusCode, body })
-  }
-
-  stubAccount() {
-    return this.stubJson('GET', '**/api/v1/account/me', { authenticated: false }, 'getCurrentUser')
+export class ApiStubs extends JobEventStubs {
+  /** No user by default, as with authentication disabled; a signed-in user runs the app's authenticated start. */
+  stubAccount(user: { authenticated: boolean; name?: string } = { authenticated: false }) {
+    return this.stubJson('GET', '**/api/v1/account/me', user, 'getCurrentUser')
   }
 
   stubBootstrap() {
@@ -613,38 +316,6 @@ export class ApiStubs {
     )
   }
 
-  stubLibraryImportSavedResults(
-    rootFolderId: number,
-    items: LibraryImportUnmatchedFile[],
-    alias = 'savedLibraryImportResults',
-  ) {
-    return this.stubJson(
-      'GET',
-      `**/api/v1/rootfolders/${rootFolderId}/unmatched`,
-      { items, lastScannedAt: '2026-01-01T00:00:00Z' },
-      alias,
-    )
-  }
-
-  async stubLibraryImportScan(
-    rootFolderId: number,
-    items: LibraryImportUnmatchedFile[],
-    jobId = 'integration-library-import-scan',
-  ) {
-    await this.stubJson(
-      'POST',
-      `**/api/v1/rootfolders/${rootFolderId}/scan-unmatched`,
-      { jobId },
-      'startLibraryImportScan',
-    )
-    await this.stubJson(
-      'GET',
-      `**/api/v1/rootfolders/unmatched-results/${jobId}`,
-      { jobId, status: 'Completed', items },
-      'getLibraryImportScanResults',
-    )
-  }
-
   /** What every integration test starts from; the `api` fixture registers it before the test body runs. */
   async stubIntegrationDefaults() {
     await this.register('GET', anyApiRoute, undefined, { body: [] })
@@ -689,8 +360,13 @@ export class ApiStubs {
     return this.stubJson('GET', '**/api/v1/system/health', health, 'getSystemHealth')
   }
 
-  stubRootFolders(folders: RootFolder[] = []) {
-    return this.stubJson('GET', '**/api/v1/rootfolders', folders, 'getRootFolders')
+  /** `heldUntil` holds the answer back, for what the page shows while its folder list loads. */
+  stubRootFolders(folders: RootFolder[] = [], heldUntil?: Promise<unknown>) {
+    for (const folder of folders) this.jobEvents.paths.set(folder.id, folder.path)
+    return this.register('GET', '**/api/v1/rootfolders', 'getRootFolders', {
+      body: folders,
+      heldUntil,
+    })
   }
 
   stubSystemReadiness(readiness = systemReadinessFixture()) {

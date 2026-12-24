@@ -25,6 +25,8 @@ import { rootFolderPathChanged } from '@/utils/rootFolderPath'
 export const useRootFoldersStore = defineStore('rootFolders', () => {
   const folders = ref<RootFolder[]>([])
   const loading = ref(false)
+  // The last load failed: `folders` is then empty because it could not be read, not because there are none
+  const loadFailed = ref(false)
   let loadGeneration = 0
 
   const defaultFolder = computed(() => folders.value.find((f) => f.isDefault) || null)
@@ -37,11 +39,13 @@ export const useRootFoldersStore = defineStore('rootFolders', () => {
         typeof apiService.getRootFolders === 'function' ? await apiService.getRootFolders() : []
       if (generation === loadGeneration) {
         folders.value = nextFolders
+        loadFailed.value = false
       }
     } catch (err) {
       logger.debug('Failed to load root folders:', err)
       if (generation === loadGeneration) {
         folders.value = []
+        loadFailed.value = true
       }
     } finally {
       if (generation === loadGeneration) {
@@ -167,6 +171,7 @@ export const useRootFoldersStore = defineStore('rootFolders', () => {
   return {
     folders,
     loading,
+    loadFailed,
     defaultFolder,
     load,
     create,

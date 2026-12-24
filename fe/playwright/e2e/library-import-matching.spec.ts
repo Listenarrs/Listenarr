@@ -35,7 +35,7 @@ test.describe('Library Import matching', () => {
     page,
   }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     const looseSearch = page.waitForResponse(
       (response) =>
         response.url().endsWith('/api/v1/search') &&
@@ -113,7 +113,7 @@ test.describe('Library Import matching', () => {
     page,
   }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     const release = await holdSearches(page)
 
     await startMatchingButton(page).click()
@@ -138,7 +138,7 @@ test.describe('Library Import matching', () => {
     page,
   }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     // The search for Allan Quatermain never reaches the app.
     await page.route('**/api/v1/search', async (route) => {
       if (route.request().postData()?.includes('Allan Quatermain'))
@@ -158,7 +158,7 @@ test.describe('Library Import matching', () => {
   }) => {
     await openLibraryImport(page)
     await page.locator('.folder-select').selectOption({ label: 'E2E Second' })
-    await scan(page)
+    await scan(page, ['done'])
     const release = await holdSearches(page)
     await startMatchingButton(page).click()
     await expect(page.locator('.processing-label')).toBeVisible()
@@ -176,7 +176,7 @@ test.describe('Library Import matching', () => {
     page,
   }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
 
     // A book without tags: its folder name, which finds nothing; a search by title and author does.
     await findMatch(page, folder.Pellucidar)
@@ -220,7 +220,7 @@ test.describe('Library Import matching', () => {
 
   test('Find Match marks a record another folder already uses', async ({ page }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     await findMatch(page, folder.Tanar)
     await findMatchResult(page, 'Tanar of Pellucidar')
       .filter({ hasNot: page.getByText('Dramatized') })
@@ -245,7 +245,7 @@ test.describe('Library Import matching', () => {
     page,
   }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     await findMatch(page, folder.Allan)
     await expect(page.getByTestId('match-title')).toHaveValue('Allan Quatermain')
     await expect(page.getByTestId('match-author')).toHaveValue('H. Rider Haggard')
@@ -271,7 +271,7 @@ test.describe('Library Import matching', () => {
       defaultSearchRegion: 'fr',
     })
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
 
     await findMatch(page, folder.Princess)
     await expect(page.getByTestId('match-region')).toHaveValue('fr')

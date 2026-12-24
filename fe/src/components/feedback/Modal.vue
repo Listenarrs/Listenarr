@@ -25,6 +25,7 @@
         :class="sizeClass"
         @click.stop
         role="dialog"
+        tabindex="-1"
         aria-modal="true"
         :aria-labelledby="ariaLabelledBy"
       >

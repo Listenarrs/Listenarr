@@ -1,0 +1,167 @@
+/* Listenarr Utility Classes, appearance
+   Borders, backgrounds, states, transitions, shadows and the text only screen readers read
+   (the layout, spacing, typography and sizing utilities are in utilities.css) */
+
+/* ============================================
+   Border & Radius Utilities
+   ============================================ */
+
+.rounded-sm {
+  border-radius: var(--radius-sm);
+}
+
+.rounded-md {
+  border-radius: var(--radius-md);
+}
+
+.rounded-lg {
+  border-radius: var(--radius-lg);
+}
+
+.rounded-full {
+  border-radius: var(--radius-full);
+}
+
+.border {
+  border: 1px solid #444;
+}
+
+.border-none {
+  border: none;
+}
+
+.border-t {
+  border-top: 1px solid #333;
+}
+
+.border-b {
+  border-bottom: 1px solid #333;
+}
+
+/* ============================================
+   Background Utilities
+   ============================================ */
+
+.bg-primary {
+  background-color: var(--bg-primary);
+}
+
+.bg-secondary {
+  background-color: var(--bg-secondary);
+}
+
+.bg-tertiary {
+  background-color: var(--bg-tertiary);
+}
+
+.bg-surface {
+  background-color: var(--bg-surface);
+}
+
+.bg-success {
+  background-color: var(--success-500);
+}
+
+.bg-danger {
+  background-color: var(--danger-500);
+}
+
+.bg-warning {
+  background-color: var(--warning-500);
+}
+
+.bg-info {
+  background-color: var(--info-500);
+}
+
+.bg-transparent {
+  background-color: transparent;
+}
+
+/* ============================================
+   State Utilities
+   ============================================ */
+
+.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cursor-pointer {
+  cursor: pointer;
+}
+
+.cursor-default {
+  cursor: default;
+}
+
+.pointer-events-none {
+  pointer-events: none;
+}
+
+.pointer-events-auto {
+  pointer-events: auto;
+}
+
+/* ============================================
+   Transition Utilities
+   ============================================ */
+
+.transition-fast {
+  transition: all var(--transition-fast);
+}
+
+.transition-normal {
+  transition: all var(--transition-normal);
+}
+
+.transition-slow {
+  transition: all var(--transition-slow);
+}
+
+.transition-colors {
+  transition:
+    color var(--transition-normal),
+    background-color var(--transition-normal);
+}
+
+.transition-transform {
+  transition: transform var(--transition-normal);
+}
+
+/* ============================================
+   Shadow Utilities
+   ============================================ */
+
+.shadow-sm {
+  box-shadow: var(--shadow-sm);
+}
+
+.shadow-md {
+  box-shadow: var(--shadow-md);
+}
+
+.shadow-lg {
+  box-shadow: var(--shadow-lg);
+}
+
+.shadow-xl {
+  box-shadow: var(--shadow-xl);
+}
+
+.shadow-none {
+  box-shadow: none;
+}
+
+/* Read by screen readers, not shown (a state said in words beside a bar, a reason for a disabled button) */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

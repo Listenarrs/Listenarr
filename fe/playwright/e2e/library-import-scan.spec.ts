@@ -30,7 +30,7 @@ test.describe('Library Import scan', () => {
     await expect(page.locator('.folder-select option:checked')).toHaveText('E2E Import')
     await expect(page.getByRole('heading', { name: 'No scan results yet' })).toBeVisible()
 
-    await scan(page)
+    await scan(page, ['done'])
     await expect(page.locator('.import-row')).toHaveCount(importBooks.length)
     expect(await rowFolders(page)).toEqual(importBooks)
     await expect(page.locator('.import-row .folder-name')).toHaveText([
@@ -98,7 +98,7 @@ test.describe('Library Import scan', () => {
 
   test('shows how long ago the saved results were scanned', async ({ page }) => {
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
 
     const now = Date.now()
     for (const [offset, label] of [
@@ -117,7 +117,7 @@ test.describe('Library Import scan', () => {
     await page.locator('.folder-select').selectOption({ label: 'E2E Empty' })
     await expect(page.getByRole('heading', { name: 'No scan results yet' })).toBeVisible()
 
-    await scan(page)
+    await scan(page, ['done'])
     await expect(page.getByRole('heading', { name: 'All files are in your library' })).toBeVisible()
     await expect(page.locator('.import-row')).toHaveCount(0)
   })
@@ -125,7 +125,7 @@ test.describe('Library Import scan', () => {
   test("switching root folders shows each folder's own saved results", async ({ page }) => {
     await openLibraryImport(page)
     await page.locator('.folder-select').selectOption({ label: 'E2E Second' })
-    await scan(page)
+    await scan(page, ['done'])
     expect(await rowFolders(page)).toEqual([folder.Tarzan])
 
     await page.locator('.folder-select').selectOption({ label: 'E2E Import' })
@@ -147,7 +147,12 @@ test.describe('Library Import scan', () => {
 
     let scans = 0
     page.on('request', (request) => {
-      if (request.method() === 'POST' && request.url().includes('/scan-unmatched')) scans += 1
+      if (
+        request.method() === 'POST' &&
+        request.url().includes('/api/v1/job-events/commands') &&
+        JSON.parse(request.postData() ?? '{}').command === 'start'
+      )
+        scans += 1
     })
     await page.reload()
     await expect(importRow(page, folder.Tarzan)).toBeVisible()
@@ -181,7 +186,7 @@ test.describe('Library Import scan', () => {
       })
       const root = (await response.json()) as { id: number }
       await openLibraryImport(page, `?rootFolder=${root.id}`)
-      await scan(page)
+      await scan(page, ['done'])
       await expect(page.locator('.scan-warning')).toContainText(
         'One path could not be read and was skipped. Other readable library-import results were preserved.',
       )
@@ -198,28 +203,35 @@ test.describe('Library Import scan', () => {
     await openLibraryImport(page)
     await rm(hostPath('/e2e/import'), { recursive: true, force: true })
     await scanButton(page).click()
-    await expect(page.locator('.scan-error')).toBeVisible({ timeout: 60_000 })
-    await expect(page.locator('.scan-error')).not.toHaveText(/^\s*$/)
-    await expect(scanButton(page)).toBeEnabled()
+    // The results area says the scan failed, and why
+    await expect(page.getByTestId('scan-error')).toContainText('Folder not accessible', {
+      timeout: 60_000,
+    })
+    // The scan the server ended failed (not canceled, nor done with nothing), and Cancel Scan has nothing to cancel
+    await expect(page.locator('.scan-section')).toHaveAttribute('data-scan-status', 'failed')
+    await expect(page.getByTestId('cancel-scan-button')).toBeDisabled()
     await expect(page.locator('.import-row')).toHaveCount(0)
   })
 
-  test('without SignalR, polling reports a scan that failed', async ({ page }) => {
+  test('without SignalR, the periodic check reports a scan that failed', async ({ page }) => {
     await page.route('**/hubs/**', (route) => route.abort())
     await page.routeWebSocket(/\/hubs\//, (socket) => socket.close())
     await openLibraryImport(page)
     await rm(hostPath('/e2e/import'), { recursive: true, force: true })
     await scanButton(page).click()
-    await expect(page.locator('.scan-error')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByTestId('scan-error')).toBeVisible({ timeout: 60_000 })
     await expect(page.locator('.import-row')).toHaveCount(0)
   })
 
-  test('without SignalR, the page polls the scan until its results are ready', async ({ page }) => {
-    // The realtime hub is unreachable: the scan completion only comes from polling.
+  test('without SignalR, the periodic check brings the results of the scan once it is ready', async ({
+    page,
+  }) => {
+    // The realtime hub is unreachable: the scan completion only comes from the tab's periodic check of
+    // the server's latest event (every 30 s), well inside the scan's 60 s wait.
     await page.route('**/hubs/**', (route) => route.abort())
     await page.routeWebSocket(/\/hubs\//, (socket) => socket.close())
     await openLibraryImport(page)
-    await scan(page)
+    await scan(page, ['done'])
     await expect(page.locator('.import-row')).toHaveCount(importBooks.length)
   })
 })

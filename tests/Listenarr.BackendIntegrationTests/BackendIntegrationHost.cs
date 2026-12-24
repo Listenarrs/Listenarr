@@ -58,18 +58,20 @@ public sealed class BackendIntegrationHost : IAsyncDisposable
 
     private readonly string _root;
     private readonly string _databasePath;
+    private readonly bool _runsUnmatchedScanWorker;
     private Factory _factory;
     private string? _xsrfToken;
 
-    private BackendIntegrationHost(string root)
+    private BackendIntegrationHost(string root, bool runsUnmatchedScanWorker)
     {
+        _runsUnmatchedScanWorker = runsUnmatchedScanWorker;
         ImportPath = Path.Join(root, "import");
         LibraryPath = Path.Join(root, "library");
         Directory.CreateDirectory(ImportPath);
         Directory.CreateDirectory(LibraryPath);
         _root = root;
         _databasePath = Path.Join(root, "config", "listenarr.db");
-        _factory = new Factory(_root, _databasePath);
+        _factory = new Factory(_root, _databasePath, _runsUnmatchedScanWorker);
         Client = _factory.CreateClient();
     }
 
@@ -88,9 +90,12 @@ public sealed class BackendIntegrationHost : IAsyncDisposable
     /// Starts a host in <paramref name="root"/>; <paramref name="prepareFiles"/> writes the files the
     /// root folders hold before the seed (they are scanned only on request).
     /// </summary>
-    public static async Task<BackendIntegrationHost> StartAsync(string root, Action<BackendIntegrationHost>? prepareFiles = null)
+    public static async Task<BackendIntegrationHost> StartAsync(
+        string root,
+        Action<BackendIntegrationHost>? prepareFiles = null,
+        bool runsUnmatchedScanWorker = true)
     {
-        var host = new BackendIntegrationHost(root);
+        var host = new BackendIntegrationHost(root, runsUnmatchedScanWorker);
         try
         {
             prepareFiles?.Invoke(host);
@@ -170,7 +175,7 @@ public sealed class BackendIntegrationHost : IAsyncDisposable
     {
         Client.Dispose();
         await _factory.DisposeAsync();
-        _factory = new Factory(_root, _databasePath);
+        _factory = new Factory(_root, _databasePath, _runsUnmatchedScanWorker);
         Client = _factory.CreateClient();
         _xsrfToken = null;
         return this;
@@ -264,9 +269,11 @@ public sealed class BackendIntegrationHost : IAsyncDisposable
     {
         private readonly string _contentRoot;
         private readonly string _databasePath;
+        private readonly bool _runsUnmatchedScanWorker;
 
-        public Factory(string contentRoot, string databasePath)
+        public Factory(string contentRoot, string databasePath, bool runsUnmatchedScanWorker)
         {
+            _runsUnmatchedScanWorker = runsUnmatchedScanWorker;
             // Program picks its environment before the host settings apply, so UseEnvironment("Test")
             // alone does not reach it: this makes it take the Test path (and the content root below).
             Environment.SetEnvironmentVariable("LISTENARR_TEST_MODE", "true");
@@ -295,7 +302,8 @@ public sealed class BackendIntegrationHost : IAsyncDisposable
                 services.AddListenarrExternalApiTestStub();
                 // Hosted services are disabled in the test environment, so the unmatched scan
                 // worker that the tagged-file import test needs is not registered by the app.
-                FakeProvidersHost.AddUnmatchedScanWorker(services);
+                // Without it a started scan stays queued, so a test can hold a scan active as long as it needs
+                if (_runsUnmatchedScanWorker) FakeProvidersHost.AddUnmatchedScanWorker(services);
 
                 services.RemoveAll<IFfmpegService>();
                 var ffprobe = FindFfprobe();
@@ -322,9 +330,12 @@ public abstract class BackendIntegrationTests : IAsyncLifetime
     {
     }
 
+    /// <summary>False for a test that needs its scans to stay active: nothing takes them from the queue.</summary>
+    protected virtual bool RunsUnmatchedScanWorker => true;
+
     public async Task InitializeAsync()
     {
-        _host = await BackendIntegrationHost.StartAsync(_root, PrepareFiles);
+        _host = await BackendIntegrationHost.StartAsync(_root, PrepareFiles, RunsUnmatchedScanWorker);
     }
 
     public async Task DisposeAsync()

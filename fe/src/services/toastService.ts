@@ -16,8 +16,19 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { reactive } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 
-type Toast = { id: string; level: string; title: string; message: string; timeoutMs?: number }
+// A page the toast leads to: shown under its message
+export type ToastLink = { label: string; to: RouteLocationRaw }
+
+type Toast = {
+  id: string
+  level: string
+  title: string
+  message: string
+  timeoutMs?: number
+  link?: ToastLink
+}
 
 const state = reactive<{ toasts: Toast[]; callbacks: Set<(t: Toast[]) => void> }>({
   toasts: [],
@@ -38,8 +49,8 @@ function notifySubscribers() {
   }
 }
 
-function push(level: string, title: string, message: string, timeoutMs = 5000) {
-  const t: Toast = { id: genId(), level, title, message, timeoutMs }
+function push(level: string, title: string, message: string, timeoutMs = 5000, link?: ToastLink) {
+  const t: Toast = { id: genId(), level, title, message, timeoutMs, link }
   state.toasts.unshift(t)
   if (state.toasts.length > 6) state.toasts.pop()
   notifySubscribers()
@@ -76,13 +87,13 @@ export function useToast() {
     push,
     dismiss,
     subscribe,
-    info: (title: string, message: string, timeoutMs?: number) =>
-      push('info', title, message, timeoutMs),
-    success: (title: string, message: string, timeoutMs?: number) =>
-      push('success', title, message, timeoutMs),
-    warning: (title: string, message: string, timeoutMs?: number) =>
-      push('warning', title, message, timeoutMs),
-    error: (title: string, message: string, timeoutMs?: number) =>
-      push('error', title, message, timeoutMs),
+    info: (title: string, message: string, timeoutMs?: number, link?: ToastLink) =>
+      push('info', title, message, timeoutMs, link),
+    success: (title: string, message: string, timeoutMs?: number, link?: ToastLink) =>
+      push('success', title, message, timeoutMs, link),
+    warning: (title: string, message: string, timeoutMs?: number, link?: ToastLink) =>
+      push('warning', title, message, timeoutMs, link),
+    error: (title: string, message: string, timeoutMs?: number, link?: ToastLink) =>
+      push('error', title, message, timeoutMs, link),
   }
 }

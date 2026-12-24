@@ -12,11 +12,10 @@ export default defineConfig({
   testDir: './playwright/frontend-integration',
   testMatch: '**/*.spec.ts',
   outputDir: './test-results/frontend-integration',
+  // Warms the dev server up before the first test, and with coverage cleans its cache
+  globalSetup: './playwright/frontend-integration/support/global-setup.ts',
   ...(coverage
-    ? {
-        globalSetup: './playwright/frontend-integration/support/global-setup.ts',
-        globalTeardown: './playwright/frontend-integration/support/global-teardown.ts',
-      }
+    ? { globalTeardown: './playwright/frontend-integration/support/global-teardown.ts' }
     : {}),
   workers: 4,
   fullyParallel: true,
