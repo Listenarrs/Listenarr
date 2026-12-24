@@ -22,14 +22,16 @@ import PasswordInput from '@/components/form/PasswordInput.vue'
 describe('ApiKeyControl', () => {
   beforeEach(async () => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     // Reset imported modules so doMock can take effect for each test
     vi.resetModules()
   })
 
   it('copies to clipboard when copy button clicked', async () => {
     const writeMock = vi.fn().mockResolvedValue(undefined)
-    // @ts-expect-error - provide fake clipboard
-    global.navigator = { clipboard: { writeText: writeMock } } as unknown
+    // jsdom exposes window.navigator as a getter-only property, so stub the
+    // whole global instead of assigning to it directly.
+    vi.stubGlobal('navigator', { clipboard: { writeText: writeMock } })
 
     const { default: ApiKeyControl } = await import('@/components/ui/ApiKeyControl.vue')
     const wrapper = mount(ApiKeyControl, {
@@ -46,8 +48,7 @@ describe('ApiKeyControl', () => {
 
   it('regenerates key and emits update when confirmed', async () => {
     const writeMock = vi.fn().mockResolvedValue(undefined)
-    // @ts-expect-error - override navigator clipboard in jsdom test environment
-    global.navigator = { clipboard: { writeText: writeMock } } as unknown
+    vi.stubGlobal('navigator', { clipboard: { writeText: writeMock } })
 
     const confirmModule = await import('@/composables/useConfirm')
     vi.spyOn(confirmModule, 'showConfirm').mockResolvedValue(true as unknown)
@@ -86,8 +87,7 @@ describe('ApiKeyControl', () => {
 
   it('generates initial key when none exists', async () => {
     const writeMock = vi.fn().mockResolvedValue(undefined)
-    // @ts-expect-error - override navigator clipboard in jsdom test environment
-    global.navigator = { clipboard: { writeText: writeMock } } as unknown
+    vi.stubGlobal('navigator', { clipboard: { writeText: writeMock } })
 
     const confirmModule = await import('@/composables/useConfirm')
     vi.spyOn(confirmModule, 'showConfirm').mockResolvedValue(true as unknown)
