@@ -17,10 +17,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getActivePinia } from 'pinia'
+import { sessionScansNewestFirst } from '@/utils/libraryImportScanTask'
 import {
+  completedEvent,
   disposeStores,
   newStore,
+  own,
+  ownOtherTab,
+  queuedEvent,
   reconnect,
+  refusal,
   resetHarness,
   runningEvent,
   saveHistory,
@@ -83,5 +89,73 @@ describe('the history, in the order the scans started', () => {
     serverPushes(runningEvent('own-new', { startedAt: serverStartedAt }))
 
     expect(store.scanTask?.startedAt).toBe(serverStartedAt)
+  })
+})
+
+// The browser's clock and the server's can be minutes apart. A start this tab makes is dated by the
+// browser until the server knows the scan, and for good when the server refuses it: it must not be
+// ordered against the server's times by that date
+describe('a start of this tab, when the browser clock is not the server clock', () => {
+  const MINUTE_MS = 60_000
+  const serverTime = (minutesFromBrowser: number) =>
+    new Date(Date.now() + minutesFromBrowser * MINUTE_MS).toISOString()
+
+  beforeEach(resetHarness)
+  afterEach(() => disposeStores(getActivePinia()))
+
+  // A scan of folder 1 this tab ran to its end, dated by the server
+  async function storeWithAnEndedScan(startedAt: string) {
+    const store = await newStore()
+    await store.triggerScan(1)
+    serverPushes(
+      queuedEvent('job-1', { startedAt }, { origin: own }),
+      completedEvent('job-1', {}, { origin: own }),
+    )
+    await vi.waitFor(() => expect(store.scanTask?.status).toBe('done'))
+    server.commandAnswers.set('start', () => {
+      throw refusal('folder_busy', 'Folder busy')
+    })
+    return store
+  }
+
+  it('shows a refused start though the previous scan is dated later, by a server ahead of the browser', async () => {
+    const store = await storeWithAnEndedScan(serverTime(5))
+
+    await store.triggerScan(2)
+
+    expect(store.scanTask).toMatchObject({ rootFolderId: 2, status: 'failed' })
+    expect(store.scanHistory.map((scan) => scan.jobExternalId)).toEqual(['job-1'])
+  })
+
+  it('counts a refused start as the latest scan of its folder, not the one before it', async () => {
+    const store = await storeWithAnEndedScan(serverTime(5))
+
+    await store.triggerScan(1)
+
+    const [latest] = sessionScansNewestFirst(store.scanTask, store.scanHistory)
+    expect(latest).toMatchObject({ rootFolderId: 1, status: 'failed' })
+  })
+
+  it('gives way to a newer scan of another tab, though the browser is ahead of the server', async () => {
+    const store = await storeWithAnEndedScan(serverTime(-10))
+    await store.triggerScan(2)
+    expect(store.scanTask).toMatchObject({ status: 'failed' })
+
+    serverPushes(queuedEvent('other-tab', { startedAt: serverTime(-5) }, { origin: ownOtherTab }))
+
+    expect(store.scanTask).toMatchObject({ jobExternalId: 'other-tab' })
+  })
+
+  it('gives way to the first scan the tab learns after it, when it knew none', async () => {
+    server.commandAnswers.set('start', () => {
+      throw refusal('folder_busy', 'Folder busy')
+    })
+    const store = await newStore()
+    await store.triggerScan(2)
+    expect(store.scanTask).toMatchObject({ status: 'failed' })
+
+    serverPushes(queuedEvent('other-tab', { startedAt: serverTime(-5) }, { origin: ownOtherTab }))
+
+    expect(store.scanTask).toMatchObject({ jobExternalId: 'other-tab' })
   })
 })

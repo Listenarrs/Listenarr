@@ -78,6 +78,10 @@ export interface LibraryImportScanTask {
   folderPath?: string | null
   status: ScanTaskStatus
   startedAt: string
+  // A start only this tab knows (on its way, or failed): the server's start time of the newest scan the tab
+  // knew then, null when it knew none. Its own startedAt is the browser's clock, which can be minutes off
+  // the server's, so it is ordered right after that scan instead (see scanOrderTime)
+  startedAfter?: string | null
   finishedAt: string | null
   error: string | null
   // Why it failed (see utils/libraryImportScanFailure)
@@ -132,6 +136,16 @@ export const START_FAILED_MESSAGE =
 export const SCAN_END_UNREADABLE_MESSAGE =
   'The server sent an answer about this scan the page could not read.'
 
+// Where a scan stands among the others, on the server's clock only: scans are ordered by it, never by the
+// time the page shows. On a tie with the scan it came after, a start of this tab is the newer one
+export function scanOrderTime(
+  scan: Pick<LibraryImportScanTask, 'startedAt' | 'startedAfter'>,
+): number {
+  return (
+    Date.parse(scan.startedAfter === undefined ? scan.startedAt : (scan.startedAfter ?? '')) || 0
+  )
+}
+
 // The scans of the session in one order, everywhere: newest started first, whichever browser ran
 // them. The current scan is only this browser's own scan to follow, cancel and start one after, not
 // the latest one; it comes first only when it started with another scan (the sort is stable).
@@ -139,8 +153,7 @@ export function sessionScansNewestFirst(
   currentScan: LibraryImportScanTask | null,
   scanHistory: readonly LibraryImportScanTask[],
 ): LibraryImportScanTask[] {
-  const startedAt = (scan: LibraryImportScanTask) => Date.parse(scan.startedAt) || 0
   return [...(currentScan ? [currentScan] : []), ...scanHistory].sort(
-    (left, right) => startedAt(right) - startedAt(left),
+    (left, right) => scanOrderTime(right) - scanOrderTime(left),
   )
 }

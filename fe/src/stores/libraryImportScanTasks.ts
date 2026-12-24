@@ -36,6 +36,7 @@ import {
   isActiveScanStatus,
   type LibraryImportScanTask,
   SCAN_END_UNREADABLE_MESSAGE,
+  scanOrderTime,
   START_FAILED_MESSAGE,
   UNMATCHED_SCAN_FOLDER_INACCESSIBLE,
   UNMATCHED_SCAN_START_UNANSWERED,
@@ -56,6 +57,7 @@ interface StartingScan {
   jobExternalId: string
   rootFolderId: number
   startedAt: string
+  startedAfter: string | null
   // The user canceled meanwhile: the cancel goes once the server answers which scan it is
   cancelRequested: boolean
 }
@@ -157,38 +159,37 @@ export function createScanTasks(context: ScanTaskContext) {
   // This browser's own latest scan, started or joined by any of its tabs
   const currentJob = computed(() => shownJobs.value.find((job) => tagOf(job) !== 'Another browser'))
 
-  // The page shows its own start (on its way, or refused) in place of the scan of the model, which then
+  // The start of this tab that failed, until this browser has a newer scan
+  const failedStartShown = computed(() => {
+    const failed = failedStart.value
+    const current = currentJob.value
+    if (!failed) return null
+    return !current || scanOrderTime(failed) >= scanOrderTime(current) ? failed : null
+  })
+  // The page shows its own start (on its way, or failed) in place of the scan of the model, which then
   // goes to the history
-  const startShown = computed(
-    () =>
-      !!starting.value ||
-      (!!failedStart.value &&
-        (!currentJob.value ||
-          Date.parse(failedStart.value.startedAt) >= Date.parse(currentJob.value.startedAt))),
+  const currentShown = computed(() =>
+    starting.value || failedStartShown.value ? null : currentJob.value,
   )
-  const currentShown = computed(() => (startShown.value ? null : currentJob.value))
 
   const scanTask = computed<LibraryImportScanTask | null>(() => {
     if (starting.value) {
-      const { jobExternalId, rootFolderId, startedAt, cancelRequested } = starting.value
+      const { jobExternalId, rootFolderId, startedAt, startedAfter, cancelRequested } =
+        starting.value
       return {
         jobExternalId,
         rootFolderId,
         ...folderLabels(rootFolderId),
         status: cancelRequested ? 'canceling' : 'starting',
         startedAt,
+        startedAfter,
         finishedAt: null,
         error: null,
         itemCount: null,
       }
     }
-    const current = currentJob.value
-    if (
-      failedStart.value &&
-      (!current || Date.parse(failedStart.value.startedAt) >= Date.parse(current.startedAt))
-    )
-      return failedStart.value
-    return current ? taskOf(current) : null
+    if (failedStartShown.value) return failedStartShown.value
+    return currentJob.value ? taskOf(currentJob.value) : null
   })
 
   // The scans that came before it, and those of other browsers, newest first
@@ -251,7 +252,9 @@ export function createScanTasks(context: ScanTaskContext) {
     failedStart.value = null
     const jobExternalId = randomUuid()
     const startedAt = new Date().toISOString()
-    starting.value = { jobExternalId, rootFolderId: folderId, startedAt, cancelRequested: false }
+    const startedAfter = scanJobs.jobs[0]?.startedAt ?? null
+    const start = { jobExternalId, rootFolderId: folderId, startedAt, startedAfter }
+    starting.value = { ...start, cancelRequested: false }
     const startedBy = userSession
     try {
       const { outcome, job } = await scanJobs.start(folderId, jobExternalId)
@@ -263,8 +266,7 @@ export function createScanTasks(context: ScanTaskContext) {
     } catch (startError) {
       // The user signed out meanwhile: the start was theirs, nothing is said of it and the server of the
       // next session is not told
-      if (startedBy === userSession)
-        failedStart.value = failedStartOf(jobExternalId, folderId, startedAt, startError)
+      if (startedBy === userSession) failedStart.value = failedStartOf(start, startError)
     } finally {
       if (startedBy === userSession) starting.value = null
     }
@@ -272,17 +274,14 @@ export function createScanTasks(context: ScanTaskContext) {
   }
 
   function failedStartOf(
-    jobExternalId: string,
-    folderId: number,
-    startedAt: string,
+    start: Omit<StartingScan, 'cancelRequested'>,
     startError: unknown,
   ): LibraryImportScanTask {
+    const { jobExternalId } = start
     const base = {
-      jobExternalId,
-      rootFolderId: folderId,
-      ...folderLabels(folderId),
+      ...start,
+      ...folderLabels(start.rootFolderId),
       status: 'failed' as const,
-      startedAt,
       finishedAt: new Date().toISOString(),
       itemCount: null,
     }
