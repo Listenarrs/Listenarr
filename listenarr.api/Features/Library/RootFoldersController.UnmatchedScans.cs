@@ -25,7 +25,7 @@ namespace Listenarr.Api.Features.Library;
 /// Starts an unmatched scan. JobExternalId: EXTERNAL, made by the client, not by the server, so never the
 /// job's Id nor a trusted identity (see UnmatchedScanJob.JobExternalId); the same name in the JSON and the
 /// front end. The UUID the browser makes for the job, saves before sending the request and knows the
-/// job by (status, results, cancel, the completion event); the job's own Id stays on the server.
+/// job by (its results, the job events); the job's own Id stays on the server.
 /// Required: it is the start's idempotency key, so sending the same start again returns the same job
 /// instead of a second scan. The answer's jobExternalId names the scan the start runs as: this UUID, or,
 /// when the folder is already being scanned (another tab or browser), that scan's UUID, which the page
@@ -34,12 +34,6 @@ namespace Listenarr.Api.Features.Library;
 /// </summary>
 public sealed record UnmatchedScanStartRequest(
     [property: JsonPropertyName("jobExternalId")] Guid? JobExternalId);
-
-/// <summary>
-/// What the page sends when the server never answered its start (after every try): the code of why.
-/// </summary>
-public sealed record UnmatchedScanFailRequest(
-    [property: JsonPropertyName("reason")] string? Reason);
 
 // The active scan that keeps a start from running now: where it is, and since when it is in the queue
 public sealed record UnmatchedScanBlockerAnswer(
@@ -55,41 +49,6 @@ public sealed record UnmatchedScanStartAnswer(
     [property: JsonPropertyName("jobExternalId")] string JobExternalId,
     [property: JsonPropertyName("outcome")] string Outcome,
     [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy);
-
-// A job the server holds, asked without its results: where it stands, and what it waits behind
-public sealed record UnmatchedScanJobStatusAnswer(
-    [property: JsonPropertyName("jobExternalId")] string JobExternalId,
-    [property: JsonPropertyName("status")] string Status,
-    [property: JsonPropertyName("expiresAt")] DateTime? ExpiresAt,
-    [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy,
-    [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason = null,
-    [property: JsonPropertyName("replacedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReplacedBy = null);
-
-// A job in the list of the jobs the server holds: its status answer plus where it is and when it began, never
-// its results nor the job's own Id (itemCount is how many results a completed job has)
-public sealed record UnmatchedScanListedJobAnswer(
-    [property: JsonPropertyName("jobExternalId")] string JobExternalId,
-    [property: JsonPropertyName("rootFolderPath")] string RootFolderPath,
-    [property: JsonPropertyName("status")] string Status,
-    [property: JsonPropertyName("enqueuedAt")] DateTime EnqueuedAt,
-    [property: JsonPropertyName("completedAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? CompletedAt,
-    [property: JsonPropertyName("expiresAt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? ExpiresAt,
-    [property: JsonPropertyName("itemCount"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ItemCount,
-    [property: JsonPropertyName("errorReason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ErrorReason,
-    [property: JsonPropertyName("blockedBy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UnmatchedScanBlockerAnswer? BlockedBy)
-{
-    public static UnmatchedScanListedJobAnswer From(UnmatchedScanListedJobResponse listedJob) =>
-        new(
-            listedJob.JobExternalId.ToString(),
-            listedJob.RootFolderPath,
-            listedJob.Status,
-            listedJob.EnqueuedAt,
-            listedJob.CompletedAt,
-            listedJob.ExpiresAt,
-            listedJob.ItemCount,
-            listedJob.ErrorReason,
-            UnmatchedScanBlockerAnswer.From(listedJob.BlockedBy));
-}
 
 // The results of a job the server no longer holds: none, with what became of it
 public sealed record UnmatchedScanEndedResultsAnswer(
@@ -110,8 +69,8 @@ public sealed record UnmatchedScanEndedConflict(
 
 public partial class RootFoldersController
 {
-    // The old unmatched-scan endpoints answer what they always did, through the handler the job event service
-    // uses too: no browser is behind them, so no origin
+    // The unmatched-scan routes answer through the handler the job event service uses too: no browser is behind
+    // them, so no origin. Listing, following, canceling and failing scans go through the job events only
     private IActionResult AnswerUnmatchedStart(JobHandlerResult start, Guid jobExternalId)
     {
         if (start.Body is UnmatchedScanStartResponse started)
@@ -169,62 +128,5 @@ public partial class RootFoldersController
             warnings = results.Warnings,
             items = results.Items
         });
-    }
-
-    /// <summary>
-    /// Lists the scan jobs the server holds (queued, running, or ended within the hour), newest first, without
-    /// their results: what a browser that did not start them lists with its own. Records of dropped jobs
-    /// are not listed. A route of its own: it never matches <c>unmatched-jobs/{jobExternalId}</c>.
-    /// </summary>
-    [HttpGet("unmatched-jobs")]
-    public IActionResult GetUnmatchedJobs() =>
-        Ok(((UnmatchedScanListResponse)_unmatchedScans.List().Body).Jobs.Select(UnmatchedScanListedJobAnswer.From).ToList());
-
-    /// <summary>
-    /// Returns the status of an unmatched scan job, found by its job external id, without its results:
-    /// what the server holds or remembers of it (a record for 24 hours once it was dropped; 404 only
-    /// for an id it has no trace of: after a restart, or before its start arrived).
-    /// </summary>
-    [HttpGet("unmatched-jobs/{jobExternalId}")]
-    public IActionResult GetUnmatchedJob(Guid jobExternalId)
-    {
-        if (_unmatchedScans.Status(jobExternalId).Body is not UnmatchedScanStatusResponse status)
-            return NotFound(new { message = "Scan job not found" });
-        return Ok(new UnmatchedScanJobStatusAnswer(
-            jobExternalId.ToString(),
-            status.Status,
-            status.ExpiresAt,
-            UnmatchedScanBlockerAnswer.From(status.BlockedBy),
-            status.ErrorReason,
-            status.ReplacedBy?.ToString()));
-    }
-
-    /// <summary>
-    /// Cancels a queued or running unmatched scan job, found by its job external id. A queued job is
-    /// skipped; a running one stops at its next checkpoint. A job that already finished keeps its
-    /// status. An id no job has yet (the cancel arrived before its start) is canceled for good: always
-    /// 200 with the status, and a start with that id is refused with a 409.
-    /// </summary>
-    [HttpPost("unmatched-jobs/{jobExternalId}/cancel")]
-    public IActionResult CancelUnmatchedScan(Guid jobExternalId) =>
-        Ok(new { jobExternalId = jobExternalId.ToString(), status = ((UnmatchedScanStopResponse)_unmatchedScans.Cancel(jobExternalId, null).Body).Status });
-
-    /// <summary>
-    /// Fails an unmatched scan job the page gave up on: its start was never answered after every try.
-    /// The job ends Failed, not Canceled, even if the start reaches the server later. The reason is a
-    /// code the page may send (<see cref="UnmatchedScanFailureReason.IsReportedByPage"/>), else 400.
-    /// Always 200 with the status the job leaves, as a cancel.
-    /// </summary>
-    [HttpPost("unmatched-jobs/{jobExternalId}/fail")]
-    public IActionResult FailUnmatchedScan(Guid jobExternalId, [FromBody] UnmatchedScanFailRequest? request)
-    {
-        var answered = _unmatchedScans.Fail(jobExternalId, request?.Reason, null);
-        // This endpoint has no browser behind it, so it can fail only a scan no browser started: a participant's scan
-        // is refused as on the job event service
-        if (answered.Status == StatusCodes.Status403Forbidden)
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = ((JobEventError)answered.Body).Message, code = JobEventErrorCodes.NotAParticipant });
-        if (answered.Body is not UnmatchedScanStopResponse failed)
-            return BadRequest(new { message = "A fail needs a known reason.", code = "unmatched_scan_fail_reason_invalid" });
-        return Ok(new { jobExternalId = jobExternalId.ToString(), status = failed.Status });
     }
 }

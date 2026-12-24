@@ -16,9 +16,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 using Listenarr.Application.Realtime.JobEvents;
-using Listenarr.Infrastructure.Realtime.JobEvents;
 using Listenarr.Tests.Common;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 {
@@ -28,9 +26,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
     [Trait("Category", "Application")]
     public sealed class UnmatchedScanJobEventHandlerTests : BaseTests
     {
-        private const int ImportFolderId = 1;
-        private const int OtherFolderId = 2;
-        private const int MissingFolderId = 99;
+        private const int ImportFolderId = UnmatchedScanHandlerHarness.ImportFolderId;
+        private const int OtherFolderId = UnmatchedScanHandlerHarness.OtherFolderId;
+        private const int MissingFolderId = UnmatchedScanHandlerHarness.MissingFolderId;
         private static readonly JobEventOrigin FirstTab = new("browser-1", "session-1");
         private static readonly JobEventOrigin SecondTab = new("browser-1", "session-2");
         private static readonly JobEventOrigin OtherBrowser = new("browser-2", "session-3");
@@ -38,7 +36,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task StartAsync_AnswersItsOwnScan_WithItsOriginAndNoJoinedBy()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
 
             var started = Success<UnmatchedScanStartResponse>(await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default));
@@ -54,7 +52,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task StartAsync_TheSameStartAgain_AnswersTheScanItCreated_WithNoSecondScanAndNoEvent()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             var eventsBefore = harness.Events.LatestEventId(JobEventTypes.UnmatchedScan);
@@ -70,7 +68,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task StartAsync_AnIdThatBelongsToAnotherFoldersScan_Is409JobIdConflict_AndActsOnNothing()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             var latest = harness.Events.LatestEventId(JobEventTypes.UnmatchedScan);
@@ -86,7 +84,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task StartAsync_ANewIdForAFolderBeingScanned_JoinsIt_AndNamesTheJoiner()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
 
@@ -104,10 +102,10 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task StartAsync_AnUnknownFolder_Is404_AndAFolderThatCannotBeScanned_Is409()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
 
             var missing = await harness.Handler.StartAsync(MissingFolderId, Guid.NewGuid(), FirstTab, default);
-            var unavailable = await harness.Handler.StartAsync(OtherFolderId + 1, Guid.NewGuid(), FirstTab, default);
+            var unavailable = await harness.Handler.StartAsync(UnmatchedScanHandlerHarness.LimitedFolderId, Guid.NewGuid(), FirstTab, default);
 
             Assert.Equal(404, missing.Status);
             Assert.Equal(UnmatchedScanErrorCodes.RootFolderNotFound, ((JobEventError)missing.Body).Code);
@@ -118,7 +116,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task StartAsync_AnIdThatEndedAndWasDropped_Is409JobEnded_WithWhatBecameOfIt()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             harness.Queue.Cancel(scan, FirstTab);
 
@@ -133,7 +131,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task Cancel_ThreeTimesFromTwoBrowsersAndTwoTabs_MakesOneCancelAndOneEvent_AndAllGetTheSameAnswer()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             harness.DrainEvents();
@@ -158,7 +156,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task Fail_IsRepeatedWithNothingMore_AndAReasonThePageMayNotSendIsInvalidPayload()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             harness.DrainEvents();
@@ -177,7 +175,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task Acknowledge_RecordsAcknowledgedByOnce_AndARepeatAnswersItWithoutAnEvent()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             await harness.Handler.StartAsync(OtherFolderId, Guid.NewGuid(), OtherBrowser, default);
             var waiting = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, waiting, FirstTab, default);
@@ -195,7 +193,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public void Acknowledge_AnIdNothingIsKnownOf_Is404JobNotFound()
         {
-            var answered = new Harness().Handler.Acknowledge(Guid.NewGuid(), FirstTab);
+            var answered = new UnmatchedScanHandlerHarness().Handler.Acknowledge(Guid.NewGuid(), FirstTab);
 
             Assert.Equal(404, answered.Status);
             Assert.Equal(JobEventErrorCodes.JobNotFound, ((JobEventError)answered.Body).Code);
@@ -204,7 +202,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task List_CarriesEachScansIdsAndWhoActed_AndTheTypesLatestEventIdBootAndLimit()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             var queued = harness.DrainEvents().Single();
@@ -224,13 +222,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public void List_BeforeAnyEvent_HasANullLatestEventId()
         {
-            Assert.Null(Success<UnmatchedScanListResponse>(new Harness().Handler.List()).LatestEventId);
+            Assert.Null(Success<UnmatchedScanListResponse>(new UnmatchedScanHandlerHarness().Handler.List()).LatestEventId);
         }
 
         [Fact]
         public async Task StatusAndResults_AnswerWhoActedForAHeldScan_AndForOneOnlyRemembered()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var older = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, older, FirstTab, default);
             harness.Handler.Cancel(older, SecondTab);
@@ -250,7 +248,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task Status_AReplacedScan_SaysHowItEnded()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var older = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, older, FirstTab, default);
             harness.Handler.Cancel(older, SecondTab);
@@ -266,7 +264,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task FolderResults_AFolderNeverScanned_IsEmptyWithNoLatestScan_AndAnUnknownFolderIs404()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
 
             var empty = Success<UnmatchedScanFolderResultsResponse>(await harness.Handler.FolderResultsAsync(ImportFolderId));
 
@@ -278,7 +276,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task TheCommandsThroughTheirDescriptors_RefuseTheEmptyId()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var context = new JobCommandContext(FirstTab);
             var cancel = harness.Handler.Commands.Single(command => command.Name == UnmatchedScanJobEventHandler.CancelCommand);
 
@@ -291,7 +289,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public void TheHandlerDeclaresTypedRequestsAndResponsesForEveryCommandAndQuery()
         {
-            var handler = new Harness().Handler;
+            var handler = new UnmatchedScanHandlerHarness().Handler;
 
             Assert.Equal(
                 ["start", "cancel", "fail", "acknowledge"],
@@ -310,7 +308,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [InlineData(true, UnmatchedScanErrorCodes.JobEnded)]
         public async Task StartCommand_ForAnIdWhoseScanEnded_IsAnIdConflictOnTheFirstSend_AndEndedOnAResend(bool resend, string code)
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             harness.Queue.Cancel(scan, FirstTab);
@@ -333,7 +331,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task StartCommand_AJoiningStartResentAfterTheJoinedScanEnded_IsToldTheJoinedScansEnd_AndStartsNothing()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             var joiner = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
@@ -363,7 +361,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         public async Task TheOtherCommands_OnlyLogAResend_AndAnswerTheSame(string command)
         {
             var logger = new RecordingLogger();
-            var harness = new Harness(logger);
+            var harness = new UnmatchedScanHandlerHarness(logger);
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             var descriptor = harness.Handler.Commands.Single(candidate => candidate.Name == command);
@@ -385,7 +383,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task FailCommand_FromABrowserThatIsNoParticipant_Is403NotAParticipant_AndTheScanKeepsGoing()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             var latest = harness.Events.LatestEventId(JobEventTypes.UnmatchedScan);
@@ -403,7 +401,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task FailCommand_UnderAJoinedId_AnswersFailed_AndTheJoinedScanKeepsRunning()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             var joinedId = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
@@ -424,7 +422,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [InlineData(true)]
         public async Task StatusAndResults_UnderAJoinedId_AnswerThatId_NamingTheScan_BeforeAndAfterTheDrop(bool dropped)
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             var joinedId = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
@@ -448,7 +446,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task Status_UnderAJoinedIdThatFailed_AnswersFailed_NamingTheScan_WithTheScansLatestEvent()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             var joinedId = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
@@ -470,7 +468,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task FailAndAcknowledge_UnderAJoinedId_AnswerTheScansLatestEvent_AsItsStatusDoes()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             var joinedId = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
@@ -494,7 +492,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task StartStatusAndList_BehindACanceledScanTheWorkerStillRuns_TellTheBlockersStatus()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             Assert.True(harness.Queue.TryFindJob(scan, out var job));
@@ -526,7 +524,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         public async Task List_ANewEventQueuedWhileTheJobsAreRead_IsNotCoveredByTheLatestEventId()
         {
             var clock = new MovableClock();
-            var harness = new Harness(clock: clock);
+            var harness = new UnmatchedScanHandlerHarness(clock: clock);
             var scan = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
             Assert.True(harness.Queue.TryFindJob(scan, out var job));
@@ -544,7 +542,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
         [Fact]
         public async Task Status_UnderAFailedJoinedIdAfterTheDrop_AnswersFailed_WithTheDropsEvent()
         {
-            var harness = new Harness();
+            var harness = new UnmatchedScanHandlerHarness();
             var scan = Guid.NewGuid();
             var failedId = Guid.NewGuid();
             await harness.Handler.StartAsync(ImportFolderId, scan, FirstTab, default);
@@ -564,7 +562,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Equal(FirstTab, status.Origin);
         }
 
-        private static Task<JobHandlerResult> StartThroughItsDescriptorAsync(Harness harness, Guid jobExternalId, bool resend) =>
+        private static Task<JobHandlerResult> StartThroughItsDescriptorAsync(UnmatchedScanHandlerHarness harness, Guid jobExternalId, bool resend) =>
             harness.Handler.Commands.Single(command => command.Name == UnmatchedScanJobEventHandler.StartCommand)
                 .Handle(
                     new JobCommandContext(OtherBrowser, resend),
@@ -588,63 +586,6 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
 
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
                 Messages.Add(formatter(state, exception));
-        }
-
-        private sealed class Harness
-        {
-            public Harness(ILogger<UnmatchedScanJobEventHandler>? logger = null, TimeProvider? clock = null)
-            {
-                Events = new JobEventQueue(NullLogger<JobEventQueue>.Instance, new JobEventLimits { PendingPerType = int.MaxValue });
-                Queue = new UnmatchedScanQueueService(
-                    NullLogger<UnmatchedScanQueueService>.Instance,
-                    new Mock<IFileSystemSemanticsResolver>().Object,
-                    clock,
-                    Events);
-                var rootFolders = new Mock<IRootFolderService>();
-                rootFolders.Setup(service => service.GetByIdAsync(ImportFolderId))
-                    .ReturnsAsync(new RootFolder { Id = ImportFolderId, Path = "/library/import" });
-                rootFolders.Setup(service => service.GetByIdAsync(OtherFolderId))
-                    .ReturnsAsync(new RootFolder { Id = OtherFolderId, Path = "/library/other" });
-                rootFolders.Setup(service => service.GetByIdAsync(OtherFolderId + 1))
-                    .ReturnsAsync(new RootFolder { Id = OtherFolderId + 1, Path = "/library/limited" });
-                rootFolders.Setup(service => service.GetByIdAsync(MissingFolderId)).ReturnsAsync((RootFolder?)null);
-                var storage = new Mock<IRootFolderStorageHealthResolver>();
-                storage.Setup(resolver => resolver.ResolveAsync(It.IsAny<RootFolder>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync((RootFolder folder, CancellationToken _) => folder.Id == OtherFolderId + 1
-                        ? new RootFolderStorageObservation(
-                            RootFolderStorageState.Unavailable,
-                            RootFolderStorageReason.Unknown,
-                            "Not scannable",
-                            false,
-                            false,
-                            false,
-                            null)
-                        : new RootFolderStorageObservation(
-                            RootFolderStorageState.Healthy,
-                            RootFolderStorageReason.None,
-                            null,
-                            false,
-                            true,
-                            true,
-                            null));
-                Handler = new UnmatchedScanJobEventHandler(
-                    Queue,
-                    rootFolders.Object,
-                    storage.Object,
-                    TestLibraryFilesystemReadiness.Ready(),
-                    Mock.Of<IAudiobookFileRepository>(),
-                    Mock.Of<IAudiobookRepository>(),
-                    Mock.Of<IFileSystem>(),
-                    Mock.Of<IFileSystemSemanticsResolver>(),
-                    Events,
-                    logger);
-            }
-
-            public JobEventQueue Events { get; }
-            public UnmatchedScanQueueService Queue { get; }
-            public UnmatchedScanJobEventHandler Handler { get; }
-
-            public IReadOnlyList<JobEvent> DrainEvents() => Events.TakePending();
         }
     }
 }

@@ -170,7 +170,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         }
 
         // The browser and tab that started it, or one that joined it, compared by both ids as joinedBy is. A job no
-        // browser started (the old endpoint's) has no origin, and only a sender with none matches it. Called under the
+        // browser started (the scan-unmatched route's) has no origin, and only a sender with none matches it. Called under the
         // job's lock
         internal bool IsParticipantLocked(JobEventOrigin? sender) =>
             Equals(Origin, sender) || (sender != null && _joinedBy.Contains(sender));

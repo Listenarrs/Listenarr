@@ -58,7 +58,7 @@ public sealed class UnmatchedScanStartTests : BackendIntegrationTests
         using var limit = new CancellationTokenSource(ScanEndLimit);
         while (true)
         {
-            var status = (string?)(await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-jobs/{jobExternalId}"))["status"];
+            var status = (string?)(await Host.ScanStatusAsync(Guid.Parse(jobExternalId)))["status"];
             if (status is not ("Queued" or "Processing")) return status!;
             await Task.Delay(ScanPollInterval, limit.Token);
         }
@@ -66,22 +66,22 @@ public sealed class UnmatchedScanStartTests : BackendIntegrationTests
 
     // The page failed a start the server never answered: the job is Failed for good, and the late start is refused
     [Fact]
-    public async Task FailUnmatchedScan_BeforeItsStart_RefusesTheLateStartWithAConflict()
+    public async Task JobEventsFail_BeforeItsStart_RefusesTheLateStartWithAConflict()
     {
         var importRootId = (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
         var jobExternalId = Guid.NewGuid().ToString();
 
-        var failed = await Host.SendJsonAsync(
-            HttpMethod.Post,
-            $"/api/v1/rootfolders/unmatched-jobs/{jobExternalId}/fail",
-            new JsonObject { ["reason"] = "start-unanswered" });
+        using var failed = await Host.SendScanCommandAsync(
+            "fail",
+            new JsonObject { ["jobExternalId"] = jobExternalId, ["reason"] = "start-unanswered" });
         using var lateStart = await Host.SendAsync(
             HttpMethod.Post,
             $"/api/v1/rootfolders/{importRootId}/scan-unmatched",
             new JsonObject { ["jobExternalId"] = jobExternalId });
-        var status = await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-jobs/{jobExternalId}");
+        var status = await Host.ScanStatusAsync(Guid.Parse(jobExternalId));
 
-        Assert.Equal("Failed", (string?)failed["status"]);
+        Assert.Equal(HttpStatusCode.OK, failed.StatusCode);
+        Assert.Equal("Failed", (string?)JsonNode.Parse(await failed.Content.ReadAsStringAsync())!["status"]);
         Assert.Equal(HttpStatusCode.Conflict, lateStart.StatusCode);
         var conflict = JsonNode.Parse(await lateStart.Content.ReadAsStringAsync())!;
         Assert.Equal("unmatched_scan_job_ended", (string?)conflict["code"]);
@@ -95,15 +95,16 @@ public sealed class UnmatchedScanStartTests : BackendIntegrationTests
     [InlineData(null)]
     [InlineData("scan-failed")]
     [InlineData("because")]
-    public async Task FailUnmatchedScan_WithAReasonAPageMayNotSend_IsABadRequest(string? reason)
+    public async Task JobEventsFail_WithAReasonAPageMayNotSend_IsAnInvalidPayloadNamingTheReason(string? reason)
     {
-        using var response = await Host.SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/rootfolders/unmatched-jobs/{Guid.NewGuid()}/fail",
-            reason == null ? new JsonObject() : new JsonObject { ["reason"] = reason });
+        using var response = await Host.SendScanCommandAsync(
+            "fail",
+            new JsonObject { ["jobExternalId"] = Guid.NewGuid().ToString(), ["reason"] = reason });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("unmatched_scan_fail_reason_invalid", (string?)JsonNode.Parse(await response.Content.ReadAsStringAsync())!["code"]);
+        var error = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        Assert.Equal("invalid_payload", (string?)error["code"]);
+        Assert.Equal("reason", (string?)error["fieldErrors"]![0]!["field"]);
     }
 
     // The job external id is the start's idempotency key: a start without one is refused

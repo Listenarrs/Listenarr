@@ -30,10 +30,6 @@ namespace Listenarr.BackendIntegrationTests;
 [Trait("Category", "BackendIntegration")]
 public sealed class UnmatchedScanActiveStartTests : BackendIntegrationTests
 {
-    private const string CommandsPath = "/api/v1/job-events/commands";
-    private const string BrowserId = "6f1f6d2a-3c3e-4b8a-9d57-0a1b2c3d4e5f";
-    private const string SessionId = "0c4b8e1a-52d7-4f3b-8a69-1e2d3c4b5a69";
-
     protected override bool RunsUnmatchedScanWorker => false;
 
     [Fact]
@@ -45,7 +41,7 @@ public sealed class UnmatchedScanActiveStartTests : BackendIntegrationTests
 
         var first = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["jobExternalId"] = jobExternalId });
         var again = await Host.SendJsonAsync(HttpMethod.Post, path, new JsonObject { ["jobExternalId"] = jobExternalId });
-        var status = await Host.GetJsonAsync($"/api/v1/rootfolders/unmatched-jobs/{jobExternalId}");
+        var status = await Host.ScanStatusAsync(Guid.Parse(jobExternalId));
 
         foreach (var answer in new[] { first, again, status })
         {
@@ -93,10 +89,7 @@ public sealed class UnmatchedScanActiveStartTests : BackendIntegrationTests
         // The job event service tells the joined scan's status in blockedBy (the old scan-unmatched answer does
         // not): no worker takes the scan here, so it is still Queued, cased like the other statuses
         Assert.Equal("Queued", (string?)joined["blockedBy"]?["status"]);
-        using var cancel = await Host.SendAsync(
-            HttpMethod.Post,
-            CommandsPath,
-            Command("cancel", new JsonObject { ["jobExternalId"] = scan.ToString() }, resend: false));
+        using var cancel = await Host.SendScanCommandAsync("cancel", new JsonObject { ["jobExternalId"] = scan.ToString() });
         Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
 
         // Held ended: the resend is told how it ended, the first send is a reused id
@@ -125,22 +118,8 @@ public sealed class UnmatchedScanActiveStartTests : BackendIntegrationTests
     }
 
     private Task<HttpResponseMessage> StartResponseAsync(int rootFolderId, Guid jobExternalId, bool resend) =>
-        Host.SendAsync(
-            HttpMethod.Post,
-            CommandsPath,
-            Command(
-                "start",
-                new JsonObject { ["rootFolderId"] = rootFolderId, ["jobExternalId"] = jobExternalId.ToString() },
-                resend));
-
-    private static JsonObject Command(string command, JsonObject payload, bool resend) =>
-        new()
-        {
-            ["browserId"] = BrowserId,
-            ["sessionId"] = SessionId,
-            ["jobType"] = "UnmatchedScan",
-            ["command"] = command,
-            ["resend"] = resend,
-            ["payload"] = payload,
-        };
+        Host.SendScanCommandAsync(
+            "start",
+            new JsonObject { ["rootFolderId"] = rootFolderId, ["jobExternalId"] = jobExternalId.ToString() },
+            resend: resend);
 }

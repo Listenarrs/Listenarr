@@ -36,7 +36,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
         // - dropped, or canceled or failed before its start: UnmatchedScanJobEndedException on both sends.
         // resend: the tab sends the start again after no answer. For an id nothing is known of, a resend
         // is the first send that never arrived, and starts as such
-        // origin: who sent the start (null for a start with no browser behind it, as the old endpoints): recorded
+        // origin: who sent the start (null for a start with no browser behind it: the scan-unmatched route): recorded
         // as the job's origin, or added to its joinedBy when the start joins a scan, and named by the Queued event
         Task<UnmatchedScanStartResult> EnqueueAsync(string rootFolderPath, Guid jobExternalId, JobEventOrigin? origin = null, bool resend = false);
         // What the server remembers of an id it holds no job for (see UnmatchedScanJobRecord)

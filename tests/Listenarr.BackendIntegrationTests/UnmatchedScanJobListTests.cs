@@ -32,7 +32,7 @@ public sealed class UnmatchedScanJobListTests : BackendIntegrationTests
     private static readonly string[] HeldStatuses = ["Queued", "Processing", "Completed", "Failed"];
 
     [Fact]
-    public async Task GetUnmatchedJobs_AfterAStart_ListsThatScanOfItsFolder_ByItsJobExternalId()
+    public async Task JobEventsList_AfterAStart_ListsThatScanOfItsFolder_ByItsJobExternalId()
     {
         var importRoot = await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName);
         var jobExternalId = Guid.NewGuid().ToString();
@@ -41,8 +41,7 @@ public sealed class UnmatchedScanJobListTests : BackendIntegrationTests
             $"/api/v1/rootfolders/{(int)importRoot["id"]!}/scan-unmatched",
             new JsonObject { ["jobExternalId"] = jobExternalId });
 
-        // Its own route: not the status of a job named "unmatched-jobs"
-        var jobs = (await Host.GetJsonAsync("/api/v1/rootfolders/unmatched-jobs")).AsArray();
+        var jobs = await Host.ListScansAsync();
 
         var listed = Assert.Single(jobs, job => (string?)job?["jobExternalId"] == jobExternalId)!;
         Assert.Equal((string?)importRoot["path"], (string?)listed["rootFolderPath"]);

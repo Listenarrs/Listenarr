@@ -45,7 +45,7 @@ namespace Listenarr.Application.Audiobooks.Jobs
     public sealed record UnmatchedScanStatusQuery(
         [property: JsonPropertyName("jobExternalId")] Guid JobExternalId);
 
-    // results: a scan's results by its external id (what the old results endpoint answered)
+    // results: a scan's results by its external id (what the unmatched-results route answers too)
     public sealed record UnmatchedScanResultsQuery(
         [property: JsonPropertyName("jobExternalId")] Guid JobExternalId);
 

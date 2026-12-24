@@ -30,8 +30,6 @@ namespace Listenarr.BackendIntegrationTests;
 [Trait("Category", "BackendIntegration")]
 public sealed class UnmatchedScanSharedScanTests : BackendIntegrationTests
 {
-    private const string CommandsPath = "/api/v1/job-events/commands";
-    private const string QueriesPath = "/api/v1/job-events/queries";
     // UnmatchedScanJob.MaxJoinedIds: the joiners a scan keeps (the tests project can't see the internal constant)
     private const int MaxJoiners = 100;
     private const string TabFailReason = "start-unanswered";
@@ -109,50 +107,24 @@ public sealed class UnmatchedScanSharedScanTests : BackendIntegrationTests
         Assert.Equal(TabFailReason, (string?)joined["errorReason"]);
     }
 
-    private sealed record Tab(string BrowserId, string SessionId);
-
     // A distinct browser and tab per index, as the UUIDs the service requires
-    private static Tab TabOf(int index) =>
+    private static ScanTab TabOf(int index) =>
         new(new Guid(index + 1, 0, 0, [0, 0, 0, 0, 0, 0, 0, 1]).ToString(), new Guid(index + 1, 1, 0, [0, 0, 0, 0, 0, 0, 0, 1]).ToString());
 
     private async Task<int> ImportRootIdAsync() =>
         (int)(await Host.GetRootFolderAsync(BackendIntegrationHost.ImportRootName))["id"]!;
 
-    private async Task<JsonNode> StartAsync(int rootFolderId, Guid jobExternalId, Tab tab)
+    private async Task<JsonNode> StartAsync(int rootFolderId, Guid jobExternalId, ScanTab tab)
     {
         using var response = await SendCommandAsync("start", tab, StartPayload(rootFolderId, jobExternalId));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
     }
 
-    private async Task<JsonNode> StatusAsync(Guid jobExternalId)
-    {
-        using var response = await Host.SendAsync(
-            HttpMethod.Post,
-            QueriesPath,
-            new JsonObject
-            {
-                ["jobType"] = "UnmatchedScan",
-                ["query"] = "status",
-                ["payload"] = new JsonObject { ["jobExternalId"] = jobExternalId.ToString() },
-            });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
-    }
+    private Task<JsonNode> StatusAsync(Guid jobExternalId) => Host.ScanStatusAsync(jobExternalId);
 
-    private Task<HttpResponseMessage> SendCommandAsync(string command, Tab tab, JsonObject payload) =>
-        Host.SendAsync(
-            HttpMethod.Post,
-            CommandsPath,
-            new JsonObject
-            {
-                ["browserId"] = tab.BrowserId,
-                ["sessionId"] = tab.SessionId,
-                ["jobType"] = "UnmatchedScan",
-                ["command"] = command,
-                ["resend"] = false,
-                ["payload"] = payload,
-            });
+    private Task<HttpResponseMessage> SendCommandAsync(string command, ScanTab tab, JsonObject payload) =>
+        Host.SendScanCommandAsync(command, payload, tab);
 
     private static JsonObject StartPayload(int rootFolderId, Guid jobExternalId) =>
         new() { ["rootFolderId"] = rootFolderId, ["jobExternalId"] = jobExternalId.ToString() };

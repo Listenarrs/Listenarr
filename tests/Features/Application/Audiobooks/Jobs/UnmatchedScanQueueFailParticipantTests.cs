@@ -90,7 +90,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Jobs
             Assert.Empty(queue.TakeEvents());
         }
 
-        // The old endpoint has no browser behind it: it can fail only a scan no browser started
+        // A sender that is no browser can fail only a scan no browser started
         [Fact]
         public async Task Fail_WithNoOrigin_IsAcceptedForAScanThatHasNone()
         {

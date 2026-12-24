@@ -22,8 +22,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Listenarr.Application.Audiobooks.Jobs
 {
     // The UnmatchedScan job type of the job event service: its commands (start, cancel, fail, acknowledge) and
-    // queries (list, status, results, folderResults). The old unmatched-scan endpoints are wrappers over the
-    // same methods, with no origin
+    // queries (list, status, results, folderResults). The root folder routes that start a scan and read results are
+    // wrappers over the same methods, with no origin
     public sealed partial class UnmatchedScanJobEventHandler(
         IUnmatchedScanQueueService queue,
         IRootFolderService rootFolders,
@@ -90,9 +90,9 @@ namespace Listenarr.Application.Audiobooks.Jobs
         ];
 
         // Idempotent by the scan's external id: the same start again (a retry, another tab) answers the scan it led to
-        // and acts on nothing. origin is null for the old endpoint, which has no browser behind it.
+        // and acts on nothing. origin is null for the scan-unmatched route, which has no browser behind it.
         // resend is true when the tab sends the start again after no answer; it changes only what a start of an id
-        // whose scan already ended is answered (see UnmatchedScanQueueService.EnqueueAsync). The old endpoint has no
+        // whose scan already ended is answered (see UnmatchedScanQueueService.EnqueueAsync). That route has no
         // resend flag, so it passes true: an id it repeats can only be a retry
         public async Task<JobHandlerResult> StartAsync(
             int rootFolderId,
@@ -161,13 +161,13 @@ namespace Listenarr.Application.Audiobooks.Jobs
 
         // A cancel is final whenever it arrives and answers the status it leaves; three cancels of one scan make one
         // cancel and one event, and all get the same answer
-        public JobHandlerResult Cancel(Guid jobExternalId, JobEventOrigin? origin)
+        public JobHandlerResult Cancel(Guid jobExternalId, JobEventOrigin origin)
         {
             return Stopped(jobExternalId, queue.Cancel(jobExternalId, origin));
         }
 
         // The page gave up on a start nobody answered. The reason is a code the page may send, else invalid_payload
-        public JobHandlerResult Fail(Guid jobExternalId, string? reason, JobEventOrigin? origin)
+        public JobHandlerResult Fail(Guid jobExternalId, string? reason, JobEventOrigin origin)
         {
             if (!UnmatchedScanFailureReason.IsReportedByPage(reason))
                 return JobHandlerResult.InvalidPayload(new JobFieldError("reason", "A fail needs a known reason."));
@@ -210,9 +210,8 @@ namespace Listenarr.Application.Audiobooks.Jobs
             return JobHandlerResult.Ok(new UnmatchedScanStopResponse(jobExternalId, actors, latestEventId, status));
         }
 
-        // Runs a stop or an acknowledgement: the empty id names nothing, so it is refused on the job event service
-        // (the old endpoints answered it as any id nothing is known of). A resend is only logged: these commands are
-        // idempotent, so the answer does not depend on it
+        // Runs a stop or an acknowledgement: the empty id names nothing, so it is refused. A resend is only logged:
+        // these commands are idempotent, so the answer does not depend on it
         private Task<JobHandlerResult> Checked(Guid jobExternalId, Func<JobHandlerResult> run, string command, JobCommandContext context)
         {
             if (context.Resend)

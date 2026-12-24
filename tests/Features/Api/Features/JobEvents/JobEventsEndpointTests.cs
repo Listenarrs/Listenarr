@@ -219,6 +219,28 @@ public sealed class JobEventsEndpointTests : BaseTests
         Assert.True(root.GetProperty("x-job-events").GetProperty("UnmatchedScan").GetProperty("queries").TryGetProperty("replay", out _));
     }
 
+    // Listing, following, canceling and failing scans go through the job events only: a second way in would answer
+    // without the browser and tab behind it
+    [Fact]
+    public void OpenApi_TheUnmatchedScans_HaveNoRoutesButTheStartAndTheResults()
+    {
+        using var factory = new Listenarr.Tests.Mocks.Hosting.ListenarrWebApplicationFactory();
+        var swaggerDocument = factory.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+
+        var scanRoutes = swaggerDocument.Paths.Keys
+            .Where(path => path.Contains("unmatched", StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(
+            [
+                "/api/v1/rootfolders/unmatched-results/{jobExternalId}",
+                "/api/v1/rootfolders/{id}/scan-unmatched",
+                "/api/v1/rootfolders/{id}/unmatched",
+            ],
+            scanRoutes,
+            StringComparer.OrdinalIgnoreCase);
+    }
+
     private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string path, string json)
     {
         using var tokenResponse = await client.GetAsync("/api/v1/antiforgery/token");
