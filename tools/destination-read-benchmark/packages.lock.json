@@ -202,7 +202,7 @@
         "type": "Project",
         "dependencies": {
           "AsyncKeyedLock": "[8.1.7, )",
-          "BencodeNET": "[5.0.0, )",
+          "BencodeNET": "[4.0.0, )",
           "HtmlAgilityPack": "[1.13.1, )",
           "Listenarr.Application": "[1.0.0, )",
           "Listenarr.Domain": "[1.0.0, )",
@@ -225,9 +225,9 @@
       },
       "BencodeNET": {
         "type": "CentralTransitive",
-        "requested": "[5.0.0, )",
-        "resolved": "5.0.0",
-        "contentHash": "/Yug5SQdwb33ouVioHXqy+7fgDBA9e7xsE2PxvNtEBWBr9+itNo17PXu47iIIAHqROR12J8D1F1t5TAxRy3UQA=="
+        "requested": "[4.0.0, )",
+        "resolved": "4.0.0",
+        "contentHash": "dsgswftoaNKuKdOiRz7pTpk0RyuPHOWrAdc5/ohP3YOfAVzosKrHY8qZZBdjX/fHa6SA63wp62K6wQX93uuyFw=="
       },
       "HtmlAgilityPack": {
         "type": "CentralTransitive",
