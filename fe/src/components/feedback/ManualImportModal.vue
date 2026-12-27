@@ -642,7 +642,18 @@ const loadPreview = async () => {
     // resp.items expected to be an array of detected files with metadata
     const items = Array.isArray(resp?.items) ? (resp.items as unknown[]) : []
     // only include common audio file extensions
-    const audioExts = ['.mp3', '.m4b', '.m4a', '.flac', '.aac', '.ogg', '.wav', '.wma', '.opus']
+    const audioExts = [
+      '.mp3',
+      '.m4b',
+      '.m4a',
+      '.flac',
+      '.aac',
+      '.ogg',
+      '.wav',
+      '.wma',
+      '.opus',
+      '.mka',
+    ]
     const filtered = items.filter((it) => {
       const obj = it as Record<string, unknown>
       const name =
