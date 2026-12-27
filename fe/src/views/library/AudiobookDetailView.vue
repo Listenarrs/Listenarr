@@ -16,675 +16,679 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 -->
 <template>
-  <div class="audiobook-detail" v-if="!loading && audiobook">
-    <!-- Top Navigation Bar -->
-    <div class="top-nav">
-      <button class="nav-btn" @click="goBack">
-        <PhArrowLeft />
-        Back
-      </button>
-      <div class="nav-actions">
-        <div class="primary-actions">
-          <button
-            v-for="action in primaryTopActions"
-            :key="`primary-${action.key}`"
-            :class="['nav-btn', 'icon-button', action.desktopClass]"
-            :disabled="action.disabled"
-            @click="runTopAction(action)"
-            :title="action.title"
-            :aria-label="action.ariaLabel"
-            :aria-pressed="action.key === 'monitor' ? audiobook.monitored : undefined"
-          >
-            <component
-              :is="action.icon"
-              v-bind="action.iconProps || {}"
-              :class="action.iconClass"
-            />
-          </button>
-        </div>
-
-        <!-- Desktop: show all actions inline -->
-        <div class="secondary-actions tabs-desktop">
-          <button
-            v-for="action in secondaryTopActions"
-            :key="`secondary-${action.key}`"
-            :class="['nav-btn', 'icon-button', action.desktopClass]"
-            :disabled="action.disabled"
-            @click="runTopAction(action)"
-            :title="action.title"
-            :aria-label="action.ariaLabel"
-          >
-            <component
-              :is="action.icon"
-              v-bind="action.iconProps || {}"
-              :class="action.iconClass"
-            />
-          </button>
-        </div>
-
-        <!-- Mobile: collapse remaining actions into a More dropdown -->
-        <div class="more-wrapper tabs-mobile">
-          <button
-            class="nav-btn more-btn"
-            @click.stop="showMoreActions = !showMoreActions"
-            :aria-expanded="showMoreActions"
-            title="More actions"
-          >
-            <PhCaretDown />
-            More
-          </button>
-          <div v-if="showMoreActions" class="more-dropdown" @click.stop>
+  <div class="audiobook-detail-page">
+    <div class="audiobook-detail" v-if="!loading && audiobook">
+      <!-- Top Navigation Bar -->
+      <div class="top-nav">
+        <button class="nav-btn" @click="goBack">
+          <PhArrowLeft />
+          Back
+        </button>
+        <div class="nav-actions">
+          <div class="primary-actions">
             <button
-              v-for="action in topActions"
-              :key="`more-${action.key}`"
-              :class="['dropdown-item', action.mobileClass]"
+              v-for="action in primaryTopActions"
+              :key="`primary-${action.key}`"
+              :class="['nav-btn', 'icon-button', action.desktopClass]"
               :disabled="action.disabled"
-              @click="runTopAction(action, true)"
+              @click="runTopAction(action)"
+              :title="action.title"
+              :aria-label="action.ariaLabel"
+              :aria-pressed="action.key === 'monitor' ? audiobook.monitored : undefined"
             >
               <component
                 :is="action.icon"
                 v-bind="action.iconProps || {}"
                 :class="action.iconClass"
               />
-              <span>{{ action.label }}</span>
             </button>
           </div>
-        </div>
-      </div>
-    </div>
 
-    <!-- Hero Section -->
-    <div class="hero-section">
-      <div class="backdrop" :style="{ backgroundImage: `url(${coverImageUrl})` }"></div>
-      <div class="hero-content">
-        <div class="poster-container">
-          <img
-            :src="coverImageUrl"
-            :alt="audiobook.title"
-            class="poster"
-            loading="lazy"
-            decoding="async"
-            @error="handleImageError"
-          />
-        </div>
-        <div class="info-section">
-          <h1 class="title">{{ safeText(audiobook.title) }}</h1>
-          <div class="subtitle" v-if="audiobook.subtitle">{{ audiobook.subtitle }}</div>
-
-          <div class="meta-info">
-            <span class="runtime" v-if="audiobook.runtime">
-              <PhClock />
-              {{ formatRuntime(audiobook.runtime) }}
-            </span>
-          </div>
-
-          <div class="key-details">
-            <div class="detail-item" v-if="displayBasePath">
-              <PhFolder />
-              <span class="file-path">{{ displayBasePath }}</span>
-            </div>
-            <div class="detail-item" v-if="audiobook.fileSize">
-              <PhDatabase />
-              <span>{{ formatFileSize(audiobook.fileSize) }}</span>
-            </div>
-            <div class="detail-item" v-if="audiobook.quality">
-              <PhSpeakerHigh />
-              <span>{{ audiobook.quality }}</span>
-            </div>
-            <div class="detail-item" v-if="audiobook.language">
-              <PhGlobe />
-              <span>{{ capitalizeFirst(audiobook.language) }}</span>
-            </div>
-            <div class="detail-item">
-              <PhTag />
-              <span>{{ audiobook.abridged ? 'Abridged' : 'Unabridged' }}</span>
-            </div>
-          </div>
-
-          <div class="status-badges">
-            <Pill variant="primary" v-if="audiobook.monitored">
-              <PhBookmark weight="fill" />
-              Monitored
-            </Pill>
-            <Pill variant="success" v-if="assignedProfileName">
-              <PhStar />
-              Quality: {{ assignedProfileName }}
-            </Pill>
-            <Pill variant="info">
-              <PhChatCircle />
-              {{ capitalizeFirst(audiobook.language) || 'English' }}
-            </Pill>
-            <Pill variant="default" v-if="audiobook.version">
-              <PhMusicNotes />
-              {{ audiobook.version }}
-            </Pill>
-            <Pill variant="default" v-if="audiobook.edition">
-              <PhTag />
-              {{ audiobook.edition }}
-            </Pill>
-          </div>
-
-          <div class="description" v-if="audiobook.description">
-            <div class="description-content" :class="{ expanded: showFullDescription }">
-              {{ stripHtmlAndNormalize(audiobook.description) }}
-            </div>
+          <!-- Desktop: show all actions inline -->
+          <div class="secondary-actions tabs-desktop">
             <button
-              v-if="!showFullDescription"
-              class="show-more-btn"
-              @click="showFullDescription = true"
+              v-for="action in secondaryTopActions"
+              :key="`secondary-${action.key}`"
+              :class="['nav-btn', 'icon-button', action.desktopClass]"
+              :disabled="action.disabled"
+              @click="runTopAction(action)"
+              :title="action.title"
+              :aria-label="action.ariaLabel"
             >
-              Show More
+              <component
+                :is="action.icon"
+                v-bind="action.iconProps || {}"
+                :class="action.iconClass"
+              />
             </button>
-            <button v-else class="show-more-btn" @click="showFullDescription = false">
-              Show Less
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Tabs Section -->
-    <div class="tabs-container">
-      <!-- Mobile dropdown -->
-      <div class="tabs-mobile">
-        <CustomSelect v-model="activeTab" :options="mobileTabOptions" class="tab-dropdown" />
-      </div>
-
-      <!-- Desktop tabs -->
-      <div class="tabs-desktop">
-        <div class="tabs">
-          <button
-            class="tab"
-            :class="{ active: activeTab === 'details' }"
-            @click="activeTab = 'details'"
-          >
-            <PhInfo />
-            Details
-          </button>
-          <button
-            class="tab"
-            :class="{ active: activeTab === 'files' }"
-            @click="activeTab = 'files'"
-          >
-            <PhFile />
-            Files
-          </button>
-          <button
-            class="tab"
-            :class="{ active: activeTab === 'history' }"
-            @click="activeTab = 'history'"
-          >
-            <PhClockCounterClockwise />
-            History
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Tab Content -->
-    <div class="tab-content">
-      <!-- Details Tab -->
-      <div id="details" v-if="activeTab === 'details'" class="details-content">
-        <div class="details-grid">
-          <div class="detail-card">
-            <h3>Author Information</h3>
-            <div class="detail-row" v-if="audiobook.authors?.length">
-              <span class="label">Author(s):</span>
-              <div class="value detail-link-tags">
-                <button
-                  v-for="author in audiobook.authors"
-                  :key="author"
-                  type="button"
-                  class="tag-badge detail-link-tag"
-                  @click="goToAuthorCollection(author)"
-                >
-                  {{ safeText(author) }}
-                </button>
-              </div>
-            </div>
-            <div class="detail-row" v-if="audiobook.narrators?.length">
-              <span class="label">Narrator(s):</span>
-              <div class="value detail-link-tags">
-                <button
-                  v-for="narrator in audiobook.narrators"
-                  :key="narrator"
-                  type="button"
-                  class="tag-badge detail-link-tag"
-                  @click="goToNarratorCollection(narrator)"
-                >
-                  {{ safeText(narrator) }}
-                </button>
-              </div>
-            </div>
           </div>
 
-          <div class="detail-card">
-            <h3>Publication Details</h3>
-            <div class="detail-row" v-if="audiobook.publisher">
-              <span class="label">Publisher:</span>
-              <div class="value detail-link-tags">
-                <button
-                  type="button"
-                  class="tag-badge detail-link-tag"
-                  @click="goToPublisherCollection(audiobook.publisher)"
-                >
-                  {{ safeText(audiobook.publisher) }}
-                </button>
-              </div>
-            </div>
-            <div class="detail-row" v-if="audiobook.publishedDate || audiobook.publishYear">
-              <span class="label">Release Date:</span>
-              <span class="value">{{
-                audiobook.publishedDate
-                  ? formatDate(audiobook.publishedDate)
-                  : audiobook.publishYear
-              }}</span>
-            </div>
-            <div class="detail-row" v-if="audiobook.language">
-              <span class="label">Language:</span>
-              <span class="value">{{ capitalizeFirst(audiobook.language) }}</span>
-            </div>
-            <div class="detail-row" v-if="audiobook.edition">
-              <span class="label">Edition:</span>
-              <span class="value">{{ safeText(audiobook.edition) }}</span>
-            </div>
-          </div>
-
-          <div class="detail-card" v-if="displaySeriesMemberships.length">
-            <h3>Series Information</h3>
-            <div class="detail-row">
-              <span class="label">Series:</span>
-              <div class="value detail-link-tags detail-series-memberships">
-                <div
-                  v-for="(membership, index) in displaySeriesMemberships"
-                  :key="`${membership.seriesName}-${membership.seriesNumber || index}`"
-                  class="detail-series-membership"
-                >
-                  <button
-                    type="button"
-                    class="tag-badge detail-link-tag"
-                    @click="goToSeriesCollection(membership.seriesName)"
-                  >
-                    {{ safeText(membership.seriesName) }}
-                  </button>
-                  <span v-if="membership.seriesNumber" class="detail-series-number">
-                    #{{ membership.seriesNumber }}
-                  </span>
-                  <span v-if="membership.isPrimary" class="identifier-badge primary">
-                    Primary
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="detail-card">
-            <h3>Identifiers</h3>
-            <div class="detail-row" v-if="audibleSourceUrl">
-              <span class="label">Metadata Source:</span>
-              <span class="value">
-                <a :href="audibleSourceUrl" target="_blank" rel="noopener noreferrer">Audible</a>
-              </span>
-            </div>
-            <div class="detail-row detail-row-stacked" v-if="displayIdentifiers.length">
-              <span class="label">Associated IDs:</span>
-              <div class="value identifiers-list">
-                <div
-                  v-for="identifier in displayIdentifiers"
-                  :key="identifier.key"
-                  class="identifier-item"
-                >
-                  <span class="identifier-type">{{ identifier.typeLabel }}</span>
-                  <a
-                    v-if="identifier.href"
-                    :href="identifier.href"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="identifier-link"
-                  >
-                    {{ identifier.value }}
-                  </a>
-                  <span v-else class="identifier-link">{{ identifier.value }}</span>
-                  <span v-if="identifier.isPrimary" class="identifier-badge primary">Primary</span>
-                </div>
-              </div>
-            </div>
-            <div
-              class="detail-row"
-              v-else-if="audiobook.asin || audiobook.isbn || audiobook.openLibraryId"
+          <!-- Mobile: collapse remaining actions into a More dropdown -->
+          <div class="more-wrapper tabs-mobile">
+            <button
+              class="nav-btn more-btn"
+              @click.stop="showMoreActions = !showMoreActions"
+              :aria-expanded="showMoreActions"
+              title="More actions"
             >
-              <span class="label">Associated IDs:</span>
-              <span class="value">Unavailable</span>
-            </div>
-          </div>
-
-          <div class="detail-card" v-if="audiobook.genres && audiobook.genres.length">
-            <h3>Genres</h3>
-            <div class="genre-tags">
+              <PhCaretDown />
+              More
+            </button>
+            <div v-if="showMoreActions" class="more-dropdown" @click.stop>
               <button
-                v-for="genre in audiobook.genres"
-                :key="genre"
-                type="button"
-                class="genre-tag detail-link-tag detail-genre-tag"
-                @click="goToGenreCollection(genre)"
+                v-for="action in topActions"
+                :key="`more-${action.key}`"
+                :class="['dropdown-item', action.mobileClass]"
+                :disabled="action.disabled"
+                @click="runTopAction(action, true)"
               >
-                {{ genre }}
+                <component
+                  :is="action.icon"
+                  v-bind="action.iconProps || {}"
+                  :class="action.iconClass"
+                />
+                <span>{{ action.label }}</span>
               </button>
             </div>
           </div>
+        </div>
+      </div>
 
-          <div class="detail-card" v-if="audiobook.tags && audiobook.tags.length">
-            <h3>Tags</h3>
-            <div class="tags-list">
-              <span v-for="tag in audiobook.tags" :key="tag" class="tag-badge">
-                {{ tag }}
+      <!-- Hero Section -->
+      <div class="hero-section">
+        <div class="backdrop" :style="{ backgroundImage: `url(${coverImageUrl})` }"></div>
+        <div class="hero-content">
+          <div class="poster-container">
+            <img
+              :src="coverImageUrl"
+              :alt="audiobook.title"
+              class="poster"
+              loading="lazy"
+              decoding="async"
+              @error="handleImageError"
+            />
+          </div>
+          <div class="info-section">
+            <h1 class="title">{{ safeText(audiobook.title) }}</h1>
+            <div class="subtitle" v-if="audiobook.subtitle">{{ audiobook.subtitle }}</div>
+
+            <div class="meta-info">
+              <span class="runtime" v-if="audiobook.runtime">
+                <PhClock />
+                {{ formatRuntime(audiobook.runtime) }}
               </span>
             </div>
+
+            <div class="key-details">
+              <div class="detail-item" v-if="displayBasePath">
+                <PhFolder />
+                <span class="file-path">{{ displayBasePath }}</span>
+              </div>
+              <div class="detail-item" v-if="audiobook.fileSize">
+                <PhDatabase />
+                <span>{{ formatFileSize(audiobook.fileSize) }}</span>
+              </div>
+              <div class="detail-item" v-if="audiobook.quality">
+                <PhSpeakerHigh />
+                <span>{{ audiobook.quality }}</span>
+              </div>
+              <div class="detail-item" v-if="audiobook.language">
+                <PhGlobe />
+                <span>{{ capitalizeFirst(audiobook.language) }}</span>
+              </div>
+              <div class="detail-item">
+                <PhTag />
+                <span>{{ audiobook.abridged ? 'Abridged' : 'Unabridged' }}</span>
+              </div>
+            </div>
+
+            <div class="status-badges">
+              <Pill variant="primary" v-if="audiobook.monitored">
+                <PhBookmark weight="fill" />
+                Monitored
+              </Pill>
+              <Pill variant="success" v-if="assignedProfileName">
+                <PhStar />
+                Quality: {{ assignedProfileName }}
+              </Pill>
+              <Pill variant="info">
+                <PhChatCircle />
+                {{ capitalizeFirst(audiobook.language) || 'English' }}
+              </Pill>
+              <Pill variant="default" v-if="audiobook.version">
+                <PhMusicNotes />
+                {{ audiobook.version }}
+              </Pill>
+              <Pill variant="default" v-if="audiobook.edition">
+                <PhTag />
+                {{ audiobook.edition }}
+              </Pill>
+            </div>
+
+            <div class="description" v-if="audiobook.description">
+              <div class="description-content" :class="{ expanded: showFullDescription }">
+                {{ stripHtmlAndNormalize(audiobook.description) }}
+              </div>
+              <button
+                v-if="!showFullDescription"
+                class="show-more-btn"
+                @click="showFullDescription = true"
+              >
+                Show More
+              </button>
+              <button v-else class="show-more-btn" @click="showFullDescription = false">
+                Show Less
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- Files Tab -->
-      <div id="files" v-if="activeTab === 'files'" class="files-content">
-        <div class="files-header">
-          <h3>Files</h3>
-          <div class="files-actions">
-            <div v-if="displayedScanJobId" class="scan-job-status">
-              <div class="job-row">
-                <PhClock />
-                <strong>Scan job:</strong>
-                <span class="job-id">{{ displayedScanJobId }}</span>
-              </div>
-              <div class="job-status">
-                <span :class="['status', scanQueued ? 'queued' : 'completed']">
-                  {{ displayedScanStatus }}
-                </span>
-              </div>
-            </div>
+      <!-- Tabs Section -->
+      <div class="tabs-container">
+        <!-- Mobile dropdown -->
+        <div class="tabs-mobile">
+          <CustomSelect v-model="activeTab" :options="mobileTabOptions" class="tab-dropdown" />
+        </div>
+
+        <!-- Desktop tabs -->
+        <div class="tabs-desktop">
+          <div class="tabs">
+            <button
+              class="tab"
+              :class="{ active: activeTab === 'details' }"
+              @click="activeTab = 'details'"
+            >
+              <PhInfo />
+              Details
+            </button>
+            <button
+              class="tab"
+              :class="{ active: activeTab === 'files' }"
+              @click="activeTab = 'files'"
+            >
+              <PhFile />
+              Files
+            </button>
+            <button
+              class="tab"
+              :class="{ active: activeTab === 'history' }"
+              @click="activeTab = 'history'"
+            >
+              <PhClockCounterClockwise />
+              History
+            </button>
           </div>
         </div>
-        <section v-if="weakStorageMissingFiles.items.length" class="weak-storage-missing-files">
-          <div>
-            <strong>Missing tracked files need confirmation</strong>
-            <p>
-              This storage cannot prove durable file generations. Review these paths before removing
-              their library records.
-            </p>
-            <ul>
-              <li v-for="candidate in weakStorageMissingFiles.items" :key="candidate.id">
-                <code>{{ candidate.path }}</code>
-              </li>
-            </ul>
-          </div>
-          <button class="btn btn-danger" type="button" @click="confirmMissingFileRecords">
-            Remove missing records
-          </button>
-        </section>
-        <div v-if="audiobook.files && audiobook.files.length" class="file-list">
-          <div
-            v-for="f in audiobook.files"
-            :key="f.id"
-            class="file-item"
-            :class="{ expanded: isFileAccordionExpanded(f.id) }"
-          >
-            <div class="file-header" @click="toggleFileAccordion(f.id)">
-              <div class="file-info">
-                <PhFileAudio />
-                <span class="file-name">{{ getFileName(f.path) }}</span>
-                <small class="file-meta"
-                  >• {{ f.format ? f.format.toUpperCase() : '' }}
-                  {{ f.durationSeconds ? '• ' + formatDuration(f.durationSeconds) : '' }}</small
+      </div>
+
+      <!-- Tab Content -->
+      <div class="tab-content">
+        <!-- Details Tab -->
+        <div id="details" v-if="activeTab === 'details'" class="details-content">
+          <div class="details-grid">
+            <div class="detail-card">
+              <h3>Author Information</h3>
+              <div class="detail-row" v-if="audiobook.authors?.length">
+                <span class="label">Author(s):</span>
+                <div class="value detail-link-tags">
+                  <button
+                    v-for="author in audiobook.authors"
+                    :key="author"
+                    type="button"
+                    class="tag-badge detail-link-tag"
+                    @click="goToAuthorCollection(author)"
+                  >
+                    {{ safeText(author) }}
+                  </button>
+                </div>
+              </div>
+              <div class="detail-row" v-if="audiobook.narrators?.length">
+                <span class="label">Narrator(s):</span>
+                <div class="value detail-link-tags">
+                  <button
+                    v-for="narrator in audiobook.narrators"
+                    :key="narrator"
+                    type="button"
+                    class="tag-badge detail-link-tag"
+                    @click="goToNarratorCollection(narrator)"
+                  >
+                    {{ safeText(narrator) }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="detail-card">
+              <h3>Publication Details</h3>
+              <div class="detail-row" v-if="audiobook.publisher">
+                <span class="label">Publisher:</span>
+                <div class="value detail-link-tags">
+                  <button
+                    type="button"
+                    class="tag-badge detail-link-tag"
+                    @click="goToPublisherCollection(audiobook.publisher)"
+                  >
+                    {{ safeText(audiobook.publisher) }}
+                  </button>
+                </div>
+              </div>
+              <div class="detail-row" v-if="audiobook.publishedDate || audiobook.publishYear">
+                <span class="label">Release Date:</span>
+                <span class="value">{{
+                  audiobook.publishedDate
+                    ? formatDate(audiobook.publishedDate)
+                    : audiobook.publishYear
+                }}</span>
+              </div>
+              <div class="detail-row" v-if="audiobook.language">
+                <span class="label">Language:</span>
+                <span class="value">{{ capitalizeFirst(audiobook.language) }}</span>
+              </div>
+              <div class="detail-row" v-if="audiobook.edition">
+                <span class="label">Edition:</span>
+                <span class="value">{{ safeText(audiobook.edition) }}</span>
+              </div>
+            </div>
+
+            <div class="detail-card" v-if="displaySeriesMemberships.length">
+              <h3>Series Information</h3>
+              <div class="detail-row">
+                <span class="label">Series:</span>
+                <div class="value detail-link-tags detail-series-memberships">
+                  <div
+                    v-for="(membership, index) in displaySeriesMemberships"
+                    :key="`${membership.seriesName}-${membership.seriesNumber || index}`"
+                    class="detail-series-membership"
+                  >
+                    <button
+                      type="button"
+                      class="tag-badge detail-link-tag"
+                      @click="goToSeriesCollection(membership.seriesName)"
+                    >
+                      {{ safeText(membership.seriesName) }}
+                    </button>
+                    <span v-if="membership.seriesNumber" class="detail-series-number">
+                      #{{ membership.seriesNumber }}
+                    </span>
+                    <span v-if="membership.isPrimary" class="identifier-badge primary">
+                      Primary
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="detail-card">
+              <h3>Identifiers</h3>
+              <div class="detail-row" v-if="audibleSourceUrl">
+                <span class="label">Metadata Source:</span>
+                <span class="value">
+                  <a :href="audibleSourceUrl" target="_blank" rel="noopener noreferrer">Audible</a>
+                </span>
+              </div>
+              <div class="detail-row detail-row-stacked" v-if="displayIdentifiers.length">
+                <span class="label">Associated IDs:</span>
+                <div class="value identifiers-list">
+                  <div
+                    v-for="identifier in displayIdentifiers"
+                    :key="identifier.key"
+                    class="identifier-item"
+                  >
+                    <span class="identifier-type">{{ identifier.typeLabel }}</span>
+                    <a
+                      v-if="identifier.href"
+                      :href="identifier.href"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="identifier-link"
+                    >
+                      {{ identifier.value }}
+                    </a>
+                    <span v-else class="identifier-link">{{ identifier.value }}</span>
+                    <span v-if="identifier.isPrimary" class="identifier-badge primary"
+                      >Primary</span
+                    >
+                  </div>
+                </div>
+              </div>
+              <div
+                class="detail-row"
+                v-else-if="audiobook.asin || audiobook.isbn || audiobook.openLibraryId"
+              >
+                <span class="label">Associated IDs:</span>
+                <span class="value">Unavailable</span>
+              </div>
+            </div>
+
+            <div class="detail-card" v-if="audiobook.genres && audiobook.genres.length">
+              <h3>Genres</h3>
+              <div class="genre-tags">
+                <button
+                  v-for="genre in audiobook.genres"
+                  :key="genre"
+                  type="button"
+                  class="genre-tag detail-link-tag detail-genre-tag"
+                  @click="goToGenreCollection(genre)"
                 >
-              </div>
-              <div class="file-actions">
-                <span class="file-size" v-if="f.size">{{ formatFileSize(f.size) }}</span>
-                <span class="file-size" v-else>Unknown size</span>
-                <PhCaretDown
-                  class="accordion-toggle"
-                  :class="{ rotated: isFileAccordionExpanded(f.id) }"
-                />
+                  {{ genre }}
+                </button>
               </div>
             </div>
-            <div v-if="isFileAccordionExpanded(f.id)" class="file-accordion">
-              <table class="metadata-table">
-                <tbody>
-                  <tr v-if="f.path">
-                    <td class="metadata-label">Path:</td>
-                    <td class="metadata-value">{{ getFullPath(f.path) }}</td>
-                  </tr>
-                  <tr v-if="f.size !== undefined">
-                    <td class="metadata-label">Size:</td>
-                    <td class="metadata-value">{{ formatFileSize(f.size) }}</td>
-                  </tr>
-                  <tr v-if="f.durationSeconds !== undefined">
-                    <td class="metadata-label">Duration:</td>
-                    <td class="metadata-value">{{ formatDuration(f.durationSeconds) }}</td>
-                  </tr>
-                  <tr v-if="f.format">
-                    <td class="metadata-label">Format:</td>
-                    <td class="metadata-value">{{ f.format.toUpperCase() }}</td>
-                  </tr>
-                  <tr v-if="f.container">
-                    <td class="metadata-label">Container:</td>
-                    <td class="metadata-value">{{ f.container }}</td>
-                  </tr>
-                  <tr v-if="f.codec">
-                    <td class="metadata-label">Codec:</td>
-                    <td class="metadata-value">{{ f.codec }}</td>
-                  </tr>
-                  <tr v-if="f.bitrate !== undefined">
-                    <td class="metadata-label">Bitrate:</td>
-                    <td class="metadata-value">{{ f.bitrate }} kbps</td>
-                  </tr>
-                  <tr v-if="f.sampleRate !== undefined">
-                    <td class="metadata-label">Sample Rate:</td>
-                    <td class="metadata-value">{{ f.sampleRate }} Hz</td>
-                  </tr>
-                  <tr v-if="f.channels !== undefined">
-                    <td class="metadata-label">Channels:</td>
-                    <td class="metadata-value">{{ f.channels }}</td>
-                  </tr>
-                  <tr v-if="f.createdAt">
-                    <td class="metadata-label">Created:</td>
-                    <td class="metadata-value">{{ formatDate(f.createdAt) }}</td>
-                  </tr>
-                  <tr v-if="f.source">
-                    <td class="metadata-label">Source:</td>
-                    <td class="metadata-value">{{ f.source }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-        <div v-else class="empty-files">
-          <PhFileDashed />
-          <p>No files available</p>
-          <p class="hint">This audiobook hasn't been downloaded yet</p>
-        </div>
-      </div>
 
-      <!-- History Tab -->
-      <div id="history" v-if="activeTab === 'history'" class="history-content">
-        <div class="history-header">
-          <h3>History</h3>
-          <button
-            v-if="historyEntries.length > 0"
-            class="refresh-btn"
-            @click="loadHistory"
-            :disabled="historyLoading"
-          >
-            <PhArrowClockwise :class="{ 'ph-spin': historyLoading }" />
-            Refresh
-          </button>
-        </div>
-
-        <!-- Loading State -->
-        <div v-if="historyLoading" class="history-loading">
-          <PhSpinner class="ph-spin" />
-          <p>Loading history...</p>
-        </div>
-
-        <!-- Error State -->
-        <div v-else-if="historyError" class="history-error">
-          <PhWarningCircle />
-          <p>{{ historyError }}</p>
-          <button class="retry-btn" @click="loadHistory">Retry</button>
-        </div>
-
-        <!-- History List -->
-        <div v-else-if="historyEntries.length > 0" class="history-list">
-          <div v-for="entry in historyEntries" :key="entry.id" class="history-entry">
-            <div class="history-icon" :class="getEventTypeClass(entry.eventType)">
-              <component :is="getEventIconComponent(entry.eventType)" />
-            </div>
-            <div class="history-details">
-              <div class="history-event">
-                <span class="event-type">{{ formatEventTitle(entry.eventType) }}</span>
-                <span v-if="entry.notificationSent" class="discord-pill">
-                  <PhDiscordLogo :size="14" />
-                  Notified
+            <div class="detail-card" v-if="audiobook.tags && audiobook.tags.length">
+              <h3>Tags</h3>
+              <div class="tags-list">
+                <span v-for="tag in audiobook.tags" :key="tag" class="tag-badge">
+                  {{ tag }}
                 </span>
               </div>
-              <div v-if="entry.message" class="history-message">{{ entry.message }}</div>
-              <div class="history-time">{{ formatHistoryTime(entry.timestamp) }}</div>
             </div>
           </div>
         </div>
 
-        <!-- Empty State -->
-        <div v-else class="empty-history">
-          <PhClockCounterClockwise />
-          <p>No history available</p>
-          <p class="hint">Activity for this audiobook will appear here</p>
+        <!-- Files Tab -->
+        <div id="files" v-if="activeTab === 'files'" class="files-content">
+          <div class="files-header">
+            <h3>Files</h3>
+            <div class="files-actions">
+              <div v-if="displayedScanJobId" class="scan-job-status">
+                <div class="job-row">
+                  <PhClock />
+                  <strong>Scan job:</strong>
+                  <span class="job-id">{{ displayedScanJobId }}</span>
+                </div>
+                <div class="job-status">
+                  <span :class="['status', scanQueued ? 'queued' : 'completed']">
+                    {{ displayedScanStatus }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <section v-if="weakStorageMissingFiles.items.length" class="weak-storage-missing-files">
+            <div>
+              <strong>Missing tracked files need confirmation</strong>
+              <p>
+                This storage cannot prove durable file generations. Review these paths before
+                removing their library records.
+              </p>
+              <ul>
+                <li v-for="candidate in weakStorageMissingFiles.items" :key="candidate.id">
+                  <code>{{ candidate.path }}</code>
+                </li>
+              </ul>
+            </div>
+            <button class="btn btn-danger" type="button" @click="confirmMissingFileRecords">
+              Remove missing records
+            </button>
+          </section>
+          <div v-if="audiobook.files && audiobook.files.length" class="file-list">
+            <div
+              v-for="f in audiobook.files"
+              :key="f.id"
+              class="file-item"
+              :class="{ expanded: isFileAccordionExpanded(f.id) }"
+            >
+              <div class="file-header" @click="toggleFileAccordion(f.id)">
+                <div class="file-info">
+                  <PhFileAudio />
+                  <span class="file-name">{{ getFileName(f.path) }}</span>
+                  <small class="file-meta"
+                    >• {{ f.format ? f.format.toUpperCase() : '' }}
+                    {{ f.durationSeconds ? '• ' + formatDuration(f.durationSeconds) : '' }}</small
+                  >
+                </div>
+                <div class="file-actions">
+                  <span class="file-size" v-if="f.size">{{ formatFileSize(f.size) }}</span>
+                  <span class="file-size" v-else>Unknown size</span>
+                  <PhCaretDown
+                    class="accordion-toggle"
+                    :class="{ rotated: isFileAccordionExpanded(f.id) }"
+                  />
+                </div>
+              </div>
+              <div v-if="isFileAccordionExpanded(f.id)" class="file-accordion">
+                <table class="metadata-table">
+                  <tbody>
+                    <tr v-if="f.path">
+                      <td class="metadata-label">Path:</td>
+                      <td class="metadata-value">{{ getFullPath(f.path) }}</td>
+                    </tr>
+                    <tr v-if="f.size !== undefined">
+                      <td class="metadata-label">Size:</td>
+                      <td class="metadata-value">{{ formatFileSize(f.size) }}</td>
+                    </tr>
+                    <tr v-if="f.durationSeconds !== undefined">
+                      <td class="metadata-label">Duration:</td>
+                      <td class="metadata-value">{{ formatDuration(f.durationSeconds) }}</td>
+                    </tr>
+                    <tr v-if="f.format">
+                      <td class="metadata-label">Format:</td>
+                      <td class="metadata-value">{{ f.format.toUpperCase() }}</td>
+                    </tr>
+                    <tr v-if="f.container">
+                      <td class="metadata-label">Container:</td>
+                      <td class="metadata-value">{{ f.container }}</td>
+                    </tr>
+                    <tr v-if="f.codec">
+                      <td class="metadata-label">Codec:</td>
+                      <td class="metadata-value">{{ f.codec }}</td>
+                    </tr>
+                    <tr v-if="f.bitrate !== undefined">
+                      <td class="metadata-label">Bitrate:</td>
+                      <td class="metadata-value">{{ f.bitrate }} kbps</td>
+                    </tr>
+                    <tr v-if="f.sampleRate !== undefined">
+                      <td class="metadata-label">Sample Rate:</td>
+                      <td class="metadata-value">{{ f.sampleRate }} Hz</td>
+                    </tr>
+                    <tr v-if="f.channels !== undefined">
+                      <td class="metadata-label">Channels:</td>
+                      <td class="metadata-value">{{ f.channels }}</td>
+                    </tr>
+                    <tr v-if="f.createdAt">
+                      <td class="metadata-label">Created:</td>
+                      <td class="metadata-value">{{ formatDate(f.createdAt) }}</td>
+                    </tr>
+                    <tr v-if="f.source">
+                      <td class="metadata-label">Source:</td>
+                      <td class="metadata-value">{{ f.source }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div v-else class="empty-files">
+            <PhFileDashed />
+            <p>No files available</p>
+            <p class="hint">This audiobook hasn't been downloaded yet</p>
+          </div>
+        </div>
+
+        <!-- History Tab -->
+        <div id="history" v-if="activeTab === 'history'" class="history-content">
+          <div class="history-header">
+            <h3>History</h3>
+            <button
+              v-if="historyEntries.length > 0"
+              class="refresh-btn"
+              @click="loadHistory"
+              :disabled="historyLoading"
+            >
+              <PhArrowClockwise :class="{ 'ph-spin': historyLoading }" />
+              Refresh
+            </button>
+          </div>
+
+          <!-- Loading State -->
+          <div v-if="historyLoading" class="history-loading">
+            <PhSpinner class="ph-spin" />
+            <p>Loading history...</p>
+          </div>
+
+          <!-- Error State -->
+          <div v-else-if="historyError" class="history-error">
+            <PhWarningCircle />
+            <p>{{ historyError }}</p>
+            <button class="retry-btn" @click="loadHistory">Retry</button>
+          </div>
+
+          <!-- History List -->
+          <div v-else-if="historyEntries.length > 0" class="history-list">
+            <div v-for="entry in historyEntries" :key="entry.id" class="history-entry">
+              <div class="history-icon" :class="getEventTypeClass(entry.eventType)">
+                <component :is="getEventIconComponent(entry.eventType)" />
+              </div>
+              <div class="history-details">
+                <div class="history-event">
+                  <span class="event-type">{{ formatEventTitle(entry.eventType) }}</span>
+                  <span v-if="entry.notificationSent" class="discord-pill">
+                    <PhDiscordLogo :size="14" />
+                    Notified
+                  </span>
+                </div>
+                <div v-if="entry.message" class="history-message">{{ entry.message }}</div>
+                <div class="history-time">{{ formatHistoryTime(entry.timestamp) }}</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Empty State -->
+          <div v-else class="empty-history">
+            <PhClockCounterClockwise />
+            <p>No history available</p>
+            <p class="hint">Activity for this audiobook will appear here</p>
+          </div>
         </div>
       </div>
+
+      <DeleteConfirmationModal
+        :visible="showDeleteDialog"
+        title="Delete Audiobook"
+        :confirmText="deleting ? 'Deleting...' : 'Delete'"
+        @close="cancelDelete"
+        @confirm="executeDelete"
+      >
+        <template #default>
+          <p>
+            Are you sure you want to delete <strong>{{ audiobook.title }}</strong
+            >?
+          </p>
+          <p class="warning-text">
+            This action cannot be undone. The audiobook data and cached images will be permanently
+            removed.
+          </p>
+          <div class="delete-options">
+            <div class="checkbox-row">
+              <label class="checkbox-wrapper checkbox-label">
+                <input
+                  v-model="deleteFilesOnDisk"
+                  type="checkbox"
+                  class="checkbox-input"
+                  aria-label="Remove all files in the audiobook folder from disk"
+                  :disabled="
+                    !filesystemReadinessStore.filesystemReady ||
+                    deleteCapabilities?.canDeleteTrackedFiles === false
+                  "
+                />
+                <div class="checkbox-content">
+                  <span class="checkbox-title"
+                    >Remove all files in the audiobook folder from disk</span
+                  >
+                  <small
+                    >Deletes every file inside the audiobook folder when it can be identified
+                    safely. Leave the folder itself unless you also choose the option below.</small
+                  >
+                </div>
+              </label>
+            </div>
+
+            <div class="checkbox-row">
+              <label class="checkbox-wrapper checkbox-label">
+                <input
+                  v-model="deleteFolderOnDisk"
+                  type="checkbox"
+                  class="checkbox-input"
+                  aria-label="Remove audiobook folder from disk"
+                  :disabled="
+                    !filesystemReadinessStore.filesystemReady ||
+                    deleteCapabilities?.canDeleteFolder === false
+                  "
+                />
+                <div class="checkbox-content">
+                  <span class="checkbox-title">Also remove the audiobook folder</span>
+                  <small
+                    >Deletes the audiobook folder itself when it is safe to do so. This also removes
+                    everything inside it.</small
+                  >
+                </div>
+              </label>
+            </div>
+            <p v-if="deleteCapabilities?.reason" class="warning-text">
+              {{ deleteCapabilities.reason }}
+              <span v-if="deleteCapabilities.canRemoveFromLibrary">
+                The audiobook can still be removed from the library.
+              </span>
+            </p>
+          </div>
+        </template>
+      </DeleteConfirmationModal>
     </div>
 
-    <DeleteConfirmationModal
-      :visible="showDeleteDialog"
-      title="Delete Audiobook"
-      :confirmText="deleting ? 'Deleting...' : 'Delete'"
-      @close="cancelDelete"
-      @confirm="executeDelete"
-    >
-      <template #default>
-        <p>
-          Are you sure you want to delete <strong>{{ audiobook.title }}</strong
-          >?
-        </p>
-        <p class="warning-text">
-          This action cannot be undone. The audiobook data and cached images will be permanently
-          removed.
-        </p>
-        <div class="delete-options">
-          <div class="checkbox-row">
-            <label class="checkbox-wrapper checkbox-label">
-              <input
-                v-model="deleteFilesOnDisk"
-                type="checkbox"
-                class="checkbox-input"
-                aria-label="Remove all files in the audiobook folder from disk"
-                :disabled="
-                  !filesystemReadinessStore.filesystemReady ||
-                  deleteCapabilities?.canDeleteTrackedFiles === false
-                "
-              />
-              <div class="checkbox-content">
-                <span class="checkbox-title"
-                  >Remove all files in the audiobook folder from disk</span
-                >
-                <small
-                  >Deletes every file inside the audiobook folder when it can be identified safely.
-                  Leave the folder itself unless you also choose the option below.</small
-                >
-              </div>
-            </label>
-          </div>
+    <!-- Loading State -->
+    <div v-else-if="loading" class="loading-container">
+      <PhSpinner class="ph-spin" />
+      <p>Loading audiobook details...</p>
+    </div>
 
-          <div class="checkbox-row">
-            <label class="checkbox-wrapper checkbox-label">
-              <input
-                v-model="deleteFolderOnDisk"
-                type="checkbox"
-                class="checkbox-input"
-                aria-label="Remove audiobook folder from disk"
-                :disabled="
-                  !filesystemReadinessStore.filesystemReady ||
-                  deleteCapabilities?.canDeleteFolder === false
-                "
-              />
-              <div class="checkbox-content">
-                <span class="checkbox-title">Also remove the audiobook folder</span>
-                <small
-                  >Deletes the audiobook folder itself when it is safe to do so. This also removes
-                  everything inside it.</small
-                >
-              </div>
-            </label>
-          </div>
-          <p v-if="deleteCapabilities?.reason" class="warning-text">
-            {{ deleteCapabilities.reason }}
-            <span v-if="deleteCapabilities.canRemoveFromLibrary">
-              The audiobook can still be removed from the library.
-            </span>
-          </p>
-        </div>
-      </template>
-    </DeleteConfirmationModal>
+    <!-- Error State -->
+    <div v-else-if="error" class="error-container">
+      <PhWarningCircle />
+      <h2>Error Loading Audiobook</h2>
+      <p>{{ error }}</p>
+      <button @click="goBack" class="back-btn">
+        <PhArrowLeft />
+        Back to Library
+      </button>
+    </div>
+
+    <!-- Edit Audiobook Modal -->
+    <EditAudiobookModal
+      :is-open="showEditModal"
+      :audiobook="audiobook"
+      @close="closeEditModal"
+      @saved="handleEditSaved"
+    />
+
+    <!-- Manual Search Modal -->
+    <ManualSearchModal
+      :is-open="showManualSearchModal"
+      :audiobook="audiobook"
+      @close="closeManualSearch"
+      @downloaded="handleDownloaded"
+    />
+
+    <RenamePreviewModal
+      :visible="showOrganizeModal"
+      :audiobook-ids="audiobook ? [audiobook.id] : []"
+      :title="isOrganizeFromRepair ? REPAIR_ORGANIZE_TITLE : undefined"
+      :can-go-back="isOrganizeFromRepair"
+      @back="backToRepair"
+      @close="showOrganizeModal = false"
+      @done="handleOrganizeDone"
+    />
+
+    <RepairBooksModal
+      :visible="showRepairModal"
+      :audiobook-ids="audiobook ? [audiobook.id] : []"
+      :is-resumed="isRepairResumed"
+      @close="showRepairModal = false"
+      @done="handleRepairDone"
+      @organize="organizeAfterRepair"
+    />
   </div>
-
-  <!-- Loading State -->
-  <div v-else-if="loading" class="loading-container">
-    <PhSpinner class="ph-spin" />
-    <p>Loading audiobook details...</p>
-  </div>
-
-  <!-- Error State -->
-  <div v-else-if="error" class="error-container">
-    <PhWarningCircle />
-    <h2>Error Loading Audiobook</h2>
-    <p>{{ error }}</p>
-    <button @click="goBack" class="back-btn">
-      <PhArrowLeft />
-      Back to Library
-    </button>
-  </div>
-
-  <!-- Edit Audiobook Modal -->
-  <EditAudiobookModal
-    :is-open="showEditModal"
-    :audiobook="audiobook"
-    @close="closeEditModal"
-    @saved="handleEditSaved"
-  />
-
-  <!-- Manual Search Modal -->
-  <ManualSearchModal
-    :is-open="showManualSearchModal"
-    :audiobook="audiobook"
-    @close="closeManualSearch"
-    @downloaded="handleDownloaded"
-  />
-
-  <RenamePreviewModal
-    :visible="showOrganizeModal"
-    :audiobook-ids="audiobook ? [audiobook.id] : []"
-    :title="isOrganizeFromRepair ? REPAIR_ORGANIZE_TITLE : undefined"
-    :can-go-back="isOrganizeFromRepair"
-    @back="backToRepair"
-    @close="showOrganizeModal = false"
-    @done="handleOrganizeDone"
-  />
-
-  <RepairBooksModal
-    :visible="showRepairModal"
-    :audiobook-ids="audiobook ? [audiobook.id] : []"
-    :is-resumed="isRepairResumed"
-    @close="showRepairModal = false"
-    @done="handleRepairDone"
-    @organize="organizeAfterRepair"
-  />
 </template>
 
 <script setup lang="ts">
