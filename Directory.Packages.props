@@ -32,7 +32,7 @@
 		<PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
 		<PackageVersion Include="Moq" Version="4.21.0" />
 		<!-- ffprobe as a per-RID native asset, the package Sonarr references. -->
-		<PackageVersion Include="Openur.FFprobeStatic" Version="9.1.0.534" />
+		<PackageVersion Include="Openur.FFprobeStatic" Version="9.1.0.562" />
 		<PackageVersion Include="Polly" Version="8.9.1" />
 		<PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
 		<PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
