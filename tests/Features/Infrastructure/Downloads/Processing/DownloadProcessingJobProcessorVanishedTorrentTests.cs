@@ -52,6 +52,40 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
         }
 
         [Fact]
+        public async Task ProcessQueueAsync_SingleFileTransmissionItemRemovedAfterPoll_PublishesThatFile()
+        {
+            // The control for the restart case below: Transmission reports no file list, and a
+            // genuine single-file torrent that the poll saw as a file still recovers.
+            var saveDir = await ArrangeTransmissionAsync("single.m4b", contentIsFolder: false);
+            await PollTransmissionAsync(saveDir, "single.m4b");
+            RemoveFromTransmission();
+
+            var (status, imported) = await RunTransmissionAsync();
+
+            Assert.Equal(["single.m4b"], imported);
+            Assert.Equal(ProcessingJobStatus.Completed, status);
+        }
+
+        [Fact]
+        public async Task ProcessQueueAsync_TransmissionFolderReplacedByAFileWhileStopped_LeavesImportBlocked()
+        {
+            // The poll saw BookFolder.m4b as a folder. While the app was stopped the torrent was
+            // removed and a regular audio file took the folder's path, so a file now exists where
+            // the content path points but it is not the torrent's payload.
+            var saveDir = await ArrangeTransmissionAsync("BookFolder.m4b", contentIsFolder: true);
+            await PollTransmissionAsync(saveDir, "BookFolder.m4b");
+            RemoveFromTransmission();
+            var contentPath = Path.Join(saveDir, "BookFolder.m4b");
+            Directory.Delete(contentPath, recursive: true);
+            await FileService.GetFileAsync(saveDir, "BookFolder.m4b");
+
+            var (status, imported) = await RunTransmissionAsync();
+
+            Assert.Empty(imported);
+            Assert.NotEqual(ProcessingJobStatus.Completed, status);
+        }
+
+        [Fact]
         public async Task ProcessQueueAsync_QbittorrentItemRemovedWithOnlyItsFolderRecorded_LeavesImportBlocked()
         {
             // A completion recorded before file lists were kept has its content path and nothing else.
@@ -204,6 +238,94 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
             var jobId = await _provider.GetRequiredService<IDownloadProcessingJobService>().EnqueueAsync(download);
             return new Scenario(this, qbittorrent, client, download.Id, jobId, destRoot, saveDir, listedFiles);
         }
+
+        private DownloadClientConfiguration _transmission = null!;
+        private string _transmissionDownloadId = null!;
+        private string _transmissionJobId = null!;
+        private string _transmissionDestRoot = null!;
+
+        // A completed Transmission torrent whose payload sits in a save folder shared with another
+        // torrent's audio. A folder payload holds one chapter file.
+        private async Task<string> ArrangeTransmissionAsync(string contentName, bool contentIsFolder)
+        {
+            var saveDir = FileService.GetTempDirectory("dl-save-tr");
+            if (contentIsFolder)
+            {
+                var contentDir = Directory.CreateDirectory(Path.Join(saveDir, contentName)).FullName;
+                await FileService.GetFileAsync(contentDir, "chapter.m4b");
+            }
+            else
+            {
+                await FileService.GetFileAsync(saveDir, contentName);
+            }
+
+            await FileService.GetFileAsync(saveDir, "other.m4b");
+            _transmissionDestRoot = FileService.GetTempDirectory("dl-dest-tr");
+
+            _services.Replace(new ServiceDescriptor(typeof(IDownloadItemService), typeof(DownloadItemService), ServiceLifetime.Singleton));
+            Init();
+            await AddAuthorizedRootAsync(FileService.GetTempPath());
+            await _applicationSettingsRepository.SaveAsync(new ApplicationSettingsBuilder()
+                .WithOutputPath(_transmissionDestRoot)
+                .WithCopyFileOnCompleted()
+                .WithoutMetadataProcessing()
+                .Build());
+
+            _transmission = await _downloadClientConfigurationRepository.SaveAsync(new DownloadClientConfigurationBuilder()
+                .WithName("Transmission")
+                .WithType("transmission")
+                .WithHost("localhost")
+                .WithPort(9091)
+                .Build());
+            var audiobook = await _audiobookRepository.AddAsync(new AudiobookBuilder()
+                .WithBasePath(_transmissionDestRoot)
+                .Build());
+            var download = new DownloadBuilder()
+                .WithCompletedStatus(DateTime.UtcNow)
+                .WithPath(saveDir)
+                .WithStartDate(DateTime.UtcNow)
+                .WithDownloadClientConfiguration(_transmission)
+                .WithAudiobook(audiobook)
+                .Build();
+            download.SetMetadata("TorrentHash", TorrentHash);
+            await _downloadRepository.AddAsync(download);
+            _transmissionDownloadId = download.Id;
+            _transmissionJobId = await _provider.GetRequiredService<IDownloadProcessingJobService>().EnqueueAsync(download);
+            return saveDir;
+        }
+
+        // One monitor poll while Transmission still lists the torrent. Its response carries a
+        // download folder and a name and no file list.
+        private async Task PollTransmissionAsync(string saveDir, string contentName)
+        {
+            TransmissionApi.FullQueueResponseOverride = $$"""
+                { "arguments": { "torrents": [{
+                    "id": 1, "hashString": "{{TorrentHash}}", "name": "{{contentName}}",
+                    "percentDone": 1, "status": 6, "totalSize": 1000, "leftUntilDone": 0, "eta": -1,
+                    "downloadDir": {{JsonSerializer.Serialize(saveDir)}}
+                }] }, "result": "success", "tag": 3 }
+                """;
+            var download = await _downloadRepository.GetByIdAsync(_transmissionDownloadId);
+            var previous = download!.Clone();
+            var polled = await _provider.GetRequiredService<IDownloadClientGateway>()
+                .FetchDownloadsAsync(_transmission, [download]);
+            Assert.True(await _downloadRepository.TryUpdateFromClientPollAsync(previous, polled.Single()));
+        }
+
+        private void RemoveFromTransmission() =>
+            TransmissionApi.FullQueueResponseOverride = """{ "arguments": { "torrents": [] }, "result": "success", "tag": 3 }""";
+
+        private async Task<(ProcessingJobStatus? Status, string[] Imported)> RunTransmissionAsync()
+        {
+            await _provider.GetRequiredService<DownloadProcessingJobProcessor>().ProcessQueueAsync(CancellationToken.None);
+            var job = await _downloadProcessingJobRepository.GetByIdAsync(_transmissionJobId);
+            return (job?.Status, [.. Directory
+                .GetFiles(_transmissionDestRoot, "*", SearchOption.AllDirectories)
+                .Select(Path.GetFileName)
+                .Order(StringComparer.Ordinal)]);
+        }
+
+        private TransmissionApiMock TransmissionApi => _provider.GetRequiredService<TransmissionApiMock>();
 
         private sealed class Scenario(
             DownloadProcessingJobProcessorVanishedTorrentTests owner,
