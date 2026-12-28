@@ -27,17 +27,22 @@ namespace Listenarr.Application.Downloads.Common
     /// <remarks>
     /// A content path folder can also hold files the torrent never listed, so the folder alone
     /// does not say which files belong to the torrent. The names are kept relative to the recorded
-    /// content path and are replaced whenever that path is.
+    /// content path and are replaced whenever that path is. Whether the poll saw a file or a folder
+    /// at the content path is kept beside them, because a client that lists no files records a
+    /// folder exactly as it records a single file.
     /// </remarks>
     internal static class RecordedTorrentContent
     {
         internal const string FilesMetadataKey = "ClientContentFiles";
+        internal const string PathKindMetadataKey = "ClientContentPathKind";
+        internal const string FileKind = "File";
+        internal const string DirectoryKind = "Directory";
 
         /// <summary>
-        /// Records the files the client listed for the polled item, or forgets the previous list
-        /// when this poll replaces the content path without one.
+        /// Records the files the client listed for the polled item and whether its content path is
+        /// a file or a folder on disk, forgetting either when this poll cannot establish it.
         /// </summary>
-        public static void Record(Download download, QueueItem item, bool clientListedFiles)
+        public static void Record(Download download, QueueItem item, bool clientListedFiles, IFileSystem fileSystem)
         {
             // The recorded content path changes only when the item reports one, and the list
             // belongs to that path.
@@ -57,20 +62,35 @@ namespace Listenarr.Application.Downloads.Common
             {
                 download.Metadata.Remove(FilesMetadataKey);
             }
+
+            // Observed while the client still lists the torrent, so the path is its own payload.
+            var kind = fileSystem.FileExists(item.ContentPath) ? FileKind
+                : fileSystem.DirectoryExists(item.ContentPath) ? DirectoryKind
+                : null;
+            if (kind != null)
+            {
+                download.SetMetadata(PathKindMetadataKey, kind);
+            }
+            else
+            {
+                download.Metadata.Remove(PathKindMetadataKey);
+            }
         }
 
         /// <summary>
         /// Returns the recorded files under the content path, or null unless every recorded name
-        /// stays inside it and still exists. A torrent recorded without a list is a single file at
-        /// the content path, which is returned when it still exists; a recorded list is never
-        /// bypassed, so a file that replaced the recorded folder is not mistaken for the torrent.
+        /// stays inside it and still exists. A torrent recorded without a list is returned as the
+        /// single file at its content path only when the poll saw a file there; a folder, or a
+        /// record from before the kind was kept, stays blocked, so a file that replaced the
+        /// recorded folder is not mistaken for the torrent.
         /// </summary>
         public static List<string>? ResolveFiles(Download download, string contentPath, IFileSystem fileSystem)
         {
             var names = ReadNames(download);
             if (names is not { Count: > 0 })
             {
-                return fileSystem.FileExists(contentPath) ? [contentPath] : null;
+                var polledAsFile = string.Equals(download.GetMetadataString(PathKindMetadataKey), FileKind, StringComparison.Ordinal);
+                return polledAsFile && fileSystem.FileExists(contentPath) ? [contentPath] : null;
             }
 
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(contentPath));

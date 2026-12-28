@@ -255,7 +255,7 @@ namespace Listenarr.Application.Downloads.Common
                     item.Status);
 
                 QueueItemConverter.UpdateFromQueueItem(download, item);
-                RecordedTorrentContent.Record(download, item, clientListedIds.Contains(item.Id));
+                RecordedTorrentContent.Record(download, item, clientListedIds.Contains(item.Id), fileSystem);
                 updatedIds.Add(download.Id);
             }
 
