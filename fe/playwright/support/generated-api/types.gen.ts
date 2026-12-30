@@ -275,6 +275,8 @@ export type ListenarrDomainConfigurationApplicationSettings = {
     enableOpenLibrarySearch?: boolean;
     defaultSearchRegion?: string | null;
     defaultSearchLanguage?: string | null;
+    enableIndexerDomainRotation?: boolean;
+    indexerMirrorOverridesJson?: string | null;
     automaticSearchIntervalHours?: number;
     automaticSearchCooldownHours?: number;
     automaticSearchBookDelaySeconds?: number;
