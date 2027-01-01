@@ -88,4 +88,8 @@ withDefaults(defineProps<{ legendEntries?: LegendEntry[] }>(), {
 .match-legend-bar.progress {
   background: var(--status-progress);
 }
+
+.match-legend-bar.waiting {
+  background: var(--grid-status-waiting);
+}
 </style>

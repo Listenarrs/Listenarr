@@ -1,0 +1,81 @@
+/*
+ * Listenarr - Audiobook Management System
+ * Copyright (C) 2024-2026 Listenarr Contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+/* The jobs and notification menus' section headers, empty text, footer and narrow-screen layout:
+   HeaderMenu's scoped styles, in their own file to keep the component readable */
+.notification-section-header {
+  padding: 0.45rem 0.9rem 0.3rem;
+  color: #868e96;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid #333;
+}
+
+.notification-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: #888;
+  font-size: 13px;
+  font-style: italic;
+}
+
+.dropdown-footer {
+  border-top: 1px solid #3a3a3a;
+  background: #2a2a2a;
+  padding: 8px 16px;
+}
+
+.view-all-link {
+  display: inline-block;
+  color: #2196f3;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 500;
+  transition: color 0.2s;
+}
+
+.view-all-link:hover {
+  color: #42a5f5;
+  text-decoration: underline;
+}
+
+/* Beside the phone layout, which spans the screen */
+@media (min-width: 769px) {
+  .notification-dropdown--fixed {
+    width: 400px;
+  }
+}
+
+@media (max-width: 768px) {
+  .nav-btn {
+    padding: 0.35rem;
+  }
+
+  /* Under the header, across the screen: under its button, a 320px menu would leave the screen
+     on a narrow phone (the cog is not at the right edge) */
+  .notification-dropdown {
+    position: fixed;
+    top: calc(var(--app-banner-height, 0px) + var(--top-nav-height, 60px));
+    left: 0.5rem;
+    right: 0.5rem;
+    min-width: 0;
+    max-width: none;
+  }
+}

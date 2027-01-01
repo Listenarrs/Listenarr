@@ -31,11 +31,16 @@
 
     <template #footer>
       <ModalFooter
-        :showCancel="true"
-        :showSave="true"
+        show-cancel
+        show-save
         :saving="confirming"
-        :cancelLabel="cancelLabel"
-        :saveLabel="confirmLabel"
+        :disabled="disabled"
+        :disabled-reason="disabledReason"
+        :save-danger="danger"
+        :save-icon="confirmIcon"
+        :cancel-label="cancelLabel"
+        :save-label="confirmLabel"
+        :save-label-loading="CONFIRMING_LABEL"
         @cancel="onCancel"
         @save="onConfirm"
       />
@@ -46,6 +51,10 @@
 <script setup lang="ts">
 import { Modal, ModalHeader, ModalBody, ModalFooter } from '@/components/feedback'
 import type { Component } from 'vue'
+import { PhCheck } from '@phosphor-icons/vue'
+
+// The confirm button while confirming (a search, a delete: not only a save)
+const CONFIRMING_LABEL = 'Working...'
 
 withDefaults(
   defineProps<{
@@ -56,6 +65,14 @@ withDefaults(
     cancelLabel?: string
     size?: 'sm' | 'md' | 'lg'
     confirming?: boolean
+    // Both buttons wait for something, the reason as their title
+    disabled?: boolean
+    disabledReason?: string
+    // The confirm destroys or stops something: shown as a danger action (red), a plain one is the
+    // primary action
+    danger?: boolean
+    // The confirm button's icon, a check unless the action says what it does
+    confirmIcon?: Component
     icon?: Component | undefined
     iconLabel?: string | undefined
   }>(),
@@ -67,6 +84,10 @@ withDefaults(
     cancelLabel: 'Cancel',
     size: 'sm',
     confirming: false,
+    disabled: false,
+    disabledReason: undefined,
+    danger: false,
+    confirmIcon: PhCheck,
   },
 )
 

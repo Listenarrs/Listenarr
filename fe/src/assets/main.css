@@ -11,6 +11,7 @@
 
 /* Utility classes - Layout and spacing helpers */
 @import '../styles/utilities/utilities.css';
+@import '../styles/utilities/utilities-appearance.css';
 
 /* Global spinner animation for Phosphor Icons */
 .ph-spin {

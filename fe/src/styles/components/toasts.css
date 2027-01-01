@@ -45,6 +45,14 @@
   color: rgba(255, 255, 255, 0.9);
   word-break: break-word;
 }
+.global-toast .toast-link {
+  display: inline-block;
+  margin-top: 0.4rem;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: underline;
+}
 .global-toast .toast-close {
   background: transparent;
   border: none;

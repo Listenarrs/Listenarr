@@ -209,7 +209,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                     ct);
                 if (!lease.MatchesCurrentPublication())
                 {
-                    throw new InvalidOperationException(
+                    throw new UnmatchedScanFailureException(
+                        UnmatchedScanFailureReason.FolderChanged,
                         "The unmatched metadata candidate changed during embedded-tag extraction.");
                 }
             }
@@ -251,7 +252,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 && !folder.MatchesDirectoryObjectIdentity(
                     expectedDirectoryIdentity))
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderChanged,
                     "The unmatched metadata folder changed after filesystem enumeration.");
             }
             var expectedNamespaceChangeToken =
@@ -302,7 +304,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
                 IOException or UnauthorizedAccessException
                     or System.ComponentModel.Win32Exception)
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderUnavailable,
                     "The unmatched metadata folder became unavailable while locating its cover image.",
                     exception);
             }
@@ -377,7 +380,8 @@ namespace Listenarr.Infrastructure.Library.Scanning
             }
             if (!file.VisiblePathMatches() || !folder.VisiblePathMatches())
             {
-                throw new InvalidOperationException(
+                throw new UnmatchedScanFailureException(
+                    UnmatchedScanFailureReason.FolderChanged,
                     "The unmatched metadata sidecar changed while it was being read.");
             }
 

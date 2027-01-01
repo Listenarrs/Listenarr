@@ -3,7 +3,7 @@ import { expect, libraryAudiobookFixture, rootFolderFixture, settingsFixture, te
 
 async function editDestination(page: Page, api: ApiStubs) {
   await page.goto(LIBRARY_PATH)
-  await expect(page.getByText('Audiobooks').first()).toBeVisible({ timeout: 10000 })
+  await expect(page.getByText('Audiobooks').first()).toBeVisible()
   await page.getByText('Audiobooks').first().click()
 
   await api.wait('getStartupConfig')
@@ -17,7 +17,7 @@ async function editDestination(page: Page, api: ApiStubs) {
   await audiobook.hover()
   await audiobook.locator('button[title="Edit"]').click()
 
-  await expect(page.getByText('Edit Audiobook: Test Book').first()).toBeVisible({ timeout: 10000 })
+  await expect(page.getByText('Edit Audiobook: Test Book').first()).toBeVisible()
   await page.locator('button[aria-label="Edit destination"]').click()
   await expect(page.locator('input.relative-input')).toHaveCount(1)
   await page.locator('input.relative-input').fill('New Author/New Book')

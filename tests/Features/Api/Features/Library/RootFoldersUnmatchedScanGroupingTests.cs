@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Listenarr.Tests.Common;
-using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging.Abstractions;
 using AppRootFoldersController = Listenarr.Api.Features.Library.RootFoldersController;
 
 namespace Listenarr.Tests.Features.Api.Features.Library;
@@ -42,7 +42,49 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
         Assert.Equal(6, item.GetProperty("FileCount").GetInt32());
     }
 
+    // A job canceled through the queue stops the processor at its own checkpoint, even when the
+    // processing token itself is not canceled (the queue keeps the job Canceled regardless): it
+    // throws, keeps the Canceled status with no results, and never sends the completion event.
+    [Fact]
+    public async Task ProcessJobAsync_JobCanceledThroughTheQueue_ThrowsAndSkipsTheFolder()
+    {
+        var pipeline = await BuildScanPipelineAsync("Canceled Scan", ["Some Book.m4b"]);
+
+        Assert.Equal(UnmatchedScanStatus.Canceled, pipeline.Queue.Cancel(pipeline.JobId));
+
+        // Not the job's own token: only the processor's job-cancellation checkpoints can stop it here
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => pipeline.Processor.ProcessJobAsync(pipeline.Job, CancellationToken.None));
+
+        var results = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
+            pipeline.Controller.GetUnmatchedResults(pipeline.JobId));
+        var payload = JsonSerializer.SerializeToElement(results.Value);
+        Assert.Equal(UnmatchedScanStatus.Canceled, payload.GetProperty("status").GetString());
+        Assert.Empty(payload.GetProperty("items").EnumerateArray());
+    }
+
     private async Task<List<JsonElement>> ScanFolderAsync(
+        string folderName,
+        IReadOnlyList<string> fileNames)
+    {
+        var pipeline = await BuildScanPipelineAsync(folderName, fileNames);
+        await pipeline.Processor.ProcessJobAsync(pipeline.Job, CancellationToken.None);
+
+        var results = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
+            pipeline.Controller.GetUnmatchedResults(pipeline.JobId));
+        var payload = JsonSerializer.SerializeToElement(results.Value);
+        Assert.Equal(UnmatchedScanStatus.Completed, payload.GetProperty("status").GetString());
+        return payload.GetProperty("items").EnumerateArray().ToList();
+    }
+
+    private sealed record ScanPipeline(
+        AppRootFoldersController Controller,
+        UnmatchedScanQueueService Queue,
+        UnmatchedScanProcessor Processor,
+        Guid JobId,
+        UnmatchedScanJob Job);
+
+    private async Task<ScanPipeline> BuildScanPipelineAsync(
         string folderName,
         IReadOnlyList<string> fileNames)
     {
@@ -59,41 +101,27 @@ public sealed class RootFoldersUnmatchedScanGroupingTests : BaseTests
         var queue = new UnmatchedScanQueueService(
             _provider.GetRequiredService<ILogger<UnmatchedScanQueueService>>(),
             _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-        var clientProxy = new Mock<IClientProxy>();
-        clientProxy
-            .Setup(proxy => proxy.SendCoreAsync(
-                It.IsAny<string>(),
-                It.IsAny<object?[]>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        var hubClients = new Mock<IHubClients>();
-        hubClients.Setup(clients => clients.All).Returns(clientProxy.Object);
-        var hubContext = new Mock<IHubContext<SettingsHub>>();
-        hubContext.Setup(hub => hub.Clients).Returns(hubClients.Object);
         var processor = new UnmatchedScanProcessor(
             queue,
             _provider.GetRequiredService<IServiceScopeFactory>(),
             _provider.GetRequiredService<ILogger<UnmatchedScanProcessor>>(),
-            hubContext.Object,
             _provider.GetRequiredService<IFfmpegService>(),
             _provider.GetRequiredService<IFileSystemSemanticsResolver>());
-        var controller = ActivatorUtilities.CreateInstance<AppRootFoldersController>(
+        var unmatchedScans = ActivatorUtilities.CreateInstance<UnmatchedScanJobEventHandler>(
             _provider,
-            (IUnmatchedScanQueueService)queue);
+            (IUnmatchedScanQueueService)queue,
+            new Listenarr.Infrastructure.Realtime.JobEvents.JobEventQueue(NullLogger<Listenarr.Infrastructure.Realtime.JobEvents.JobEventQueue>.Instance));
+        var controller = ActivatorUtilities.CreateInstance<AppRootFoldersController>(_provider, unmatchedScans);
 
         var enqueued = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
-            await controller.ScanUnmatched(rootFolder.Id));
+            await controller.ScanUnmatched(rootFolder.Id, new UnmatchedScanStartRequest(Guid.NewGuid())));
+        // The job is known by the UUID its start gave it
         var jobId = Guid.Parse(JsonSerializer.SerializeToElement(enqueued.Value)
-            .GetProperty("jobId")
+            .GetProperty("jobExternalId")
             .GetString()!);
         Assert.True(queue.Reader.TryRead(out var job));
-        Assert.Equal(jobId, job.Id);
-        await processor.ProcessJobAsync(job, CancellationToken.None);
+        Assert.Equal(jobId, job.Snapshot().JobExternalId);
 
-        var results = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(
-            controller.GetUnmatchedResults(jobId));
-        var payload = JsonSerializer.SerializeToElement(results.Value);
-        Assert.Equal("Completed", payload.GetProperty("status").GetString());
-        return payload.GetProperty("items").EnumerateArray().ToList();
+        return new ScanPipeline(controller, queue, processor, jobId, job);
     }
 }

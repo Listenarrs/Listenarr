@@ -28,6 +28,15 @@
         <div class="toast-content">
           <div class="toast-title">{{ t.title }}</div>
           <div class="toast-message">{{ t.message }}</div>
+          <!-- The page the toast is about; opening it ends the toast -->
+          <RouterLink
+            v-if="t.link"
+            :to="t.link.to"
+            class="toast-link"
+            data-testid="toast-link"
+            @click="dismiss(t.id)"
+            >{{ t.link.label }}</RouterLink
+          >
         </div>
         <button class="toast-close" @click="dismiss(t.id)" aria-label="Dismiss">×</button>
       </div>
@@ -37,6 +46,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useToast } from '@/services/toastService'
 
 const toast = useToast()

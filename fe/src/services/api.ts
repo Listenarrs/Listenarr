@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { NETWORK_ERROR_MESSAGE } from '@/services/httpStatus'
 import type {
   SearchResult,
   Download,
@@ -59,7 +60,6 @@ import type {
   QualityScore,
   AudiobookExternalIdentifier,
   AudiobookExternalIdentifierInput,
-  UnmatchedFilesResponse,
   SavedUnmatchedResponse,
   RenamePreview,
   RenameOperation,
@@ -240,7 +240,7 @@ class ApiService {
       resp = await this.fetchWithDiagnostics(endpoint, url, config)
     } catch {
       logger.error('[ApiService] Network error')
-      throw new Error('Network error')
+      throw new Error(NETWORK_ERROR_MESSAGE)
     }
 
     if (resp.status === 401) {
@@ -291,7 +291,7 @@ class ApiService {
             resp = await this.fetchWithDiagnostics(endpoint, url, retryConfig, retryAttempts)
           } catch {
             logger.error('[ApiService] Network error during CSRF retry')
-            throw new Error('Network error')
+            throw new Error(NETWORK_ERROR_MESSAGE)
           }
 
           if (resp.status === 401) {
@@ -1071,14 +1071,21 @@ class ApiService {
     return this.request<{ message?: string }>(`/rootfolders/${id}${qs}`, { method: 'DELETE' })
   }
 
-  async scanUnmatchedFiles(rootFolderId: number): Promise<{ jobId: string }> {
-    return this.request<{ jobId: string }>(`/rootfolders/${rootFolderId}/scan-unmatched`, {
+  // A JSON body posted to an endpoint: the job event service's two calls (services/jobEvents), whose
+  // refusals are errors with their status and body
+  // The service asks the server as soon as the app opens, before the startup token has come: the first
+  // calls wait for it (one fetch for all of them) instead of being refused for lacking it
+  // A signal gives the request up when it aborts (the caller's timeout)
+  async postJson(endpoint: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
+    if (!this.antiforgeryToken) {
+      this.tokenReadyPromise ??= this.ensureAntiforgeryForCurrentAuth()
+    }
+    return this.request<unknown>(endpoint, {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
     })
-  }
-
-  async getUnmatchedResults(jobId: string): Promise<UnmatchedFilesResponse> {
-    return this.request<UnmatchedFilesResponse>(`/rootfolders/unmatched-results/${jobId}`)
   }
 
   async getSavedUnmatchedFiles(rootFolderId: number): Promise<SavedUnmatchedResponse> {
