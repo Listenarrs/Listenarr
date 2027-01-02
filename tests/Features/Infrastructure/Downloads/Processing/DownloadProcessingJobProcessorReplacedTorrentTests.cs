@@ -1,5 +1,3 @@
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
@@ -36,11 +34,13 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
         [Fact]
         public async Task QbittorrentFolder_UnchangedAfterRestart_IsImported()
         {
-            using var qbittorrent = RemovedTorrentQbittorrent.Start();
+            using var api = new RemovedTorrentQbittorrentApiMock();
+            using var qbittorrent = LoopbackApiServer.Start(api);
             await ArrangeQbittorrentFolderAsync(qbittorrent.Port);
 
             await RestartAndImportAsync();
 
+            AssertQbittorrentWasAskedForTheTorrent(api);
             await AssertImportedAsync("book.m4b");
         }
 
@@ -48,12 +48,14 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
         [MemberData(nameof(Replacements))]
         public async Task QbittorrentFolder_FileReplacedWhileStopped_LeavesImportBlocked(string replacement, bool keepsTime)
         {
-            using var qbittorrent = RemovedTorrentQbittorrent.Start();
+            using var api = new RemovedTorrentQbittorrentApiMock();
+            using var qbittorrent = LoopbackApiServer.Start(api);
             var file = await ArrangeQbittorrentFolderAsync(qbittorrent.Port);
             await ReplaceAsync(file, replacement, keepsTime);
 
             await RestartAndImportAsync();
 
+            AssertQbittorrentWasAskedForTheTorrent(api);
             await AssertBlockedAsync();
         }
 
@@ -70,7 +72,8 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
             // qBittorrent still counts every byte as downloaded in these states, so a poll in one of
             // them must not take a replaced file for the torrent's own. The import is waiting for a
             // retry, which a failed state does not end.
-            using var qbittorrent = RemovedTorrentQbittorrent.Start();
+            using var api = new RemovedTorrentQbittorrentApiMock();
+            using var qbittorrent = LoopbackApiServer.Start(api);
             var file = await ArrangeQbittorrentFolderAsync(qbittorrent.Port);
             if (isReplaced)
             {
@@ -83,6 +86,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
 
             await RestartAndImportAsync();
 
+            AssertQbittorrentWasAskedForTheTorrent(api);
             await (isReplaced ? AssertBlockedAsync() : AssertImportedAsync("book.m4b"));
         }
 
@@ -125,7 +129,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
             return file;
         }
 
-        // The monitor's requests go to this mock; the import resolver's go to the fake client.
+        // The monitor's requests go to this mock; the import resolver's go to the removed-torrent mock.
         private void ReportFromQbittorrent(string state, double progress)
         {
             var api = _provider.GetRequiredService<QbittorrentApiMock>();
@@ -227,6 +231,11 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
             await _provider.GetRequiredService<DownloadProcessingJobProcessor>().ProcessQueueAsync(CancellationToken.None);
         }
 
+        // Without this, a client the import never reached would look like one that forgot the torrent.
+        private static void AssertQbittorrentWasAskedForTheTorrent(RemovedTorrentQbittorrentApiMock api) =>
+            Assert.Contains(api.RequestHistory, request =>
+                request.RequestUri.PathAndQuery == $"/api/v2/torrents/files?hash={TorrentHash}");
+
         private async Task AssertImportedAsync(string fileName)
         {
             var imported = Assert.Single(ImportedFiles());
@@ -242,59 +251,5 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
         }
 
         private string[] ImportedFiles() => Directory.GetFiles(destRoot, "*", SearchOption.AllDirectories);
-
-        // A qBittorrent that accepts a login and does not know the torrent.
-        private sealed class RemovedTorrentQbittorrent(HttpListener listener, int port) : IDisposable
-        {
-            public int Port => port;
-
-            public static RemovedTorrentQbittorrent Start()
-            {
-                for (var attempt = 0; attempt < 20; attempt++)
-                {
-                    var port = Random.Shared.Next(20000, 60000);
-                    var listener = new HttpListener();
-                    listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-                    try
-                    {
-                        listener.Start();
-                    }
-                    catch (HttpListenerException)
-                    {
-                        listener.Close();
-                        continue;
-                    }
-
-                    var fake = new RemovedTorrentQbittorrent(listener, port);
-                    _ = fake.ServeAsync();
-                    return fake;
-                }
-
-                throw new InvalidOperationException("No free loopback port for the fake qBittorrent");
-            }
-
-            private async Task ServeAsync()
-            {
-                while (listener.IsListening)
-                {
-                    HttpListenerContext context;
-                    try
-                    {
-                        context = await listener.GetContextAsync();
-                    }
-                    catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
-                    {
-                        return;
-                    }
-
-                    var isLogin = context.Request.Url!.AbsolutePath.EndsWith("/auth/login", StringComparison.Ordinal);
-                    context.Response.StatusCode = (int)(isLogin ? HttpStatusCode.OK : HttpStatusCode.NotFound);
-                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(isLogin ? "Ok." : string.Empty));
-                    context.Response.Close();
-                }
-            }
-
-            public void Dispose() => listener.Close();
-        }
     }
 }
