@@ -4108,7 +4108,6 @@ defineExpose({
 .audiobooks-list {
   display: flex;
   flex-direction: column;
-  padding: 8px 0;
 }
 
 .audiobook-list-item {

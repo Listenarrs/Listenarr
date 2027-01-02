@@ -124,22 +124,24 @@ test.describe('Audiobook list at phone widths', () => {
 
       const scroller = page.locator('.audiobooks-scroll-container')
       const last = page.locator('.audiobook-list-item').filter({ hasText: bookTitle(bookCount) })
-      await expect
-        .poll(async () => {
-          await scroller.evaluate((element) => {
-            element.scrollTop = element.scrollHeight
-          })
-          if ((await last.count()) !== 1) return false
-          return last.evaluate((element) => {
-            const bounds = element.getBoundingClientRect()
-            const viewport = element
-              .closest('.audiobooks-scroll-container')!
-              .getBoundingClientRect()
-            return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom
-          })
-        })
-        .toBe(true)
+
+      // A second scroll can hide a change in scrollHeight after the last rows render.
+      const headerHeight = 40
+      const expectedHeight = headerHeight + bookCount * height
+      const scrollHeight = () => scroller.evaluate((element) => element.scrollHeight)
+      await expect.poll(scrollHeight).toBe(expectedHeight)
+      await scroller.hover()
+      for (let i = 0; i < 20; i++) {
+        await page.mouse.wheel(0, i % 2 ? -expectedHeight : expectedHeight)
+      }
+      await page.mouse.wheel(0, -expectedHeight)
+      await expect(first.locator('.audiobook-title')).toHaveText(bookTitle(1))
+      await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(0)
+
+      await page.mouse.wheel(0, expectedHeight)
+      await expect(last).toBeInViewport({ ratio: 1 })
       await expectUsableRow(last, height)
+      await expect.poll(scrollHeight).toBe(expectedHeight)
     })
   }
 })
