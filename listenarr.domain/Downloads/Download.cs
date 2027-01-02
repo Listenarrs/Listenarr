@@ -41,6 +41,7 @@ namespace Listenarr.Domain.Downloads
         public static string METADATA_EXTERNAL_ID_KEY = "ClientDownloadId";
         public const string SourceRetainedMetadataKey = "SourceRetained";
         public const string ImportSourceRetentionRequiredMetadataKey = "ImportSourceRetentionRequired";
+        public const string ClientContentFingerprintsMetadataKey = "ClientContentFingerprints";
         public static int MaxImportAttempts = 3;
 
         public string Id { get; set; } = Guid.NewGuid().ToString();

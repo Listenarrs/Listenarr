@@ -33,6 +33,7 @@ namespace Listenarr.Application.Downloads.Common
         IRemotePathMappingService remotePathMappingService,
         IDownloadClientAdapterFactory factory,
         IFileSystem fileSystem,
+        IFileContentSampler contentSampler,
         IFileSystemSemanticsResolver semanticsResolver,
         ILogger<DownloadClientGateway> logger) : IDownloadClientGateway
     {
@@ -183,7 +184,7 @@ namespace Listenarr.Application.Downloads.Common
                 }
             }
 
-            return RecoverRemovedTorrentPayload(download, await TranslateQueueItemPathsAsync(client, item));
+            return await RecoverRemovedTorrentPayloadAsync(download, await TranslateQueueItemPathsAsync(client, item), ct);
         }
 
         public async Task<List<Download>> FetchDownloadsAsync(DownloadClientConfiguration client, List<Download> downloads, CancellationToken ct = default, DownloadPollReport? pollReport = null)
@@ -255,7 +256,8 @@ namespace Listenarr.Application.Downloads.Common
                     item.Status);
 
                 QueueItemConverter.UpdateFromQueueItem(download, item);
-                RecordedTorrentContent.Record(download, item, clientListedIds.Contains(item.Id), fileSystem);
+                await RecordedTorrentContent.RecordAsync(download, item, clientListedIds.Contains(item.Id),
+                    isExplicitCompletedState || (amountLeft == 0 && item.Progress >= 100 && normalizedState is not ("error" or "failed" or "failure")), fileSystem, contentSampler, logger, ct);
                 updatedIds.Add(download.Id);
             }
 
@@ -353,12 +355,13 @@ namespace Listenarr.Application.Downloads.Common
         /// is still on disk. The recorded content path is that torrent's own file or top-level
         /// folder, already mapped to a local path. A folder can also hold files the torrent never
         /// listed, so only the files recorded from the client's list are imported from it; a
-        /// folder recorded without that list stays blocked. The download's save folder is not
-        /// used: it is shared with every other torrent saved there.
+        /// folder recorded without that list stays blocked, and so does a payload that no longer
+        /// matches what the poll fingerprinted. The download's save folder is not used: it is
+        /// shared with every other torrent saved there. An imported download has nothing to recover.
         /// </remarks>
-        private QueueItem RecoverRemovedTorrentPayload(Download download, QueueItem item)
+        private async Task<QueueItem> RecoverRemovedTorrentPayloadAsync(Download download, QueueItem item, CancellationToken ct)
         {
-            if (item.SourceFiles is { Count: > 0 } || !string.IsNullOrEmpty(item.ContentPath)
+            if (download.Status == DownloadStatus.Moved || item.SourceFiles is { Count: > 0 } || !string.IsNullOrEmpty(item.ContentPath)
                 || string.IsNullOrEmpty(download.GetMetadataString("TorrentHash")))
             {
                 return item;
@@ -370,11 +373,11 @@ namespace Listenarr.Application.Downloads.Common
                 return item;
             }
 
-            var files = RecordedTorrentContent.ResolveFiles(download, recordedPath, fileSystem);
+            var files = await RecordedTorrentContent.ResolveFilesAsync(download, recordedPath, fileSystem, contentSampler, logger, ct);
             if (files == null)
             {
                 logger.LogWarning(
-                    "Download {DownloadId} is no longer listed by its client and its recorded file list is missing or no longer matches the disk; its import needs manual review",
+                    "Download {DownloadId} is no longer listed by its client and its recorded files are missing, have changed or were never fingerprinted; its import needs manual review",
                     download.Id);
                 return item;
             }

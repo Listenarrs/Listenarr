@@ -111,6 +111,7 @@ namespace Listenarr.Tests.Features.Infrastructure.Configuration.Paths
                 _service,
                 _provider.GetRequiredService<IDownloadClientAdapterFactory>(),
                 _provider.GetRequiredService<IFileSystem>(),
+                _provider.GetRequiredService<IFileContentSampler>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>(),
                 NullLogger<DownloadClientGateway>.Instance);
 

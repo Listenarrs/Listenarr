@@ -43,6 +43,13 @@ namespace Listenarr.Tests.Builders
             return this;
         }
 
+        public QueueItemBuilder WithTransfer(long size, long downloaded)
+        {
+            _item.Size = size;
+            _item.Downloaded = downloaded;
+            return this;
+        }
+
         public QueueItemBuilder WithStatus(string value)
         {
             _item.Status = value;
