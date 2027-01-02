@@ -157,6 +157,7 @@ public sealed class AudiobookFileServiceAmbiguousContainerTests : BaseTests, IDi
             fileRepository.Object,
             Mock.Of<IHistoryRepository>(),
             metadataService.Object,
+            Mock.Of<IAudiobookMetadataRefreshService>(),
             Mock.Of<IToastService>(),
             Mock.Of<IFfmpegService>(),
             fileSystem.Object,
