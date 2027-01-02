@@ -85,6 +85,29 @@ namespace Listenarr.Tests.Features.Api.Features.Downloads
             Assert.DoesNotContain("d-disabled", ids);
         }
 
+        [Theory]
+        [Trait("Method", "GetDownloads")]
+        [InlineData("ClientContentPath")]
+        [InlineData("ClientContentFingerprints")]
+        public async Task GetDownloads_DoesNotReturnClientLocalMetadata(string hiddenKey)
+        {
+            var download = new DownloadBuilder()
+                .WithId("d-recorded")
+                .WithStatus(DownloadStatus.Downloading)
+                .WithStartDate(DateTime.UtcNow)
+                .WithDownloadClientConfiguration(_client)
+                .Build();
+            download.SetMetadata(hiddenKey, "hidden-value");
+            download.SetMetadata("ClientState", "visible-value");
+            await _downloadRepository.AddAsync(download);
+
+            var action = await MockUtils.CreateDownloadsController(_provider).GetDownloads();
+
+            var payload = System.Text.Json.JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(action.Result).Value);
+            Assert.Contains("visible-value", payload);
+            Assert.DoesNotContain("hidden-value", payload);
+        }
+
         [Fact]
         public async Task GetDownloads_DoesNotExposeCredentialBearingFailure()
         {

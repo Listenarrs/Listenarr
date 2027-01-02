@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
 using Listenarr.Tests.Mocks.DownloadClients;
@@ -128,17 +127,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Common
             string[] recordedFiles,
             string[] expectedFiles)
         {
-            // The client no longer lists the torrent, so it reports neither files nor a content path.
-            adapter.QueueItemMock = new QueueItem { SourceFiles = [] };
-            var download = new DownloadBuilder()
-                .WithExternalId(TorrentHash)
-                .WithTorrentHash(TorrentHash)
-                .WithPath(Path.GetDirectoryName(contentDir)!)
-                .Build();
-            download.SetMetadata("ClientContentPath", contentDir);
-            download.SetMetadata("ClientContentFiles", JsonSerializer.Serialize(recordedFiles));
-
-            var item = await gateway.GetQueueItemAsync(client, download, new QueueItem());
+            var item = await PollThenRemoveAsync(PolledItem([.. recordedFiles.Select(name => Path.Join(contentDir, name))]));
 
             Assert.Equal(expectedFiles.Select(name => Path.Join(contentDir, name)), item.SourceFiles);
         }
@@ -164,7 +153,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Common
             // the poll saw a file there.
             var singleFile = Path.Join(contentDir, "book.m4b");
 
-            var item = await GetRemovedItemAsync(singleFile, null, recordedKind: "File");
+            var item = await PollThenRemoveAsync(PolledItemAt(singleFile));
 
             Assert.Equal([singleFile], item.SourceFiles);
         }
@@ -191,11 +180,21 @@ namespace Listenarr.Tests.Features.Application.Downloads.Common
         public async Task GetQueueItemAsync_RemovedTorrentWithNestedRecordedFile_ReturnsIt()
         {
             var discDir = Directory.CreateDirectory(Path.Join(contentDir, "Disc 1")).FullName;
-            await FileService.GetFileAsync(discDir, "track.m4b");
+            var track = await FileService.GetFileAsync(discDir, "track.m4b");
 
-            var item = await GetRemovedItemAsync(contentDir, """["Disc 1/track.m4b"]""");
+            var item = await PollThenRemoveAsync(PolledItem(track));
 
             Assert.Equal([Path.Join(contentDir, "Disc 1", "track.m4b")], item.SourceFiles);
+        }
+
+        // The monitor sees the completed torrent, then the client no longer lists it and reports
+        // neither files nor a content path.
+        private async Task<QueueItem> PollThenRemoveAsync(QueueItem polledItem)
+        {
+            adapter.QueueItemsMock = [polledItem];
+            var polled = await gateway.FetchDownloadsAsync(client, [Torrent()]);
+            adapter.QueueItemMock = new QueueItem { SourceFiles = [] };
+            return await gateway.GetQueueItemAsync(client, polled.Single(), new QueueItem());
         }
 
         private async Task<QueueItem> GetRemovedItemAsync(string recordedPath, string? recordedFilesJson, string? recordedKind = null)
