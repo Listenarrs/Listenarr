@@ -1304,3 +1304,25 @@ export interface RenameResult {
   error?: string
   renamedFiles: FileRenameResultItem[]
 }
+
+export interface CurrentUser {
+  authenticated: boolean
+  name?: string
+  canManagePlugins?: boolean
+}
+
+export interface PluginInfo {
+  id: string
+  name: string
+  version: string
+  description?: string | null
+  author?: string | null
+  status: 'installed' | 'available' | 'update'
+  availableVersion?: string | null
+  repository?: string | null
+}
+
+export interface PluginRestart {
+  restarting: boolean
+  instanceId: string
+}

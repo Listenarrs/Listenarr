@@ -16,7 +16,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import type { CurrentUser } from '@/types'
+import { computed, ref } from 'vue'
 import { apiService } from '@/services/api'
 import { sessionTokenManager } from '@/utils/sessionToken'
 import { clearAllAuthData } from '@/utils/sessionDebug'
@@ -25,7 +26,10 @@ import { getStartupConfigCached } from '@/services/startupConfigCache'
 import { getRouter } from '@/services/routerInstance'
 
 export const useAuthStore = defineStore('auth', () => {
-  const user = ref<{ authenticated: boolean; name?: string }>({ authenticated: false })
+  const user = ref<CurrentUser>({ authenticated: false })
+  const canManagePlugins = computed(
+    () => user.value.authenticated && user.value.canManagePlugins === true,
+  )
   // Whether we've attempted to load the current user at least once
   const loaded = ref<boolean>(false)
   const redirectTo = ref<string | null>(null)
@@ -196,5 +200,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { user, redirectTo, loadCurrentUser, login, logout, loaded }
+  return { user, canManagePlugins, redirectTo, loadCurrentUser, login, logout, loaded }
 })

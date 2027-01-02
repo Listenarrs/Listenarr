@@ -123,6 +123,10 @@ export default defineConfig(({ mode }): UserConfig => {
             }
           },
         },
+        '/plugins/': {
+          target: apiTarget,
+          changeOrigin: true,
+        },
         '/hubs': {
           target: apiTarget,
           changeOrigin: true,

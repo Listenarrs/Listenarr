@@ -201,7 +201,12 @@ namespace Listenarr.Api.Features.Identity
             if (!(User?.Identity?.IsAuthenticated ?? false))
                 return Ok(new { authenticated = false });
 
-            return Ok(new { authenticated = true, name = User?.Identity?.Name ?? string.Empty });
+            return Ok(new
+            {
+                authenticated = true,
+                name = User?.Identity?.Name ?? string.Empty,
+                canManagePlugins = HttpSecurityRequestUtils.CanManagePlugins(HttpContext, _startupConfigService)
+            });
         }
 
         /// <summary>

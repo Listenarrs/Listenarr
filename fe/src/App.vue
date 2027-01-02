@@ -373,6 +373,21 @@
             </RouterLink>
           </div>
 
+          <!-- Plugin-contributed sidebar entries (empty in a stock install). -->
+          <div v-if="pluginNavItems.length > 0" class="nav-section">
+            <RouterLink
+              v-for="item in pluginNavItems"
+              :key="item.pluginId + item.to"
+              :to="item.to"
+              class="nav-item"
+              :class="{ 'router-link-active': pendingNavPath === item.to }"
+              @click="closeMobileMenu"
+            >
+              <component :is="item.icon" v-if="item.icon" />
+              <span>{{ item.label }}</span>
+            </RouterLink>
+          </div>
+
           <div class="nav-section">
             <RouterLink
               to="/settings"
@@ -458,6 +473,15 @@
               >
                 <span>General</span>
               </RouterLink>
+              <RouterLink
+                v-if="auth.canManagePlugins"
+                :to="{ path: '/settings', hash: '#plugins' }"
+                class="nav-subitem"
+                @click="closeMobileMenu"
+                :class="{ active: route.hash === '#plugins' }"
+              >
+                <span>Plugins</span>
+              </RouterLink>
             </div>
             <RouterLink
               to="/system"
@@ -540,6 +564,11 @@
 
     <!-- Global toast notifications -->
     <GlobalToast />
+
+    <!-- Plugin root components (e.g. a floating player bar). Empty in a stock install. -->
+    <template v-for="p in plugins" :key="p.id">
+      <component v-if="showPluginUi && p.root" :is="p.root" />
+    </template>
   </div>
 </template>
 
@@ -592,6 +621,7 @@ import { normalizeQueueSnapshot } from '@/utils/queueSnapshot'
 import type { QueueItem } from '@/types'
 import { ref as vueRef, ref as vueRef2, reactive } from 'vue'
 import GlobalToast from '@/components/ui/GlobalToast.vue'
+import { plugins } from '@/plugins'
 import { useToast } from '@/services/toastService'
 import { logger } from '@/utils/logger'
 import BrandLogo from '@/components/base/BrandLogo.vue'
@@ -1629,6 +1659,26 @@ const route = useRoute()
 const hideLayout = computed(() => {
   const meta = route.meta as Record<string, unknown> | undefined
   return !!(meta && meta.hideLayout)
+})
+
+const showPluginUi = computed(
+  () =>
+    !hideLayout.value &&
+    startupConfigLoaded.value &&
+    (!authEnabled.value || auth.user.authenticated),
+)
+const pluginNavItems = computed(() =>
+  showPluginUi.value
+    ? plugins.value.flatMap((p) => (p.nav ?? []).map((n) => ({ ...n, pluginId: p.id })))
+    : [],
+)
+watch(showPluginUi, (visible, _previous, onCleanup) => {
+  if (!visible) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  void import('@/plugins/runtime')
+    .then(({ loadInstalledPlugins }) => loadInstalledPlugins(controller.signal))
+    .catch(() => logger.warn('Plugin UI unavailable'))
 })
 
 const refreshSecurityWarningBannerPreference = () => {

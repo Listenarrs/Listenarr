@@ -20,6 +20,14 @@ fi
 if [ "$(id -u)" = "0" ] && { [ "$PUID" != "0" ] || [ "$PGID" != "0" ]; }; then
     echo "Starting Listenarr with UID=$PUID GID=$PGID UMASK=$UMASK"
 
+    # Only the plugin root needs to be writable for package renames. Do not recurse
+    # through mounted code or follow a link while running as root.
+    if [ ! -L /app/plugins ] && [ "${LISTENARR_CONTENT_ROOT:-/app}" = "/app" ]; then
+        if ! mkdir -p -m 0700 /app/plugins || ! chown -h "$PUID:$PGID" /app/plugins; then
+            echo "Plugin storage is read-only. Runtime plugin changes may be unavailable." >&2
+        fi
+    fi
+
     if [ "$PUID" != "0" ] && [ "$PGID" != "0" ]; then
         groupmod -o -g "$PGID" listenarr
         usermod -o -u "$PUID" listenarr

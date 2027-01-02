@@ -18,7 +18,8 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Mock } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { useAuthStore } from '@/stores/auth'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import SettingsView from '@/views/SettingsView.vue'
@@ -84,6 +85,34 @@ describe('SettingsView', () => {
     // Provide a single Pinia instance for stores used by the component
     const pinia = createPinia()
     setActivePinia(pinia)
+  })
+
+  it('requires plugin management permission for both direct links and tab buttons', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/settings', component: SettingsView }],
+    })
+    await router.push('/settings#plugins')
+    const pinia = createPinia()
+    const auth = useAuthStore(pinia)
+    auth.user = { authenticated: true, canManagePlugins: false }
+    const wrapper = mount(SettingsView, {
+      global: { plugins: [pinia, router], stubs: ['PluginsTab', 'RootFoldersTab'] },
+    })
+    await flushPromises()
+    expect(wrapper.find('plugins-tab-stub').exists()).toBe(false)
+    expect(wrapper.findAll('.tab-button').some((button) => button.text().includes('Plugins'))).toBe(
+      false,
+    )
+
+    auth.user = { authenticated: true, canManagePlugins: true }
+    await router.push('/settings#plugins')
+    await flushPromises()
+    expect(wrapper.find('plugins-tab-stub').exists()).toBe(true)
+    auth.user = { authenticated: false }
+    await flushPromises()
+    expect(wrapper.find('plugins-tab-stub').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('sets authEnabled when startup config AuthenticationRequired is Enabled', async () => {

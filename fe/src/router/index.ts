@@ -20,6 +20,7 @@ import { useAuthStore } from '@/stores/auth'
 import { getStartupConfigCached } from '@/services/startupConfigCache'
 import { logger } from '@/utils/logger'
 import { setRouter } from '@/services/routerInstance'
+import { setPluginRouter } from '@/plugins'
 import type { StartupConfig } from '@/types'
 
 // Module-level cache/promise for startup config to avoid repeated requests during rapid navigation
@@ -147,6 +148,9 @@ export function createAppRouter() {
     routes,
   })
 
+  // Let runtime-loaded plugins add their routes to this live router.
+  setPluginRouter(router)
+
   // Navigation guard: protect routes requiring auth and preserve redirectTo
   router.beforeEach(async (to, from) => {
     const auth = useAuthStore()
@@ -257,7 +261,8 @@ export function createAppRouter() {
       }
     } else {
       // Authentication enabled: enforce protection on routes marked as requiresAuth
-      if ((to.meta as Record<string, unknown>)?.requiresAuth && !auth.user.authenticated) {
+      // A plugin deep link can be unmatched until its bundle registers the route.
+      if ((to.meta.requiresAuth || to.matched.length === 0) && !auth.user.authenticated) {
         // Preserve the intended route and redirect to login
         // Use a query param so the redirect survives page reloads; also keep store as fallback
         auth.redirectTo = to.fullPath
