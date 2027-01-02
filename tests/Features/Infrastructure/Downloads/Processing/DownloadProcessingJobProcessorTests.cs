@@ -1007,6 +1007,47 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
         }
 
         [Fact]
+        [Trait("Scenario", "FailedAudioWithSkippedCompanionRetries")]
+        public async Task Import_FailedAudioWithSkippedCompanion_RetriesBeforeBlockingTheDownload()
+        {
+            var source = FileService.GetTempDirectory("failing-audio-skipped-cover-source");
+            var audioPath = await FileService.GetFileAsync(source, "audiobook.mp3");
+            var coverPath = await FileService.GetFileAsync(source, "cover.jpg");
+            downloadClientGatewayMock.SourceFiles = [audioPath, coverPath];
+
+            var importService = new Mock<IDownloadImportService>();
+            importService
+                .Setup(service => service.ImportDownloadFilesAsync(
+                    It.IsAny<Audiobook>(),
+                    It.IsAny<List<string>>(),
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<DownloadImportOptions?>()))
+                .ReturnsAsync([
+                    ImportResult.ImportFailure(FileAction.Copy, audioPath, audioPath),
+                    ImportResult.Skipped("No successful audio import in batch", coverPath)
+                ]);
+            Init(builder => builder.WithSingleton<IDownloadImportService>(importService.Object));
+
+            var download = await _downloadRepository.AddAsync(new DownloadBuilder()
+                .WithAudiobook(await CreateAudiobook())
+                .WithDownloadClientConfiguration(await CreateDownloadClientConfiguration())
+                .WithPath(source)
+                .WithCompletedStatus(at: DateTime.UtcNow)
+                .Build());
+            var job = await _downloadProcessingJobRepository.AddAsync(new DownloadProcessingJobBuilder()
+                .WithDownload(download)
+                .Build());
+
+            await _provider.GetRequiredService<DownloadProcessingJobProcessor>()
+                .ProcessQueueAsync(CancellationToken.None);
+
+            job = (await _downloadProcessingJobRepository.GetByIdAsync(job.Id))!;
+            Assert.Equal(ProcessingJobStatus.Pending, job.Status);
+            Assert.Equal(1, job.RetryCount);
+            Assert.Equal(DownloadStatus.ImportPending, (await _downloadRepository.FindAsync(download.Id))!.Status);
+        }
+
+        [Fact]
         [Trait("Scenario", "FailedFileImportRetryUsesTheConfiguredInitialDelay")]
         public async Task Import_FileImportFailure_RetryWaitsTheConfiguredInitialDelay()
         {
