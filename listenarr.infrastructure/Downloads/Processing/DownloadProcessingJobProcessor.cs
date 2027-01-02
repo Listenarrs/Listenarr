@@ -345,8 +345,8 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                     // method takes the bounded retry path; this one did not, so that ended the
                     // download permanently with RetryCount still zero.
                     //
-                    // Every file, not some of them. A partial failure stays terminal, as it was
-                    // before this change and as it is in Readarr's CompletedDownloadService.
+                    // Only when no file was imported; a skipped file does not count as imported.
+                    // A partial import stays terminal, as it is in Readarr's CompletedDownloadService.
                     // Retrying one would not even reach the import: the retry re-enters this block
                     // from the top, and under the Move completed-file action the files that did
                     // land are gone from the download directory, so the count guard above fails
@@ -357,7 +357,7 @@ namespace Listenarr.Infrastructure.Downloads.Processing
                     // exhaust itself, because only FailImportAsync records failedResults. That is
                     // why the budget rule is restated here rather than left to ScheduleRetry, which
                     // owns it; the two have to stay in step.
-                    if (failedResults.Count == results.Count && job.RetryCount < job.MaxRetries)
+                    if (!results.Any(result => result.Success && !string.IsNullOrWhiteSpace(result.FinalPath)) && job.RetryCount < job.MaxRetries)
                     {
                         await ScheduleRetryAsync(job, downloadProcessingJobService, historyRepository, download, audiobook,
                             correlationId, "Unable to import at least one file for the job (see the log entries)",
