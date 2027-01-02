@@ -9,6 +9,7 @@
  */
 using Listenarr.Application.Common;
 using Microsoft.AspNetCore.Mvc;
+using Listenarr.Domain.Common;
 
 namespace Listenarr.Api.Features.Library;
 
@@ -97,7 +98,7 @@ public sealed class LibraryQueryWorkflow(
             })
             .ToList(),
         tags = audiobook.Tags,
-        files = audiobook.Files?.Select(file => new
+        files = AudiobookFileOrdering.InNaturalOrder(audiobook.Files).Select(file => new
         {
             id = file.Id,
             path = file.Path,
