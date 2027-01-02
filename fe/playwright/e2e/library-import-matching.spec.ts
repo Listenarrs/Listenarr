@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test'
+import type { APIResponse, Page } from '@playwright/test'
 import {
   expect,
+  importButton,
   importRow,
   openLibraryImport,
   scan,
@@ -15,7 +16,7 @@ const rowCheckbox = (page: Page, book: string) =>
 const findMatch = (page: Page, book: string) =>
   importRow(page, book).locator('button[title="Search for a match"]').click()
 const findMatchResult = (page: Page, title: string) =>
-  page.getByTestId('find-match-result').filter({ hasText: title })
+  page.getByTestId('find-match-card').getByTestId('find-match-result').filter({ hasText: title })
 
 /** Holds the app's search requests until `release()`, so a test can act while Start Matching runs. */
 async function holdSearches(page: Page) {
@@ -210,6 +211,10 @@ test.describe('Library Import matching', () => {
 
     // Its current match is tagged as such and can't be confirmed again; Cancel leaves it.
     await findMatch(page, folder.Princess)
+    await expect(page.getByTestId('previous-match').getByTestId('find-match-result')).toContainText(
+      'A Princess of Mars',
+    )
+    await expect(findMatchResult(page, 'A Princess of Mars')).toHaveCount(1)
     await expect(page.getByTestId('find-match-current')).toBeVisible()
     await findMatchResult(page, 'A Princess of Mars').click()
     await expect(page.getByTestId('find-match-confirm')).toBeDisabled()
@@ -217,6 +222,129 @@ test.describe('Library Import matching', () => {
     await expect(dialog).toHaveCount(0)
     await expect(matchTitle(page, folder.Princess)).toHaveText('A Princess of Mars')
   })
+
+  test('explicitly reuses the previous match for another import row', async ({ page }) => {
+    await openLibraryImport(page)
+    await scan(page)
+    await findMatch(page, folder.Princess)
+    await findMatchResult(page, 'A Princess of Mars').click()
+    await page.getByTestId('find-match-confirm').click()
+
+    await findMatch(page, folder.Pellucidar)
+    await expect(page.getByTestId('previous-match')).toContainText('A Princess of Mars')
+    await page.getByTestId('reuse-match').click()
+    await expect(page.getByTestId('find-match-card')).toHaveCount(0)
+    await expect(matchTitle(page, folder.Princess)).toHaveText('A Princess of Mars')
+    await expect(matchTitle(page, folder.Pellucidar)).toHaveText('A Princess of Mars')
+    await expect(rowCheckbox(page, folder.Pellucidar)).toBeChecked()
+  })
+
+  test('reuse during a pending search releases import and ignores the late answer', async ({
+    page,
+    listenarr,
+  }) => {
+    await openLibraryImport(page)
+    await scan(page)
+    await findMatch(page, folder.Princess)
+    await findMatchResult(page, 'A Princess of Mars').click()
+    await page.getByTestId('find-match-confirm').click()
+
+    let release!: () => void
+    const released = new Promise<void>((resolveRelease) => {
+      release = resolveRelease
+    })
+    let heldResponse: APIResponse | undefined
+    let delivery = Promise.resolve()
+    await page.route('**/api/v1/search', (route) => {
+      delivery = (async () => {
+        const response = await route.fetch()
+        heldResponse = response
+        await released
+        await route.fulfill({ response })
+      })()
+      return delivery
+    })
+
+    try {
+      await findMatch(page, folder.Pellucidar)
+      await expect.poll(() => heldResponse?.ok()).toBe(true)
+      const body = await heldResponse!.json()
+      expect(Array.isArray(body) ? body : body.results).toEqual(
+        expect.arrayContaining([expect.objectContaining({ title: 'Tanar of Pellucidar' })]),
+      )
+      await expect(page.getByTestId('find-match-card')).toHaveAttribute(
+        'data-match-state',
+        'searching',
+      )
+      await expect(importButton(page)).toBeDisabled()
+      await page.getByTestId('reuse-match').click()
+      await expect(page.getByTestId('find-match-card')).toHaveCount(0)
+      await expect(matchTitle(page, folder.Pellucidar)).toHaveText('A Princess of Mars')
+      await expect(rowCheckbox(page, folder.Pellucidar)).toBeChecked()
+      // The search is still held: closing the dialog must release the import gate itself.
+      await expect(importButton(page)).toBeEnabled()
+
+      release()
+      await delivery
+      await page.unroute('**/api/v1/search')
+      await expect(matchTitle(page, folder.Pellucidar)).toHaveText('A Princess of Mars')
+      await expect(matchTitle(page, folder.Pellucidar)).toHaveAttribute('title', 'ASIN: B008DFUGCQ')
+      await expect(importButton(page)).toBeEnabled()
+
+      // A real import after the late answer must still attach both rows to the reused book.
+      await page.getByRole('combobox', { name: /^On import:/ }).selectOption('hardlink/copy')
+      await page.locator('.destination-select').selectOption({ label: '/e2e/library' })
+      await importButton(page).click()
+      await expect(importRow(page, folder.Pellucidar)).toHaveCount(0, { timeout: 60_000 })
+      await expect(importRow(page, folder.Princess)).toHaveCount(0)
+      const library = await listenarr.library()
+      const reused = library.filter((book) => book.asin === 'B008DFUGCQ')
+      expect(reused).toHaveLength(1)
+      expect((await listenarr.book(reused[0]!.id)).files).toHaveLength(2)
+      expect(library.some((book) => book.asin === 'B0C6B525PQ')).toBe(false)
+    } finally {
+      release()
+    }
+  })
+
+  for (const reset of ['folder change', 'rescan', 'page navigation'] as const) {
+    test(`clears the previous match after ${reset} without clearing saved row matches`, async ({
+      page,
+    }) => {
+      await openLibraryImport(page)
+      await scan(page)
+      await findMatch(page, folder.Princess)
+      await findMatchResult(page, 'A Princess of Mars').click()
+      await page.getByTestId('find-match-confirm').click()
+      await findMatch(page, folder.Pellucidar)
+      await expect(page.getByTestId('previous-match')).toContainText('A Princess of Mars')
+      await expect(page.getByTestId('reuse-match')).toBeEnabled()
+      await page.locator('.cancel-button').click()
+
+      if (reset === 'folder change') {
+        await page.locator('.folder-select').selectOption({ label: 'E2E Second' })
+        await expect(importRow(page, folder.Princess)).toHaveCount(0)
+        await page.locator('.folder-select').selectOption({ label: 'E2E Import' })
+      } else if (reset === 'rescan') {
+        await scan(page)
+      } else {
+        await page.locator('a[href="/wanted"]').first().click()
+        await expect(page).toHaveURL(/\/wanted$/)
+        await page.locator('a[href="/library-import"]').first().click()
+        await expect(page).toHaveURL(/\/library-import$/)
+      }
+
+      await expect(matchTitle(page, folder.Princess)).toHaveText('A Princess of Mars')
+      await expect(rowCheckbox(page, folder.Princess)).toBeChecked()
+      await findMatch(page, folder.Pellucidar)
+      await expect(page.getByTestId('find-match-card')).toBeVisible()
+      await expect(page.getByTestId('previous-match')).toHaveCount(0)
+      await expect(page.getByTestId('reuse-match')).toHaveCount(0)
+      await page.locator('.cancel-button').click()
+      await expect(rowCheckbox(page, folder.Pellucidar)).toBeDisabled()
+      await expect(matchTitle(page, folder.Princess)).toHaveText('A Princess of Mars')
+    })
+  }
 
   test('Find Match marks a record another folder already uses', async ({ page }) => {
     await openLibraryImport(page)

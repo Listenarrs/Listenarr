@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { fileExists, hostPath } from '../support/docker-stack.js'
 import {
@@ -48,6 +49,53 @@ async function libraryBook(listenarr: ListenarrApi, asin: string) {
 }
 
 test.describe('Library Import apply', () => {
+  for (const action of ['move', 'hardlink/copy'] as const) {
+    test(`imports grouped and separate rows into the explicitly reused book with ${action}`, async ({
+      page,
+      listenarr,
+    }) => {
+      await openLibraryImport(page)
+      await scan(page)
+      const sources = [source.princess, ...source.allan]
+      const digest = async (path: string) =>
+        createHash('sha256')
+          .update(await readFile(hostPath(path)))
+          .digest('hex')
+      const originalHashes = await Promise.all(sources.map(digest))
+
+      await importRow(page, folder.Princess)
+        .getByTitle('Search for a match', { exact: true })
+        .click()
+      await page
+        .getByTestId('find-match-card')
+        .getByTestId('find-match-result')
+        .filter({ hasText: 'A Princess of Mars' })
+        .click()
+      await page.getByTestId('find-match-confirm').click()
+      await importRow(page, folder.Allan).getByTitle('Search for a match', { exact: true }).click()
+      await page.getByTestId('reuse-match').click()
+      await expect(importButton(page)).toHaveText('Import 2 Books')
+      await importActionSelect(page).selectOption(action)
+      await page.locator('.destination-select').selectOption({ label: libraryRoot })
+      await importButton(page).click()
+      await expect(importRow(page, folder.Allan)).toHaveCount(0, { timeout: 60_000 })
+      await expect(importRow(page, folder.Princess)).toHaveCount(0)
+
+      const matchingBooks = (await listenarr.library()).filter((book) => book.asin === 'B008DFUGCQ')
+      expect(matchingBooks).toHaveLength(1)
+      const book = await listenarr.book(matchingBooks[0]!.id)
+      const paths = bookFiles(book)
+      expect(paths).toHaveLength(sources.length)
+      expect(new Set(paths).size).toBe(sources.length)
+      expect(paths.every((path) => path.startsWith(`${book.basePath}/`))).toBe(true)
+      expect((await Promise.all(paths.map(digest))).sort()).toEqual([...originalHashes].sort())
+      for (const [index, path] of sources.entries()) {
+        expect(await fileExists(path)).toBe(action !== 'move')
+        if (action !== 'move') expect(await digest(path)).toBe(originalHashes[index])
+      }
+    })
+  }
+
   test('imports the matched books in place, unmonitored; a book the library holds elsewhere stays on the page', async ({
     page,
     listenarr,
