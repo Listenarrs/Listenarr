@@ -22,17 +22,20 @@ namespace Listenarr.Application.Metadata.Core
     /// <inheritdoc />
     public class AudiobookMetadataRefreshService : IAudiobookMetadataRefreshService
     {
+        private readonly IAudiobookOperationCoordinator _coordinator;
         private readonly IAudiobookMetadataService _metadataService;
         private readonly MetadataConverters _metadataConverters;
         private readonly IAudiobookRepository _audiobookRepository;
         private readonly ILogger<AudiobookMetadataRefreshService> _logger;
 
         public AudiobookMetadataRefreshService(
+            IAudiobookOperationCoordinator coordinator,
             IAudiobookMetadataService metadataService,
             MetadataConverters metadataConverters,
             IAudiobookRepository audiobookRepository,
             ILogger<AudiobookMetadataRefreshService> logger)
         {
+            _coordinator = coordinator;
             _metadataService = metadataService;
             _metadataConverters = metadataConverters;
             _audiobookRepository = audiobookRepository;
@@ -66,25 +69,29 @@ namespace Listenarr.Application.Metadata.Core
             }
 
             var converted = _metadataConverters.ConvertAudibleToMetadata(response, audiobook.Asin, "Audible");
-            if (!FillMissingFields(audiobook, converted))
+            return await _coordinator.ExecuteExclusiveAsync(audiobook.Id, async token =>
             {
-                return false;
-            }
+                var current = await _audiobookRepository.GetByIdSnapshotAsync(audiobook.Id, token);
+                if (current == null || !string.Equals(current.Asin, audiobook.Asin, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
 
-            try
-            {
-                await _audiobookRepository.UpdateAsync(audiobook);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OutOfMemoryException && ex is not StackOverflowException)
-            {
-                _logger.LogWarning(ex, "Failed to save auto-populated metadata for audiobook {AudiobookId}", audiobook.Id);
-                return false;
-            }
+                var previousImage = current.ImageUrl;
+                if (!FillMissingFields(current, converted) || !await _audiobookRepository.UpdateAsync(current))
+                {
+                    return false;
+                }
 
-            _logger.LogInformation("Auto-populated missing metadata for audiobook {AudiobookId} ({Title}) from ASIN {Asin}", audiobook.Id, audiobook.Title, audiobook.Asin);
-            return true;
+                // Detached updates deliberately preserve path-bearing fields.
+                if (current.ImageUrl != previousImage)
+                {
+                    await _audiobookRepository.TryUpdateImageUrlAsync(current.Id, previousImage, current.ImageUrl, token);
+                }
+
+                return true;
+            }, cancellationToken);
         }
-
         /// <summary>
         /// Fills only fields that are currently empty on the audiobook. Never overwrites values the
         /// user (or a prior metadata fetch) already set. Returns true if anything changed.

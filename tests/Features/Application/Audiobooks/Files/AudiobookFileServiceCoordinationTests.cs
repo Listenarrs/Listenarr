@@ -11,6 +11,36 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Files;
 public sealed class AudiobookFileServiceCoordinationTests : BaseTests
 {
     [Fact]
+    public void EmbeddedIdentifiers_ConflictingAsinCannotDonateIsbn()
+    {
+        var book = new Audiobook { Asin = "B098765432" };
+        Assert.False(AudiobookFileService.ApplyEmbeddedIdentifiers(book,
+            new AudioMetadata { Asin = "B012345678", Isbn = "9780306406157" }));
+        Assert.Empty(book.Isbn ?? []);
+    }
+    [Fact]
+    public void EmbeddedIdentifiers_ValidateAndPreserveExistingValues()
+    {
+        var book = new Audiobook();
+        Assert.False(AudiobookFileService.ApplyEmbeddedIdentifiers(book,
+            new AudioMetadata { Asin = "invalid", Isbn = "123" }));
+        Assert.True(AudiobookFileService.ApplyEmbeddedIdentifiers(book,
+            new AudioMetadata { Asin = " b012345678 ", Isbn = "978-0-306-40615-7" }));
+        Assert.False(AudiobookFileService.ApplyEmbeddedIdentifiers(book,
+            new AudioMetadata { Asin = "B012345679", Isbn = "0306406152" }));
+        Assert.Equal("B012345678", book.Asin);
+        Assert.Equal("9780306406157", Assert.Single(book.Isbn!));
+    }
+
+    [Fact]
+    public void EmbeddedIdentifiers_SkipUnverifiedSiblingFiles()
+    {
+        var book = new Audiobook { Files = [new AudiobookFile()] };
+        Assert.False(AudiobookFileService.ApplyEmbeddedIdentifiers(book,
+            new AudioMetadata { Asin = "B012345678" }));
+        Assert.Null(book.Asin);
+    }
+    [Fact]
     public async Task Registration_ExistingBookPlacement_CannotBeNarrowedByImport()
     {
         var root = FileService.GetTempDirectory("registration-placement-root");
