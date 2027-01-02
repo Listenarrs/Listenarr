@@ -264,6 +264,22 @@ namespace Listenarr.Tests.Features.Application.Downloads.Common
         }
 
         [Fact]
+        public async Task RemovedTorrent_FileChangesWhileVerifying_StaysBlocked()
+        {
+            // The bytes read still match, so only the change during the read can block it.
+            var download = await PollAsync(Torrent(), BookItem());
+            var open = openRead;
+            openRead = path =>
+            {
+                var stream = open(path);
+                File.SetLastWriteTimeUtc(path, RecordedTime.AddMinutes(1));
+                return stream;
+            };
+
+            await AssertBlockedAsync(download);
+        }
+
+        [Fact]
         public async Task RemovedTorrent_CanceledWhileVerifying_PropagatesTheCancellation()
         {
             var download = await PollAsync(Torrent(), BookItem());
