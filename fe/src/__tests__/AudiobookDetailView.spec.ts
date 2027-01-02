@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+import { defineComponent, Transition } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { describe, it, beforeEach, expect, vi } from 'vitest'
@@ -710,5 +711,82 @@ describe('AudiobookDetailView image recache behavior', () => {
     endReload({ id: 5, title: 'Detail Book (repaired)', files: [] })
     await flushPromises()
     expect(wrapper.text()).toContain('Detail Book (repaired)')
+  })
+
+  it('renders a single element root inside <Transition name="page-fade"> without Vue transition warnings', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      let resolveBook!: (book: unknown) => void
+      vi.mocked(apiService.getAudiobook).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveBook = resolve
+          }) as never,
+      )
+
+      const Host = defineComponent({
+        components: { Transition, AudiobookDetailViewCmp },
+        props: {
+          showDetail: { type: Boolean, default: false },
+        },
+        template: `
+          <Transition name="page-fade">
+            <AudiobookDetailViewCmp v-if="showDetail" />
+            <div v-else class="other-view">Library</div>
+          </Transition>
+        `,
+      })
+
+      const wrapper = mount(Host, {
+        props: { showDetail: false },
+        global: {
+          plugins: [pinia],
+          stubs: {
+            transition: false,
+            EditAudiobookModal: true,
+            ManualSearchModal: true,
+            RenamePreviewModal: true,
+            RepairBooksModal: true,
+          },
+        },
+      })
+
+      await wrapper.setProps({ showDetail: true })
+      await wrapper.vm.$nextTick()
+
+      // Loading state rendered inside Transition
+      expect(wrapper.find('.loading-container').exists()).toBe(true)
+      const detailCmp = wrapper.findComponent(AudiobookDetailViewCmp)
+      expect(detailCmp.element.nodeType).toBe(Node.ELEMENT_NODE)
+
+      // Loaded state rendered inside Transition
+      resolveBook({ id: 5, title: 'Transition Book', files: [] })
+      await flushPromises()
+      expect(wrapper.find('.audiobook-detail').exists()).toBe(true)
+      expect(detailCmp.element.nodeType).toBe(Node.ELEMENT_NODE)
+
+      // Error state rendered inside Transition
+      vi.mocked(apiService.getAudiobook).mockResolvedValueOnce(undefined as never)
+      await wrapper.setProps({ showDetail: false })
+      await wrapper.vm.$nextTick()
+      await wrapper.setProps({ showDetail: true })
+      await flushPromises()
+      expect(wrapper.find('.error-container').exists()).toBe(true)
+      expect(wrapper.findComponent(AudiobookDetailViewCmp).element.nodeType).toBe(Node.ELEMENT_NODE)
+
+      const transitionWarnings = warnSpy.mock.calls
+        .map((args) => args.map(String).join(' '))
+        .filter(
+          (msg) => msg.includes('non-element root node') || msg.includes('cannot be animated'),
+        )
+      expect(transitionWarnings).toEqual([])
+
+      wrapper.unmount()
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 })
