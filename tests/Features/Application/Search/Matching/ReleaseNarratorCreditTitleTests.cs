@@ -1,4 +1,5 @@
 using Listenarr.Application.Search.Matching;
+using Listenarr.Tests.Builders;
 using Listenarr.Tests.Common;
 
 namespace Listenarr.Tests.Features.Application.Search.Matching;
@@ -7,11 +8,19 @@ namespace Listenarr.Tests.Features.Application.Search.Matching;
 [Trait("Category", "Application")]
 public sealed class ReleaseNarratorCreditTitleTests : BaseTests
 {
-    private static readonly string[] Narrators = ["Greg Wise", "Dan Stevens"];
-
     private static bool Confirmed(string release, string title = "Dracula", string[]? authors = null)
     {
-        var book = new Audiobook { Title = title, Authors = [.. authors ?? ["Bram Stoker"]], Narrators = [.. Narrators], Language = "English" };
+        var builder = new AudiobookBuilder()
+            .WithTitle(title)
+            .WithNarrator("Greg Wise")
+            .WithNarrator("Dan Stevens")
+            .WithLanguage("English");
+        foreach (var author in authors ?? ["Bram Stoker"])
+        {
+            builder.WithAuthor(author);
+        }
+
+        var book = builder.Build();
         return new BookIdentityMatcher().Evaluate(
             BookMatchContext.From(book, catalog: TestAnnotationCatalog.Current), new() { ReleaseName = release }).IsConfirmed;
     }

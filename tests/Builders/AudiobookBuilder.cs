@@ -41,6 +41,18 @@ namespace Listenarr.Tests.Builders
             return this;
         }
 
+        public AudiobookBuilder WithNarrator(string value)
+        {
+            (_audiobook.Narrators ??= []).Add(value);
+            return this;
+        }
+
+        public AudiobookBuilder WithLanguage(string value)
+        {
+            _audiobook.Language = value;
+            return this;
+        }
+
         public AudiobookBuilder WithSeries(string value)
         {
             _audiobook.Series = value;
