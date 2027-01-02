@@ -52,7 +52,7 @@ public sealed class InfrastructureStartupCompositionExtensionsTests : BaseTests
                 VALUES (10, 'First', '/library/first', 1),
                        (20, 'Second', '/library/second', 1);
                 """);
-            baseline.Database.ExecuteSqlInterpolated(
+            baseline.Database.ExecuteSql(
                 $"""
                 INSERT INTO "MoveJobs" (
                     "Id", "AudiobookId", "RequestedPath", "SourcePath",
@@ -132,14 +132,14 @@ public sealed class InfrastructureStartupCompositionExtensionsTests : BaseTests
         {
             baseline.GetService<IMigrator>().Migrate(
                 "20260818132300_AddFileMutationParentGenerationProofs");
-            baseline.Database.ExecuteSqlInterpolated($"""
+            baseline.Database.ExecuteSql($"""
                 INSERT INTO "Audiobooks" ("Id", "Title", "Explicit", "Abridged", "Monitored")
                 VALUES
                     ({historyBookId}, {"History Book"}, {false}, {false}, {true}),
                     ({fileBookId}, {"File Book"}, {false}, {false}, {true}),
                     ({unknownBookId}, {"Unknown Book"}, {false}, {false}, {true});
                 """);
-            baseline.Database.ExecuteSqlInterpolated($"""
+            baseline.Database.ExecuteSql($"""
                 INSERT INTO "History" (
                     "AudiobookId", "AudiobookTitle", "EventType", "Timestamp",
                     "NotificationSent", "Outcome", "CorrelationId")
@@ -149,7 +149,7 @@ public sealed class InfrastructureStartupCompositionExtensionsTests : BaseTests
                     ({historyBookId}, {"History Book"}, {"Added"}, {historyAddedAt},
                      {false}, {(int)HistoryOutcome.Succeeded}, {Guid.NewGuid().ToString("N")});
                 """);
-            baseline.Database.ExecuteSqlInterpolated($"""
+            baseline.Database.ExecuteSql($"""
                 INSERT INTO "AudiobookFiles" ("AudiobookId", "CreatedAt")
                 VALUES
                     ({historyBookId}, {misleadingEarlierFileAt}),

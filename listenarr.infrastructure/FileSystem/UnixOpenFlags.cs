@@ -46,6 +46,11 @@ internal static class UnixOpenFlags
         return LinuxNonBlocking | noFollow | LinuxCloseOnExec;
     }
 
+    // The nonblocking bit used by OpenReadNoFollow, so a regular file can clear it
+    // after open once the file type is known.
+    internal static int NonBlockingFlag() =>
+        IsMacOSHost() ? MacNonBlocking : LinuxNonBlocking;
+
     internal static int CreateReadWriteExclusiveNoFollow()
     {
         if (IsMacOSHost())

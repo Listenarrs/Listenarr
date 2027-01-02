@@ -5,17 +5,17 @@
 Before making code, dependency, workflow, or documentation changes, review and follow `CONTRIBUTING.md`, `BACKEND_ARCHITECTURE.md`, `.github/RULES.md`, and the primary AI guidance files. Repository-specific guidance takes precedence over generic provider guidance.
 
 ## Overview
-Listenarr is a C# .NET 10.0 audiobook management system with Vue.js 3 frontend. See [copilot-instructions.md](copilot-instructions.md) for complete details.
+Listenarr is a C# .NET 11.0 audiobook management system with Vue.js 3 frontend. See [copilot-instructions.md](copilot-instructions.md) for complete details.
 
 ## Quick Start
 - **Run**: `npm run dev` from repository root
-- **Tech**: .NET 10.0, Vue 3, TypeScript, Pinia, EF Core, SQLite, SignalR
+- **Tech**: .NET 11.0, Vue 3, TypeScript, Pinia, EF Core, SQLite, SignalR
 - **Development database**: `.env/development/config/database/listenarr.db`
 - **Development logs**: `.env/development/config/logs/listenarr-YYYYMMDD.log`
 
 ## Critical Patterns
 
-### Backend (.NET 10.0)
+### Backend (.NET 11.0)
 1. **Download Status**: Always set `Status = DownloadStatus.Moved` after import
 2. **File Checks**: Verify `File.Exists(f.Path)` for wanted status (3 locations)
 3. **Authentication**: Transmission (409/session-id retry), qBittorrent (cookies)

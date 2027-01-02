@@ -8,14 +8,14 @@ Before making code, dependency, workflow, or documentation changes, review and f
 
 ## Project Overview
 
-Listenarr is an automated audiobook collection management system built as a full-stack application with a C# .NET 10 backend API and Vue.js 3 frontend. The project follows a monorepo structure with integrated build processes.
+Listenarr is an automated audiobook collection management system built as a full-stack application with a C# .NET 11 backend API and Vue.js 3 frontend. The project follows a monorepo structure with integrated build processes.
 
 **Core Purpose**: Search multiple APIs for audiobook torrents/NZBs, manage downloads via popular clients (qBittorrent, Transmission, SABnzbd, NZBGet), and process files with rich metadata integration.
 
 ## Development Commands
 
 ### Prerequisites
-- .NET 10.0 SDK or later
+- .NET 11.0 SDK or later
 - Node.js 26.x (26.12.1 or later) (specified in `fe/package.json` engines)
 
 ### Common Development Tasks
@@ -104,7 +104,7 @@ The API's `.csproj` contains MSBuild targets that automatically:
 
 This produces a single deployment artifact containing both backend and frontend.
 
-### Backend Architecture (.NET 10 Web API)
+### Backend Architecture (.NET 11 Web API)
 
 **Service-Oriented Architecture** with dependency injection:
 
@@ -290,6 +290,6 @@ This produces a single deployment artifact containing both backend and frontend.
 - Check that files actually exist on disk, not just in database
 
 ### Build Errors
-- Ensure running .NET 10.0 SDK and Node.js 26.x (26.12.1 or later)
+- Ensure running .NET 11.0 SDK and Node.js 26.x (26.12.1 or later)
 - Clear node_modules and run `npm install` in `fe/` directory
 - Clean solution: `dotnet clean` then `dotnet build`

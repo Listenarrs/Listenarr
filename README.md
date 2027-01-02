@@ -161,7 +161,7 @@ chmod +x Listenarr.Api
 For custom deployments or when you need to build from source:
 
 **Prerequisites:**
-- .NET 10.0 Runtime or later (for framework-dependent deployments)
+- .NET 11.0 Runtime or later (for framework-dependent deployments)
 - Node.js 26.x (26.12.1 or later) (for Discord bot)
 - Set `LISTENARR_PUBLIC_URL` environment variable to your production domain
 
@@ -169,7 +169,7 @@ For custom deployments or when you need to build from source:
 ```bash
 # Build self-contained executable for your platform
 dotnet publish listenarr.api/Listenarr.Api.csproj -c Release -r win-x64 --self-contained
-cd ./bin/Release/net10.0/win-x64/publish
+cd ./bin/Release/net11.0/win-x64/publish
 ./Listenarr.Api.exe
 ```
 
@@ -177,7 +177,7 @@ cd ./bin/Release/net10.0/win-x64/publish
 ```bash
 # Requires .NET Runtime installed on target system
 dotnet publish listenarr.api/Listenarr.Api.csproj -c Release
-cd ./bin/Release/net10.0/publish
+cd ./bin/Release/net11.0/publish
 dotnet Listenarr.Api.dll
 ```
 
@@ -195,7 +195,7 @@ LISTENARR_URL=http://localhost:4545 node index.js
 If you prefer to run the services separately:
 
 **Prerequisites:**
-- .NET 10.0 SDK or later
+- .NET 11.0 SDK or later
 - Node.js 26.x (26.12.1 or later)
 
 **Install dependencies:**
@@ -321,7 +321,7 @@ Got a great idea? Throw it up on [Discussions](https://github.com/Listenarrs/Lis
 ### Backend
 - **ASP.NET Core** - Web API framework
 - **Entity Framework Core** - Database ORM with SQLite
-- **C#** with .NET 10.0+
+- **C#** with .NET 11.0+
 
 ### Frontend
 - **Vue 3** - Progressive JavaScript framework
@@ -434,7 +434,7 @@ For complete API documentation, see our [API Reference](https://github.com/Liste
 
 ### Prerequisites
 
-- .NET 10.0 SDK or later
+- .NET 11.0 SDK or later
 - Node.js 26.x (26.12.1 or later)
 - npm (comes with Node.js)
 

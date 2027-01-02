@@ -14,15 +14,15 @@ Before making code, dependency, workflow, or documentation changes, review and f
 Repository-specific guidance takes precedence over general examples in this file. Keep infrastructure-shaped dependencies out of `listenarr.application`; define application-owned ports there and implement adapters in infrastructure/API.
 
 ## Overview
-Listenarr is a C# .NET 10.0 audiobook management system with Vue.js 3 frontend. See [copilot-instructions.md](copilot-instructions.md) for complete details.
+Listenarr is a C# .NET 11.0 audiobook management system with Vue.js 3 frontend. See [copilot-instructions.md](copilot-instructions.md) for complete details.
 
 ## Quick Start
 - **Run**: `npm run dev` from repository root
-- **Tech Stack**: .NET 10.0, Vue 3, TypeScript, Pinia, EF Core, SQLite, SignalR
+- **Tech Stack**: .NET 11.0, Vue 3, TypeScript, Pinia, EF Core, SQLite, SignalR
 - **Development database**: `.env/development/config/database/listenarr.db`
 - **Development logs**: `.env/development/config/logs/listenarr-YYYYMMDD.log`
 
-## Critical Backend Patterns (.NET 10.0)
+## Critical Backend Patterns (.NET 11.0)
 1. **Download Status Lifecycle**: Always set `Status = DownloadStatus.Moved` after import (8 locations in CompletedDownloadProcessor.cs)
 2. **File Existence Validation**: Check `File.Exists(f.Path)` in wanted queries (3 locations)
 3. **Download Client Auth**: Transmission uses 409/session-id retry; qBittorrent uses cookies
