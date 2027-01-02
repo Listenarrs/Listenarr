@@ -33,6 +33,7 @@ namespace Listenarr.Application.Downloads.Common
         IRemotePathMappingService remotePathMappingService,
         IDownloadClientAdapterFactory factory,
         IFileSystem fileSystem,
+        IFileContentSampler contentSampler,
         IFileSystemSemanticsResolver semanticsResolver,
         ILogger<DownloadClientGateway> logger) : IDownloadClientGateway
     {
@@ -256,7 +257,7 @@ namespace Listenarr.Application.Downloads.Common
 
                 QueueItemConverter.UpdateFromQueueItem(download, item);
                 await RecordedTorrentContent.RecordAsync(download, item, clientListedIds.Contains(item.Id),
-                    isExplicitCompletedState || (amountLeft == 0 && item.Progress >= 100 && normalizedState is not ("error" or "failed" or "failure")), fileSystem, logger, ct);
+                    isExplicitCompletedState || (amountLeft == 0 && item.Progress >= 100 && normalizedState is not ("error" or "failed" or "failure")), fileSystem, contentSampler, logger, ct);
                 updatedIds.Add(download.Id);
             }
 
@@ -372,7 +373,7 @@ namespace Listenarr.Application.Downloads.Common
                 return item;
             }
 
-            var files = await RecordedTorrentContent.ResolveFilesAsync(download, recordedPath, fileSystem, logger, ct);
+            var files = await RecordedTorrentContent.ResolveFilesAsync(download, recordedPath, fileSystem, contentSampler, logger, ct);
             if (files == null)
             {
                 logger.LogWarning(

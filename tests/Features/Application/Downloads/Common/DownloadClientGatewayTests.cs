@@ -72,6 +72,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Common
                 _provider.GetRequiredService<IRemotePathMappingService>(),
                 _provider.GetRequiredService<IDownloadClientAdapterFactory>(),
                 _provider.GetRequiredService<IFileSystem>(),
+                _provider.GetRequiredService<IFileContentSampler>(),
                 _provider.GetRequiredService<IFileSystemSemanticsResolver>(),
                 logs);
             var item = await gateway.GetQueueItemAsync(client,
@@ -466,6 +467,7 @@ namespace Listenarr.Tests.Features.Application.Downloads.Common
                 mapping.Object,
                 factory.Object,
                 _provider.GetRequiredService<IFileSystem>(),
+                _provider.GetRequiredService<IFileContentSampler>(),
                 resolver.Object,
                 _provider.GetRequiredService<ILogger<DownloadClientGateway>>());
 

@@ -56,6 +56,7 @@ namespace Listenarr.Application.Downloads.Common
             bool clientListedFiles,
             bool isComplete,
             IFileSystem fileSystem,
+            IFileContentSampler sampler,
             ILogger logger,
             CancellationToken ct)
         {
@@ -100,7 +101,7 @@ namespace Listenarr.Application.Downloads.Common
 
             if (LocateFiles(download, item.ContentPath) is { } files)
             {
-                await TorrentContentFingerprint.RecordAsync(download, files, fileSystem, logger, ct);
+                await TorrentContentFingerprint.RecordAsync(download, files, fileSystem, sampler, logger, ct);
             }
             else
             {
@@ -118,13 +119,14 @@ namespace Listenarr.Application.Downloads.Common
             Download download,
             string contentPath,
             IFileSystem fileSystem,
+            IFileContentSampler sampler,
             ILogger logger,
             CancellationToken ct)
         {
             var files = LocateFiles(download, contentPath);
             return files != null
                 && files.TrueForAll(file => fileSystem.FileExists(file.Path))
-                && await TorrentContentFingerprint.MatchesAsync(download, files, fileSystem, logger, ct)
+                && await TorrentContentFingerprint.MatchesAsync(download, files, fileSystem, sampler, logger, ct)
                 ? [.. files.Select(file => file.Path)]
                 : null;
         }

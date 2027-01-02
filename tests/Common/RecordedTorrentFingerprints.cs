@@ -10,10 +10,12 @@ namespace Listenarr.Tests.Common
     {
         public static async Task AddAsync(Download download, params (string Name, string Path)[] files)
         {
+            var disk = new LocalFileSystem();
             await TorrentContentFingerprint.RecordAsync(
                 download,
                 [.. files.Select(file => new RecordedTorrentFile(file.Name, file.Path))],
-                new LocalFileSystem(),
+                disk,
+                new FileContentSampler(disk),
                 NullLogger.Instance,
                 CancellationToken.None);
             Assert.NotNull(download.GetMetadataString(Download.ClientContentFingerprintsMetadataKey));

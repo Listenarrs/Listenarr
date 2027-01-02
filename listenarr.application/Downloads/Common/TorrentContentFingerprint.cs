@@ -15,8 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
-using System.Buffers.Binary;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
@@ -26,17 +24,8 @@ namespace Listenarr.Application.Downloads.Common
     /// What a poll saw of each recorded file while the client still listed the torrent, so a
     /// different file that later takes its name is not mistaken for the torrent's own.
     /// </summary>
-    /// <remarks>
-    /// The digest covers a file's length and five samples of it, not all of it, because a monitor
-    /// poll takes it and audiobooks are large files that are often on network storage. A change
-    /// that keeps the length and the write time and misses every sample is not detected. A file of
-    /// at most <see cref="SampleCount"/> times <see cref="SampleSize"/> bytes is digested whole.
-    /// </remarks>
     internal static class TorrentContentFingerprint
     {
-        private const int SampleSize = 64 * 1024;
-        private const int SampleCount = 5;
-
         // Some filesystems keep write times to two seconds, so a remount may round a recorded time.
         private static readonly TimeSpan WriteTimeTolerance = TimeSpan.FromSeconds(2);
 
@@ -51,6 +40,7 @@ namespace Listenarr.Application.Downloads.Common
             Download download,
             IReadOnlyCollection<RecordedTorrentFile> files,
             IFileSystem fileSystem,
+            IFileContentSampler sampler,
             ILogger logger,
             CancellationToken ct)
         {
@@ -71,7 +61,7 @@ namespace Listenarr.Application.Downloads.Common
                         && earlier.Length == length && earlier.LastWriteTimeUtc == lastWriteTimeUtc
                         ? earlier
                         : null;
-                    var fingerprint = unchanged ?? await TakeAsync(file, fileSystem, ct);
+                    var fingerprint = unchanged ?? await TakeAsync(file, sampler, ct);
                     if (fingerprint == null)
                     {
                         return;
@@ -102,6 +92,7 @@ namespace Listenarr.Application.Downloads.Common
             Download download,
             IReadOnlyCollection<RecordedTorrentFile> files,
             IFileSystem fileSystem,
+            IFileContentSampler sampler,
             ILogger logger,
             CancellationToken ct)
         {
@@ -122,7 +113,7 @@ namespace Listenarr.Application.Downloads.Common
                         return false;
                     }
 
-                    var current = await TakeAsync(file, fileSystem, ct);
+                    var current = await sampler.SampleAsync(file.Path, ct);
                     if (current == null || !string.Equals(current.Digest, recorded.Digest, StringComparison.Ordinal))
                     {
                         return false;
@@ -141,55 +132,13 @@ namespace Listenarr.Application.Downloads.Common
             }
         }
 
-        // Null when the file changed while it was read, or is a link: a link's length and write time
-        // are its own, so they would not show that the file it points to was replaced.
-        private static async Task<FileFingerprint?> TakeAsync(RecordedTorrentFile file, IFileSystem fileSystem, CancellationToken ct)
-        {
-            if (fileSystem.IsReparsePoint(file.Path))
-            {
-                return null;
-            }
-
-            var before = Stat(file.Path, fileSystem);
-            var digest = await DigestAsync(file.Path, before.Length, fileSystem, ct);
-            return Stat(file.Path, fileSystem) == before
-                ? new FileFingerprint(file.Name, before.Length, before.LastWriteTimeUtc, digest)
+        private static async Task<FileFingerprint?> TakeAsync(RecordedTorrentFile file, IFileContentSampler sampler, CancellationToken ct) =>
+            await sampler.SampleAsync(file.Path, ct) is { } sample
+                ? new FileFingerprint(file.Name, sample.Length, sample.LastWriteTimeUtc, sample.Digest)
                 : null;
-        }
 
         private static (long Length, DateTime LastWriteTimeUtc) Stat(string path, IFileSystem fileSystem) =>
             (fileSystem.GetFileLength(path), fileSystem.GetLastWriteTimeUtc(path));
-
-        private static async Task<string> DigestAsync(string path, long length, IFileSystem fileSystem, CancellationToken ct)
-        {
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[SampleSize];
-            BinaryPrimitives.WriteInt64LittleEndian(buffer, length);
-            hash.AppendData(buffer, 0, sizeof(long));
-
-            await using var stream = fileSystem.OpenSharedRead(path);
-            foreach (var offset in GetSampleOffsets(length))
-            {
-                var count = (int)Math.Min(SampleSize, length - offset);
-                stream.Position = offset;
-                await stream.ReadExactlyAsync(buffer.AsMemory(0, count), ct);
-                hash.AppendData(buffer, 0, count);
-            }
-
-            return Convert.ToHexString(hash.GetHashAndReset());
-        }
-
-        private static IEnumerable<long> GetSampleOffsets(long length)
-        {
-            if (length > SampleCount * SampleSize)
-            {
-                return [0, length / 4, length / 2, length / 4 * 3, length - SampleSize];
-            }
-
-            return Enumerable.Range(0, SampleCount)
-                .Select(index => (long)index * SampleSize)
-                .Where(offset => offset < length);
-        }
 
         private static bool HasSameNames(
             Dictionary<string, FileFingerprint> known,
