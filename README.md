@@ -190,6 +190,18 @@ dotnet Listenarr.Api.dll
 **Service will be available at:**
 - Web App: http://localhost:4545 (or your configured port)
 LISTENARR_URL=http://localhost:4545 node index.js
+
+### Browser updates
+
+On HTTPS or localhost, the production app caches its interface for offline use. Library data,
+searches and audio streams still require the server. After a deployment, save edits in every
+open Listenarr tab before accepting the update. Accepting in one tab reloads all controlled
+tabs. Declining keeps the current interface until the update is accepted or all tabs close.
+
+If you roll back to a release without a service worker and the old interface persists, save
+your work, close other Listenarr tabs and unregister the Listenarr worker for this site in
+your browser's developer tools. Reload the page with the server online.
+
 ### Manual Setup
 
 If you prefer to run the services separately:

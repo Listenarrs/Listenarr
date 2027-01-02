@@ -287,6 +287,8 @@ listenarr.api/UsersRobbieDocumentsGitHubListenarr*
 listenarr.api/wwwroot/assets/
 listenarr.api/wwwroot/fonts/
 listenarr.api/wwwroot/index.html
+listenarr.api/wwwroot/sw.js
+listenarr.api/wwwroot/workbox-*.js
 listenarr.api/wwwroot/*.map
 listenarr.api/wwwroot/assets/**
 listenarr.api/config/appsettings/appsettings.json

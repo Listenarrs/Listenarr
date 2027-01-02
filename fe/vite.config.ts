@@ -1,13 +1,18 @@
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import type { ServerResponse } from 'node:http'
 
 import { defineConfig } from 'vite'
 import type { PluginOption, UserConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { VitePWA } from 'vite-plugin-pwa'
 import { visualizer } from 'rollup-plugin-visualizer'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }): UserConfig => {
+  let outputDirectory: string
   const analyzeBundle =
     mode === 'analysis' ||
     process.env.LISTENARR_BUNDLE_ANALYZE === 'true' ||
@@ -21,6 +26,47 @@ export default defineConfig(({ mode }): UserConfig => {
     cacheDir: process.env.LISTENARR_E2E_VITE_CACHE_DIR,
     plugins: [
       vue(),
+      {
+        name: 'listenarr-precache-output',
+        configResolved(config) {
+          outputDirectory = resolve(config.root, config.build.outDir)
+        },
+      },
+      // Service worker for installability (Add to Home Screen / desktop Install) + an
+      // offline app shell. Reuses the existing /site.webmanifest (manifest: false), so this
+      // only adds the SW + registration. Audio streams and the API are never cached.
+      VitePWA({
+        registerType: 'prompt',
+        injectRegister: null,
+        manifest: false,
+        strategies: 'injectManifest',
+        srcDir: fileURLToPath(new URL('./src', import.meta.url)),
+        filename: 'sw.ts',
+        injectManifest: {
+          rollupFormat: 'iife',
+          // A revision identifies a cache key. Response integrity also rejects
+          // a mixed deployment or proxy login page during installation.
+          manifestTransforms: [
+            async (entries) => ({
+              manifest: await Promise.all(
+                entries.map(async (entry) => {
+                  const content = await readFile(resolve(outputDirectory, entry.url))
+                  const hash = createHash('sha384').update(content).digest('base64')
+                  return { ...entry, integrity: 'sha384-' + hash }
+                }),
+              ),
+            }),
+          ],
+          globPatterns: [
+            'index.html',
+            'site.webmanifest',
+            '*.{ico,png,svg}',
+            'assets/**/*.{js,css,png,svg,woff2,ttf}',
+            'fonts/**/*.{ttf,woff2}',
+          ],
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        },
+      }),
       ...(analyzeBundle
         ? [
             visualizer({
