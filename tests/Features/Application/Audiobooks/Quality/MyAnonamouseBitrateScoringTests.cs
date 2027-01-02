@@ -33,13 +33,13 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Quality
     {
         private const string BookTitle = "A Princess of Mars";
 
-        private static SearchResult ParseOne(string tags, string? filetype = null, string description = "Read in full.")
+        private static SearchResult ParseOne(string tags, string? filetype = null, string description = "Read in full.", string title = BookTitle)
         {
             var payload = JsonSerializer.Serialize(new
             {
                 data = new[] { new
                 {
-                    id = "1", title = BookTitle, author_info = "{\"1\":\"Edgar Rice Burroughs\"}",
+                    id = "1", title, author_info = "{\"1\":\"Edgar Rice Burroughs\"}",
                     tags, filetype, description, size = 209715200, seeders = 5
                 } }
             });
@@ -71,8 +71,9 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Quality
         [InlineData("OPUS 64kbps", null, "OPUS", "OPUS 64kbps")]
         [InlineData("64kbps", "m4b", "M4B", "AAC 64kbps")]
         [InlineData("MP3 64kbps", null, "MP3", "MP3 64kbps")]
-        // Description text that merely contains a codec word changes Format (unchanged behaviour) but not the declared MP3 label.
-        [InlineData("MP3 128kbps", null, "AAC", "MP3 128kbps", "Isaac reads every chapter.")]
+        // Letters inside another word name no codec, so the declared MP3 stands.
+        [InlineData("MP3 128kbps", null, "MP3", "MP3 128kbps", "Isaac reads every chapter.")]
+        // Description text that names a codec as a word changes Format (unchanged behaviour) but not the declared MP3 label.
         [InlineData("MP3 128kbps", null, "OPUS", "MP3 128kbps", "A magnum opus")]
         // Tags that name no codec declare nothing, so the codec the description names labels the bitrate.
         [InlineData("64kbps", null, "AAC", "AAC 64kbps", "Encoded as AAC 64kbps")]
@@ -96,6 +97,79 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Quality
             Assert.Equal(expectedFormat, result.Format);
             Assert.Equal(expectedQuality, result.Quality);
             Assert.False(score.IsRejected, $"A {tags} release must be accepted: {string.Join("; ", score.RejectionReasons)}");
+        }
+
+        [Theory]
+        [InlineData("", "aacplus")]
+        [InlineData("HE-AACv2", null)]
+        [InlineData("HE-AACv2 64kbps", null)]
+        // Control: the plain spelling.
+        [InlineData("AAC", null)]
+        [InlineData("AAC 64kbps", null)]
+        public async Task ADeclaredAacVariant_IsStillAac_AndIsRefusedByAnMp3OnlyProfile(string tags, string? filetype)
+        {
+            var profile = Profile(("MP3 320kbps", true), ("MP3 64kbps", true));
+            var service = new QualityProfileService(Mock.Of<IQualityProfileRepository>(), NullLogger<QualityProfileService>.Instance);
+
+            var result = ParseOne(tags, filetype);
+            var score = await service.ScoreSearchResult(result, profile);
+
+            Assert.Equal("AAC", result.Format);
+            Assert.True(score.IsRejected, $"{result.Quality ?? result.Format} must be refused");
+        }
+
+        [Theory]
+        [InlineData(BookTitle, "Read by Isaac, in full.")]
+        [InlineData(BookTitle + " - Isaac", "Read in full.")]
+        [InlineData(BookTitle, "Read by Isaac, in full. 64kbps")]
+        // A codec named as a word is a guess here, and the rate beside it is one the profile allows.
+        [InlineData(BookTitle, "The author's magnum opus, read in full. 64kbps")]
+        public async Task ACodecGuessedFromText_DoesNotRefuseARelease(string title, string description)
+        {
+            var profile = Profile(("MP3 320kbps", true), ("MP3 64kbps", true));
+            var service = new QualityProfileService(Mock.Of<IQualityProfileRepository>(), NullLogger<QualityProfileService>.Instance);
+
+            var guessed = await service.ScoreSearchResult(ParseOne("", description: description, title: title), profile);
+            // Control: the same text with the codec in the tags is refused.
+            var declared = await service.ScoreSearchResult(ParseOne("OPUS", description: description, title: title), profile);
+
+            Assert.False(guessed.IsRejected, string.Join("; ", guessed.RejectionReasons));
+            Assert.True(declared.IsRejected, "A tagged OPUS release must still be refused");
+        }
+
+        [Theory]
+        [InlineData("", false)]
+        // Control: with the codec in the tags the same round trip is refused.
+        [InlineData("OPUS", true)]
+        public async Task TheManualSearchShape_CarriesWhetherTheFormatWasGuessed(string tags, bool refused)
+        {
+            // Manual search gets IndexerResultDto, which has a filetype but no quality, and sends it back to be scored.
+            var dto = SearchResultConverters.ToIndexerResultDto(
+                SearchResultConverters.ToIndexerSearchResult(ParseOne(tags, description: "The author's magnum opus, read in full.")));
+            var sentBack = new SearchResult { Title = dto.Title, Format = dto.FileType!, FormatOrigin = dto.FormatOrigin, DownloadType = "torrent", Seeders = 5, Language = "English" };
+            var service = new QualityProfileService(Mock.Of<IQualityProfileRepository>(), NullLogger<QualityProfileService>.Instance);
+
+            var score = await service.ScoreSearchResult(sentBack, Profile(("MP3 320kbps", true)));
+
+            Assert.Equal("OPUS", dto.FileType);
+            Assert.Equal(refused, score.IsRejected);
+        }
+
+        [Fact]
+        public async Task TheMp3Default_IsNotADeclaration_AndRefusesNothing()
+        {
+            // The parser answers MP3 when nothing names a codec.
+            var profile = Profile(("AAC 128kbps", true), ("MP3 128kbps", false));
+            var service = new QualityProfileService(Mock.Of<IQualityProfileRepository>(), NullLogger<QualityProfileService>.Instance);
+
+            var unnamed = ParseOne("");
+            var unnamedScore = await service.ScoreSearchResult(unnamed, profile);
+            // Control: a filetype that names MP3 is refused by the same profile.
+            var declaredScore = await service.ScoreSearchResult(ParseOne("", "mp3"), profile);
+
+            Assert.Equal("MP3", unnamed.Format);
+            Assert.False(unnamedScore.IsRejected, string.Join("; ", unnamedScore.RejectionReasons));
+            Assert.True(declaredScore.IsRejected, "A declared MP3 must still be refused");
         }
     }
 }

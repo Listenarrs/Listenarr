@@ -90,6 +90,16 @@ public static class SearchResultAttributeParser
         @"(?<![\p{L}\p{N}])(?:mp3|cbr|vbr|abr)(?![\p{L}\p{N}])",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // Letters on either side make it part of another word, apart from the suffixes AAC is written
+    // with (aacplus, HE-AACv2). Digits do not: "aac64" still names AAC.
+    private static readonly Regex AacWordPattern = new(
+        @"(?<!\p{L})aac(?:plus|v[12])?(?!\p{L})",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly Regex OpusWordPattern = new(
+        @"(?<!\p{L})opus(?!\p{L})",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     /// <summary>
     /// Returns the highest bitrate tier, in kbps, that <paramref name="text"/> states as a
     /// bitrate, or null when it states none. A number that merely happens to be 64, 128, 192, 256
@@ -127,6 +137,30 @@ public static class SearchResultAttributeParser
             _ => "MP3"
         };
         return $"{family} {kbps}kbps";
+    }
+
+    /// <summary>
+    /// The format free text names, or null when it names none. This is a guess: a title or a
+    /// description is not the indexer declaring a format, so a caller storing the answer marks it
+    /// with <see cref="BaseSearchResult.FormatOrigin"/>. "aac" and "opus" count only as words of
+    /// their own, because "Isaac" and "octopus" carry the same letters.
+    /// </summary>
+    public static string? GuessFormatFromText(string text)
+    {
+        var lowerText = text.ToLowerInvariant();
+
+        if (lowerText.Contains("m4b"))
+            return "M4B";
+        if (lowerText.Contains("flac"))
+            return "FLAC";
+        if (lowerText.Contains("mp3"))
+            return "MP3";
+        if (OpusWordPattern.IsMatch(lowerText))
+            return "OPUS";
+        if (AacWordPattern.IsMatch(lowerText))
+            return "AAC";
+
+        return null;
     }
 
     private static int HighestTier(MatchCollection matches)
@@ -183,9 +217,9 @@ public static class SearchResultAttributeParser
             return "MP3 VBR";
         if (lowerFormat.Contains("ogg vorbis") || lowerFormat.Contains("ogg"))
             return "OGG Vorbis";
-        if (lowerFormat.Contains("opus"))
+        if (OpusWordPattern.IsMatch(lowerFormat))
             return "OPUS";
-        if (lowerFormat.Contains("aac"))
+        if (AacWordPattern.IsMatch(lowerFormat))
             return "AAC";
         if (lowerFormat.Contains("mp3"))
             return "MP3";
@@ -193,23 +227,7 @@ public static class SearchResultAttributeParser
         return "Unknown";
     }
 
-    public static string DetectFormatFromTags(string tags)
-    {
-        var lowerTags = tags.ToLowerInvariant();
-
-        if (lowerTags.Contains("m4b"))
-            return "M4B";
-        if (lowerTags.Contains("flac"))
-            return "FLAC";
-        if (lowerTags.Contains("mp3"))
-            return "MP3";
-        if (lowerTags.Contains("opus"))
-            return "OPUS";
-        if (lowerTags.Contains("aac"))
-            return "AAC";
-
-        return "MP3";
-    }
+    public static string DetectFormatFromTags(string tags) => GuessFormatFromText(tags) ?? "MP3";
 
     public static string? ParseLanguageFromText(string text)
     {

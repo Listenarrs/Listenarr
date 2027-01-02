@@ -68,6 +68,7 @@ namespace Listenarr.Domain.Search
                 SourceLink = result.SourceLink,
                 PublishedDate = result.PublishedDate,
                 Format = result.Format,
+                FormatOrigin = result.FormatOrigin,
                 Score = result.Score,
                 Description = result.Description,
                 Subtitle = result.Subtitle,
@@ -101,6 +102,7 @@ namespace Listenarr.Domain.Search
                 SourceLink = result.SourceLink,
                 PublishedDate = result.PublishedDate,
                 Format = result.Format,
+                FormatOrigin = result.FormatOrigin,
                 Score = result.Score,
                 Size = result.Size,
                 // Only populate peer counts for torrent results; usenet/ddl should not show peers
@@ -142,6 +144,7 @@ namespace Listenarr.Domain.Search
                 SourceLink = result.SourceLink,
                 PublishedDate = result.PublishedDate,
                 Format = result.Format,
+                FormatOrigin = result.FormatOrigin,
                 Score = result.Score,
                 Size = result.Size,
                 Seeders = result.Seeders,
@@ -181,6 +184,7 @@ namespace Listenarr.Domain.Search
                 FileName = result.TorrentFileName,
                 DownloadReference = result.DownloadReference,
                 FileType = string.IsNullOrWhiteSpace(result.Format) ? null : result.Format,
+                FormatOrigin = result.FormatOrigin,
                 Language = NormalizeLanguage(result.Language)
             };
 
@@ -222,6 +226,7 @@ namespace Listenarr.Domain.Search
                 SourceLink = result.SourceLink,
                 PublishedDate = result.PublishedDate,
                 Format = result.Format,
+                FormatOrigin = result.FormatOrigin,
                 Score = result.Score,
                 // Metadata properties
                 Description = result.Description,

@@ -341,18 +341,10 @@ public partial class TorznabNewznabSearchProvider : IIndexerSearchProvider
                         // guess cannot overwrite a value the indexer declared: a book called "Magnum
                         // Opus" with format=mp3 is an MP3, not an OPUS release.
                         var formatDeclared = !string.IsNullOrEmpty(result.Format);
-                        if (!formatDeclared)
+                        if (!formatDeclared && SearchResultAttributeParser.GuessFormatFromText(titleAndDesc) is { } guessedFormat)
                         {
-                            if (titleAndDesc.Contains("m4b"))
-                                result.Format = "M4B";
-                            else if (titleAndDesc.Contains("flac"))
-                                result.Format = "FLAC";
-                            else if (titleAndDesc.Contains("mp3"))
-                                result.Format = "MP3";
-                            else if (titleAndDesc.Contains("opus"))
-                                result.Format = "OPUS";
-                            else if (titleAndDesc.Contains("aac"))
-                                result.Format = "AAC";
+                            result.Format = guessedFormat;
+                            result.FormatOrigin = IdentityEvidenceOrigin.ReleaseNameDerived;
                         }
 
                         // The bitrate in the text is a rate, not a codec: the label takes its codec from the

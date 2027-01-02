@@ -25,6 +25,7 @@ export interface BaseSearchResult {
   sourceLink?: string
   publishedDate: string
   format: string
+  formatOrigin?: string // 'ReleaseNameDerived' when format was guessed from the title or description
   score?: number
 }
 

@@ -601,6 +601,8 @@ async function search() {
             ),
             // Use filetype when available (MP3/M4B/etc), fallback to protocol (torrent/nzb)
             format: String(dto.filetype ?? dto.protocol ?? ''),
+            // Sent back for scoring: a format guessed from the title must not refuse the release
+            formatOrigin: dto.formatOrigin as string | undefined,
             score: 0,
           }))
         } else {

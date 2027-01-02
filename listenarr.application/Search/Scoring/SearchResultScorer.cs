@@ -327,17 +327,18 @@ namespace Listenarr.Application.Search.Scoring
                     // Only the release that declared neither is genuinely unclassified, and that
                     // one stays in the pool carrying the missing-quality penalty below.
                     //
-                    // Both gates are only as good as whatever classified the release. For Torznab
-                    // that is the Torznab parsers. Neither Quality nor Format comes from a bare
-                    // text scan any more where the indexer declared an attribute: the scan only
-                    // fills what the attributes left empty. Neither gate reads a title itself, and
-                    // neither can tell a parsed title apart from a declared attribute, so that
-                    // precedence has to hold in the parser.
+                    // A format guessed from the title or description is not a declaration, and this
+                    // gate does not refuse on it: a book described as a "magnum opus" is not an OPUS
+                    // release. The parsers mark a guess with FormatOrigin. Only the format is let
+                    // through. A title that says FLAC, or M4B with no rate, also gets that as its
+                    // quality label, and the quality gate below still refuses on it.
                     //
                     // DetectFormatFromTitle can also write into normalizedFormat, but only under
                     // isNzb, and this branch is torrent-only. Anyone hoisting these gates out of
                     // the isNzb branch inherits that second title-to-veto path.
-                    if (!string.IsNullOrEmpty(normalizedFormat) && QualityGate.Refuses(normalizedFormat, profile))
+                    if (!string.IsNullOrEmpty(normalizedFormat)
+                        && !IsFormatGuessed(searchResult)
+                        && QualityGate.Refuses(normalizedFormat, profile))
                     {
                         score.TotalScore += QualityNotAllowedPenalty;
                         score.ScoreBreakdown["QualityNotAllowed"] = QualityNotAllowedPenalty;
@@ -366,7 +367,7 @@ namespace Listenarr.Application.Search.Scoring
                     // the allowed set made the flag inert for any label containing a default
                     // preferred token: every MP3 rung, FLAC and M4B. Only the seeded "AAC ...kbps"
                     // rungs escaped it.
-                    if (QualityGate.Refuses(normalizedQuality, profile))
+                    if (RefusesQuality(searchResult, normalizedQuality, profile))
                     {
                         score.TotalScore += QualityNotAllowedPenalty;
                         score.ScoreBreakdown["QualityNotAllowed"] = QualityNotAllowedPenalty;

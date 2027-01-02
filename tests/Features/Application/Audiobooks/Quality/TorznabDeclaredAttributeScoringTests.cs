@@ -51,7 +51,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Quality
 
         public static TheoryData<string> Parsers => new() { "application", "infrastructure" };
 
-        private static string Feed(string title, string description, string format)
+        private static string Feed(string title, string description, string? format, string? filetype = null)
             => $@"<?xml version=""1.0""?>
 <rss>
   <channel>
@@ -60,12 +60,16 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Quality
       <guid>fixture-guid</guid>
       <pubDate>Mon, 01 Jan 2025 00:00:00 +0000</pubDate>
       <description>{description}</description>
-      <torznab:attr xmlns:torznab=""http://torznab.com/schemas/2015/feed"" name=""format"" value=""{format}"" />
+      {Attribute("filetype", filetype)}
+      {Attribute("format", format)}
       <torznab:attr xmlns:torznab=""http://torznab.com/schemas/2015/feed"" name=""seeders"" value=""5"" />
       <enclosure url=""https://example.invalid/fixture.torrent"" length=""209715200"" />
     </item>
   </channel>
 </rss>";
+
+        private static string Attribute(string name, string? value)
+            => value == null ? "" : $@"<torznab:attr xmlns:torznab=""http://torznab.com/schemas/2015/feed"" name=""{name}"" value=""{value}"" />";
 
         private static async Task<SearchResult> ParseOne(string parser, string xml)
         {
@@ -233,5 +237,86 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Quality
             Assert.Equal(expectedQuality, result.Quality);
             Assert.False(score.IsRejected, $"A declared {declared} release must be accepted: {string.Join("; ", score.RejectionReasons)}");
         }
+
+        public static TheoryData<string, string, string> TextsWithACodecInsideAWord()
+        {
+            var data = new TheoryData<string, string, string>();
+            foreach (var parser in new[] { "application", "infrastructure" })
+            {
+                data.Add(parser, BookTitle, "Read by Isaac, in full.");
+                data.Add(parser, $"{BookTitle} - Isaac", "Read in full.");
+                data.Add(parser, BookTitle, "Read by Isaac, in full. 64kbps");
+                data.Add(parser, BookTitle, "Two octopuses on the cover.");
+            }
+
+            return data;
+        }
+
+        [Theory]
+        [MemberData(nameof(TextsWithACodecInsideAWord))]
+        public async Task CodecLettersInsideAnotherWord_GuessNoFormat_AndRefuseNothing(string parser, string title, string description)
+        {
+            var result = await ParseOne(parser, Feed(title, description, null));
+            var score = await CreateService().ScoreSearchResult(result, Mp3OnlyProfile());
+
+            Assert.True(string.IsNullOrEmpty(result.Format), $"Guessed {result.Format}");
+            Assert.False(score.IsRejected, string.Join("; ", score.RejectionReasons));
+        }
+
+        [Theory]
+        [InlineData("application", "opus", "The author&apos;s magnum opus, read in full.")]
+        [InlineData("infrastructure", "opus", "The author&apos;s magnum opus, read in full.")]
+        [InlineData("application", "aac", "Encoded as aac, read in full.")]
+        [InlineData("infrastructure", "aac", "Encoded as aac, read in full.")]
+        [InlineData("application", "opus", "The author&apos;s magnum opus, read in full. 64kbps")]
+        [InlineData("infrastructure", "opus", "The author&apos;s magnum opus, read in full. 64kbps")]
+        [InlineData("application", "aac", "Encoded as aac 64kbps, read in full.")]
+        [InlineData("infrastructure", "aac", "Encoded as aac 64kbps, read in full.")]
+        public async Task OnlyADeclaredFormatRefuses_AGuessedOneDoesNot(string parser, string codec, string description)
+        {
+            var service = CreateService();
+
+            var guessed = await ParseOne(parser, Feed(BookTitle, description, null));
+            // Control: the same text with the codec declared is refused, so the gate is there.
+            var declared = await ParseOne(parser, Feed(BookTitle, description, codec));
+
+            var guessedScore = await service.ScoreSearchResult(guessed, Mp3OnlyProfile());
+            var declaredScore = await service.ScoreSearchResult(declared, Mp3OnlyProfile());
+
+            Assert.Equal(codec.ToUpperInvariant(), guessed.Format);
+            Assert.Equal(guessed.Format, declared.Format);
+            Assert.False(guessedScore.IsRejected, string.Join("; ", guessedScore.RejectionReasons));
+            Assert.True(declaredScore.IsRejected, $"A declared {codec} must still be refused");
+        }
+
+        [Theory]
+        [MemberData(nameof(Parsers))]
+        public async Task AGuessedCodec_DoesNotHideARateTheProfileRefuses(string parser)
+        {
+            // The codec is a guess but the rate is stated, and every 64kbps rung is unticked.
+            var profile = Profile(("MP3 320kbps", true), ("MP3 64kbps", false), ("AAC 64kbps", false));
+
+            var result = await ParseOne(parser, Feed(BookTitle, "Encoded as aac 64kbps, read in full.", null));
+            var score = await CreateService().ScoreSearchResult(result, profile);
+
+            Assert.True(score.IsRejected, $"{result.Quality} must be refused");
+        }
+
+        [Theory]
+        [MemberData(nameof(Parsers))]
+        public async Task AGuessedCodec_StillLabelsTheRate_AndIsAcceptedOnItsOwnRung(string parser)
+        {
+            var profile = Profile(("AAC 128kbps", true), ("MP3 128kbps", false));
+
+            var result = await ParseOne(parser, Feed(BookTitle, "Encoded as aac 128kbps, read in full.", null));
+            var score = await CreateService().ScoreSearchResult(result, profile);
+
+            Assert.Equal("AAC 128kbps", result.Quality);
+            Assert.False(score.IsRejected, string.Join("; ", score.RejectionReasons));
+        }
+
+        // Saved from the UI with only MP3 switched on: no AAC or OPUS rung, no preferred format.
+        private static QualityProfile Mp3OnlyProfile()
+            => Profile(("MP3 320kbps", true), ("MP3 128kbps", true), ("MP3 64kbps", true));
     }
 }
