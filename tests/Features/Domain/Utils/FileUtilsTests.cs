@@ -1328,7 +1328,7 @@ namespace Listenarr.Tests.Features.Domain.Utils
             Assert.Equal(
                 [
                     ".aac", ".aif", ".aiff", ".alac", ".ape", ".flac", ".m4a",
-                    ".m4b", ".mp3", ".ogg", ".opus", ".wav", ".wma", ".wv"
+                    ".m4b", ".mka", ".mp3", ".ogg", ".opus", ".wav", ".wma", ".wv"
                 ],
                 FileUtils.AudioExtensions.Order(StringComparer.Ordinal).ToArray());
 
@@ -1336,7 +1336,7 @@ namespace Listenarr.Tests.Features.Domain.Utils
             Assert.False(FileUtils.IsAudioFile("Target Book.mp4"));
             Assert.False(FileUtils.IsAudioFile("Target Book.MP4"));
 
-            foreach (var accepted in new[] { ".m4b", ".m4a", ".mp3", ".flac" })
+            foreach (var accepted in new[] { ".m4b", ".m4a", ".mp3", ".flac", ".mka" })
             {
                 Assert.Contains(accepted, FileUtils.AudioExtensions);
                 Assert.True(FileUtils.IsAudioFile($"Target Book{accepted}"), accepted);
@@ -1366,7 +1366,7 @@ namespace Listenarr.Tests.Features.Domain.Utils
             Assert.False(FileUtils.IsAudioFile("Target Book.mp4"));
 
             // The always-audio containers are not ambiguous and never take the probe path.
-            foreach (var alwaysAudio in new[] { ".m4b", ".m4a", ".mp3", ".flac" })
+            foreach (var alwaysAudio in new[] { ".m4b", ".m4a", ".mp3", ".flac", ".mka" })
             {
                 Assert.False(FileUtils.IsAmbiguousAudioContainer($"Target Book{alwaysAudio}"), alwaysAudio);
             }
