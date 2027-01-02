@@ -113,6 +113,74 @@ namespace Listenarr.Tests.Features.Infrastructure.Notifications.Delivery
                 probe.PostedUrls);
         }
 
+        [Theory]
+        [InlineData(false, "[book-completed] A Princess of Mars")]
+        [InlineData(true, "[Failed] A Princess of Mars")]
+        public async Task DownloadOutcome_NamesTheBookInTheMessage(bool failed, string expected)
+        {
+            var trigger = failed ? NotificationTriggers.DownloadFailed : NotificationTriggers.BookCompleted;
+            var settings = new ApplicationSettings
+            {
+                WebhookUrl = string.Empty,
+                EnabledNotificationTriggers = [],
+                Webhooks = [WebhookDispatchProbe.NewWebhook(NtfyUrl, isEnabled: true, trigger)]
+            };
+            // The service disposes each request after sending, so the body is read in flight.
+            var message = string.Empty;
+            using var probe = new WebhookDispatchProbe(settings, async (request, cancellationToken) =>
+            {
+                message = await request.Content!.ReadAsStringAsync(cancellationToken);
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+            });
+
+            await (failed
+                ? probe.Service.OnDownloadFailedAsync(FailedDownload())
+                : probe.Service.OnDownloadImportedAsync(ImportedDownload()));
+
+            Assert.Equal(expected, message);
+        }
+
+        [Fact]
+        public async Task NonAsciiTitle_IsSentToNtfyAsAnEncodedHeader()
+        {
+            using var probe = WebhookDispatchProbe.ForWebhook(NtfyUrl, NotificationTriggers.BookCompleted);
+
+            await probe.Service.OnDownloadImportedAsync(new Download { Id = "download-accented", Title = "Les Misérables" });
+
+            var header = Assert.Single(Assert.Single(probe.Requests).Headers.GetValues("Title"));
+            Assert.True(System.Text.Ascii.IsValid(header));
+            Assert.StartsWith("=?UTF-8?B?", header);
+            Assert.Equal(
+                "[book-completed] Les Misérables",
+                System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(header[10..^2])));
+        }
+
+        [Theory]
+        [InlineData("Line one\r\nX-Injected: yes")]
+        [InlineData("Line one\nX-Injected: yes")]
+        [InlineData("Line one\rX-Injected: yes")]
+        [InlineData("Tab\tseparated")]
+        [InlineData("Nul\0byte")]
+        [InlineData("Delete\u007fcharacter")]
+        public async Task TitleWithControlCharacters_CannotAddHeadersToTheNtfyRequest(string title)
+        {
+            using var probe = WebhookDispatchProbe.ForWebhook(NtfyUrl, NotificationTriggers.BookCompleted);
+
+            await probe.Service.OnDownloadImportedAsync(new Download { Id = "download-control", Title = title });
+
+            var request = Assert.Single(probe.Requests);
+            Assert.False(request.Headers.Contains("X-Injected"));
+            Assert.Equal(
+                ["Priority", "Tags", "Title"],
+                request.Headers.Select(header => header.Key).Order(StringComparer.Ordinal));
+            var header = Assert.Single(request.Headers.GetValues("Title"));
+            Assert.All(header, c => Assert.InRange(c, ' ', '~'));
+            Assert.StartsWith("=?UTF-8?B?", header);
+            Assert.Equal(
+                $"[book-completed] {title}",
+                System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(header[10..^2])));
+        }
+
         [Fact]
         public async Task WebhookSubscribedToADifferentTrigger_HearsNothing()
         {
