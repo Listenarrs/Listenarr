@@ -4235,12 +4235,84 @@ defineExpose({
   justify-self: start;
 }
 
-/* Keep badges in a single row on narrow screens too — list rows are a fixed
-   height, so stacking them vertically would only get clipped. */
+/* Put badges below the book on narrow screens, reserving space for both actions
+   without letting badge widths enlarge the fixed-height virtual rows. */
 @media (max-width: 978px) {
+  .audiobook-list-item,
+  .list-header {
+    grid-template-columns: 24px 40px minmax(0, 1fr) 72px;
+    column-gap: 8px;
+    padding: 8px;
+  }
+
+  .audiobook-list-item {
+    grid-template-areas:
+      'select cover details actions'
+      'select badges badges actions';
+    grid-template-rows: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+
+  .audiobook-list-item .selection-checkbox {
+    grid-area: select;
+  }
+
+  .list-thumb-container {
+    grid-area: cover;
+    width: 40px;
+    height: 40px;
+  }
+
+  .list-details {
+    grid-area: details;
+    min-width: 0;
+    max-height: 100%;
+  }
+
+  .list-details .audiobook-title {
+    font-size: 13px;
+    line-height: 1.2;
+    margin-bottom: 2px;
+  }
+
+  .list-details .audiobook-author {
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .list-extra-details .detail-line {
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
   .list-badges {
+    grid-area: badges;
+    min-width: 0;
+    justify-self: stretch;
     gap: 4px;
     margin-left: 0;
+  }
+
+  .list-badges > div {
+    min-width: 0;
+    margin: 0;
+    padding: 2px 4px;
+    font-size: 9px;
+    line-height: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .list-badges .status-badge {
+    flex-shrink: 0;
+  }
+
+  .list-actions {
+    grid-area: actions;
+  }
+
+  .list-header .col-status {
+    display: none;
   }
 }
 
