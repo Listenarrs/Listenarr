@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Mapping;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -153,7 +154,7 @@ public class DownloadsController : ControllerBase
                 completedAt = download.CompletedAt,
                 errorMessage = download.ErrorMessage,
                 downloadClientId = download.DownloadClientId,
-                metadata = download.Metadata,
+                metadata = BrowserDownloadMetadata.From(download),
                 importBlockReason = download.ImportBlockReason,
                 importBlockMessages = download.ImportBlockMessages,
                 importAttempts = download.ImportAttempts
@@ -403,21 +404,6 @@ public class DownloadsController : ControllerBase
 
         return downloads.Select(d =>
         {
-            // Remove any client-local content path information before returning to the frontend.
-            // Server keeps `DownloadPath`/metadata internally for mapping/monitoring, but must not transmit
-            // client-local paths (for example ClientContentPath) or file fingerprints to user browsers.
-            object? sanitizedMetadata = null;
-            if (d.Metadata != null)
-            {
-                var dict = new Dictionary<string, object>();
-                foreach (var kvp in d.Metadata.Where(kvp => !string.Equals(kvp.Key, "ClientContentPath", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(kvp.Key, Download.ClientContentFingerprintsMetadataKey, StringComparison.OrdinalIgnoreCase)))
-                {
-                    dict[kvp.Key] = kvp.Value!;
-                }
-                sanitizedMetadata = dict;
-            }
-
             return new
             {
                 id = d.Id,
@@ -437,7 +423,7 @@ public class DownloadsController : ControllerBase
                 downloadClientId = d.DownloadClientId,
                 downloadClientName = d.DownloadClientId == "DDL" ? "Direct Download" :
                                    clientLookup.TryGetValue(d.DownloadClientId, out var clientName) ? clientName : "Unknown Client",
-                metadata = sanitizedMetadata,
+                metadata = BrowserDownloadMetadata.From(d),
                 // Sprint 2: Error handling and import blocking fields
                 importBlockReason = d.ImportBlockReason,
                 importBlockMessages = d.ImportBlockMessages,

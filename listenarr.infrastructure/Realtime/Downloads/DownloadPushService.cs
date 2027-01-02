@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Application.Mapping;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
@@ -40,11 +41,6 @@ namespace Listenarr.Infrastructure.Realtime.Downloads
         {
             // Broadcast the single download update to all clients
             // Construct a sanitized DTO that omits DownloadPath and removes client-local metadata
-            var sanitizedMetadata = (download.Metadata ?? new Dictionary<string, object>())
-                .Where(kvp => !string.Equals(kvp.Key, "ClientContentPath", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(kvp.Key, Download.ClientContentFingerprintsMetadataKey, StringComparison.OrdinalIgnoreCase))
-                .ToDictionary(kvp => kvp.Key, kvp => kvp.Value!);
-
             return new
             {
                 id = download.Id,
@@ -62,7 +58,7 @@ namespace Listenarr.Infrastructure.Realtime.Downloads
                 completedAt = download.CompletedAt,
                 errorMessage = download.ErrorMessage,
                 downloadClientId = download.DownloadClientId,
-                metadata = sanitizedMetadata
+                metadata = BrowserDownloadMetadata.From(download)
             };
         }
 
