@@ -1,5 +1,6 @@
 using Listenarr.Api.Startup;
 using Listenarr.Infrastructure.DependencyInjection;
+using Listenarr.Infrastructure.Search.Providers.AudioBookBay;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Hosting;
 
@@ -74,6 +75,7 @@ public sealed class ProductionCompositionValidationTests : BaseTests
 
             Type[] affectedScopedServiceTypes =
             [
+                typeof(IndexerTestWorkflow),
                 typeof(NotificationService),
                 typeof(INotificationService),
                 typeof(IAuthorMonitoringService),
@@ -146,6 +148,21 @@ public sealed class ProductionCompositionValidationTests : BaseTests
                     Assert.NotNull(scope.ServiceProvider.GetRequiredService(serviceType));
                 }
                 Assert.Single(scope.ServiceProvider.GetServices<IDownloadClientAdapter>().OfType<DelugeAdapter>());
+                var audioBookBay = Assert.Single(scope.ServiceProvider.GetServices<IIndexerSearchProvider>(),
+                    candidate => candidate.IndexerType == "AudioBookBay");
+                Assert.IsType<AudioBookBaySearchProvider>(audioBookBay);
+                Assert.Equal(ServiceLifetime.Scoped, Assert.Single(builder.Services, descriptor =>
+                    descriptor.ServiceType == typeof(IIndexerSearchProvider) &&
+                    descriptor.ImplementationType == typeof(AudioBookBaySearchProvider)).Lifetime);
+                var client = scope.ServiceProvider.GetRequiredKeyedService<HttpClient>(nameof(AudioBookBaySearchProvider));
+                Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
+                var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>()
+                    .CreateHandler(nameof(AudioBookBaySearchProvider));
+                while (handler is DelegatingHandler delegating)
+                    handler = delegating.InnerHandler!;
+                var transport = Assert.IsType<HttpClientHandler>(handler);
+                Assert.False(transport.AllowAutoRedirect);
+                Assert.False(transport.UseCookies);
             }
 
             var hostedServices = provider.GetServices<IHostedService>().ToList();

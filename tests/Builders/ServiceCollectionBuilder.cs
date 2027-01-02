@@ -216,7 +216,6 @@ namespace Listenarr.Tests.Builders
             services.AddSingleton<MetadataMerger>();
             services.AddSingleton<SearchProgressReporter>();
             services.AddSingleton<IndexerAdditionalSettingsParser>();
-            services.AddSingleton<IndexerSearchWorkflow>();
             services.AddSingleton<MetadataSourceCatalog>();
             services.AddSingleton<SearchResultFilterPipeline>();
             services.AddScoped<IAutomaticSearchScoringService, AutomaticSearchScoringService>();
@@ -246,7 +245,7 @@ namespace Listenarr.Tests.Builders
             services.AddSingleton<LibraryRenameWorkflow>();
             services.AddSingleton<SearchResponseMapper>();
             services.AddSingleton<ImagePlaceholderResolver>();
-            services.AddSingleton<IndexerTestWorkflow>();
+            services.AddScoped<IndexerTestWorkflow>();
             services.AddSingleton<ProwlarrIndexerUpsertWorkflow>();
             services.AddSingleton<ManualImportPathPlanner>();
             services.AddSingleton<ManualImportCompanionImporter>();
