@@ -50,6 +50,10 @@ namespace Listenarr.Domain.Search
         public string? SourceLink { get; set; } // Direct link to the source
         public string PublishedDate { get; set; } = string.Empty;
         public string Format { get; set; } = string.Empty;
+        // ReleaseNameDerived marks a Format guessed from the title or description. The scorer does not
+        // refuse a release on a guessed Format, so a producer that guesses has to say so. This covers
+        // Format only: a Quality label read from the same text (FLAC, M4B) is still judged.
+        public IdentityEvidenceOrigin FormatOrigin { get; set; }
         public int Score { get; set; }
     }
 
@@ -222,6 +226,8 @@ namespace Listenarr.Domain.Search
         // Filetype as provided/derived from indexer (e.g., MP3, M4B)
         [System.Text.Json.Serialization.JsonPropertyName("filetype")]
         public string? FileType { get; set; }
+        // Whether FileType was declared or guessed, so a caller sending the result back to be scored can say
+        public IdentityEvidenceOrigin FormatOrigin { get; set; }
         // Language code or parsed language (lang_code / ENG -> English)
         [System.Text.Json.Serialization.JsonPropertyName("lang_code")]
         public string? Language { get; set; }

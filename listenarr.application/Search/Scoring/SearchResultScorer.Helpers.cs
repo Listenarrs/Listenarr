@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
+using Listenarr.Domain.Common;
 
 namespace Listenarr.Application.Search.Scoring
 {
@@ -24,6 +25,22 @@ namespace Listenarr.Application.Search.Scoring
     {
         private static bool HasPreferredLanguages(QualityProfile profile) => profile.PreferredLanguages != null && profile.PreferredLanguages.Count > 0;
         private static bool HasPreferredFormats(QualityProfile profile) => profile.PreferredFormats != null && profile.PreferredFormats.Count > 0;
+
+        private static bool IsFormatGuessed(SearchResult result) => result.FormatOrigin == IdentityEvidenceOrigin.ReleaseNameDerived;
+
+        /// <summary>
+        /// Whether the profile refuses the release's quality label. A bitrate label takes its codec
+        /// from Format, so when Format was a guess the codec half of "OPUS 64kbps" is one too. The
+        /// rate was stated, so the label then refuses only if the rate would be refused without the
+        /// guess, under the MP3 label a rate gets when nothing names a codec.
+        /// </summary>
+        private static bool RefusesQuality(SearchResult result, string quality, QualityProfile profile)
+        {
+            if (!QualityGate.Refuses(quality, profile)) return false;
+            if (!IsFormatGuessed(result)) return true;
+            var labelWithoutTheGuess = SearchResultAttributeParser.DetectBitrateQuality(quality);
+            return labelWithoutTheGuess == null || QualityGate.Refuses(labelWithoutTheGuess, profile);
+        }
 
         private static string? DetectFormatFromTitle(string titleLower, List<string>? preferredFormats)
         {

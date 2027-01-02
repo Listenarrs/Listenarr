@@ -594,4 +594,36 @@ describe('ManualSearchModal.vue', () => {
     expect(badge.exists()).toBe(true)
     expect(badge.text()).toContain('88')
   })
+
+  it('sends back whether a format was guessed when it asks for scores', async () => {
+    vi.spyOn(apiService, 'getEnabledIndexers').mockResolvedValue([
+      { id: 1, name: 'Test', implementation: 'MyAnonamouse', additionalSettings: null } as never,
+    ])
+    const dto = {
+      size: 1024,
+      publishDate: new Date().toISOString(),
+      indexerId: 1,
+      filetype: 'OPUS',
+    }
+    vi.spyOn(apiService, 'searchByApi').mockResolvedValue([
+      { ...dto, guid: 'guessed', title: 'Guessed', formatOrigin: 'ReleaseNameDerived' } as never,
+      { ...dto, guid: 'declared', title: 'Declared', formatOrigin: 'ProviderSupplied' } as never,
+    ])
+    vi.spyOn(apiService, 'getDefaultQualityProfile').mockResolvedValue({ id: 77 } as never)
+    const score = vi.spyOn(apiService, 'scoreSearchResults').mockResolvedValue([])
+    score.mockClear()
+
+    const wrapper = mount(ManualSearchModal, {
+      props: {
+        isOpen: false,
+        audiobook: { id: 99, title: 'Target Book', authors: ['Author Name'] },
+      },
+      global: { stubs },
+    })
+    await wrapper.setProps({ isOpen: true })
+    await vi.waitFor(() => expect(score).toHaveBeenCalledTimes(1))
+
+    const sent = Object.fromEntries(score.mock.calls[0]![1].map((r) => [r.id, r.formatOrigin]))
+    expect(sent).toEqual({ guessed: 'ReleaseNameDerived', declared: 'ProviderSupplied' })
+  })
 })
