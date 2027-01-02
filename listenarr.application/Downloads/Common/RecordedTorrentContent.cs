@@ -17,6 +17,7 @@
  */
 using System.Text.Json;
 using Listenarr.Domain.Common;
+using Microsoft.Extensions.Logging;
 
 namespace Listenarr.Application.Downloads.Common
 {
@@ -29,7 +30,8 @@ namespace Listenarr.Application.Downloads.Common
     /// does not say which files belong to the torrent. The names are kept relative to the recorded
     /// content path and are replaced whenever that path is. Whether the poll saw a file or a folder
     /// at the content path is kept beside them, because a client that lists no files records a
-    /// folder exactly as it records a single file.
+    /// folder exactly as it records a single file. Once the client reports the torrent complete, a
+    /// fingerprint of each file is kept too, because a name says nothing about what the file holds.
     /// </remarks>
     internal static class RecordedTorrentContent
     {
@@ -40,9 +42,22 @@ namespace Listenarr.Application.Downloads.Common
 
         /// <summary>
         /// Records the files the client listed for the polled item and whether its content path is
-        /// a file or a folder on disk, forgetting either when this poll cannot establish it.
+        /// a file or a folder on disk, forgetting either when this poll cannot establish it. The
+        /// files of a completed item that is not imported yet are fingerprinted as well.
         /// </summary>
-        public static void Record(Download download, QueueItem item, bool clientListedFiles, IFileSystem fileSystem)
+        /// <remarks>
+        /// An item is complete only while the client has its files. Its transferred bytes do not
+        /// show that: they stay complete while the client rechecks the files or reports them
+        /// missing, and a file fingerprinted then could be one that replaced the torrent's own.
+        /// </remarks>
+        public static async Task RecordAsync(
+            Download download,
+            QueueItem item,
+            bool clientListedFiles,
+            bool isComplete,
+            IFileSystem fileSystem,
+            ILogger logger,
+            CancellationToken ct)
         {
             // The recorded content path changes only when the item reports one, and the list
             // belongs to that path.
@@ -75,26 +90,60 @@ namespace Listenarr.Application.Downloads.Common
             {
                 download.Metadata.Remove(PathKindMetadataKey);
             }
+
+            // Recovery never uses a path that contains the save folder, so its files are not read.
+            if (!isComplete || download.Status == DownloadStatus.Moved
+                || ContainsSaveFolder(item.ContentPath, download.DownloadPath))
+            {
+                return;
+            }
+
+            if (LocateFiles(download, item.ContentPath) is { } files)
+            {
+                await TorrentContentFingerprint.RecordAsync(download, files, fileSystem, logger, ct);
+            }
+            else
+            {
+                TorrentContentFingerprint.Forget(download);
+            }
         }
 
         /// <summary>
         /// Returns the recorded files under the content path, or null unless every recorded name
-        /// stays inside it and still exists. A torrent recorded without a list is returned as the
-        /// single file at its content path only when the poll saw a file there; a folder, or a
-        /// record from before the kind was kept, stays blocked, so a file that replaced the
-        /// recorded folder is not mistaken for the torrent.
+        /// stays inside it and its file still exists and matches its fingerprint. A torrent
+        /// recorded before fingerprints were kept stays blocked, because nothing tells its files
+        /// from others that took their names.
         /// </summary>
-        public static List<string>? ResolveFiles(Download download, string contentPath, IFileSystem fileSystem)
+        public static async Task<List<string>?> ResolveFilesAsync(
+            Download download,
+            string contentPath,
+            IFileSystem fileSystem,
+            ILogger logger,
+            CancellationToken ct)
+        {
+            var files = LocateFiles(download, contentPath);
+            return files != null
+                && files.TrueForAll(file => fileSystem.FileExists(file.Path))
+                && await TorrentContentFingerprint.MatchesAsync(download, files, fileSystem, logger, ct)
+                ? [.. files.Select(file => file.Path)]
+                : null;
+        }
+
+        // Null unless every recorded name stays inside the content path. A torrent recorded
+        // without a list is the single file at its content path only when the poll saw a file
+        // there; a folder, or a record from before the kind was kept, identifies no file, so a
+        // file that replaced the recorded folder is not mistaken for the torrent.
+        private static List<RecordedTorrentFile>? LocateFiles(Download download, string contentPath)
         {
             var names = ReadNames(download);
             if (names is not { Count: > 0 })
             {
                 var polledAsFile = string.Equals(download.GetMetadataString(PathKindMetadataKey), FileKind, StringComparison.Ordinal);
-                return polledAsFile && fileSystem.FileExists(contentPath) ? [contentPath] : null;
+                return polledAsFile ? [new RecordedTorrentFile(Path.GetFileName(contentPath), contentPath)] : null;
             }
 
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(contentPath));
-            var files = new List<string>(names.Count);
+            var files = new List<RecordedTorrentFile>(names.Count);
             foreach (var name in names)
             {
                 if (string.IsNullOrEmpty(name) || Path.IsPathRooted(name)
@@ -104,12 +153,12 @@ namespace Listenarr.Application.Downloads.Common
                 }
 
                 var file = Path.GetFullPath(Path.Join(root, name));
-                if (!IsUnder(file, root) || !fileSystem.FileExists(file))
+                if (!IsUnder(file, root))
                 {
                     return null;
                 }
 
-                files.Add(file);
+                files.Add(new RecordedTorrentFile(name, file));
             }
 
             return files;

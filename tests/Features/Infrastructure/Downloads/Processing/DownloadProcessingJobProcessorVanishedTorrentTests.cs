@@ -77,7 +77,12 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
             RemoveFromTransmission();
             var contentPath = Path.Join(saveDir, "BookFolder.m4b");
             Directory.Delete(contentPath, recursive: true);
-            await FileService.GetFileAsync(saveDir, "BookFolder.m4b");
+            var replacement = await FileService.GetFileAsync(saveDir, "BookFolder.m4b");
+
+            // The recorded kind alone must block it, so even the replacement's own fingerprint is no help.
+            var download = await _downloadRepository.GetByIdAsync(_transmissionDownloadId);
+            await RecordedTorrentFingerprints.AddAsync(download!, ("BookFolder.m4b", replacement));
+            await _downloadRepository.UpdateAsync(download!);
 
             var (status, imported) = await RunTransmissionAsync();
 
@@ -231,12 +236,27 @@ namespace Listenarr.Tests.Features.Infrastructure.Downloads.Processing
 
             if (recordedFiles != null)
             {
-                download.SetMetadata("ClientContentFiles", JsonSerializer.Serialize(recordedFiles(saveDir)));
+                var names = recordedFiles(saveDir);
+                download.SetMetadata("ClientContentFiles", JsonSerializer.Serialize(names));
+                await FingerprintAsync(download, contentDir, names);
             }
 
             await _downloadRepository.AddAsync(download);
             var jobId = await _provider.GetRequiredService<IDownloadProcessingJobService>().EnqueueAsync(download);
             return new Scenario(this, qbittorrent, client, download.Id, jobId, destRoot, saveDir, listedFiles);
+        }
+
+        // A hand-written record gets the fingerprints a poll would have kept, so the guard a test
+        // is about decides. A recorded file that is not on disk was there when the poll saw it.
+        private static async Task FingerprintAsync(Download download, string contentDir, string[] names)
+        {
+            var files = names
+                .Select(name => (Name: name, Path: Path.IsPathRooted(name) ? name : Path.GetFullPath(Path.Join(contentDir, name))))
+                .ToArray();
+            var missing = files.Where(file => !File.Exists(file.Path)).ToList();
+            missing.ForEach(file => File.WriteAllText(file.Path, "test"));
+            await RecordedTorrentFingerprints.AddAsync(download, files);
+            missing.ForEach(file => File.Delete(file.Path));
         }
 
         private DownloadClientConfiguration _transmission = null!;

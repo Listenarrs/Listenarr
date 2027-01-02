@@ -405,12 +405,13 @@ public class DownloadsController : ControllerBase
         {
             // Remove any client-local content path information before returning to the frontend.
             // Server keeps `DownloadPath`/metadata internally for mapping/monitoring, but must not transmit
-            // client-local paths (for example ClientContentPath) to user browsers.
+            // client-local paths (for example ClientContentPath) or file fingerprints to user browsers.
             object? sanitizedMetadata = null;
             if (d.Metadata != null)
             {
                 var dict = new Dictionary<string, object>();
-                foreach (var kvp in d.Metadata.Where(kvp => !string.Equals(kvp.Key, "ClientContentPath", StringComparison.OrdinalIgnoreCase)))
+                foreach (var kvp in d.Metadata.Where(kvp => !string.Equals(kvp.Key, "ClientContentPath", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(kvp.Key, Download.ClientContentFingerprintsMetadataKey, StringComparison.OrdinalIgnoreCase)))
                 {
                     dict[kvp.Key] = kvp.Value!;
                 }
