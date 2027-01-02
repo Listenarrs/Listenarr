@@ -15,7 +15,7 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.8");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Listenarr.Domain.ActivityHistory.DownloadHistory", b =>
                 {
@@ -1887,6 +1887,11 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
                     b.Property<bool>("EnableCoverArtDownload")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("EnableIndexerDomainRotation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("EnableMetadataProcessing")
                         .HasColumnType("INTEGER");
 
@@ -1922,6 +1927,9 @@ namespace Listenarr.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("ImportBlacklistExtensions")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IndexerMirrorOverridesJson")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("MaxConcurrentDownloads")

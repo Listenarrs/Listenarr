@@ -60,6 +60,7 @@ internal static class WorkerRegistrationExtensions
             IDownloadProcessingJobCleanupProcessor,
             DownloadProcessingJobCleanupService>(services);
 
+        AddHostedProcessor<IndexerDomainRotationProcessor, IIndexerDomainRotationProcessor, IndexerDomainRotationBackgroundService>(services);
         services.AddUnmatchedScanWorker();
         return services;
     }
