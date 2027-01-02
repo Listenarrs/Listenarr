@@ -315,6 +315,43 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Quality
             Assert.False(score.IsRejected, string.Join("; ", score.RejectionReasons));
         }
 
+        [Theory]
+        [InlineData("application", BookTitle + " 64kbps", "Read in full.", "AAC 64kbps", true)]
+        [InlineData("infrastructure", BookTitle + " 64kbps", "Read in full.", "AAC 64kbps", true)]
+        [InlineData("application", BookTitle, "Read in full, 64kbps.", "AAC 64kbps", true)]
+        [InlineData("infrastructure", BookTitle, "Read in full, 64kbps.", "AAC 64kbps", true)]
+        // Controls: a rate the profile allows, and a number that is not a rate.
+        [InlineData("application", BookTitle + " 128kbps", "Read in full.", "AAC 128kbps", false)]
+        [InlineData("infrastructure", BookTitle + " 128kbps", "Read in full.", "AAC 128kbps", false)]
+        [InlineData("application", BookTitle + " x264", "Read in full.", "M4B", false)]
+        [InlineData("infrastructure", BookTitle + " x264", "Read in full.", "M4B", false)]
+        public async Task DeclaredM4b_WithNoRateOfItsOwn_TakesTheRateTheTextStates(
+            string parser, string title, string description, string expectedQuality, bool refused)
+        {
+            var profile = Profile(("AAC 128kbps", true), ("AAC 64kbps", false), ("MP3 64kbps", true));
+
+            var result = await ParseOne(parser, Feed(title, description, "m4b"));
+            var score = await CreateService().ScoreSearchResult(result, profile);
+
+            Assert.Equal("M4B", result.Format);
+            Assert.Equal(expectedQuality, result.Quality);
+            Assert.Equal(refused, score.IsRejected);
+        }
+
+        [Theory]
+        [InlineData("application", "64kbps", "AAC 64kbps")]
+        [InlineData("infrastructure", "64kbps", "AAC 64kbps")]
+        // Control: a second attribute that states no rate leaves the container label alone.
+        [InlineData("application", "audiobook", "M4B")]
+        [InlineData("infrastructure", "audiobook", "M4B")]
+        public async Task DeclaredM4b_TakesTheRateASecondAttributeStates(string parser, string format, string expectedQuality)
+        {
+            var result = await ParseOne(parser, Feed(BookTitle, "Read in full.", format, filetype: "m4b"));
+
+            Assert.Equal("M4B", result.Format);
+            Assert.Equal(expectedQuality, result.Quality);
+        }
+
         // Saved from the UI with only MP3 switched on: no AAC or OPUS rung, no preferred format.
         private static QualityProfile Mp3OnlyProfile()
             => Profile(("MP3 320kbps", true), ("MP3 128kbps", true), ("MP3 64kbps", true));

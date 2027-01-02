@@ -137,13 +137,13 @@ namespace Listenarr.Application.Search.Indexers.Torznab
                                     else if (normalizedFmt.Contains("mp3")) result.Format = "MP3";
 
                                     // Also set Quality from format where possible
-                                    if (string.IsNullOrEmpty(result.Quality))
+                                    if (string.IsNullOrEmpty(result.Quality) || result.Quality == "M4B")
                                     {
                                         // The same bitrate test the description branch uses, so a filetype of
                                         // "1920x1080" is not read as 192kbps. This attribute outranks the text
                                         // below, so it has to be at least as careful.
                                         result.Quality = SearchResultAttributeParser.DetectBitrateQuality(normalizedFmt, result.Format)
-                                            ?? (normalizedFmt.Contains("m4b") ? "M4B" : null);
+                                            ?? (normalizedFmt.Contains("m4b") ? "M4B" : result.Quality);
                                     }
                                     break;
                                 case "lang_code":
@@ -363,8 +363,13 @@ namespace Listenarr.Application.Search.Indexers.Torznab
                             // Format settled above, so a declared AAC release is not relabelled MP3. Once the
                             // indexer has declared the format, a "flac" or "m4b" in the text only counts when it
                             // agrees with that format; otherwise the text may supply the rate and nothing else, so
-                            // a stray word cannot become the quality of a declared MP3.
-                            if (string.IsNullOrEmpty(result.Quality))
+                            // a stray word cannot become the quality of a declared MP3. A bare M4B label names a
+                            // container and no rate, so a rate the text states still refines it.
+                            if (result.Quality == "M4B")
+                            {
+                                result.Quality = SearchResultAttributeParser.DetectBitrateQuality(titleAndDesc, result.Format) ?? result.Quality;
+                            }
+                            else if (string.IsNullOrEmpty(result.Quality))
                             {
                                 var guessedQuality = SearchResultAttributeParser.DetectQualityFromTags(titleAndDesc, result.Format);
                                 var contradictsDeclaredFormat = formatDeclared
