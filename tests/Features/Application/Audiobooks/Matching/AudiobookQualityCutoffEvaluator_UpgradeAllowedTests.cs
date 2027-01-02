@@ -22,17 +22,18 @@ using Listenarr.Tests.Common;
 namespace Listenarr.Tests.Features.Application.Audiobooks.Matching
 {
     /// <summary>
-    /// AudiobookQualityCutoffEvaluator is deliberately not changed by the UpgradeAllowed flag, and
-    /// these pin that. Its guard on a blank cutoff is the subject of separate work, so this branch
-    /// has to leave the answer for a blank-cutoff profile exactly where it found it, and only then
-    /// make sure the state the flag newly allows, upgrades off with a cutoff still named, is
-    /// answered through QualityMatcher rather than by comparing against a cutoff nobody is
-    /// upgrading towards.
+    /// What UpgradeAllowed does to AudiobookQualityCutoffEvaluator. Its guard on a blank cutoff is
+    /// the subject of separate work, so this branch has to leave the answer for a blank-cutoff
+    /// profile exactly where it found it. The state the flag newly allows, upgrades off with a
+    /// cutoff still named, counts as met for a book that has something, whether or not the rung it
+    /// names is still on the ladder, because nobody is upgrading towards it.
     /// </summary>
     [Trait("Name", nameof(AudiobookQualityCutoffEvaluator_UpgradeAllowedTests))]
     [Trait("Category", "Application")]
     public class AudiobookQualityCutoffEvaluator_UpgradeAllowedTests : BaseTests
     {
+        private const string RemovedRung = "WAV";
+
         private static QualityProfileBuilder StructuredProfile() =>
             new QualityProfileBuilder().WithName("Structured").WithStructuredDefaults();
 
@@ -69,6 +70,32 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Matching
         }
 
         /// <summary>
+        /// The named rung was since removed from the ladder, which the API and the modal allow
+        /// while upgrades are off. There is still nothing to search for.
+        /// </summary>
+        [Fact]
+        public async Task RemovedCutoffRung_WithUpgradesOff_IsMet()
+        {
+            Assert.True(await EvaluateAsync(
+                StructuredProfile().WithCutoff(RemovedRung).WithUpgradesDisabled().Build()));
+        }
+
+        /// <summary>
+        /// The controls. The same removed rung with upgrades on keeps searching, as it did before,
+        /// and a book with no file at all is never met, so upgrades off does not stop its first grab.
+        /// </summary>
+        [Fact]
+        public async Task RemovedCutoffRung_KeepsSearching_WithUpgradesOnOrNothingOnDisk()
+        {
+            var upgradesOn = StructuredProfile().WithCutoff(RemovedRung).Build();
+            var upgradesOff = StructuredProfile().WithCutoff(RemovedRung).WithUpgradesDisabled().Build();
+
+            Assert.DoesNotContain(upgradesOn.Qualities, rung => rung.Quality == RemovedRung);
+            Assert.False(await EvaluateAsync(upgradesOn));
+            Assert.False(await EvaluateAsync(upgradesOff, hasFile: false));
+        }
+
+        /// <summary>
         /// The control. The identical profile and file with upgrades on is still short of the
         /// cutoff, so the answer above is the flag and not the file.
         /// </summary>
@@ -97,7 +124,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Matching
         /// Runs the evaluator over one stored 128kbps AAC file, which sits below AAC 320kbps and
         /// at or above AAC 64kbps on the structured ladder.
         /// </summary>
-        private static async Task<bool> EvaluateAsync(QualityProfile profile)
+        private static async Task<bool> EvaluateAsync(QualityProfile profile, bool hasFile = true)
         {
             const int audiobookId = 4242;
             var audiobook = new Audiobook { Id = audiobookId, QualityProfile = profile };
@@ -119,7 +146,7 @@ namespace Listenarr.Tests.Features.Application.Audiobooks.Matching
                 .Setup(repository => repository.GetByAudiobookIdAsync(
                     audiobookId,
                     It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new List<AudiobookFile> { file });
+                .ReturnsAsync(hasFile ? [file] : []);
 
             return await AudiobookQualityCutoffEvaluator.IsQualityCutoffMetAsync(
                 audiobook,

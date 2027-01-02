@@ -56,11 +56,14 @@ namespace Listenarr.Application.Audiobooks.Matching
                 return false;
             }
 
-            // Preserve the original guard: an unset or unknown cutoff means "keep searching".
+            // Preserve the original guard: an unset or unknown cutoff means "keep searching". The one
+            // exception is a cutoff kept with upgrades off: the rung it names may since have been
+            // removed, and QualityMatcher answers "met" below without needing it.
             var cutoffQuality = profile.Qualities
                 .FirstOrDefault(q => q.Quality == profile.CutoffQuality);
+            var keptWithUpgradesOff = !profile.UpgradeAllowed && !string.IsNullOrWhiteSpace(profile.CutoffQuality);
 
-            if (cutoffQuality == null)
+            if (cutoffQuality == null && !keptWithUpgradesOff)
             {
                 return false;
             }
