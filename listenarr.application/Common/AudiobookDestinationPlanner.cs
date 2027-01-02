@@ -44,13 +44,34 @@ public static class AudiobookDestinationPlanner
         }
 
         var candidate = destinationPath;
+        // A destination that IS a configured root is a root selection, not the book's
+        // folder. No audiobook may claim a root as its BasePath: every later add aimed
+        // at that root would be refused and imports would land files loose in the root.
+        if (!string.IsNullOrWhiteSpace(candidate)
+            && !FileUtils.HasLeadingWhitespaceBeforeRootedPath(candidate)
+            && FileUtils.TryNormalizeUserProvidedDirectoryPathForCurrentOs(candidate,
+                out var requested, out _, rejectParentTraversal: true)
+            && EquivalentRoot(requested, allowedRoots, fileSystem) is { } requestedRoot
+            && (selectedRoot == null || EquivalentRoot(selectedRoot, [requestedRoot], fileSystem) != null))
+        {
+            // Plan under the root as configured, whichever spelling named it.
+            selectedRoot = requestedRoot;
+            candidate = null;
+        }
+
         var generated = string.IsNullOrWhiteSpace(candidate);
+        var flatLayout = false;
         if (generated)
         {
+            settings ??= await configuration.GetApplicationSettingsAsync();
+            ct.ThrowIfCancellationRequested();
             var defaultRoot = selectedRoot == null ? await roots.GetDefaultAsync() : null;
             ct.ThrowIfCancellationRequested();
             selectedRoot ??= defaultRoot?.Path ?? settings!.OutputPath;
             candidate = Path.Join(selectedRoot, Render(audiobook, settings!, naming));
+            // No folder part in the naming patterns is a chosen flat layout: files go
+            // directly in the root. A folder part that renders to nothing is not.
+            flatLayout = string.IsNullOrWhiteSpace(ResolvePatterns(settings!, false).DirectoryPattern);
         }
 
         if (FileUtils.HasLeadingWhitespaceBeforeRootedPath(candidate))
@@ -62,7 +83,35 @@ public static class AudiobookDestinationPlanner
             return new(null, null, "destination_path_outside_roots", "DestinationPath must be inside a configured root folder or output path", normalized);
         if (selectedRoot != null && !fileSystem.TryValidateMutationTarget(normalized, [selectedRoot], out _, out _))
             return new(null, null, "destination_path_outside_roots", "DestinationPath must be inside DestinationRoot.", normalized);
+        // Outside a flat layout the destination must be a folder below a root. A folder
+        // pattern can render to nothing for a book (a {Series} pattern, no series).
+        if (!flatLayout && EquivalentRoot(normalized, allowedRoots, fileSystem) != null)
+            return generated && EquivalentRoot(normalized, [selectedRoot!], fileSystem) != null
+                ? new(null, null, "destination_path_invalid", "The folder naming pattern produces no folder name for this audiobook, so it would be placed directly in the library root. Enter a destination folder or change the folder naming pattern.", normalized)
+                : new(null, null, "destination_path_invalid", "DestinationPath must be a folder inside a library root, not the root itself.", normalized);
         return new(normalized, selectedRoot);
+    }
+
+    // The root a path names, if any. The same canonical spelling always counts. Another
+    // letter case counts only when the filesystem confirms both spellings are one
+    // directory, so case-distinct directories on case-sensitive storage stay distinct.
+    private static string? EquivalentRoot(string path, IReadOnlyCollection<string> roots, IFileSystem fileSystem)
+    {
+        var canonical = Canonical(path);
+        return roots.FirstOrDefault(root =>
+        {
+            var canonicalRoot = Canonical(root);
+            if (string.Equals(canonicalRoot, canonical, StringComparison.Ordinal))
+                return true;
+            // Each spelling validated inside the other is the same directory.
+            return string.Equals(canonicalRoot, canonical, StringComparison.OrdinalIgnoreCase)
+                && fileSystem.TryValidateMutationTarget(canonical, [canonicalRoot], out _, out _)
+                && fileSystem.TryValidateMutationTarget(canonicalRoot, [canonical], out _, out _);
+        });
+
+        static string Canonical(string value) =>
+            FileSystemPathIdentity.TryCanonicalizeUnambiguousStoredAbsolutePathForHost(value, out var normalized, out _)
+                ? normalized : value;
     }
 
     public static string Render(Audiobook audiobook, ApplicationSettings settings, IFileNamingService naming, bool isMultiFile = false)
